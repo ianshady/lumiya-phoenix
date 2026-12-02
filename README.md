@@ -1,0 +1,104 @@
+# Lumiya Phoenix
+
+**Lumiya Phoenix 3.4.2** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
+
+> This repository is the recovered source of Lumiya Phoenix. The original project
+> files were lost; the source was recovered from the release APK and repaired
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). The current build logs in,
+> renders the world, and chats — see the Releases page for the latest test build.
+
+## What Phoenix adds over stock Lumiya
+
+Everything in this list was verified by comparing this source against stock
+Lumiya 3.4.2 feature by feature. If it isn't listed here, Phoenix behaves like
+stock — that includes the full RLV implementation, WebRTC voice, inventory and
+outfits, profiles, and search, which are Lumiya's own.
+
+### World rendering
+
+- **Particle systems** — Stock Lumiya has no particle support at all: particle
+  data in object updates is ignored. Phoenix parses prim particle-system data,
+  simulates it (`SLParticleSim`), and renders it (`ParticleRenderer`, grouped by
+  texture and blend mode), with a **Max particle count** cap in the 3D
+  performance settings. Scripted effects — smoke, sparkles, fountains, weather —
+  actually display.
+- **PBR / glTF materials** — Stock receives the new Second Life material data
+  but never applies it. Phoenix resolves material assets
+  (`GLTFMaterialStore`), models the full glTF 2.0 material (base color,
+  metallic-roughness, normal, emissive, alpha mode/cutoff, double-sided, texture
+  transforms), and applies per-face material overrides delivered over
+  GenericMessage / LargeGenericMessage. PBR surfaces render as PBR.
+
+### Sound
+
+- **In-world sound engine** — In stock, the sound message handlers are empty
+  stubs: sounds are decoded and dropped, so the world is silent. Phoenix adds a
+  positional sound engine (`SLSoundPlayer` + `SoundManager`): attached sounds
+  with distance falloff, gain changes, preloaded sounds, sound triggers, loop
+  and cadence handling, plus gesture and IM sounds — classified into
+  master / world / ambient / media / interface sound classes.
+- **Sound settings page** — A dedicated preferences screen (per-class enable
+  toggles and volumes, music and media volume) that stock doesn't have.
+- **In-world volume panel** — Quick toggles and sliders for the sound classes
+  from inside the 3D view, without opening settings.
+- **Media-playback notification channel** for the streaming media service.
+
+### Gestures
+
+- **Gesture playback** — Stock can only send the activate/deactivate wire
+  messages; gestures never play. Phoenix parses gesture assets (`SLGesture`)
+  and plays them end-to-end (`SLGesturePlayer`): chat triggers, animation,
+  sound, and chat steps, with arming from inventory and retry handling.
+- **In-world gesture panel** — Lists your armed gestures in the 3D view;
+  tap to play.
+
+### Chat and IM
+
+- **In-world chat panel** — A full two-way chat panel embedded in the world
+  view: read and send nearby chat without leaving the 3D view. Stock only
+  overlays transient chat text in-world; real chat lives on a separate screen.
+- **Clickable SLURLs** — `secondlife://` links and SLURL/map links in chat
+  messages become tappable links (`SLURLLinkifier`). Stock shows them as
+  plain text.
+
+### Avatar controls
+
+- **Ground sit** — Sit on the ground from the world view, with proper state
+  tracking (stock has no ground sit).
+- **AnimSync** — A world-view button that manually resyncs avatar animations
+  and reports how many it repaired, for stuck or desynced animations.
+
+### Identity
+
+- Package `com.lumiyaviewer.lumiya.phoenix`, app name "Lumiya Phoenix",
+  plus `ACCESS_NETWORK_STATE` and `DUMP` permissions. No new activities or
+  screens at the manifest level — the additions above live inside the
+  existing world view and settings.
+
+## Summary
+
+| Area | Phoenix | Stock Lumiya 3.4.2 |
+|---|---|---|
+| Particles | Full simulation + rendering, with a settings cap | Ignored entirely |
+| PBR materials | Material assets resolved and applied, per-face overrides | Data received, never applied |
+| In-world sound | Positional sound engine with sound classes | Silent (handlers are stubs) |
+| Sound settings | Dedicated settings page + in-world volume panel | None |
+| Gestures | Full playback engine + in-world panel | Wire messages only, never play |
+| Chat | Two-way chat panel inside the 3D view | Separate chat screen only |
+| Chat links | SLURLs are tappable | Plain text |
+| Sitting | Ground sit | No ground sit |
+| Animations | AnimSync manual resync button | No resync |
+
+## Building
+
+Open the project in Android Studio (AGP 8.7.3 / Gradle 8.9, compileSdk 34) and
+sync. Dependencies are pinned to the exact versions shipped in the original
+APK; see `BUILD-REPORT.md` for the recovery decisions and `rebuild/` for the
+manual build pipeline used to produce the recovery test builds.
+
+## Releases
+
+Test builds signed with the recovery test key are attached to the Releases
+page. They install over earlier recovery builds, not over an original
+store build.
