@@ -1,0 +1,152 @@
+package com.lumiyaviewer.lumiya.render.spatial;
+
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.utils.InlineList;
+import kotlin.Metadata;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: SpatialTree.kt */
+/* JADX INFO: loaded from: classes10.dex */
+@Metadata(d1 = {"\u0000b\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\b\n\u0000\n\u0002\u0010\u0007\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0011\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0014\n\u0002\b\u0002\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u000f\n\u0002\u0018\u0002\n\u0002\b\u0002\u0018\u0000 12\u00020\u0001:\u00011B-\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00020\u0005\u0012\u0006\u0010\u0007\u001a\u00020\u0005\u0012\u0006\u0010\b\u001a\u00020\t¢\u0006\u0002\u0010\nJ\u000e\u0010\u001a\u001a\u00020\u001b2\u0006\u0010\u001c\u001a\u00020\u001dJ\u0016\u0010\u001e\u001a\b\u0012\u0004\u0012\u00020 0\u001f2\u0006\u0010!\u001a\u00020 H\u0002J\u0006\u0010\"\u001a\u00020\u0013J\u0006\u0010#\u001a\u00020\u0013J\u000e\u0010$\u001a\u00020\u001b2\u0006\u0010%\u001a\u00020\rJ\u000e\u0010&\u001a\u00020\u001b2\u0006\u0010!\u001a\u00020 J\u0006\u0010'\u001a\u00020\u001bJ\u0018\u0010(\u001a\u00020\u001b2\u0006\u0010%\u001a\u00020\r2\u0006\u0010)\u001a\u00020\u0003H\u0002J\u0016\u0010*\u001a\u00020\u001b2\u0006\u0010%\u001a\u00020\r2\u0006\u0010+\u001a\u00020\u0005J\u0006\u0010,\u001a\u00020\u001bJ\u000e\u0010-\u001a\u00020\u001b2\u0006\u0010!\u001a\u00020 J\u0016\u0010.\u001a\u00020\u001b2\u0006\u0010/\u001a\u0002002\u0006\u0010\u0011\u001a\u00020\u0005R\u0018\u0010\u000b\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010\r0\fX\u0082\u0004¢\u0006\u0004\n\u0002\u0010\u000eR\u000e\u0010\u000f\u001a\u00020\u0010X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0011\u001a\u00020\u0005X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0012\u001a\u00020\u0013X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0014\u001a\u00020\u0015X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0002\u001a\u00020\u0003X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\rX\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\b\u001a\u00020\t¢\u0006\b\n\u0000\u001a\u0004\b\u0017\u0010\u0018R\u000e\u0010\u0019\u001a\u00020\u0013X\u0082\u000e¢\u0006\u0002\n\u0000¨\u00062"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTree;", "", "numBins", "", "sizeX", "", "sizeY", "sizeZ", "spatialObjectIndex", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;", "(IFFFLcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;)V", "bins", "", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;", "[Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;", "depthBuf", "", "drawDistance", "drawListChanged", "", "myAvatarTreeNode", "Lcom/lumiyaviewer/lumiya/render/spatial/MyAvatarTreeNode;", "rootNode", "getSpatialObjectIndex", "()Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;", "treeWalkNeeded", "addDrawables", "", "drawList", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawList;", "getNodeForObject", "Lcom/lumiyaviewer/lumiya/utils/InlineList;", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListEntry;", "drawListEntry", "isDrawListChanged", "isTreeWalkNeeded", "removeEntry", "spatialTreeNode", "removeObject", "setDrawListChanged", "setEntryBin", "newBin", "setEntryDepth", "distance", "setTreeWalkNeeded", "updateObject", "walkTree", "frustrumPlanes", "Lcom/lumiyaviewer/lumiya/render/spatial/FrustrumPlanes;", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class SpatialTree {
+    public static final int INVALID_BIN = -1;
+    private final SpatialTreeNode[] bins;
+    private final float[] depthBuf;
+    private float drawDistance;
+    private boolean drawListChanged;
+    private final MyAvatarTreeNode myAvatarTreeNode;
+    private final int numBins;
+    private final SpatialTreeNode rootNode;
+    private final SpatialObjectIndex spatialObjectIndex;
+    private boolean treeWalkNeeded;
+
+    public SpatialTree(int numBins, float sizeX, float sizeY, float sizeZ, SpatialObjectIndex spatialObjectIndex) {
+        Intrinsics.checkNotNullParameter(spatialObjectIndex, "spatialObjectIndex");
+        this.numBins = numBins;
+        this.spatialObjectIndex = spatialObjectIndex;
+        this.bins = new SpatialTreeNode[this.numBins];
+        this.rootNode = new SpatialTreeNode(this, sizeX, sizeY, sizeZ);
+        this.drawDistance = 1.0f;
+        this.depthBuf = new float[1];
+        this.myAvatarTreeNode = new MyAvatarTreeNode(this);
+    }
+
+    public final SpatialObjectIndex getSpatialObjectIndex() {
+        return this.spatialObjectIndex;
+    }
+
+    private final InlineList<DrawListEntry> getNodeForObject(DrawListEntry drawListEntry) {
+        if ((drawListEntry instanceof DrawListAvatarEntry) && ((DrawListAvatarEntry) drawListEntry).getObjectAvatarInfo().getIsMyAvatarField()) {
+            return this.myAvatarTreeNode;
+        }
+        return this.rootNode.findNode$app_debug(drawListEntry.boundingBox);
+    }
+
+    private final void setEntryBin(SpatialTreeNode spatialTreeNode, int newBin) {
+        if (newBin != spatialTreeNode.getDepthBin()) {
+            if (spatialTreeNode.getDepthBin() != -1) {
+                if (spatialTreeNode.getPrevDepth() != null) {
+                    SpatialTreeNode prevDepth = spatialTreeNode.getPrevDepth();
+                    Intrinsics.checkNotNull(prevDepth);
+                    prevDepth.setNextDepth(spatialTreeNode.getNextDepth());
+                } else {
+                    this.bins[spatialTreeNode.getDepthBin()] = spatialTreeNode.getNextDepth();
+                }
+                if (spatialTreeNode.getNextDepth() != null) {
+                    SpatialTreeNode nextDepth = spatialTreeNode.getNextDepth();
+                    Intrinsics.checkNotNull(nextDepth);
+                    nextDepth.setPrevDepth(spatialTreeNode.getPrevDepth());
+                }
+                spatialTreeNode.setPrevDepth(null);
+                spatialTreeNode.setNextDepth(null);
+            }
+            if (newBin != -1) {
+                spatialTreeNode.setNextDepth(this.bins[newBin]);
+                spatialTreeNode.setPrevDepth(null);
+                if (spatialTreeNode.getNextDepth() != null) {
+                    SpatialTreeNode nextDepth2 = spatialTreeNode.getNextDepth();
+                    Intrinsics.checkNotNull(nextDepth2);
+                    nextDepth2.setPrevDepth(spatialTreeNode);
+                }
+                this.bins[newBin] = spatialTreeNode;
+            }
+            spatialTreeNode.setDepthBin(newBin);
+            if (spatialTreeNode.getFirst() != null) {
+                setDrawListChanged();
+            }
+        }
+    }
+
+    public final void addDrawables(DrawList drawList) {
+        Intrinsics.checkNotNullParameter(drawList, "drawList");
+        Debug.Printf("SpatialTree: adding drawables.", new Object[0]);
+        this.myAvatarTreeNode.addDrawables(drawList);
+        for (SpatialTreeNode bin : this.bins) {
+            for (SpatialTreeNode node = bin; node != null; node = node.getNextDepth()) {
+                node.addDrawables(drawList);
+            }
+        }
+        this.drawListChanged = false;
+    }
+
+    /* JADX INFO: renamed from: isDrawListChanged, reason: from getter */
+    public final boolean getDrawListChanged() {
+        return this.drawListChanged;
+    }
+
+    /* JADX INFO: renamed from: isTreeWalkNeeded, reason: from getter */
+    public final boolean getTreeWalkNeeded() {
+        return this.treeWalkNeeded;
+    }
+
+    public final void removeEntry(SpatialTreeNode spatialTreeNode) {
+        Intrinsics.checkNotNullParameter(spatialTreeNode, "spatialTreeNode");
+        setEntryBin(spatialTreeNode, -1);
+    }
+
+    public final void removeObject(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        InlineList<DrawListEntry> list = drawListEntry.getList();
+        if (list != null) {
+            list.removeEntry(drawListEntry);
+        }
+    }
+
+    public final void setDrawListChanged() {
+        this.drawListChanged = true;
+    }
+
+    public final void setEntryDepth(SpatialTreeNode spatialTreeNode, float distance) {
+        int i;
+        Intrinsics.checkNotNullParameter(spatialTreeNode, "spatialTreeNode");
+        int round = Math.round((this.numBins * distance) / this.drawDistance);
+        if (round < 0) {
+            i = 0;
+        } else {
+            i = round >= this.numBins ? this.numBins - 1 : round;
+        }
+        setEntryBin(spatialTreeNode, i);
+    }
+
+    public final void setTreeWalkNeeded() {
+        this.treeWalkNeeded = true;
+    }
+
+    public final void updateObject(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        InlineList<DrawListEntry> nodeForObject = getNodeForObject(drawListEntry);
+        InlineList<DrawListEntry> list = drawListEntry.getList();
+        if (nodeForObject != list && list != null) {
+            list.removeEntry(drawListEntry);
+        }
+        nodeForObject.addEntry(drawListEntry);
+    }
+
+    public final void walkTree(FrustrumPlanes frustrumPlanes, float drawDistance) {
+        Intrinsics.checkNotNullParameter(frustrumPlanes, "frustrumPlanes");
+        Debug.Printf("SpatialTree: walkTree: starting to walk.", new Object[0]);
+        this.drawDistance = drawDistance;
+        this.rootNode.walkTree(frustrumPlanes, 1, this.depthBuf);
+        this.treeWalkNeeded = false;
+    }
+}

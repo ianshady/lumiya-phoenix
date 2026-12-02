@@ -1,0 +1,5 @@
+// Top-level build file — versions match the original build where recoverable:
+// Android Gradle Plugin 8.7.3 (from META-INF/com/android/build/gradle/app-metadata.properties)
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

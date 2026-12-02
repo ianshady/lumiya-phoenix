@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen android:title="@string/prefs_category_sound"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <CheckBoxPreference android:title="Master sound" android:key="master_sound_enabled" android:summary="Master switch for world sounds and parcel music" android:defaultValue="true" />
+    <ListPreference android:entries="@array/pref_volume" android:title="Master volume" android:key="master_sound_volume" android:summary="%s" android:dependency="master_sound_enabled" android:defaultValue="100" android:entryValues="@array/pref_volume_values" />
+    <CheckBoxPreference android:title="World sounds" android:key="world_sound_enabled" android:summary="Play sounds from objects, avatars and gestures" android:defaultValue="true" />
+    <ListPreference android:entries="@array/pref_volume" android:title="World sound volume" android:key="world_sound_volume" android:summary="%s" android:dependency="world_sound_enabled" android:defaultValue="100" android:entryValues="@array/pref_volume_values" />
+    <CheckBoxPreference android:title="Ambient sounds" android:key="ambient_sound_enabled" android:summary="Looping sounds attached to objects (fires, fountains, weather loops); one-shot and gesture sounds stay under World sounds" android:defaultValue="true" />
+    <ListPreference android:entries="@array/pref_volume" android:title="Ambient volume" android:key="ambient_sound_volume" android:summary="%s" android:dependency="ambient_sound_enabled" android:defaultValue="100" android:entryValues="@array/pref_volume_values" />
+    <CheckBoxPreference android:title="Parcel music" android:key="music_enabled" android:summary="Play the music stream of the current parcel" android:defaultValue="true" />
+    <ListPreference android:entries="@array/pref_volume" android:title="Music volume" android:key="media_volume" android:summary="%s" android:dependency="music_enabled" android:defaultValue="100" android:entryValues="@array/pref_volume_values" />
+    <CheckBoxPreference android:title="Interface sounds" android:key="soundOnNotify" android:summary="Chat and IM notification sounds (same setting as on the Notifications page; volume is the phone's notification volume)" android:defaultValue="true" />
+    <CheckBoxPreference android:title="Voice chat" android:key="enableVoice" android:summary="Enable voice chat (same setting as in-world; speaks at the phone's call volume)" android:defaultValue="false" />
+</PreferenceScreen>

@@ -1,0 +1,427 @@
+package com.lumiyaviewer.lumiya.render;
+
+import android.opengl.GLES10;
+import android.opengl.Matrix;
+import androidx.core.view.InputDeviceCompat;
+import com.google.common.base.Objects;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
+import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
+import com.lumiyaviewer.lumiya.render.avatar.AvatarVisualState;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableHoverText;
+import com.lumiyaviewer.lumiya.render.drawable.DrawablePrim;
+import com.lumiyaviewer.lumiya.render.glres.GLQuery;
+import com.lumiyaviewer.lumiya.render.picking.CollisionBox;
+import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
+import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
+import com.lumiyaviewer.lumiya.render.picking.IntersectPickable;
+import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
+import com.lumiyaviewer.lumiya.res.ResourceConsumer;
+import com.lumiyaviewer.lumiya.res.geometry.PrimCache;
+import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
+import com.lumiyaviewer.lumiya.slproto.objects.HoverText;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.AvatarBakes;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleParams;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimVolumeParams;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import javax.annotation.Nullable;
+import kotlin.Metadata;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: DrawableObject.kt */
+/* JADX INFO: loaded from: classes8.dex */
+@Metadata(d1 = {"\u0000\u009c\u0001\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\b\n\u0002\b\u0002\n\u0002\u0010\u000b\n\u0000\n\u0002\u0010\u0014\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0007\n\u0002\b\r\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000e\n\u0002\b\u0002\u0018\u0000 E2\u00020\u00012\u00020\u0002:\u0001EB\u001f\u0012\u0006\u0010\u0003\u001a\u00020\u0004\u0012\u0006\u0010\u0005\u001a\u00020\u0006\u0012\b\u0010\u0007\u001a\u0004\u0018\u00010\b¢\u0006\u0002\u0010\tJ\u000e\u0010\u001e\u001a\u00020\u001f2\u0006\u0010 \u001a\u00020!J\u0016\u0010\"\u001a\u00020\u00132\u0006\u0010#\u001a\u00020$2\u0006\u0010%\u001a\u00020\u0013J\u0016\u0010&\u001a\u00020\u001f2\u0006\u0010#\u001a\u00020$2\u0006\u0010'\u001a\u00020\u0016J\u0016\u0010(\u001a\u00020\u001f2\u0006\u0010#\u001a\u00020$2\u0006\u0010)\u001a\u00020\u0006J\u001e\u0010*\u001a\u00020\u00132\u0006\u0010#\u001a\u00020$2\u0006\u0010+\u001a\u00020,2\u0006\u0010%\u001a\u00020\u0013J\u0016\u0010-\u001a\u00020\u00132\u0006\u0010#\u001a\u00020$2\u0006\u0010%\u001a\u00020\u0013J\u001a\u0010.\u001a\u00020\u001f2\b\u0010/\u001a\u0004\u0018\u0001002\u0006\u0010'\u001a\u00020\u0016H\u0016J*\u00101\u001a\u0004\u0018\u0001022\u0006\u0010#\u001a\u00020$2\u0006\u00103\u001a\u0002042\u0006\u00105\u001a\u0002042\u0006\u00106\u001a\u000204H\u0016J\u0016\u00107\u001a\u00020\u001f2\u0006\u0010#\u001a\u00020$2\u0006\u00108\u001a\u00020\u0018J\u0006\u00109\u001a\u00020\u0006J\u0006\u0010:\u001a\u00020\u0016J\u0006\u0010;\u001a\u00020\u0016J\u0006\u0010<\u001a\u00020\u001fJ\n\u0010=\u001a\u0004\u0018\u00010\u001dH\u0002J\u0006\u0010>\u001a\u00020\u001fJ\u0012\u0010?\u001a\u00020\u001f2\n\b\u0001\u0010\u0010\u001a\u0004\u0018\u00010\u0011J\u001a\u0010@\u001a\u00020\u001f2\b\u0010A\u001a\u0004\u0018\u00010B2\b\b\u0002\u0010C\u001a\u00020DR\u0010\u0010\u0007\u001a\u0004\u0018\u00010\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\n\u001a\u0004\u0018\u00010\u000bX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\f\u001a\u0004\u0018\u00010\rX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0003\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u000e\u001a\u0004\u0018\u00010\u000fX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u0010\u001a\u0004\u0018\u00010\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0012\u001a\u00020\u0013X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0014\u001a\u00020\u0013X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0015\u001a\u00020\u0016X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0017\u001a\u00020\u0018X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0019\u001a\u00020\u0013X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0005\u001a\u00020\u0006X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u001a\u001a\u0004\u0018\u00010\u001bX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u001c\u001a\u0004\u0018\u00010\u001dX\u0082\u000e¢\u0006\u0002\n\u0000¨\u0006F"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/DrawableObject;", "Lcom/lumiyaviewer/lumiya/render/picking/IntersectPickable;", "Lcom/lumiyaviewer/lumiya/res/ResourceConsumer;", "drawableStore", "Lcom/lumiyaviewer/lumiya/render/DrawableStore;", "objInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "attachedTo", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatar;", "(Lcom/lumiyaviewer/lumiya/render/DrawableStore;Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatar;)V", "drawableHoverText", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableHoverText;", "drawablePrim", "Lcom/lumiyaviewer/lumiya/render/drawable/DrawablePrim;", "flexibleInfo", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimFlexibleInfo;", "hoverText", "Lcom/lumiyaviewer/lumiya/slproto/objects/HoverText;", "invisibleCount", "", "invisibleFrames", "isInvisible", "", "objCoordsData", "", "objCoordsScale", "occlusionQuery", "Lcom/lumiyaviewer/lumiya/render/glres/GLQuery;", "resolvedBakes", "Lcom/lumiyaviewer/lumiya/slproto/prims/AvatarBakes;", "ApplyJointTranslations", "", "meshJointTranslations", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshJointTranslations;", "Draw", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "i", "DrawHoverText", "z", "DrawIfPicked", "objectInfo", "DrawRigged", "avatarSkeleton", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarSkeleton;", "DrawRigged30", "OnResourceReady", "obj", "", "PickObject", "Lcom/lumiyaviewer/lumiya/render/picking/ObjectIntersectInfo;", "f", "", "f2", "f3", "TestOcclusion", "floats", "getObjectInfo", "hasExtendedBones", "isRiggedMesh", "refreshBakesOnMesh", "resolveWearerBakes", "rewearBakes", "setHoverText", "setPrimDrawParams", "primDrawParams", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimDrawParams;", "callerTag", "", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class DrawableObject implements IntersectPickable, ResourceConsumer {
+    private static final int INVISIBLE_FRAMES_APPEAR = 10;
+    private static final int INVISIBLE_FRAMES_DISAPPEAR = 10;
+    private final DrawableAvatar attachedTo;
+    private volatile DrawableHoverText drawableHoverText;
+    private volatile DrawablePrim drawablePrim;
+    private final DrawableStore drawableStore;
+    private volatile PrimFlexibleInfo flexibleInfo;
+    private volatile HoverText hoverText;
+    private int invisibleCount;
+    private int invisibleFrames;
+    private boolean isInvisible;
+    private final float[] objCoordsData;
+    private final int objCoordsScale;
+    private final SLObjectInfo objInfo;
+    private GLQuery occlusionQuery;
+    private volatile AvatarBakes resolvedBakes;
+
+    public DrawableObject(DrawableStore drawableStore, SLObjectInfo objInfo, DrawableAvatar attachedTo) {
+        Intrinsics.checkNotNullParameter(drawableStore, "drawableStore");
+        Intrinsics.checkNotNullParameter(objInfo, "objInfo");
+        this.drawableStore = drawableStore;
+        this.objInfo = objInfo;
+        this.attachedTo = attachedTo;
+        this.objCoordsData = this.objInfo.getObjectCoords().getData();
+        this.objCoordsScale = this.objInfo.getObjectCoords().getElementOffset(1);
+        setPrimDrawParams(this.objInfo.getPrimDrawParams(), "create");
+        setHoverText(this.objInfo.getHoverText());
+    }
+
+    public final void refreshBakesOnMesh() {
+        PrimDrawParams primDrawParams = this.objInfo.getPrimDrawParams();
+        if (primDrawParams != null && primDrawParams.usesBakesOnMesh()) {
+            setPrimDrawParams(primDrawParams, "bakes");
+        }
+    }
+
+    public final void rewearBakes() {
+        PrimDrawParams primDrawParams;
+        AvatarBakes bakes = resolveWearerBakes();
+        if (bakes == null || Intrinsics.areEqual(bakes, this.resolvedBakes) || (primDrawParams = this.objInfo.getPrimDrawParams()) == null || !primDrawParams.usesBakesOnMesh()) {
+            return;
+        }
+        setPrimDrawParams(primDrawParams, "rewear");
+    }
+
+    private final AvatarBakes resolveWearerBakes() {
+        AvatarBakes it;
+        DrawableAvatar drawableAvatar = this.attachedTo;
+        if (drawableAvatar != null && (it = drawableAvatar.getAvatarBakes()) != null) {
+            return it;
+        }
+        SLObjectInfo attachedTo = this.objInfo.getAttachedTo();
+        SLObjectAvatarInfo wearer = attachedTo instanceof SLObjectAvatarInfo ? (SLObjectAvatarInfo) attachedTo : null;
+        if (wearer == null) {
+            return null;
+        }
+        AvatarVisualState visualState = wearer.getAvatarVisualState();
+        return visualState.getTextures().getBakes(visualState.getAvatarUUID());
+    }
+
+    public final void ApplyJointTranslations(MeshJointTranslations meshJointTranslations) {
+        Intrinsics.checkNotNullParameter(meshJointTranslations, "meshJointTranslations");
+        DrawablePrim drawablePrim = this.drawablePrim;
+        if (drawablePrim != null) {
+            drawablePrim.ApplyJointTranslations(meshJointTranslations);
+        }
+    }
+
+    public final int Draw(RenderContext renderContext, int i) {
+        int DrawFast20;
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        DrawablePrim drawablePrim = this.drawablePrim;
+        float[] worldMatrix = this.objInfo.getWorldMatrix();
+        PrimFlexibleInfo primFlexibleInfo = this.flexibleInfo;
+        if (drawablePrim == null || worldMatrix == null || this.isInvisible) {
+            return 0;
+        }
+        float f = this.objCoordsData[this.objCoordsScale];
+        float f2 = this.objCoordsData[this.objCoordsScale + 1];
+        float f3 = this.objCoordsData[this.objCoordsScale + 2];
+        renderContext.glObjWorldPushAndMultMatrixf(worldMatrix, 0);
+        renderContext.glPushObjectScale$app_debug(f, f2, f3);
+        if (primFlexibleInfo != null) {
+            PrimDrawParams primDrawParams = this.objInfo.getPrimDrawParams();
+            Intrinsics.checkNotNull(primDrawParams);
+            PrimVolumeParams volumeParams = primDrawParams.getVolumeParams();
+            Intrinsics.checkNotNull(volumeParams);
+            PrimFlexibleParams primFlexibleParams = volumeParams.FlexiParams;
+            Intrinsics.checkNotNull(primFlexibleParams);
+            primFlexibleInfo.doFlexibleUpdate(primFlexibleParams, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), f, f2, f3);
+        }
+        if (renderContext.getHasGL20()) {
+            DrawFast20 = drawablePrim.DrawFast20(renderContext, false, primFlexibleInfo, i);
+        } else {
+            DrawFast20 = drawablePrim.Draw(renderContext, false, primFlexibleInfo, i);
+        }
+        renderContext.glPopObjectScale$app_debug();
+        renderContext.glObjWorldPopMatrix();
+        return DrawFast20;
+    }
+
+    public final void DrawHoverText(RenderContext renderContext, boolean z) {
+        float f2;
+        float f3;
+        float f4;
+        float f;
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        DrawableHoverText drawableHoverText = this.drawableHoverText;
+        HoverText hoverText = this.hoverText;
+        float[] worldMatrix = this.objInfo.getWorldMatrix();
+        if (drawableHoverText == null || worldMatrix == null || hoverText == null) {
+            return;
+        }
+        float f5 = worldMatrix[12];
+        float f6 = worldMatrix[13];
+        float f7 = worldMatrix[14];
+        if (z) {
+            f2 = f5;
+            f3 = f6;
+            f4 = f7;
+            f = 0.0f;
+        } else {
+            float f8 = this.objCoordsData[this.objCoordsScale];
+            float f9 = this.objCoordsData[this.objCoordsScale + 1];
+            float f10 = this.objCoordsData[this.objCoordsScale + 2];
+            float max = (Math.max(Math.max(f8, f9), f10) + 0.01f) / 2.0f;
+            LLVector3 vector3 = new LLVector3(renderContext.frameCamera.getX() - f5, renderContext.frameCamera.getY() - f6, renderContext.frameCamera.getZ() - f7);
+            vector3.normVec();
+            vector3.mul(max);
+            float f11 = f5 + vector3.getX();
+            float f12 = f6 + vector3.getY();
+            float f13 = f7 + vector3.getZ();
+            float f14 = f10 / 2.0f;
+            f2 = f11;
+            f3 = f12;
+            f4 = f13;
+            f = f14;
+        }
+        drawableHoverText.DrawAtWorld(renderContext, f2, f3, f4, f, z ? renderContext.projectionHUDMatrix : renderContext.projectionMatrix, true, hoverText.getColor());
+    }
+
+    public final void DrawIfPicked(RenderContext renderContext, SLObjectInfo objectInfo) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
+        if (this.objInfo == objectInfo) {
+            DrawablePrim drawablePrim = this.drawablePrim;
+            float[] worldMatrix = this.objInfo.getWorldMatrix();
+            PrimFlexibleInfo primFlexibleInfo = this.flexibleInfo;
+            if (drawablePrim == null || worldMatrix == null) {
+                return;
+            }
+            float f = this.objCoordsData[this.objCoordsScale];
+            float f2 = this.objCoordsData[this.objCoordsScale + 1];
+            float f3 = this.objCoordsData[this.objCoordsScale + 2];
+            renderContext.glObjWorldPushAndMultMatrixf(worldMatrix, 0);
+            if (primFlexibleInfo != null) {
+                PrimDrawParams primDrawParams = this.objInfo.getPrimDrawParams();
+                Intrinsics.checkNotNull(primDrawParams);
+                PrimVolumeParams volumeParams = primDrawParams.getVolumeParams();
+                Intrinsics.checkNotNull(volumeParams);
+                PrimFlexibleParams primFlexibleParams = volumeParams.FlexiParams;
+                Intrinsics.checkNotNull(primFlexibleParams);
+                primFlexibleInfo.doFlexibleUpdate(primFlexibleParams, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), f, f2, f3);
+            }
+            renderContext.glPushObjectScale$app_debug(f, f2, f3);
+            GLES10.glDepthFunc(515);
+            drawablePrim.Draw(renderContext, true, primFlexibleInfo, 3);
+            GLES10.glDepthFunc(InputDeviceCompat.SOURCE_DPAD);
+            renderContext.glPopObjectScale$app_debug();
+            renderContext.glObjWorldPopMatrix();
+        }
+    }
+
+    public final int DrawRigged(RenderContext renderContext, AvatarSkeleton avatarSkeleton, int i) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        Intrinsics.checkNotNullParameter(avatarSkeleton, "avatarSkeleton");
+        DrawablePrim drawablePrim = this.drawablePrim;
+        if (drawablePrim == null) {
+            return 0;
+        }
+        if ((i & 1) != 0) {
+            drawablePrim.UpdateRigged(renderContext, avatarSkeleton);
+        }
+        if (renderContext.getHasGL20()) {
+            return drawablePrim.DrawFast20(renderContext, false, null, i);
+        }
+        return drawablePrim.Draw(renderContext, false, null, i);
+    }
+
+    public final int DrawRigged30(RenderContext renderContext, int i) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        DrawablePrim drawablePrim = this.drawablePrim;
+        if (drawablePrim == null || !drawablePrim.getIsRiggedMesh()) {
+            return 0;
+        }
+        return drawablePrim.DrawRigged30(renderContext, i);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
+    public void OnResourceReady(Object obj, boolean z) {
+        if (obj instanceof DrawablePrim) {
+            this.drawablePrim = (DrawablePrim) obj;
+            if (!((DrawablePrim) obj).getIsRiggedMesh() || this.attachedTo == null) {
+                return;
+            }
+            this.attachedTo.onRiggedMeshReady(this);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.picking.IntersectPickable
+    public ObjectIntersectInfo PickObject(RenderContext renderContext, float f, float f2, float f3) {
+        char c;
+        float[] floats2;
+        float[] floats;
+        IntersectInfo IntersectRay;
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        DrawablePrim drawablePrim = this.drawablePrim;
+        float[] worldMatrix = this.objInfo.getWorldMatrix();
+        if (drawablePrim == null || worldMatrix == null) {
+            return null;
+        }
+        int[] viewportRect = renderContext.viewportRect;
+        float[] floats3 = new float[32];
+        float[] floats4 = new float[6];
+        float f4 = viewportRect[3] - f2;
+        float f5 = this.objCoordsData[this.objCoordsScale];
+        float f6 = this.objCoordsData[this.objCoordsScale + 1];
+        float f7 = this.objCoordsData[this.objCoordsScale + 2];
+        renderContext.glObjWorldPushAndMultMatrixf(worldMatrix, 0);
+        if (renderContext.getHasGL20()) {
+            Matrix.scaleM(floats3, 0, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), f5, f6, f7);
+            c = 0;
+            floats2 = floats4;
+            floats = floats3;
+            RenderContext.INSTANCE.gluUnProject(f, f4, 0.0f, floats3, 0, renderContext.modelViewMatrix.getMMatrix(), renderContext.modelViewMatrix.getMTop(), viewportRect, 0, floats2, 0);
+            RenderContext.INSTANCE.gluUnProject(f, f4, 1.0f, floats, 0, renderContext.modelViewMatrix.getMMatrix(), renderContext.modelViewMatrix.getMTop(), viewportRect, 0, floats2, 3);
+        } else {
+            c = 0;
+            floats2 = floats4;
+            floats = floats3;
+            Matrix.scaleM(floats, 16, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), f5, f6, f7);
+            Matrix.multiplyMM(floats, 0, renderContext.modelViewMatrix.getMMatrix(), renderContext.modelViewMatrix.getMTop(), floats, 16);
+            MatrixStack activeProjectionMatrix = renderContext.getActiveProjectionMatrix();
+            if (activeProjectionMatrix != null) {
+                RenderContext.INSTANCE.gluUnProject(f, f4, 0.0f, floats, 0, activeProjectionMatrix.getMMatrix(), activeProjectionMatrix.getMTop(), viewportRect, 0, floats2, 0);
+                RenderContext.INSTANCE.gluUnProject(f, f4, 1.0f, floats, 0, activeProjectionMatrix.getMMatrix(), activeProjectionMatrix.getMTop(), viewportRect, 0, floats2, 3);
+            }
+        }
+        renderContext.glObjWorldPopMatrix();
+        LLVector3 vector3 = new LLVector3(floats2[c], floats2[1], floats2[2]);
+        LLVector3 vector33 = new LLVector3(floats2[3], floats2[4], floats2[5]);
+        boolean z = false;
+        LLVector3[] vertices = CollisionBox.INSTANCE.getInstance().vertices;
+        for (int i = 0; i < 12; i++) {
+            if (GLRayTrace.INSTANCE.intersect_RayTriangle(vector3, vector33, vertices, i * 3) != null) {
+                z = true;
+                break;
+            }
+        }
+        if (!z || (IntersectRay = drawablePrim.IntersectRay(vector3, vector33)) == null) {
+            return null;
+        }
+        float intersectionDepth = GLRayTrace.INSTANCE.getIntersectionDepth(renderContext, IntersectRay.intersectPoint, floats);
+        if (intersectionDepth < f3) {
+            return null;
+        }
+        return new ObjectIntersectInfo(IntersectRay, this.objInfo, intersectionDepth);
+    }
+
+    public final void TestOcclusion(RenderContext renderContext, float[] floats) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        Intrinsics.checkNotNullParameter(floats, "floats");
+        float[] worldMatrix = this.objInfo.getWorldMatrix();
+        if (worldMatrix == null) {
+            return;
+        }
+        if (this.occlusionQuery == null) {
+            this.occlusionQuery = new GLQuery(renderContext.getGlResourceManager());
+        }
+        if (this.isInvisible && this.invisibleFrames <= 10) {
+            this.invisibleFrames++;
+            return;
+        }
+        GLQuery gLQuery = this.occlusionQuery;
+        Intrinsics.checkNotNull(gLQuery);
+        GLQuery.OcclusionQueryResult occlusionQueryResult = gLQuery.getQueryResultState();
+        if (occlusionQueryResult == GLQuery.OcclusionQueryResult.Invisible) {
+            this.invisibleFrames = 0;
+            if (!this.isInvisible) {
+                this.invisibleCount++;
+                if (this.invisibleCount > 10) {
+                    int checkFrustrumOcclusion = OpenJPEG.INSTANCE.checkFrustrumOcclusion(floats, worldMatrix, this.objCoordsData[this.objCoordsScale], this.objCoordsData[this.objCoordsScale + 1], this.objCoordsData[this.objCoordsScale + 2]);
+                    if (checkFrustrumOcclusion == 0) {
+                        this.invisibleCount = 0;
+                    } else {
+                        Debug.Printf("Occlusion: object seriously invisible %s (frustrumTest %d)", this, Integer.valueOf(checkFrustrumOcclusion));
+                        this.isInvisible = true;
+                    }
+                }
+            }
+        } else if (occlusionQueryResult == GLQuery.OcclusionQueryResult.Visible) {
+            this.invisibleCount = 0;
+            if (this.isInvisible) {
+                Debug.Printf("Occlusion: object visible again %s", this);
+                this.isInvisible = false;
+            }
+        }
+        GLQuery gLQuery2 = this.occlusionQuery;
+        Intrinsics.checkNotNull(gLQuery2);
+        if (gLQuery2.getIsQueryRunningState()) {
+            return;
+        }
+        float f = this.objCoordsData[this.objCoordsScale] * 1.001f;
+        float f2 = this.objCoordsData[this.objCoordsScale + 1] * 1.001f;
+        float f3 = this.objCoordsData[this.objCoordsScale + 2] * 1.001f;
+        renderContext.glObjWorldPushAndMultMatrixf(worldMatrix, 0);
+        renderContext.glPushObjectScale$app_debug(f, f2, f3);
+        BoundingBox boundingBox = renderContext.getBoundingBox();
+        Intrinsics.checkNotNull(boundingBox);
+        GLQuery gLQuery3 = this.occlusionQuery;
+        Intrinsics.checkNotNull(gLQuery3);
+        boundingBox.OcclusionQuery(renderContext, gLQuery3);
+        renderContext.glPopObjectScale$app_debug();
+        renderContext.glObjWorldPopMatrix();
+    }
+
+    /* JADX INFO: renamed from: getObjectInfo, reason: from getter */
+    public final SLObjectInfo getObjInfo() {
+        return this.objInfo;
+    }
+
+    public final boolean hasExtendedBones() {
+        DrawablePrim drawablePrim = this.drawablePrim;
+        if (drawablePrim != null) {
+            return drawablePrim.hasExtendedBones();
+        }
+        return false;
+    }
+
+    public final boolean isRiggedMesh() {
+        DrawablePrim drawablePrim = this.drawablePrim;
+        if (drawablePrim != null) {
+            return drawablePrim.getIsRiggedMesh();
+        }
+        return false;
+    }
+
+    public final void setHoverText(@Nullable HoverText hoverText) {
+        if (Objects.equal(this.hoverText, hoverText)) {
+            return;
+        }
+        if (hoverText == null) {
+            this.drawableHoverText = null;
+        } else if (!hoverText.sameText(this.hoverText)) {
+            this.drawableHoverText = new DrawableHoverText(this.drawableStore.textTextureCache, hoverText.getTextValue(), 0);
+        }
+        this.hoverText = hoverText;
+    }
+
+    public static /* synthetic */ void setPrimDrawParams$default(DrawableObject drawableObject, PrimDrawParams primDrawParams, String str, int i, Object obj) {
+        if ((i & 2) != 0) {
+            str = "full";
+        }
+        drawableObject.setPrimDrawParams(primDrawParams, str);
+    }
+
+    public final void setPrimDrawParams(PrimDrawParams primDrawParams, String callerTag) {
+        Intrinsics.checkNotNullParameter(callerTag, "callerTag");
+        PrimDrawParams params = primDrawParams;
+        if (params != null) {
+            AvatarBakes bakes = resolveWearerBakes();
+            this.resolvedBakes = bakes;
+            if (bakes != null) {
+                params = params.withBakes(bakes);
+            }
+        }
+        PrimCache primCache = this.drawableStore.primCache;
+        Intrinsics.checkNotNull(params);
+        primCache.RequestResource(params, this);
+        PrimVolumeParams volumeParams = params.getVolumeParams();
+        Intrinsics.checkNotNull(volumeParams);
+        if (volumeParams.isFlexible()) {
+            this.flexibleInfo = new PrimFlexibleInfo();
+        } else {
+            this.flexibleInfo = null;
+        }
+    }
+}

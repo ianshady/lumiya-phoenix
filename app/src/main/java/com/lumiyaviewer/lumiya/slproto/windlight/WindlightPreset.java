@@ -1,0 +1,179 @@
+package com.lumiyaviewer.lumiya.slproto.windlight;
+
+import android.content.res.AssetManager;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.LumiyaApp;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
+import java.io.IOException;
+import java.io.InputStream;
+import kotlin.Metadata;
+import kotlin.jvm.internal.DefaultConstructorMarker;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: WindlightPreset.kt */
+/* JADX INFO: loaded from: classes17.dex */
+@Metadata(d1 = {"\u0000<\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0002\b\u0002\n\u0002\u0010\u0014\n\u0002\b\b\n\u0002\u0010\u0011\n\u0002\b\u0006\n\u0002\u0010\u0007\n\u0002\b\u0003\n\u0002\u0010\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0007\b\u0016\u0018\u0000 )2\u00020\u0001:\u0001)B\u0007\b\u0016¢\u0006\u0002\u0010\u0002B\u000f\b\u0016\u0012\u0006\u0010\u0003\u001a\u00020\u0004¢\u0006\u0002\u0010\u0005J\u0018\u0010\u001a\u001a\u00020\u001b2\u0006\u0010\u001c\u001a\u00020\u00072\u0006\u0010\u001d\u001a\u00020\u0007H\u0002J \u0010\u001e\u001a\u00020\u001b2\u0006\u0010\u001c\u001a\u00020\u00072\u0006\u0010\u001f\u001a\u00020\u00172\u0006\u0010 \u001a\u00020\u0017H\u0002J \u0010!\u001a\u00020\u001b2\u0006\u0010\"\u001a\u00020#2\u0006\u0010\u001c\u001a\u00020\u00072\u0006\u0010\u001f\u001a\u00020\u0017H\u0002J\u0010\u0010$\u001a\u00020\u001b2\u0006\u0010\u0003\u001a\u00020\u0004H\u0002J\u0006\u0010%\u001a\u00020\u001bJ\u001e\u0010&\u001a\u00020\u001b2\u0006\u0010'\u001a\u00020\u00002\u0006\u0010(\u001a\u00020\u00002\u0006\u0010\u001f\u001a\u00020\u0017R\u0012\u0010\u0006\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\b\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\t\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\n\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u000b\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\f\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\r\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u000e\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0016\u0010\u000f\u001a\b\u0012\u0004\u0012\u00020\u00040\u0010X\u0082\u000e¢\u0006\u0004\n\u0002\u0010\u0011R\u0012\u0010\u0012\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0013\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0014\u001a\u00020\u0007X\u0082\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0015\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0016\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0018\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0019\u001a\u00020\u00078\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000¨\u0006*"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/windlight/WindlightPreset;", "", "()V", "str", "", "(Ljava/lang/String;)V", "ambient", "", "ambientBelowWater", "blue_density", "blue_horizon", "cloud_color", "cloud_pos_density1", "cloud_pos_density2", "cloud_shadow", "defaultPresets", "", "[Ljava/lang/String;", "haze_density", "haze_horizon", "hourTable", "lightnorm", "star_brightness", "", "sunlightBelowWater", "sunlight_color", "darkenUnderWater", "", "fArr", "fArr2", "gammaFloatArray", "f", "f2", "getFloatArray", "lLSDNode", "Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNode;", "loadFromAssetFile", "reset", "setByInterpolation", "windlightPreset", "windlightPreset2", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class WindlightPreset {
+
+    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+    public static final Companion INSTANCE = new Companion(null);
+    private static final float WINDLIGHT_GAMMA = 2.2f;
+    public float[] ambient;
+    public float[] ambientBelowWater;
+    public float[] blue_density;
+    public float[] blue_horizon;
+    public float[] cloud_color;
+    public float[] cloud_pos_density1;
+    public float[] cloud_pos_density2;
+    public float[] cloud_shadow;
+    private String[] defaultPresets;
+    public float[] haze_density;
+    public float[] haze_horizon;
+    private float[] hourTable;
+    public float[] lightnorm;
+    public float star_brightness;
+    public float[] sunlightBelowWater;
+    public float[] sunlight_color;
+
+    public WindlightPreset() {
+        this.ambient = new float[4];
+        this.ambientBelowWater = new float[4];
+        this.blue_density = new float[4];
+        this.blue_horizon = new float[4];
+        this.cloud_color = new float[4];
+        this.cloud_pos_density1 = new float[4];
+        this.cloud_pos_density2 = new float[4];
+        this.cloud_shadow = new float[4];
+        this.defaultPresets = new String[]{"A%2D12AM", "A%2D3AM", "A%2D6AM", "A%2D9AM", "A%2D12PM", "A%2D3PM", "A%2D6PM", "A%2D9PM"};
+        this.haze_density = new float[4];
+        this.haze_horizon = new float[4];
+        this.hourTable = new float[]{0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f};
+        this.lightnorm = new float[4];
+        this.sunlightBelowWater = new float[4];
+        this.sunlight_color = new float[4];
+        reset();
+    }
+
+    public WindlightPreset(String str) {
+        Intrinsics.checkNotNullParameter(str, "str");
+        this.ambient = new float[4];
+        this.ambientBelowWater = new float[4];
+        this.blue_density = new float[4];
+        this.blue_horizon = new float[4];
+        this.cloud_color = new float[4];
+        this.cloud_pos_density1 = new float[4];
+        this.cloud_pos_density2 = new float[4];
+        this.cloud_shadow = new float[4];
+        this.defaultPresets = new String[]{"A%2D12AM", "A%2D3AM", "A%2D6AM", "A%2D9AM", "A%2D12PM", "A%2D3PM", "A%2D6PM", "A%2D9PM"};
+        this.haze_density = new float[4];
+        this.haze_horizon = new float[4];
+        this.hourTable = new float[]{0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f};
+        this.lightnorm = new float[4];
+        this.sunlightBelowWater = new float[4];
+        this.sunlight_color = new float[4];
+        loadFromAssetFile(str);
+    }
+
+    private final void darkenUnderWater(float[] fArr, float[] fArr2) {
+        int length = fArr2.length;
+        for (int i = 0; i < length; i++) {
+            switch (i) {
+                case 2:
+                case 3:
+                    fArr[i] = fArr2[i];
+                    break;
+                default:
+                    fArr[i] = fArr2[i] / 2.0f;
+                    break;
+            }
+        }
+    }
+
+    private final void gammaFloatArray(float[] fArr, float f, float f2) {
+        int length = fArr.length;
+        for (int i = 0; i < length; i++) {
+            fArr[i] = ((float) Math.pow(fArr[i], 1.0f / f)) * f2;
+        }
+    }
+
+    private final void getFloatArray(LLSDNode lLSDNode, float[] fArr, float f) {
+        int length = fArr.length;
+        for (int i = 0; i < length; i++) {
+            fArr[i] = (float) (lLSDNode.byIndex(i).asDouble() / ((double) f));
+        }
+    }
+
+    private final void loadFromAssetFile(String str) {
+        Debug.Printf("Windlight preset loading from '%s'", str);
+        try {
+            AssetManager assetManager = LumiyaApp.INSTANCE.getAssetManager();
+            Intrinsics.checkNotNull(assetManager);
+            InputStream open = assetManager.open(str);
+            Intrinsics.checkNotNullExpressionValue(open, "open(...)");
+            LLSDNode parseXML = LLSDNode.INSTANCE.parseXML(open, "UTF-8");
+            open.close();
+            getFloatArray(parseXML.byKey("ambient"), this.ambient, 3.0f);
+            getFloatArray(parseXML.byKey("sunlight_color"), this.sunlight_color, 3.0f);
+            getFloatArray(parseXML.byKey("lightnorm"), this.lightnorm, 1.0f);
+            getFloatArray(parseXML.byKey("blue_density"), this.blue_density, 2.0f);
+            getFloatArray(parseXML.byKey("blue_horizon"), this.blue_horizon, 2.0f);
+            getFloatArray(parseXML.byKey("haze_density"), this.haze_density, 5.0f);
+            getFloatArray(parseXML.byKey("haze_horizon"), this.haze_horizon, 5.0f);
+            getFloatArray(parseXML.byKey("cloud_color"), this.cloud_color, 1.0f);
+            getFloatArray(parseXML.byKey("cloud_pos_density1"), this.cloud_pos_density1, 3.0f);
+            getFloatArray(parseXML.byKey("cloud_pos_density2"), this.cloud_pos_density2, 3.0f);
+            getFloatArray(parseXML.byKey("cloud_shadow"), this.cloud_shadow, 1.0f);
+            this.star_brightness = (float) parseXML.byKey("star_brightness").asDouble();
+            gammaFloatArray(this.ambient, WINDLIGHT_GAMMA, 1.25f);
+            gammaFloatArray(this.sunlight_color, WINDLIGHT_GAMMA, 1.25f);
+            darkenUnderWater(this.ambientBelowWater, this.ambient);
+            darkenUnderWater(this.sunlightBelowWater, this.sunlight_color);
+        } catch (LLSDException e) {
+            Debug.Warning(e);
+        } catch (IOException e2) {
+            Debug.Warning(e2);
+        }
+    }
+
+    public final void reset() {
+        loadFromAssetFile("windlight/A%2D12PM.xml");
+    }
+
+    public final void setByInterpolation(WindlightPreset windlightPreset, WindlightPreset windlightPreset2, float f) {
+        Intrinsics.checkNotNullParameter(windlightPreset, "windlightPreset");
+        Intrinsics.checkNotNullParameter(windlightPreset2, "windlightPreset2");
+        this.star_brightness = (windlightPreset.star_brightness * (1.0f - f)) + (windlightPreset2.star_brightness * f);
+        INSTANCE.lerpFloatArray(this.ambient, windlightPreset.ambient, windlightPreset2.ambient, f);
+        INSTANCE.lerpFloatArray(this.ambientBelowWater, windlightPreset.ambientBelowWater, windlightPreset2.ambientBelowWater, f);
+        INSTANCE.lerpFloatArray(this.sunlight_color, windlightPreset.sunlight_color, windlightPreset2.sunlight_color, f);
+        INSTANCE.lerpFloatArray(this.sunlightBelowWater, windlightPreset.sunlightBelowWater, windlightPreset2.sunlightBelowWater, f);
+        INSTANCE.lerpFloatArray(this.lightnorm, windlightPreset.lightnorm, windlightPreset2.lightnorm, f);
+        INSTANCE.lerpFloatArray(this.blue_density, windlightPreset.blue_density, windlightPreset2.blue_density, f);
+        INSTANCE.lerpFloatArray(this.blue_horizon, windlightPreset.blue_horizon, windlightPreset2.blue_horizon, f);
+        INSTANCE.lerpFloatArray(this.haze_density, windlightPreset.haze_density, windlightPreset2.haze_density, f);
+        INSTANCE.lerpFloatArray(this.haze_horizon, windlightPreset.haze_horizon, windlightPreset2.haze_horizon, f);
+        INSTANCE.lerpFloatArray(this.cloud_color, windlightPreset.cloud_color, windlightPreset2.cloud_color, f);
+        INSTANCE.lerpFloatArray(this.cloud_pos_density1, windlightPreset.cloud_pos_density1, windlightPreset2.cloud_pos_density1, f);
+        INSTANCE.lerpFloatArray(this.cloud_pos_density2, windlightPreset.cloud_pos_density2, windlightPreset2.cloud_pos_density2, f);
+        INSTANCE.lerpFloatArray(this.cloud_shadow, windlightPreset.cloud_shadow, windlightPreset2.cloud_shadow, f);
+    }
+
+    /* JADX INFO: compiled from: WindlightPreset.kt */
+    @Metadata(d1 = {"\u0000 \n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\u0007\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0010\u0014\n\u0002\b\u0004\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J(\u0010\u0005\u001a\u00020\u00062\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\n\u001a\u00020\b2\u0006\u0010\u000b\u001a\u00020\u0004H\u0002R\u000e\u0010\u0003\u001a\u00020\u0004X\u0082T¢\u0006\u0002\n\u0000¨\u0006\f"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/windlight/WindlightPreset$Companion;", "", "()V", "WINDLIGHT_GAMMA", "", "lerpFloatArray", "", "fArr", "", "fArr2", "fArr3", "f", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public static final class Companion {
+        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+            this();
+        }
+
+        private Companion() {
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public final void lerpFloatArray(float[] fArr, float[] fArr2, float[] fArr3, float f) {
+            for (int i = 0; i < fArr.length && i < fArr2.length && i < fArr3.length; i++) {
+                fArr[i] = (fArr2[i] * (1.0f - f)) + (fArr3[i] * f);
+            }
+        }
+    }
+}

@@ -1,0 +1,643 @@
+package com.lumiyaviewer.lumiya.render.drawable;
+
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
+import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
+import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
+import com.lumiyaviewer.lumiya.render.glres.GLCleanable;
+import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
+import com.lumiyaviewer.lumiya.render.glres.buffers.GLVertexArrayObject;
+import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
+import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
+import com.lumiyaviewer.lumiya.render.shaders.PrimProgram;
+import com.lumiyaviewer.lumiya.slproto.mesh.MeshData;
+import com.lumiyaviewer.lumiya.slproto.mesh.MeshFace;
+import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimVolume;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimVolumeFace;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimVolumeParams;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector2;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector4;
+import com.lumiyaviewer.lumiya.slproto.types.VertexArray;
+import com.lumiyaviewer.lumiya.utils.CreateFailureException;
+import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
+import kotlin.Metadata;
+import kotlin.UShort;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: DrawableGeometry.kt */
+/* JADX INFO: loaded from: classes8.dex */
+@Metadata(d1 = {"\u0000v\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0000\n\u0002\u0010\u0015\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\t\n\u0002\u0010\u000b\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u000b\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\b\u0018\u00002\u00020\u0001B\u000f\b\u0016\u0012\u0006\u0010\u0002\u001a\u00020\u0003¢\u0006\u0002\u0010\u0004B\u0019\b\u0016\u0012\u0006\u0010\u0005\u001a\u00020\u0006\u0012\b\u0010\u0007\u001a\u0004\u0018\u00010\b¢\u0006\u0002\u0010\tJ\u000e\u0010 \u001a\u00020!2\u0006\u0010\"\u001a\u00020#J\u0018\u0010$\u001a\u00020\u00102\u0006\u0010%\u001a\u00020&2\b\u0010'\u001a\u0004\u0018\u00010(J\u000e\u0010)\u001a\u00020\u00102\u0006\u0010%\u001a\u00020&J\u000e\u0010*\u001a\u00020!2\u0006\u0010%\u001a\u00020&J\b\u0010+\u001a\u00020!H\u0016J\u000e\u0010,\u001a\u00020!2\u0006\u0010%\u001a\u00020&J\u000e\u0010-\u001a\u00020!2\u0006\u0010%\u001a\u00020&J\u001e\u0010.\u001a\u00020!2\u0006\u0010%\u001a\u00020&2\u0006\u0010/\u001a\u00020\u000b2\u0006\u00100\u001a\u00020\u0010J\u0016\u00101\u001a\u00020!2\u0006\u0010%\u001a\u00020&2\u0006\u0010/\u001a\u00020\u000bJ\u0016\u00102\u001a\u00020!2\u0006\u0010%\u001a\u00020&2\u0006\u0010/\u001a\u00020\u000bJ\u0018\u00103\u001a\u0004\u0018\u0001042\u0006\u00105\u001a\u0002062\u0006\u00107\u001a\u000206J\u0016\u00108\u001a\u00020\u001a2\u0006\u0010%\u001a\u00020&2\u0006\u00109\u001a\u00020:J\u0006\u0010;\u001a\u00020\u000bJ\u000e\u0010<\u001a\u00020\u000b2\u0006\u0010/\u001a\u00020\u000bJ\u000e\u0010=\u001a\u00020\u000b2\u0006\u0010/\u001a\u00020\u000bJ\u000e\u0010>\u001a\u00020\u000b2\u0006\u0010/\u001a\u00020\u000bJ\u0006\u0010?\u001a\u00020\u000bJ\u0006\u0010@\u001a\u00020\u001aJ\u0006\u0010A\u001a\u00020\u001aR\u000e\u0010\n\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\f\u001a\u00020\rX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000e\u001a\u00020\rX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000f\u001a\u00020\u0010X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0011\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0012\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0013\u001a\u00020\u0010X\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\u0014\u001a\u00020\u0010¢\u0006\b\n\u0000\u001a\u0004\b\u0015\u0010\u0016R\u000e\u0010\u0017\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0018\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\u0019\u001a\u00020\u001a¢\u0006\b\n\u0000\u001a\u0004\b\u001b\u0010\u001cR\u0011\u0010\u001d\u001a\u00020\u001a¢\u0006\b\n\u0000\u001a\u0004\b\u001d\u0010\u001cR\u0010\u0010\u0002\u001a\u0004\u0018\u00010\u0003X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u001e\u001a\u0004\u0018\u00010\u001fX\u0082\u000e¢\u0006\u0002\n\u0000¨\u0006B"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/drawable/DrawableGeometry;", "Lcom/lumiyaviewer/lumiya/render/glres/GLCleanable;", "meshData", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;", "(Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;)V", "primVolumeParams", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimVolumeParams;", "openJPEG", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "(Lcom/lumiyaviewer/lumiya/slproto/prims/PrimVolumeParams;Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;)V", "FaceCount", "", "FaceIndexStartsCounts", "", "FaceVertexStartsCounts", "IndexBuffer", "Lcom/lumiyaviewer/lumiya/render/glres/buffers/GLLoadableBuffer;", "IndexCount", "IndexSizeBytes", "TexCoordsBuffer", "VertexBuffer", "getVertexBuffer", "()Lcom/lumiyaviewer/lumiya/render/glres/buffers/GLLoadableBuffer;", "VertexCount", "VertexSizeBytes", "facesCombined", "", "getFacesCombined", "()Z", "isRiggedMesh", "vertexArrayObject", "Lcom/lumiyaviewer/lumiya/render/glres/buffers/GLVertexArrayObject;", "ApplyJointTranslations", "", "meshJointTranslations", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshJointTranslations;", "GLBindBuffers10", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "primFlexibleInfo", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimFlexibleInfo;", "GLBindBuffers20", "GLBindBuffersRigged30", "GLCleanup", "GLDrawAll10", "GLDrawAll20", "GLDrawFace10", "i", "glLoadableBuffer", "GLDrawFace20", "GLDrawRiggedFace30", "IntersectRay", "Lcom/lumiyaviewer/lumiya/render/picking/IntersectInfo;", "vector3", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "vector33", "UpdateRigged", "avatarSkeleton", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarSkeleton;", "getFaceCount", "getFaceFirstVertex", "getFaceID", "getFaceVertexCount", "getVertexCount", "hasExtendedBones", "riggingFitsGL20", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class DrawableGeometry implements GLCleanable {
+    private final int FaceCount;
+    private final int[] FaceIndexStartsCounts;
+    private final int[] FaceVertexStartsCounts;
+    private final GLLoadableBuffer IndexBuffer;
+    private final int IndexCount;
+    private final int IndexSizeBytes;
+    private final GLLoadableBuffer TexCoordsBuffer;
+    private final GLLoadableBuffer VertexBuffer;
+    private final int VertexCount;
+    private final int VertexSizeBytes;
+    private final boolean facesCombined;
+    private final boolean isRiggedMesh;
+    private final MeshData meshData;
+    private GLVertexArrayObject vertexArrayObject;
+
+    public final GLLoadableBuffer getVertexBuffer() {
+        return this.VertexBuffer;
+    }
+
+    public final boolean getFacesCombined() {
+        return this.facesCombined;
+    }
+
+    /* JADX INFO: renamed from: isRiggedMesh, reason: from getter */
+    public final boolean getIsRiggedMesh() {
+        return this.isRiggedMesh;
+    }
+
+    public DrawableGeometry(MeshData meshData) throws CreateFailureException {
+        MeshData meshData2 = meshData;
+        Intrinsics.checkNotNullParameter(meshData2, "meshData");
+        this.isRiggedMesh = meshData.isRiggedMesh();
+        this.FaceCount = meshData.getFaceCount();
+        int i = 0;
+        int i2 = 0;
+        int i3 = this.FaceCount;
+        for (int j = 0; j < i3; j++) {
+            MeshFace face = meshData2.getFace(j);
+            Intrinsics.checkNotNull(face);
+            if (face.getVertexBuffer() != null) {
+                i += face.getNumVertices();
+                i2 += face.getNumIndices();
+            }
+        }
+        this.IndexCount = i2;
+        this.VertexCount = i;
+        if (i2 == 0 || i == 0) {
+            throw new CreateFailureException("Mesh data has zero indices or vertices");
+        }
+        this.FaceIndexStartsCounts = new int[this.FaceCount * 3];
+        this.FaceVertexStartsCounts = new int[this.FaceCount * 2];
+        this.VertexSizeBytes = i * 4 * 6;
+        this.IndexSizeBytes = i2 * 2;
+        DirectByteBuffer directByteBuffer = new DirectByteBuffer(this.VertexSizeBytes);
+        DirectByteBuffer directByteBuffer2 = new DirectByteBuffer(this.IndexSizeBytes);
+        DirectByteBuffer directByteBuffer3 = new DirectByteBuffer(i * 4 * 2);
+        int i4 = 0;
+        int i5 = 0;
+        int i6 = 0;
+        int i7 = 0;
+        this.facesCombined = false;
+        int k = 0;
+        for (int i8 = this.FaceCount; k < i8; i8 = i8) {
+            MeshFace face2 = meshData2.getFace(k);
+            Intrinsics.checkNotNull(face2);
+            DirectByteBuffer vertices = face2.getVertexBuffer();
+            DirectByteBuffer texCoords = face2.getTexCoordsBuffer();
+            int numVertices = face2.getNumVertices();
+            if (face2.getNumVertices() == 0 || face2.getNumIndices() == 0) {
+                throw new CreateFailureException("Empty mesh");
+            }
+            if (vertices != null) {
+                int i9 = i5 * 6;
+                int i10 = numVertices * 6;
+                directByteBuffer.copyFromFloat(i9, vertices, 0, i10);
+                if (texCoords != null) {
+                    directByteBuffer3.copyFromFloat(i5 * 2, texCoords, 0, numVertices * 2);
+                }
+                DirectByteBuffer indices = face2.getIndexBuffer();
+                Intrinsics.checkNotNull(indices);
+                int numIndices = face2.getNumIndices();
+                int m = 0;
+                while (m < numIndices) {
+                    DirectByteBuffer indices2 = indices;
+                    if ((indices.getShort(m) & 0xFFFF) < numVertices) {
+                        m++;
+                        indices = indices2;
+                    } else {
+                        throw new CreateFailureException("Too many vertices");
+                    }
+                }
+                DirectByteBuffer indices3 = face2.getIndexBuffer();
+                Intrinsics.checkNotNull(indices3);
+                directByteBuffer2.copyFromShort(i4, indices3, 0, face2.getNumIndices());
+            }
+            int i11 = i6 + 1;
+            this.FaceIndexStartsCounts[i6] = k;
+            int i12 = i11 + 1;
+            this.FaceIndexStartsCounts[i11] = i4;
+            i6 = i12 + 1;
+            this.FaceIndexStartsCounts[i12] = face2.getNumIndices();
+            int i13 = i7 + 1;
+            this.FaceVertexStartsCounts[i7] = i5;
+            i7 = i13 + 1;
+            this.FaceVertexStartsCounts[i13] = numVertices;
+            i5 += numVertices;
+            i4 += face2.getNumIndices();
+            k++;
+            meshData2 = meshData;
+            i = i;
+            i2 = i2;
+        }
+        directByteBuffer.position(0);
+        directByteBuffer2.position(0);
+        directByteBuffer3.position(0);
+        this.VertexBuffer = new GLLoadableBuffer(directByteBuffer);
+        this.IndexBuffer = new GLLoadableBuffer(directByteBuffer2);
+        this.TexCoordsBuffer = new GLLoadableBuffer(directByteBuffer3);
+        Debug.Printf("Mesh drawable created,  index count %d, vertex count %d", Integer.valueOf(this.IndexCount), Integer.valueOf(this.VertexCount));
+        this.meshData = this.isRiggedMesh ? meshData : null;
+    }
+
+    public DrawableGeometry(PrimVolumeParams primVolumeParams, OpenJPEG openJPEG) throws CreateFailureException {
+        Intrinsics.checkNotNullParameter(primVolumeParams, "primVolumeParams");
+        PrimVolume create = PrimVolume.INSTANCE.create(primVolumeParams, 4.0f, false, false, openJPEG);
+        if (create == null) {
+            throw new CreateFailureException("Failed to create volume");
+        }
+        int i = 0;
+        this.isRiggedMesh = false;
+        this.meshData = null;
+        int i2 = 0;
+        int i3 = 0;
+        for (PrimVolumeFace primVolumeFace : create.VolumeFaces) {
+            i3 += primVolumeFace.NumVertices;
+            i2 += primVolumeFace.NumIndices + i2;
+        }
+        this.IndexCount = i2;
+        this.VertexCount = i3;
+        if (i2 == 0 || i3 == 0) {
+            throw new CreateFailureException("Prim data has zero indices or vertices");
+        }
+        this.FaceCount = create.VolumeFaces.size();
+        this.FaceIndexStartsCounts = new int[this.FaceCount * 3];
+        this.FaceVertexStartsCounts = new int[this.FaceCount * 2];
+        this.VertexSizeBytes = i3 * 4 * 6;
+        this.IndexSizeBytes = i2 * 2;
+        DirectByteBuffer directByteBuffer = new DirectByteBuffer(this.VertexSizeBytes);
+        DirectByteBuffer directByteBuffer2 = new DirectByteBuffer(this.IndexSizeBytes);
+        DirectByteBuffer directByteBuffer3 = new DirectByteBuffer(i3 * 4 * 2);
+        this.facesCombined = i3 < 32767 && i2 < 32767;
+        if (this.facesCombined) {
+            short s = 0;
+            int i4 = 0;
+            int i5 = 0;
+            int i6 = 0;
+            for (PrimVolumeFace primVolumeFace2 : create.VolumeFaces) {
+                VertexArray vertexArray = primVolumeFace2.vertexArray;
+                Intrinsics.checkNotNull(vertexArray);
+                directByteBuffer.loadFromFloatArray(s * 6, vertexArray.getData(), i, primVolumeFace2.NumVertices * 6);
+                VertexArray vertexArray2 = primVolumeFace2.vertexArray;
+                Intrinsics.checkNotNull(vertexArray2);
+                directByteBuffer3.loadFromFloatArray(s * 2, vertexArray2.getTexCoordsData(), i, primVolumeFace2.NumVertices * 2);
+                directByteBuffer2.loadFromShortArrayOffset(i6, primVolumeFace2.Indices, 0, primVolumeFace2.NumIndices, s);
+                int i7 = i5 + 1;
+                this.FaceIndexStartsCounts[i5] = primVolumeFace2.ID;
+                int i8 = i7 + 1;
+                this.FaceIndexStartsCounts[i7] = i6;
+                int i9 = i8 + 1;
+                this.FaceIndexStartsCounts[i8] = primVolumeFace2.NumIndices;
+                int i10 = i4 + 1;
+                this.FaceVertexStartsCounts[i4] = s;
+                this.FaceVertexStartsCounts[i10] = primVolumeFace2.NumVertices;
+                short s2 = (short) (s + primVolumeFace2.NumVertices);
+                i6 += primVolumeFace2.NumIndices;
+                i4 = i10 + 1;
+                i5 = i9;
+                s = s2;
+                i = 0;
+            }
+        } else {
+            int i11 = 0;
+            int i12 = 0;
+            int i13 = 0;
+            int i14 = 0;
+            for (PrimVolumeFace primVolumeFace3 : create.VolumeFaces) {
+                VertexArray vertexArray3 = primVolumeFace3.vertexArray;
+                Intrinsics.checkNotNull(vertexArray3);
+                PrimVolume create2 = create;
+                int i15 = i2;
+                directByteBuffer.loadFromFloatArray(i11 * 6, vertexArray3.getData(), 0, primVolumeFace3.NumVertices * 6);
+                VertexArray vertexArray4 = primVolumeFace3.vertexArray;
+                Intrinsics.checkNotNull(vertexArray4);
+                directByteBuffer3.loadFromFloatArray(i11 * 2, vertexArray4.getTexCoordsData(), 0, primVolumeFace3.NumVertices * 2);
+                directByteBuffer2.loadFromShortArray(i14, primVolumeFace3.Indices, 0, primVolumeFace3.NumIndices);
+                int i16 = i13 + 1;
+                this.FaceIndexStartsCounts[i13] = primVolumeFace3.ID;
+                int i17 = i16 + 1;
+                this.FaceIndexStartsCounts[i16] = i14;
+                i13 = i17 + 1;
+                this.FaceIndexStartsCounts[i17] = primVolumeFace3.NumIndices;
+                int i18 = i12 + 1;
+                this.FaceVertexStartsCounts[i12] = i11;
+                i12 = i18 + 1;
+                this.FaceVertexStartsCounts[i18] = primVolumeFace3.NumVertices;
+                i11 += primVolumeFace3.NumVertices;
+                i14 += primVolumeFace3.NumIndices;
+                create = create2;
+                i2 = i15;
+            }
+        }
+        directByteBuffer.position(0);
+        directByteBuffer2.position(0);
+        directByteBuffer3.position(0);
+        this.VertexBuffer = new GLLoadableBuffer(directByteBuffer);
+        this.IndexBuffer = new GLLoadableBuffer(directByteBuffer2);
+        this.TexCoordsBuffer = new GLLoadableBuffer(directByteBuffer3);
+    }
+
+    public final void ApplyJointTranslations(MeshJointTranslations meshJointTranslations) {
+        Intrinsics.checkNotNullParameter(meshJointTranslations, "meshJointTranslations");
+        if (this.isRiggedMesh && this.meshData != null && this.meshData.isRiggedMesh()) {
+            this.meshData.ApplyJointTranslations(meshJointTranslations);
+        }
+    }
+
+    public final GLLoadableBuffer GLBindBuffers10(RenderContext renderContext, PrimFlexibleInfo primFlexibleInfo) {
+        GLLoadableBuffer flexedVertexBuffer;
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (primFlexibleInfo == null || (flexedVertexBuffer = primFlexibleInfo.getFlexedVertexBuffer(renderContext, this.VertexBuffer, this.VertexCount)) == null) {
+            flexedVertexBuffer = this.VertexBuffer;
+        }
+        GLLoadableBuffer flexedVertexBuffer2 = flexedVertexBuffer;
+        if (this.facesCombined) {
+            flexedVertexBuffer2.Bind(renderContext, 32884, 3, 5126, 24, 0);
+            flexedVertexBuffer2.Bind(renderContext, 32885, 3, 5126, 24, 12);
+            this.TexCoordsBuffer.Bind(renderContext, LegacyGlesBackend.GL_TEXTURE_COORD_ARRAY, 2, 5126, 8, 0);
+        }
+        this.IndexBuffer.BindElements(renderContext);
+        return flexedVertexBuffer2;
+    }
+
+    public final GLLoadableBuffer GLBindBuffers20(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (!renderContext.getHasGL30()) {
+            if (this.facesCombined) {
+                GLLoadableBuffer gLLoadableBuffer = this.VertexBuffer;
+                PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram);
+                gLLoadableBuffer.Bind20(renderContext, curPrimProgram.vPosition, 3, 5126, 24, 0);
+                GLLoadableBuffer gLLoadableBuffer2 = this.VertexBuffer;
+                PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram2);
+                gLLoadableBuffer2.Bind20(renderContext, curPrimProgram2.vNormal, 3, 5126, 24, 12);
+                GLLoadableBuffer gLLoadableBuffer3 = this.TexCoordsBuffer;
+                PrimProgram curPrimProgram3 = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram3);
+                gLLoadableBuffer3.Bind20(renderContext, curPrimProgram3.vTexCoord, 2, 5126, 8, 0);
+            }
+            this.IndexBuffer.BindElements20(renderContext);
+            return this.VertexBuffer;
+        }
+        if (this.vertexArrayObject == null) {
+            if (this.facesCombined) {
+                this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), 1);
+                renderContext.getGlResourceManager().addCleanable(this);
+                GLVertexArrayObject gLVertexArrayObject = this.vertexArrayObject;
+                Intrinsics.checkNotNull(gLVertexArrayObject);
+                gLVertexArrayObject.Bind(0);
+                GLLoadableBuffer gLLoadableBuffer4 = this.VertexBuffer;
+                PrimProgram curPrimProgram4 = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram4);
+                gLLoadableBuffer4.Bind20(renderContext, curPrimProgram4.vPosition, 3, 5126, 24, 0);
+                GLLoadableBuffer gLLoadableBuffer5 = this.VertexBuffer;
+                PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram5);
+                gLLoadableBuffer5.Bind20(renderContext, curPrimProgram5.vNormal, 3, 5126, 24, 12);
+                GLLoadableBuffer gLLoadableBuffer6 = this.TexCoordsBuffer;
+                PrimProgram curPrimProgram6 = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram6);
+                gLLoadableBuffer6.Bind20(renderContext, curPrimProgram6.vTexCoord, 2, 5126, 8, 0);
+                this.IndexBuffer.BindElements20(renderContext);
+                GLVertexArrayObject gLVertexArrayObject2 = this.vertexArrayObject;
+                Intrinsics.checkNotNull(gLVertexArrayObject2);
+                gLVertexArrayObject2.Unbind();
+            } else {
+                this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), this.FaceCount);
+                renderContext.getGlResourceManager().addCleanable(this);
+                for (int i2 = 0; i2 < this.FaceCount; i2++) {
+                    GLVertexArrayObject gLVertexArrayObject3 = this.vertexArrayObject;
+                    Intrinsics.checkNotNull(gLVertexArrayObject3);
+                    gLVertexArrayObject3.Bind(i2);
+                    GLLoadableBuffer gLLoadableBuffer7 = this.VertexBuffer;
+                    PrimProgram curPrimProgram7 = renderContext.getCurPrimProgram();
+                    Intrinsics.checkNotNull(curPrimProgram7);
+                    gLLoadableBuffer7.Bind20(renderContext, curPrimProgram7.vPosition, 3, 5126, 24, this.FaceVertexStartsCounts[i2 * 2] * 24);
+                    GLLoadableBuffer gLLoadableBuffer8 = this.VertexBuffer;
+                    PrimProgram curPrimProgram8 = renderContext.getCurPrimProgram();
+                    Intrinsics.checkNotNull(curPrimProgram8);
+                    gLLoadableBuffer8.Bind20(renderContext, curPrimProgram8.vNormal, 3, 5126, 24, (this.FaceVertexStartsCounts[i2 * 2] * 24) + 12);
+                    GLLoadableBuffer gLLoadableBuffer9 = this.TexCoordsBuffer;
+                    PrimProgram curPrimProgram9 = renderContext.getCurPrimProgram();
+                    Intrinsics.checkNotNull(curPrimProgram9);
+                    gLLoadableBuffer9.Bind20(renderContext, curPrimProgram9.vTexCoord, 2, 5126, 8, this.FaceVertexStartsCounts[i2 * 2] * 4 * 2);
+                    if (this.isRiggedMesh && this.meshData != null) {
+                        this.meshData.PrepareInfluencesForFace(renderContext, this.FaceVertexStartsCounts[i2 * 2]);
+                    }
+                    this.IndexBuffer.BindElements20(renderContext);
+                }
+                GLVertexArrayObject gLVertexArrayObject4 = this.vertexArrayObject;
+                Intrinsics.checkNotNull(gLVertexArrayObject4);
+                gLVertexArrayObject4.Unbind();
+            }
+        }
+        return this.VertexBuffer;
+    }
+
+    public final void GLBindBuffersRigged30(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (!this.isRiggedMesh || this.meshData == null) {
+            return;
+        }
+        this.meshData.SetupBuffers30(renderContext);
+        if (this.vertexArrayObject != null) {
+            return;
+        }
+        this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), this.FaceCount);
+        renderContext.getGlResourceManager().addCleanable(this);
+        for (int i2 = 0; i2 < this.FaceCount; i2++) {
+            GLVertexArrayObject gLVertexArrayObject = this.vertexArrayObject;
+            Intrinsics.checkNotNull(gLVertexArrayObject);
+            gLVertexArrayObject.Bind(i2);
+            GLLoadableBuffer gLLoadableBuffer = this.VertexBuffer;
+            PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(curPrimProgram);
+            gLLoadableBuffer.Bind20(renderContext, curPrimProgram.vPosition, 3, 5126, 24, this.FaceVertexStartsCounts[i2 * 2] * 24);
+            GLLoadableBuffer gLLoadableBuffer2 = this.VertexBuffer;
+            PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(curPrimProgram2);
+            gLLoadableBuffer2.Bind20(renderContext, curPrimProgram2.vNormal, 3, 5126, 24, (this.FaceVertexStartsCounts[i2 * 2] * 24) + 12);
+            GLLoadableBuffer gLLoadableBuffer3 = this.TexCoordsBuffer;
+            PrimProgram curPrimProgram3 = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(curPrimProgram3);
+            gLLoadableBuffer3.Bind20(renderContext, curPrimProgram3.vTexCoord, 2, 5126, 8, this.FaceVertexStartsCounts[i2 * 2] * 4 * 2);
+            this.meshData.SetupFace30(renderContext, this.FaceVertexStartsCounts[i2 * 2]);
+            this.IndexBuffer.BindElements20(renderContext);
+            GLVertexArrayObject gLVertexArrayObject2 = this.vertexArrayObject;
+            Intrinsics.checkNotNull(gLVertexArrayObject2);
+            gLVertexArrayObject2.Unbind();
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.glres.GLCleanable
+    public void GLCleanup() {
+        this.vertexArrayObject = null;
+    }
+
+    public final void GLDrawAll10(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        this.IndexBuffer.DrawElements(renderContext, 4, this.IndexCount, 5123, 0);
+    }
+
+    public final void GLDrawAll20(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (!renderContext.getHasGL30()) {
+            this.IndexBuffer.DrawElements20(4, this.IndexCount, 5123, 0);
+            return;
+        }
+        if (this.vertexArrayObject != null) {
+            GLVertexArrayObject gLVertexArrayObject = this.vertexArrayObject;
+            Intrinsics.checkNotNull(gLVertexArrayObject);
+            gLVertexArrayObject.Bind(0);
+            this.IndexBuffer.DrawElements20(4, this.IndexCount, 5123, 0);
+            GLVertexArrayObject gLVertexArrayObject2 = this.vertexArrayObject;
+            Intrinsics.checkNotNull(gLVertexArrayObject2);
+            gLVertexArrayObject2.Unbind();
+        }
+    }
+
+    public final void GLDrawFace10(RenderContext renderContext, int i, GLLoadableBuffer glLoadableBuffer) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        Intrinsics.checkNotNullParameter(glLoadableBuffer, "glLoadableBuffer");
+        int i2 = i * 3;
+        if (!this.facesCombined) {
+            glLoadableBuffer.Bind(renderContext, 32884, 3, 5126, 24, this.FaceVertexStartsCounts[i * 2] * 24);
+            glLoadableBuffer.Bind(renderContext, 32885, 3, 5126, 24, (this.FaceVertexStartsCounts[i * 2] * 24) + 12);
+            this.TexCoordsBuffer.Bind(renderContext, LegacyGlesBackend.GL_TEXTURE_COORD_ARRAY, 2, 5126, 8, this.FaceVertexStartsCounts[i * 2] * 4 * 2);
+        }
+        this.IndexBuffer.DrawElements(renderContext, 4, this.FaceIndexStartsCounts[i2 + 2], 5123, this.FaceIndexStartsCounts[i2 + 1] * 2);
+    }
+
+    public final void GLDrawFace20(RenderContext renderContext, int i) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        int i2 = i * 3;
+        if (renderContext.getHasGL30()) {
+            if (this.vertexArrayObject != null) {
+                GLVertexArrayObject vao = this.vertexArrayObject;
+                Intrinsics.checkNotNull(vao);
+                int bindIdx = this.facesCombined ? 0 : i;
+                vao.Bind(bindIdx);
+                this.IndexBuffer.DrawElements20(4, this.FaceIndexStartsCounts[i2 + 2], 5123, this.FaceIndexStartsCounts[i2 + 1] * 2);
+                vao.Unbind();
+                return;
+            }
+            return;
+        }
+        if (!this.facesCombined) {
+            GLLoadableBuffer gLLoadableBuffer = this.VertexBuffer;
+            PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(curPrimProgram);
+            gLLoadableBuffer.Bind20(renderContext, curPrimProgram.vPosition, 3, 5126, 24, this.FaceVertexStartsCounts[i * 2] * 24);
+            GLLoadableBuffer gLLoadableBuffer2 = this.VertexBuffer;
+            PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(curPrimProgram2);
+            gLLoadableBuffer2.Bind20(renderContext, curPrimProgram2.vNormal, 3, 5126, 24, (this.FaceVertexStartsCounts[i * 2] * 24) + 12);
+            GLLoadableBuffer gLLoadableBuffer3 = this.TexCoordsBuffer;
+            PrimProgram curPrimProgram3 = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(curPrimProgram3);
+            gLLoadableBuffer3.Bind20(renderContext, curPrimProgram3.vTexCoord, 2, 5126, 8, this.FaceVertexStartsCounts[i * 2] * 4 * 2);
+            if (this.isRiggedMesh && this.meshData != null) {
+                this.meshData.PrepareInfluencesForFace(renderContext, this.FaceVertexStartsCounts[i * 2]);
+            }
+        }
+        this.IndexBuffer.DrawElements20(4, this.FaceIndexStartsCounts[i2 + 2], 5123, this.FaceIndexStartsCounts[i2 + 1] * 2);
+    }
+
+    public final void GLDrawRiggedFace30(RenderContext renderContext, int i) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (this.vertexArrayObject != null) {
+            int i2 = i * 3;
+            GLVertexArrayObject gLVertexArrayObject = this.vertexArrayObject;
+            Intrinsics.checkNotNull(gLVertexArrayObject);
+            gLVertexArrayObject.Bind(i);
+            this.IndexBuffer.DrawElements20(4, this.FaceIndexStartsCounts[i2 + 2], 5123, this.FaceIndexStartsCounts[i2 + 1] * 2);
+        }
+    }
+
+    /* JADX WARN: Code duplicated, block: B:23:0x00bd  */
+    public final IntersectInfo IntersectRay(LLVector3 vector3, LLVector3 vector33) {
+        int i;
+        Intrinsics.checkNotNullParameter(vector3, "vector3");
+        Intrinsics.checkNotNullParameter(vector33, "vector33");
+        GLRayTrace.RayIntersectInfo rayIntersectInfo = null;
+        int hitFace = -1;
+        int hitTri = 0;
+        float f = 0.0f;
+        int i2 = 3;
+        LLVector3[] vector3s = new LLVector3[3];
+        for (int i3 = 0; i3 < 3; i3++) {
+            vector3s[i3] = new LLVector3();
+        }
+        int k = 0;
+        int i4 = this.FaceCount;
+        while (k < i4) {
+            int i5 = k * 3;
+            int i6 = this.FaceIndexStartsCounts[i5 + 1];
+            int i7 = this.FaceIndexStartsCounts[i5 + 2];
+            int m = 0;
+            while (m < i7) {
+                int i10 = 0;
+                while (i10 < i2) {
+                    if (this.facesCombined) {
+                        int hitFace2 = i6 + m + i10;
+                        i = this.IndexBuffer.getShort(hitFace2);
+                    } else {
+                        i = this.IndexBuffer.getShort(i6 + m + i10) + this.FaceVertexStartsCounts[k * 2];
+                    }
+                    int i11 = i * 6;
+                    int i8 = i6;
+                    int i9 = i11 + 2;
+                    vector3s[i10].set(this.VertexBuffer.getFloat(i11), this.VertexBuffer.getFloat(i11 + 1), this.VertexBuffer.getFloat(i9));
+                    i10++;
+                    hitTri = hitTri;
+                    hitFace = hitFace;
+                    i4 = i4;
+                    i5 = i5;
+                    i6 = i8;
+                    i2 = 3;
+                }
+                int hitFace3 = hitFace;
+                int hitTri2 = hitTri;
+                int i12 = i4;
+                int i13 = i5;
+                int i14 = i6;
+                GLRayTrace.RayIntersectInfo intersect_RayTriangle = GLRayTrace.INSTANCE.intersect_RayTriangle(vector3, vector33, vector3s, 0);
+                if (intersect_RayTriangle != null) {
+                    float w = intersect_RayTriangle.intersectPoint.getW();
+                    if (rayIntersectInfo == null || w < f) {
+                        f = w;
+                        int hitFace4 = k;
+                        int hitTri3 = m;
+                        rayIntersectInfo = intersect_RayTriangle;
+                        hitFace3 = hitFace4;
+                        hitTri = hitTri3;
+                    } else {
+                        hitTri = hitTri2;
+                    }
+                } else {
+                    hitTri = hitTri2;
+                }
+                m += 3;
+                hitFace = hitFace3;
+                i4 = i12;
+                i5 = i13;
+                i6 = i14;
+                i2 = 3;
+            }
+            k++;
+            i2 = 3;
+        }
+        if (rayIntersectInfo == null) {
+            return null;
+        }
+        int i15 = this.FaceIndexStartsCounts[(hitFace * 3) + 1];
+        LLVector2[] vector2s = new LLVector2[3];
+        int i16 = 0;
+        for (int i17 = 3; i16 < i17; i17 = 3) {
+            int i18 = (this.facesCombined ? this.IndexBuffer.getShort(i15 + hitTri + i16) : this.IndexBuffer.getShort(i15 + hitTri + i16) + this.FaceVertexStartsCounts[hitFace * 2]) * 2;
+            vector2s[i16] = new LLVector2(this.TexCoordsBuffer.getFloat(i18), this.TexCoordsBuffer.getFloat(i18 + 1));
+            i16++;
+        }
+        LLVector4 lLVector4 = rayIntersectInfo.intersectPoint;
+        LLVector2 lLVector2 = vector2s[1];
+        Intrinsics.checkNotNull(lLVector2);
+        float x = lLVector2.getX();
+        LLVector2 lLVector3 = vector2s[0];
+        Intrinsics.checkNotNull(lLVector3);
+        float x2 = (x - lLVector3.getX()) * rayIntersectInfo.s;
+        LLVector2 lLVector5 = vector2s[2];
+        Intrinsics.checkNotNull(lLVector5);
+        float x3 = lLVector5.getX();
+        LLVector2 lLVector6 = vector2s[0];
+        Intrinsics.checkNotNull(lLVector6);
+        float x4 = x2 + ((x3 - lLVector6.getX()) * rayIntersectInfo.t);
+        LLVector2 lLVector7 = vector2s[0];
+        Intrinsics.checkNotNull(lLVector7);
+        float x5 = x4 + lLVector7.getX();
+        LLVector2 lLVector8 = vector2s[1];
+        Intrinsics.checkNotNull(lLVector8);
+        float y = lLVector8.getY();
+        LLVector2 lLVector9 = vector2s[0];
+        Intrinsics.checkNotNull(lLVector9);
+        float y2 = (y - lLVector9.getY()) * rayIntersectInfo.s;
+        LLVector2 lLVector10 = vector2s[2];
+        Intrinsics.checkNotNull(lLVector10);
+        float y3 = lLVector10.getY();
+        LLVector2 lLVector11 = vector2s[0];
+        Intrinsics.checkNotNull(lLVector11);
+        float y4 = y2 + ((y3 - lLVector11.getY()) * rayIntersectInfo.t);
+        LLVector2 lLVector12 = vector2s[0];
+        Intrinsics.checkNotNull(lLVector12);
+        return new IntersectInfo(lLVector4, hitFace, x5, y4 + lLVector12.getY());
+    }
+
+    public final boolean UpdateRigged(RenderContext renderContext, AvatarSkeleton avatarSkeleton) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        Intrinsics.checkNotNullParameter(avatarSkeleton, "avatarSkeleton");
+        if (!this.isRiggedMesh || this.meshData == null || !this.meshData.isRiggedMesh()) {
+            return false;
+        }
+        this.meshData.UpdateRiggedMatrices(avatarSkeleton);
+        if (renderContext.getHasGL20() && this.meshData.riggingFitsGL20()) {
+            this.meshData.PrepareInfluenceBuffers(renderContext);
+            return true;
+        }
+        DirectByteBuffer rawBuffer = this.VertexBuffer.getRawBuffer();
+        int i = this.FaceCount;
+        for (int i2 = 0; i2 < i; i2++) {
+            this.meshData.UpdateRigged(i2, rawBuffer, this.FaceVertexStartsCounts[i2 * 2]);
+        }
+        this.VertexBuffer.Reload(renderContext);
+        return false;
+    }
+
+    public final int getFaceCount() {
+        return this.FaceCount;
+    }
+
+    public final int getFaceFirstVertex(int i) {
+        return this.FaceVertexStartsCounts[i * 2];
+    }
+
+    public final int getFaceID(int i) {
+        return this.FaceIndexStartsCounts[i * 3];
+    }
+
+    public final int getFaceVertexCount(int i) {
+        return this.FaceVertexStartsCounts[(i * 2) + 1];
+    }
+
+    public final int getVertexCount() {
+        return this.VertexCount;
+    }
+
+    public final boolean hasExtendedBones() {
+        MeshData meshData = this.meshData;
+        if (meshData != null) {
+            return meshData.hasExtendedBones();
+        }
+        return false;
+    }
+
+    public final boolean riggingFitsGL20() {
+        if (!this.isRiggedMesh || this.meshData == null) {
+            return false;
+        }
+        return this.meshData.riggingFitsGL20();
+    }
+}

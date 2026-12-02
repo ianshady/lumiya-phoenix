@@ -1,0 +1,266 @@
+package com.lumiyaviewer.lumiya.ui.render;
+
+import android.app.ActivityManager;
+import android.graphics.Bitmap;
+import android.opengl.GLSurfaceView;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Message;
+import android.util.TypedValue;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.render.WorldViewRenderer;
+import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import kotlin.Metadata;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: WorldSurfaceView.kt */
+/* JADX INFO: loaded from: classes16.dex */
+@Metadata(d1 = {"\u0000L\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010\u0002\n\u0002\b\u0003\n\u0002\u0010\u0007\n\u0002\b\u0004\n\u0002\u0010\b\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\b\u0012\b\u0007\u0018\u0000 12\u00020\u0001:\u00011B\u0017\b\u0000\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005¢\u0006\u0002\u0010\u0006J\b\u0010\u000f\u001a\u00020\nH\u0002J\b\u0010\u0010\u001a\u00020\u0011H\u0016J\b\u0010\u0012\u001a\u00020\u0011H\u0016J\u001d\u0010\u0013\u001a\u00020\u00112\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0016\u001a\u00020\u0015H\u0000¢\u0006\u0002\b\u0017J\u000e\u0010\u0018\u001a\u00020\u00112\u0006\u0010\u0019\u001a\u00020\u001aJ\u0015\u0010\u001b\u001a\u00020\u00112\u0006\u0010\u0019\u001a\u00020\u001aH\u0000¢\u0006\u0002\b\u001cJ\u000e\u0010\u001d\u001a\u00020\u00112\u0006\u0010\u0019\u001a\u00020\u001aJ\u0017\u0010\u001e\u001a\u00020\u00112\b\u0010\u001f\u001a\u0004\u0018\u00010 H\u0000¢\u0006\u0002\b!J\u001d\u0010\"\u001a\u00020\u00112\u0006\u0010#\u001a\u00020\n2\u0006\u0010\u0014\u001a\u00020\u0015H\u0000¢\u0006\u0002\b$J\u001d\u0010%\u001a\u00020\u00112\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0016\u001a\u00020\u0015H\u0000¢\u0006\u0002\b&J\u0015\u0010'\u001a\u00020\u00112\u0006\u0010\u0014\u001a\u00020\u0015H\u0000¢\u0006\u0002\b(J\u0015\u0010)\u001a\u00020\u00112\u0006\u0010#\u001a\u00020\nH\u0000¢\u0006\u0002\b*J\u0015\u0010+\u001a\u00020\u00112\u0006\u0010#\u001a\u00020\nH\u0000¢\u0006\u0002\b,J\r\u0010-\u001a\u00020\u0011H\u0000¢\u0006\u0002\b.J\u001d\u0010/\u001a\u00020\u00112\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0016\u001a\u00020\u0015H\u0000¢\u0006\u0002\b0R\u000e\u0010\u0002\u001a\u00020\u0003X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u0007\u001a\u00020\b8\u0002X\u0083\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\t\u001a\u00020\nX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u000b\u001a\u00020\fX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\r\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000e\u001a\u00020\nX\u0082\u000e¢\u0006\u0002\n\u0000¨\u00062"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/render/WorldSurfaceView;", "Landroid/opengl/GLSurfaceView;", "activity", "Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity;", "userManager", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;", "(Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity;Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;)V", "mHandler", "Landroid/os/Handler;", "ownAvatarHidden", "", "renderer", "Lcom/lumiyaviewer/lumiya/render/WorldViewRenderer;", "supportsGL20", "wantGL20", "getWantGL20", "onPause", "", "onResume", "pickObjectHover", "f", "", "f2", "pickObjectHover$app_debug", "setAvatarCountLimit", "i", "", "setDisplayedHUDid", "setDisplayedHUDid$app_debug", "setDrawDistance", "setDrawPickedObject", "sLObjectInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "setDrawPickedObject$app_debug", "setForcedTime", "z", "setForcedTime$app_debug", "setHUDOffset", "setHUDOffset$app_debug", "setHUDScaleFactor", "setHUDScaleFactor$app_debug", "setIsInteracting", "setIsInteracting$app_debug", "setOwnAvatarHidden", "setOwnAvatarHidden$app_debug", "takeScreenshot", "takeScreenshot$app_debug", "touchHUD", "touchHUD$app_debug", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class WorldSurfaceView extends GLSurfaceView {
+    private static final int DEFAULT_FONT_SIZE_SP = 16;
+    private final WorldViewActivity activity;
+    private final Handler mHandler;
+    private boolean ownAvatarHidden;
+    private final WorldViewRenderer renderer;
+    private final boolean supportsGL20;
+    private boolean wantGL20;
+
+    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+    public WorldSurfaceView(WorldViewActivity activity, UserManager userManager) {
+        super(activity);
+        Intrinsics.checkNotNullParameter(activity, "activity");
+        Intrinsics.checkNotNullParameter(userManager, "userManager");
+        this.activity = activity;
+        this.mHandler = new Handler() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$mHandler$1
+            @Override // android.os.Handler
+            public void handleMessage(Message message) {
+                boolean isMine;
+                Intrinsics.checkNotNullParameter(message, "message");
+                switch (message.what) {
+                    case 1:
+                        Object obj = message.obj;
+                        if (obj != null && (obj instanceof ObjectIntersectInfo)) {
+                            Debug.Log("UI!!! PICKED OBJECT isAvatar " + ((ObjectIntersectInfo) obj).objInfo.isAvatar() + " local ID " + Integer.toString(((ObjectIntersectInfo) obj).objInfo.getLocalID()));
+                            if (((ObjectIntersectInfo) obj).objInfo instanceof SLObjectAvatarInfo) {
+                                isMine = ((SLObjectAvatarInfo) ((ObjectIntersectInfo) obj).objInfo).getIsMyAvatarField();
+                            } else {
+                                isMine = false;
+                            }
+                            if (!isMine) {
+                                WorldSurfaceView.this.activity.handlePickedObject((ObjectIntersectInfo) obj);
+                            }
+                            break;
+                        }
+                        break;
+                    case 2:
+                        Object obj2 = message.obj;
+                        if (obj2 != null && (obj2 instanceof SLObjectInfo)) {
+                            WorldSurfaceView.this.activity.setTouchedObject((SLObjectInfo) obj2);
+                            break;
+                        }
+                        break;
+                    case 3:
+                        WorldSurfaceView.this.activity.rendererSurfaceCreated();
+                        break;
+                    case 4:
+                        WorldSurfaceView.this.activity.rendererShaderCompileError();
+                        break;
+                    case 5:
+                        Object obj3 = message.obj;
+                        if (obj3 instanceof Bitmap) {
+                            WorldSurfaceView.this.activity.processScreenshot((Bitmap) obj3);
+                        }
+                        break;
+                }
+            }
+        };
+        int applyDimension = (int) TypedValue.applyDimension(2, 16.0f, getResources().getDisplayMetrics());
+        Object systemService = getContext().getSystemService("activity");
+        Intrinsics.checkNotNull(systemService, "null cannot be cast to non-null type android.app.ActivityManager");
+        this.supportsGL20 = ((ActivityManager) systemService).getDeviceConfigurationInfo().reqGlEsVersion >= 131072;
+        if (Debug.isDebugBuild()) {
+            setDebugFlags(3);
+        }
+        this.wantGL20 = getWantGL20();
+        Debug.Printf("WorldSurfaceView: API level %d, wantGL20 %s", Integer.valueOf(Build.VERSION.SDK_INT), this.wantGL20 ? "yes" : "no");
+        if (this.wantGL20) {
+            setEGLContextClientVersion(2);
+        }
+        if (this.wantGL20) {
+            setPreserveEGLContextOnPause(true);
+        }
+        this.renderer = new WorldViewRenderer(this.mHandler, this.wantGL20, userManager, applyDimension);
+        setEGLContextFactory(this.renderer);
+        setRenderer(this.renderer);
+    }
+
+    private final boolean getWantGL20() {
+        if (GlobalOptions.INSTANCE.getInstance().getAdvancedRendering()) {
+            return this.supportsGL20;
+        }
+        return false;
+    }
+
+    @Override // android.opengl.GLSurfaceView
+    public void onPause() {
+        Debug.Log("GLView: onPause () entered.");
+        this.renderer.disableDrawing();
+        Debug.Log("GLView: calling super.onPause ().");
+        super.onPause();
+        Debug.Log("GLView: onPause () exiting");
+    }
+
+    @Override // android.opengl.GLSurfaceView
+    public void onResume() {
+        super.onResume();
+        if (this.wantGL20 != getWantGL20()) {
+            this.activity.rendererAdvancedRenderingChanged();
+        } else {
+            final WorldViewRenderer worldViewRenderer = this.renderer;
+            queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WorldSurfaceView.onResume$lambda$0(worldViewRenderer);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onResume$lambda$0(WorldViewRenderer worldViewRenderer) {
+        Intrinsics.checkNotNullParameter(worldViewRenderer, "$worldViewRenderer");
+        worldViewRenderer.enableDrawing();
+    }
+
+    public final void pickObjectHover$app_debug(float f, float f2) {
+        this.renderer.pickObject(f, f2, this.mHandler);
+    }
+
+    public final void setAvatarCountLimit(int i) {
+        this.renderer.setAvatarCountLimit(i);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void setDisplayedHUDid$lambda$1(WorldSurfaceView this$0, int $i) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.setDisplayedHUDid($i);
+    }
+
+    public final void setDisplayedHUDid$app_debug(final int i) {
+        queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                WorldSurfaceView.setDisplayedHUDid$lambda$1(WorldSurfaceView.this, i);
+            }
+        });
+    }
+
+    public final void setDrawDistance(int i) {
+        this.renderer.setDrawDistance(i);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void setDrawPickedObject$lambda$2(WorldSurfaceView this$0, SLObjectInfo $sLObjectInfo) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.setDrawPickedObject($sLObjectInfo);
+    }
+
+    public final void setDrawPickedObject$app_debug(final SLObjectInfo sLObjectInfo) {
+        queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                WorldSurfaceView.setDrawPickedObject$lambda$2(WorldSurfaceView.this, sLObjectInfo);
+            }
+        });
+    }
+
+    public final void setForcedTime$app_debug(boolean z, float f) {
+        this.renderer.setForcedTime(z, f);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void setHUDOffset$lambda$3(WorldSurfaceView this$0, float $f, float $f2) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.setHUDOffset($f, $f2);
+    }
+
+    public final void setHUDOffset$app_debug(final float f, final float f2) {
+        queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                WorldSurfaceView.setHUDOffset$lambda$3(WorldSurfaceView.this, f, f2);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void setHUDScaleFactor$lambda$4(WorldSurfaceView this$0, float $f) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.setHUDScaleFactor($f);
+    }
+
+    public final void setHUDScaleFactor$app_debug(final float f) {
+        queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda7
+            @Override // java.lang.Runnable
+            public final void run() {
+                WorldSurfaceView.setHUDScaleFactor$lambda$4(WorldSurfaceView.this, f);
+            }
+        });
+    }
+
+    public final void setIsInteracting$app_debug(boolean z) {
+        this.renderer.setIsInteracting(z);
+    }
+
+    public final void setOwnAvatarHidden$app_debug(final boolean z) {
+        if (this.ownAvatarHidden != z) {
+            this.ownAvatarHidden = z;
+            queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda5
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WorldSurfaceView.setOwnAvatarHidden$lambda$5(WorldSurfaceView.this, z);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void setOwnAvatarHidden$lambda$5(WorldSurfaceView this$0, boolean $z) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.setOwnAvatarHidden($z);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void takeScreenshot$lambda$6(WorldSurfaceView this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.requestScreenshot(this$0.mHandler);
+    }
+
+    public final void takeScreenshot$app_debug() {
+        queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                WorldSurfaceView.takeScreenshot$lambda$6(WorldSurfaceView.this);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void touchHUD$lambda$7(WorldSurfaceView this$0, float $f, float $f2) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.renderer.touchHUD($f, $f2, this$0.mHandler);
+    }
+
+    public final void touchHUD$app_debug(final float f, final float f2) {
+        queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                WorldSurfaceView.touchHUD$lambda$7(WorldSurfaceView.this, f, f2);
+            }
+        });
+    }
+}

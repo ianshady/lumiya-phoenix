@@ -1,0 +1,394 @@
+package com.lumiyaviewer.lumiya.res.textures;
+
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
+import com.lumiyaviewer.lumiya.render.tex.DrawableTextureParams;
+import com.lumiyaviewer.lumiya.render.tex.TextureClass;
+import com.lumiyaviewer.lumiya.res.ResourceConsumer;
+import com.lumiyaviewer.lumiya.res.ResourceManager;
+import com.lumiyaviewer.lumiya.res.ResourceMemoryCache;
+import com.lumiyaviewer.lumiya.res.ResourceRequest;
+import com.lumiyaviewer.lumiya.res.executors.LoaderExecutor;
+import com.lumiyaviewer.lumiya.res.executors.Startable;
+import com.lumiyaviewer.lumiya.res.executors.StartingExecutor;
+import com.lumiyaviewer.lumiya.res.executors.WeakExecutor;
+import com.lumiyaviewer.lumiya.slproto.modules.texfetcher.SLTextureFetcher;
+import com.lumiyaviewer.lumiya.utils.HasPriority;
+import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.jvm.JvmStatic;
+import kotlin.jvm.internal.DefaultConstructorMarker;
+import kotlin.jvm.internal.Intrinsics;
+import kotlin.jvm.internal.StringCompanionObject;
+
+/* JADX INFO: compiled from: TextureCache.kt */
+/* JADX INFO: loaded from: classes8.dex */
+@Metadata(d1 = {"\u0000l\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0002\b\b\n\u0002\u0010\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0007\u0018\u0000 02\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0001:\u00040123B\u0007\b\u0002¢\u0006\u0002\u0010\u0004J0\u0010\u0018\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00192\u0006\u0010\u001a\u001a\u00020\u00022\u0012\u0010\u001b\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u001cH\u0014J\u000e\u0010\u001d\u001a\u00020\u001e2\u0006\u0010\u001a\u001a\u00020\u0002J\b\u0010\u001f\u001a\u00020\u0006H\u0004J\u0006\u0010 \u001a\u00020\u0006J\u0016\u0010!\u001a\u00020\u00062\u0006\u0010\u001a\u001a\u00020\u00022\u0006\u0010\"\u001a\u00020\u001eJ\u000e\u0010#\u001a\u00020\u00062\u0006\u0010\u001a\u001a\u00020\u0002J\u000e\u0010$\u001a\u00020\u00062\u0006\u0010\u001a\u001a\u00020\u0002J\b\u0010%\u001a\u00020\u0006H\u0004J\u0006\u0010&\u001a\u00020'J\u0010\u0010(\u001a\u00020'2\b\u0010)\u001a\u0004\u0018\u00010*J\u000e\u0010+\u001a\u00020'2\u0006\u0010,\u001a\u00020-J\u000e\u0010.\u001a\u00020'2\u0006\u0010/\u001a\u00020\u001eR\u0010\u0010\u0005\u001a\u0004\u0018\u00010\u0006X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0007\u001a\u00020\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\t\u001a\u00020\n¢\u0006\b\n\u0000\u001a\u0004\b\u000b\u0010\fR\u000e\u0010\r\u001a\u00020\u000eX\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\u000f\u001a\u00020\u0010¢\u0006\b\n\u0000\u001a\u0004\b\u0011\u0010\u0012R\u0011\u0010\u0013\u001a\u00020\u0014¢\u0006\b\n\u0000\u001a\u0004\b\u0015\u0010\u0016R\u0010\u0010\u0017\u001a\u0004\u0018\u00010\u0006X\u0082\u000e¢\u0006\u0002\n\u0000¨\u00064"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;", "Lcom/lumiyaviewer/lumiya/res/ResourceMemoryCache;", "Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "()V", "baseDir", "Ljava/io/File;", "cacheDirLock", "", "decompressorExecutor", "Ljava/util/concurrent/ExecutorService;", "getDecompressorExecutor", "()Ljava/util/concurrent/ExecutorService;", "isLowMemory", "Ljava/util/concurrent/atomic/AtomicBoolean;", "memoryAwareExecutor", "Lcom/lumiyaviewer/lumiya/res/executors/StartingExecutor;", "getMemoryAwareExecutor", "()Lcom/lumiyaviewer/lumiya/res/executors/StartingExecutor;", "textureCompressedCache", "Lcom/lumiyaviewer/lumiya/res/textures/TextureCompressedCache;", "getTextureCompressedCache", "()Lcom/lumiyaviewer/lumiya/res/textures/TextureCompressedCache;", "textureTempDir", "CreateNewRequest", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "params", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "canBeLowQuality", "", "getBaseDir", "getBitmapsBaseDir", "getResourceFile", "highQuality", "getTextureCompressedFile", "getTextureCompressedFileOld", "getTextureTempDir", "onCacheDirChanged", "", "setFetcher", "textureFetcher", "Lcom/lumiyaviewer/lumiya/slproto/modules/texfetcher/SLTextureFetcher;", "setMaxTextureDownloads", "maxTextureDownloads", "", "setTextureMemoryState", "isLow", "Companion", "InstanceHolder", "TextureDecompressRequest", "TextureLoadRequest", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class TextureCache extends ResourceMemoryCache<DrawableTextureParams, OpenJPEG> {
+
+    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+    public static final Companion INSTANCE = new Companion(null);
+    private File baseDir;
+    private final Object cacheDirLock;
+    private final ExecutorService decompressorExecutor;
+    private final AtomicBoolean isLowMemory;
+    private final StartingExecutor memoryAwareExecutor;
+    private final TextureCompressedCache textureCompressedCache;
+    private File textureTempDir;
+
+    public /* synthetic */ TextureCache(DefaultConstructorMarker defaultConstructorMarker) {
+        this();
+    }
+
+    @JvmStatic
+    public static final TextureCache getInstance() {
+        return INSTANCE.getInstance();
+    }
+
+    private TextureCache() {
+        this.cacheDirLock = new Object();
+        this.isLowMemory = new AtomicBoolean(false);
+        this.textureCompressedCache = new TextureCompressedCache();
+        this.decompressorExecutor = new WeakExecutor("TextureDecompressor", 1, new PriorityBlockingQueue());
+        this.memoryAwareExecutor = new StartingExecutor(0, 1, null);
+    }
+
+
+    public final TextureCompressedCache getTextureCompressedCache() {
+        return this.textureCompressedCache;
+    }
+
+    public final ExecutorService getDecompressorExecutor() {
+        return this.decompressorExecutor;
+    }
+
+    public final StartingExecutor getMemoryAwareExecutor() {
+        return this.memoryAwareExecutor;
+    }
+
+    /* JADX INFO: compiled from: TextureCache.kt */
+    @Metadata(d1 = {"\u0000\u0012\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\bÂ\u0002\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002R\u0010\u0010\u0003\u001a\u00020\u00048\u0006X\u0087\u0004¢\u0006\u0002\n\u0000¨\u0006\u0005"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache$InstanceHolder;", "", "()V", "Instance", "Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    private static final class InstanceHolder {
+        public static final InstanceHolder INSTANCE = new InstanceHolder();
+        public static final TextureCache Instance = new TextureCache(null);
+
+        private InstanceHolder() {
+        }
+    }
+
+    /* JADX INFO: compiled from: TextureCache.kt */
+    @Metadata(d1 = {"\u0000\u0012\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J\b\u0010\u0003\u001a\u00020\u0004H\u0007¨\u0006\u0005"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache$Companion;", "", "()V", "getInstance", "Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public static final class Companion {
+        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+            this();
+        }
+
+        private Companion() {
+        }
+
+        @JvmStatic
+        public final TextureCache getInstance() {
+            return InstanceHolder.Instance;
+        }
+    }
+
+    /* JADX INFO: compiled from: TextureCache.kt */
+    @Metadata(d1 = {"\u0000T\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0010\b\n\u0002\b\u0003\n\u0002\u0010\u0002\n\u0000\n\u0002\u0010\u0000\n\u0002\b\n\b\u0082\u0004\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00012\u00020\u00042\u00020\u00052\u00020\u00062\u00020\u0007B!\u0012\u0006\u0010\b\u001a\u00020\u0002\u0012\u0012\u0010\t\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\n¢\u0006\u0002\u0010\u000bJ\u001a\u0010\u0016\u001a\u00020\u00172\b\u0010\u0018\u001a\u0004\u0018\u00010\u00192\u0006\u0010\u001a\u001a\u00020\u0011H\u0016J\b\u0010\u001b\u001a\u00020\u0017H\u0016J\"\u0010\u001c\u001a\u0004\u0018\u00010\u00032\u0006\u0010\u001d\u001a\u00020\r2\u0006\u0010\u001e\u001a\u00020\r2\u0006\u0010\u001f\u001a\u00020\u0011H\u0002J\b\u0010 \u001a\u00020\u0017H\u0016J\b\u0010!\u001a\u00020\u0017H\u0016J\b\u0010\"\u001a\u00020\u0017H\u0016R\u0010\u0010\f\u001a\u0004\u0018\u00010\rX\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010\u000e\u001a\b\u0012\u0002\b\u0003\u0018\u00010\u000fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0010\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010\u0012\u001a\u00020\u00138VX\u0096\u0004¢\u0006\u0006\u001a\u0004\b\u0014\u0010\u0015¨\u0006#"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache$TextureDecompressRequest;", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "Lcom/lumiyaviewer/lumiya/res/ResourceConsumer;", "Ljava/lang/Runnable;", "Lcom/lumiyaviewer/lumiya/utils/HasPriority;", "Lcom/lumiyaviewer/lumiya/res/executors/Startable;", "params", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "(Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;Lcom/lumiyaviewer/lumiya/res/ResourceManager;)V", "compressedFile", "Ljava/io/File;", "decompressorFuture", "Ljava/util/concurrent/Future;", "lowQualityDone", "", "priority", "", "getPriority", "()I", "OnResourceReady", "", "resource", "", "success", "cancelRequest", "decompress", "source", "rawFile", "highQuality", "execute", "run", "start", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    private final class TextureDecompressRequest extends ResourceRequest<DrawableTextureParams, OpenJPEG> implements ResourceConsumer, Runnable, HasPriority, Startable {
+        private volatile File compressedFile;
+        private volatile Future<?> decompressorFuture;
+        private volatile boolean lowQualityDone;
+        final /* synthetic */ TextureCache this$0;
+
+        /* JADX INFO: compiled from: TextureCache.kt */
+        @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
+        public /* synthetic */ class WhenMappings {
+            public static final /* synthetic */ int[] $EnumSwitchMapping$0;
+
+            static {
+                int[] iArr = new int[TextureClass.values().length];
+                try {
+                    iArr[TextureClass.Baked.ordinal()] = 1;
+                } catch (NoSuchFieldError e) {
+                }
+                try {
+                    iArr[TextureClass.Sculpt.ordinal()] = 2;
+                } catch (NoSuchFieldError e2) {
+                }
+                $EnumSwitchMapping$0 = iArr;
+            }
+        }
+
+        /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+        public TextureDecompressRequest(TextureCache this$0, DrawableTextureParams params, ResourceManager<DrawableTextureParams, OpenJPEG> manager) {
+            super(params, manager);
+            Intrinsics.checkNotNullParameter(params, "params");
+            Intrinsics.checkNotNullParameter(manager, "manager");
+            this.this$0 = this$0;
+        }
+
+        private final OpenJPEG decompress(File source, File rawFile, boolean highQuality) {
+            try {
+                DrawableTextureParams params = getParams$app_debug();
+                if (rawFile.exists()) {
+                    return new OpenJPEG(rawFile, params.getTextureClass(), OpenJPEG.ImageFormat.Raw, highQuality);
+                }
+                Debug.Printf("Decompressing (%s) %s texture %s to %s", highQuality ? "high" : "low", params.getTextureClass().toString(), params.getUuid().toString(), rawFile.getAbsolutePath());
+                OpenJPEG jpeg = new OpenJPEG(source, params.getTextureClass(), OpenJPEG.ImageFormat.JPEG2000, highQuality);
+                File parentFile = rawFile.getParentFile();
+                if (parentFile != null) {
+                    parentFile.mkdirs();
+                }
+                File tmpFile = new File(rawFile.getAbsolutePath() + ".tmpdec");
+                if (params.getTextureClass() == TextureClass.Prim && GlobalOptions.INSTANCE.getInstance().compressedTextures) {
+                    jpeg.CompressETC1();
+                }
+                jpeg.SaveRaw(tmpFile);
+                tmpFile.renameTo(rawFile);
+                Debug.Log("Decompressed texture " + rawFile.getAbsolutePath());
+                return jpeg;
+            } catch (IOException e) {
+                Debug.Log("Failed to decompress texture " + source.getAbsolutePath());
+                e.printStackTrace();
+                return null;
+            }
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
+        public void OnResourceReady(Object resource, boolean success) {
+            if (!(resource instanceof File)) {
+                if (resource == null) {
+                    completeRequest(null);
+                }
+            } else {
+                this.compressedFile = (File) resource;
+                if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
+                    this.this$0.getMemoryAwareExecutor().queueRequest(this);
+                } else {
+                    this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
+                }
+            }
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
+        public void cancelRequest() {
+            Debug.Printf("DecompressRequest: cancelled (%s)", getParams$app_debug().getUuid().toString());
+            Future<?> future = this.decompressorFuture;
+            if (future != null) {
+                future.cancel(false);
+            }
+            this.this$0.getTextureCompressedCache().CancelRequest(this);
+            this.this$0.getMemoryAwareExecutor().cancelRequest(this);
+            super.cancelRequest();
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
+        public void execute() {
+            TextureCompressedCache textureCompressedCache = this.this$0.getTextureCompressedCache();
+            DrawableTextureParams params$app_debug = getParams$app_debug();
+            Intrinsics.checkNotNull(this, "null cannot be cast to non-null type com.lumiyaviewer.lumiya.res.ResourceConsumer");
+            textureCompressedCache.RequestResource(params$app_debug, (ResourceConsumer) this);
+        }
+
+        @Override // com.lumiyaviewer.lumiya.utils.HasPriority
+        public int getPriority() {
+            DrawableTextureParams params = getParams$app_debug();
+            if (this.this$0.canBeLowQuality(params) && this.lowQualityDone) {
+                return 4;
+            }
+            switch (WhenMappings.$EnumSwitchMapping$0[params.getTextureClass().ordinal()]) {
+                case 1:
+                    return 2;
+                case 2:
+                    return 1;
+                default:
+                    return 3;
+            }
+        }
+
+        @Override // java.lang.Runnable
+        public void run() {
+            DrawableTextureParams params = getParams$app_debug();
+            File file = this.compressedFile;
+            if (file == null) {
+                return;
+            }
+            if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone) {
+                OpenJPEG result = decompress(file, this.this$0.getResourceFile(params, false), false);
+                if (result == null) {
+                    completeRequest(null);
+                } else if (GlobalOptions.INSTANCE.getInstance().highQualityTextures) {
+                    this.lowQualityDone = true;
+                    intermediateResult(result);
+                    this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
+                } else {
+                    completeRequest(result);
+                }
+            } else {
+                completeRequest(decompress(file, this.this$0.getResourceFile(params, true), true));
+            }
+            this.this$0.getMemoryAwareExecutor().completeRequest(this);
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.executors.Startable
+        public void start() {
+            this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
+        }
+    }
+
+    /* JADX INFO: compiled from: TextureCache.kt */
+    @Metadata(d1 = {"\u00002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\b\u0082\u0004\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00012\u00020\u00042\u00020\u0005B)\u0012\u0006\u0010\u0006\u001a\u00020\u0002\u0012\u0012\u0010\u0007\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\b\u0012\u0006\u0010\t\u001a\u00020\n¢\u0006\u0002\u0010\u000bJ\b\u0010\f\u001a\u00020\rH\u0016J\b\u0010\u000e\u001a\u00020\rH\u0016J\b\u0010\u000f\u001a\u00020\rH\u0016J\b\u0010\u0010\u001a\u00020\rH\u0016R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0011"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache$TextureLoadRequest;", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "Ljava/lang/Runnable;", "Lcom/lumiyaviewer/lumiya/res/executors/Startable;", "params", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "rawFile", "Ljava/io/File;", "(Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;Lcom/lumiyaviewer/lumiya/res/ResourceManager;Ljava/io/File;)V", "cancelRequest", "", "execute", "run", "start", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    private final class TextureLoadRequest extends ResourceRequest<DrawableTextureParams, OpenJPEG> implements Runnable, Startable {
+        private final File rawFile;
+        final /* synthetic */ TextureCache this$0;
+
+        /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+        public TextureLoadRequest(TextureCache this$0, DrawableTextureParams params, ResourceManager<DrawableTextureParams, OpenJPEG> manager, File rawFile) {
+            super(params, manager);
+            Intrinsics.checkNotNullParameter(params, "params");
+            Intrinsics.checkNotNullParameter(manager, "manager");
+            Intrinsics.checkNotNullParameter(rawFile, "rawFile");
+            this.this$0 = this$0;
+            this.rawFile = rawFile;
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
+        public void cancelRequest() {
+            this.this$0.getMemoryAwareExecutor().cancelRequest(this);
+            LoaderExecutor.INSTANCE.getInstance().remove(this);
+            super.cancelRequest();
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
+        public void execute() {
+            if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
+                this.this$0.getMemoryAwareExecutor().queueRequest(this);
+            } else {
+                LoaderExecutor.INSTANCE.getInstance().execute(this);
+            }
+        }
+
+        @Override // java.lang.Runnable
+        public void run() {
+            try {
+                completeRequest(new OpenJPEG(this.rawFile.getAbsoluteFile(), getParams$app_debug().getTextureClass(), OpenJPEG.ImageFormat.Raw, true));
+            } catch (IOException e) {
+                Debug.Warning(e);
+                completeRequest(null);
+            }
+            this.this$0.getMemoryAwareExecutor().completeRequest(this);
+        }
+
+        @Override // com.lumiyaviewer.lumiya.res.executors.Startable
+        public void start() {
+            LoaderExecutor.INSTANCE.getInstance().execute(this);
+        }
+    }
+
+    public final boolean canBeLowQuality(DrawableTextureParams params) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        return params.getTextureClass() == TextureClass.Prim;
+    }
+
+    protected ResourceRequest<DrawableTextureParams, OpenJPEG> CreateNewRequest(DrawableTextureParams params, ResourceManager<DrawableTextureParams, OpenJPEG> manager) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        Intrinsics.checkNotNullParameter(manager, "manager");
+        if (GlobalOptions.INSTANCE.getInstance().highQualityTextures || !canBeLowQuality(params)) {
+            File resourceFile = getResourceFile(params, true);
+            if (resourceFile.exists()) {
+                return new TextureLoadRequest(this, params, manager, resourceFile);
+            }
+        }
+        if (canBeLowQuality(params) && !GlobalOptions.INSTANCE.getInstance().highQualityTextures) {
+            File resourceFile2 = getResourceFile(params, false);
+            if (resourceFile2.exists()) {
+                return new TextureLoadRequest(this, params, manager, resourceFile2);
+            }
+        }
+        return new TextureDecompressRequest(this, params, manager);
+    }
+
+    protected final File getBaseDir() {
+        File file;
+        synchronized (this.cacheDirLock) {
+            if (this.baseDir == null) {
+                this.baseDir = GlobalOptions.INSTANCE.getInstance().getCacheDir("tex2");
+            }
+            file = this.baseDir;
+            Intrinsics.checkNotNull(file);
+        }
+        return file;
+    }
+
+    public final File getBitmapsBaseDir() {
+        return GlobalOptions.INSTANCE.getInstance().getCacheDir("bitmaps");
+    }
+
+    public final synchronized File getResourceFile(DrawableTextureParams params, boolean highQuality) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        return params.getTextureRawPath(getBaseDir(), highQuality);
+    }
+
+    public final File getTextureCompressedFile(DrawableTextureParams params) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        UUID uuid = params.getUuid();
+        int hashCode = uuid.hashCode();
+        File textureTempDir = getTextureTempDir();
+        StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
+        String str = String.format("%02x/%s.jp2", Arrays.copyOf(new Object[]{Integer.valueOf(((hashCode >> 24) ^ (((hashCode >> 8) ^ hashCode) ^ (hashCode >> 16))) & 255), uuid.toString()}, 2));
+        Intrinsics.checkNotNullExpressionValue(str, "format(...)");
+        return new File(textureTempDir, str);
+    }
+
+    public final File getTextureCompressedFileOld(DrawableTextureParams params) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        return new File(getTextureTempDir(), params.getUuid() + ".jp2");
+    }
+
+    protected final File getTextureTempDir() {
+        File file;
+        synchronized (this.cacheDirLock) {
+            if (this.textureTempDir == null) {
+                this.textureTempDir = GlobalOptions.INSTANCE.getInstance().getCacheDir("textures");
+            }
+            file = this.textureTempDir;
+            Intrinsics.checkNotNull(file);
+        }
+        return file;
+    }
+
+    public final void onCacheDirChanged() {
+        synchronized (this.cacheDirLock) {
+            this.baseDir = null;
+            this.textureTempDir = null;
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void setFetcher(SLTextureFetcher textureFetcher) {
+        this.textureCompressedCache.setFetcher(textureFetcher);
+    }
+
+    public final void setMaxTextureDownloads(int maxTextureDownloads) {
+        this.textureCompressedCache.setMaxTextureDownloads(maxTextureDownloads);
+    }
+
+    public final void setTextureMemoryState(boolean isLow) {
+        if (this.isLowMemory.getAndSet(isLow) != isLow) {
+            if (isLow) {
+                this.memoryAwareExecutor.pause();
+            } else {
+                this.memoryAwareExecutor.unpause();
+            }
+        }
+    }
+}

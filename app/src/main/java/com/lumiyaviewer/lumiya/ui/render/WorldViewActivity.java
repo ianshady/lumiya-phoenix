@@ -1,0 +1,3076 @@
+package com.lumiyaviewer.lumiya.ui.render;
+
+import kotlin.text.KtTextDefaults;
+
+import android.animation.ValueAnimator;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.TypedValue;
+import android.view.GestureDetector;
+import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AbsoluteLayout;
+import android.widget.ArrayAdapter;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.Toast;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.core.view.GestureDetectorCompat;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
+import androidx.preference.PreferenceManager;
+import com.google.common.base.Objects;
+import com.google.common.base.Strings;
+import com.google.common.eventbus.Subscribe;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.LumiyaApp;
+import com.lumiyaviewer.lumiya.StreamingMediaService;
+import com.lumiyaviewer.lumiya.databinding.WorldViewBinding;
+import com.lumiyaviewer.lumiya.eventbus.EventHandler;
+import com.lumiyaviewer.lumiya.phoenix.R;
+import com.lumiyaviewer.lumiya.react.Subscription;
+import com.lumiyaviewer.lumiya.react.SubscriptionData;
+import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
+import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
+import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
+import com.lumiyaviewer.lumiya.slproto.events.SLBakingProgressEvent;
+import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
+import com.lumiyaviewer.lumiya.slproto.modules.SLDrawDistance;
+import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectProfileData;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
+import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
+import com.lumiyaviewer.lumiya.slproto.users.ParcelData;
+import com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.CurrentLocationInfo;
+import com.lumiyaviewer.lumiya.slproto.users.manager.MyAvatarState;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UnreadNotificationInfo;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UnreadNotificationManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import com.lumiyaviewer.lumiya.ui.ThemeMapper;
+import com.lumiyaviewer.lumiya.ui.chat.ChatFragment;
+import com.lumiyaviewer.lumiya.ui.chat.ContactsFragment;
+import com.lumiyaviewer.lumiya.ui.chat.profiles.UserProfileFragment;
+import com.lumiyaviewer.lumiya.ui.common.ActivityUtils;
+import com.lumiyaviewer.lumiya.ui.common.ChatterFragment;
+import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
+import com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity;
+import com.lumiyaviewer.lumiya.ui.common.ScriptDialogHandler;
+import com.lumiyaviewer.lumiya.ui.objects.ObjectDetailsFragment;
+import com.lumiyaviewer.lumiya.ui.objects.ObjectPayDialog;
+import com.lumiyaviewer.lumiya.ui.objects.TouchableObjectsFragment;
+import com.lumiyaviewer.lumiya.ui.outfits.OutfitsFragment;
+import com.lumiyaviewer.lumiya.voice.common.model.VoiceChatInfo;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import kotlin.Lazy;
+import kotlin.LazyKt;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function0;
+import kotlin.jvm.functions.Function1;
+import kotlin.jvm.internal.Intrinsics;
+import kotlin.jvm.internal.StringCompanionObject;
+import kotlin.text.StringsKt;
+
+/* JADX INFO: compiled from: WorldViewActivity.kt */
+/* JADX INFO: loaded from: classes16.dex */
+@Metadata(d1 = {"\u0000ð\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0010\u000e\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0007\n\u0002\b\u0007\n\u0002\u0010\t\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u0002\n\u0002\b\n\n\u0002\u0018\u0002\n\u0002\b\t\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0011\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0010\u0011\n\u0000\n\u0002\u0010\u0015\n\u0002\b\t\n\u0002\u0018\u0002\n\u0002\b\u000b\n\u0002\u0018\u0002\n\u0002\b\u001b\b\u0016\u0018\u0000 ñ\u00012\u00020\u00012\u00020\u00022\u00020\u00032\u00020\u00042\u00020\u0005:\u0006ð\u0001ñ\u0001ò\u0001B\u0005¢\u0006\u0002\u0010\u0006J\b\u0010d\u001a\u00020eH\u0002J\b\u0010f\u001a\u00020eH\u0002J\b\u0010g\u001a\u00020eH\u0002J\b\u0010h\u001a\u00020eH\u0002J\b\u0010i\u001a\u00020eH\u0002J\u0010\u0010j\u001a\u00020e2\u0006\u0010k\u001a\u00020SH\u0002J\b\u0010l\u001a\u00020eH\u0002J\b\u0010m\u001a\u00020\fH\u0002J\u0010\u0010n\u001a\u00020\f2\u0006\u0010o\u001a\u00020pH\u0016J\u0010\u0010q\u001a\u00020e2\u0006\u0010r\u001a\u00020)H\u0002J\u0016\u0010s\u001a\u00020e2\u0006\u0010t\u001a\u00020)2\u0006\u0010u\u001a\u00020)J\b\u0010v\u001a\u00020eH\u0002J\b\u0010w\u001a\u00020eH\u0002J\u0010\u0010x\u001a\u00020e2\u0006\u0010y\u001a\u00020zH\u0007J\u000e\u0010{\u001a\u00020e2\u0006\u0010|\u001a\u00020}J\u0010\u0010~\u001a\u00020e2\b\u0010\u007f\u001a\u0004\u0018\u00010QJ\t\u0010\u0080\u0001\u001a\u00020eH\u0002J\u001c\u0010\u0081\u0001\u001a\u00020\f2\u0011\u0010\u0082\u0001\u001a\f\u0012\u0007\b\u0001\u0012\u00030\u0084\u00010\u0083\u0001H\u0014J\u0012\u0010\u0085\u0001\u001a\u00020)2\u0007\u0010\u0086\u0001\u001a\u00020)H\u0016J\u0014\u0010\u0087\u0001\u001a\u00020e2\t\u0010\u0088\u0001\u001a\u0004\u0018\u00010#H\u0002J\u001a\u0010\u0089\u0001\u001a\u00020e2\u0007\u0010\u008a\u0001\u001a\u00020)2\b\u0010\u008b\u0001\u001a\u00030\u008c\u0001J\u0014\u0010\u008d\u0001\u001a\u00020e2\t\u0010\u008e\u0001\u001a\u0004\u0018\u00010\nH\u0002J\u0007\u0010\u008f\u0001\u001a\u00020eJ\u0007\u0010\u0090\u0001\u001a\u00020eJ\u0007\u0010\u0091\u0001\u001a\u00020eJ\u0007\u0010\u0092\u0001\u001a\u00020eJ\u0013\u0010\u0093\u0001\u001a\u00020e2\b\u0010\u0094\u0001\u001a\u00030\u0095\u0001H\u0016J\u0015\u0010\u0096\u0001\u001a\u00020e2\n\u0010\u0097\u0001\u001a\u0005\u0018\u00010\u0098\u0001H\u0014J\u0013\u0010\u0099\u0001\u001a\u00020\f2\b\u0010\u009a\u0001\u001a\u00030\u009b\u0001H\u0016J\u0014\u0010\u009c\u0001\u001a\u00020e2\t\u0010\u0088\u0001\u001a\u0004\u0018\u00010#H\u0002J\t\u0010\u009d\u0001\u001a\u00020\fH\u0014J\u0007\u0010\u009e\u0001\u001a\u00020eJ \u0010\u009f\u0001\u001a\u0005\u0018\u00010 \u00012\b\u0010¡\u0001\u001a\u00030¢\u00012\b\u0010£\u0001\u001a\u00030 \u0001H\u0016J\u0013\u0010¤\u0001\u001a\u00020e2\b\u0010¥\u0001\u001a\u00030¦\u0001H\u0007J\u0007\u0010§\u0001\u001a\u00020eJ\u0007\u0010¨\u0001\u001a\u00020eJ$\u0010©\u0001\u001a\u00020e2\u0007\u0010ª\u0001\u001a\u00020&2\u0007\u0010«\u0001\u001a\u00020&2\u0007\u0010¬\u0001\u001a\u00020\fH\u0002J\u0014\u0010\u00ad\u0001\u001a\u00020e2\t\u0010®\u0001\u001a\u0004\u0018\u00010GH\u0002J\u0013\u0010¯\u0001\u001a\u00020e2\b\u0010£\u0001\u001a\u00030 \u0001H\u0014J\u0007\u0010°\u0001\u001a\u00020eJ\u0007\u0010±\u0001\u001a\u00020eJ\u0007\u0010²\u0001\u001a\u00020eJ\u0007\u0010³\u0001\u001a\u00020eJ\u0007\u0010´\u0001\u001a\u00020eJ\u0007\u0010µ\u0001\u001a\u00020eJ\u0013\u0010¶\u0001\u001a\u00020\f2\b\u0010·\u0001\u001a\u00030¸\u0001H\u0016J\t\u0010¹\u0001\u001a\u00020eH\u0014J\u0012\u0010º\u0001\u001a\u00020e2\u0007\u0010»\u0001\u001a\u00020OH\u0002J\u0013\u0010¼\u0001\u001a\u00020\f2\b\u0010\u009a\u0001\u001a\u00030\u009b\u0001H\u0016J2\u0010½\u0001\u001a\u00020e2\u0007\u0010¾\u0001\u001a\u00020)2\u000e\u0010¿\u0001\u001a\t\u0012\u0004\u0012\u00020&0À\u00012\b\u0010Á\u0001\u001a\u00030Â\u0001H\u0016¢\u0006\u0003\u0010Ã\u0001J\t\u0010Ä\u0001\u001a\u00020eH\u0014J\u0014\u0010Å\u0001\u001a\u00020e2\t\u0010Æ\u0001\u001a\u0004\u0018\u00010[H\u0002J\t\u0010Ç\u0001\u001a\u00020eH\u0014J\t\u0010È\u0001\u001a\u00020eH\u0014J\u0007\u0010É\u0001\u001a\u00020eJ\u001d\u0010Ê\u0001\u001a\u00020\f2\b\u0010Ë\u0001\u001a\u00030Ì\u00012\b\u0010\u008b\u0001\u001a\u00030\u008c\u0001H\u0016J\t\u0010Í\u0001\u001a\u00020eH\u0016J\u0014\u0010Î\u0001\u001a\u00020e2\t\u0010Ï\u0001\u001a\u0004\u0018\u00010_H\u0002J\u0014\u0010Ð\u0001\u001a\u00020e2\t\u0010Ñ\u0001\u001a\u0004\u0018\u00010aH\u0002J\u0007\u0010Ò\u0001\u001a\u00020eJ\u0012\u0010Ó\u0001\u001a\u00020e2\u0007\u0010Ô\u0001\u001a\u00020\fH\u0016J\t\u0010Õ\u0001\u001a\u00020eH\u0002J\u0011\u0010Ö\u0001\u001a\u00020e2\b\u0010×\u0001\u001a\u00030Ø\u0001J\u0007\u0010Ù\u0001\u001a\u00020eJ\t\u0010Ú\u0001\u001a\u00020eH\u0007J\u0007\u0010Û\u0001\u001a\u00020eJ\u0017\u0010Ü\u0001\u001a\u00020e2\u0006\u0010t\u001a\u00020)2\u0006\u0010u\u001a\u00020)J\t\u0010Ý\u0001\u001a\u00020eH\u0002J\u0014\u0010Þ\u0001\u001a\u00020e2\t\u0010ß\u0001\u001a\u0004\u0018\u00010\tH\u0016J\u0011\u0010à\u0001\u001a\u00020e2\b\u0010k\u001a\u0004\u0018\u00010SJ3\u0010á\u0001\u001a\u0005\u0018\u00010\u0084\u00012\u0011\u0010\u0082\u0001\u001a\f\u0012\u0007\b\u0001\u0012\u00030\u0084\u00010\u0083\u00012\b\u0010£\u0001\u001a\u00030 \u00012\b\u0010â\u0001\u001a\u00030\u0098\u0001H\u0016J\u0011\u0010ã\u0001\u001a\u00020e2\u0006\u0010k\u001a\u00020SH\u0002J\u0007\u0010ä\u0001\u001a\u00020eJ\t\u0010å\u0001\u001a\u00020eH\u0002J\u0012\u0010æ\u0001\u001a\u00020e2\u0007\u0010ç\u0001\u001a\u00020&H\u0002J\t\u0010è\u0001\u001a\u00020eH\u0002J\t\u0010é\u0001\u001a\u00020eH\u0002J\t\u0010ê\u0001\u001a\u00020eH\u0002J\u001e\u0010ë\u0001\u001a\u00020e2\b\u0010k\u001a\u0004\u0018\u00010S2\t\u0010ì\u0001\u001a\u0004\u0018\u00010QH\u0002J\t\u0010í\u0001\u001a\u00020eH\u0002J\t\u0010î\u0001\u001a\u00020eH\u0002J\t\u0010ï\u0001\u001a\u00020eH\u0002R\u001a\u0010\u0007\u001a\u000e\u0012\u0004\u0012\u00020\t\u0012\u0004\u0012\u00020\n0\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000b\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\r\u001a\u0004\u0018\u00010\u000eX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u000f\u001a\u00020\u0010X\u0082.¢\u0006\u0002\n\u0000R\u0010\u0010\u0011\u001a\u0004\u0018\u00010\u0012X\u0082\u000e¢\u0006\u0002\n\u0000R\u001b\u0010\u0013\u001a\u00020\u00148BX\u0082\u0084\u0002¢\u0006\f\n\u0004\b\u0017\u0010\u0018\u001a\u0004\b\u0015\u0010\u0016R\u000e\u0010\u0019\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u001a\u001a\u00020\u0014X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001b\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u001c\u001a\u00060\u001dR\u00020\u0000X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001e\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u001f\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010 \u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010!\u001a\u000e\u0012\u0004\u0012\u00020\"\u0012\u0004\u0012\u00020#0\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u001e\u0010$\u001a\u0012\u0012\u0004\u0012\u00020&0%j\b\u0012\u0004\u0012\u00020&`'X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010(\u001a\u00020)X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010*\u001a\u0004\u0018\u00010+X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010,\u001a\u0004\u0018\u00010-X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010.\u001a\u00020/X\u0082.¢\u0006\u0002\n\u0000R\u000e\u00100\u001a\u000201X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u00102\u001a\u000203X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00104\u001a\u000203X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00105\u001a\u000203X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00106\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00107\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00108\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00109\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010:\u001a\u00020;X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010<\u001a\u0004\u0018\u00010&X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010=\u001a\u00020;X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010>\u001a\u0004\u0018\u00010\tX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010?\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010@\u001a\u00020AX\u0082.¢\u0006\u0002\n\u0000R\u000e\u0010B\u001a\u00020CX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010D\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010E\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010F\u001a\u000e\u0012\u0004\u0012\u00020\"\u0012\u0004\u0012\u00020G0\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010H\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001b\u0010I\u001a\u00020\u00148BX\u0082\u0084\u0002¢\u0006\f\n\u0004\bK\u0010\u0018\u001a\u0004\bJ\u0010\u0016R\u000e\u0010L\u001a\u000203X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010M\u001a\u000203X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010N\u001a\u0004\u0018\u00010OX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010P\u001a\u0004\u0018\u00010QX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010R\u001a\u0004\u0018\u00010SX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010T\u001a\u00020)X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010U\u001a\u00020)X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010V\u001a\u00020WX\u0082.¢\u0006\u0002\n\u0000R\u000e\u0010X\u001a\u00020YX\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010Z\u001a\u000e\u0012\u0004\u0012\u00020)\u0012\u0004\u0012\u00020[0\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\\\u001a\u0004\u0018\u00010]X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010^\u001a\u000e\u0012\u0004\u0012\u00020\"\u0012\u0004\u0012\u00020_0\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010`\u001a\u000e\u0012\u0004\u0012\u00020_\u0012\u0004\u0012\u00020a0\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010b\u001a\u00020\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010c\u001a\u00020\u0002X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006ó\u0001"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity;", "Lcom/lumiyaviewer/lumiya/ui/common/DetailsActivity;", "Landroid/view/View$OnTouchListener;", "Lcom/lumiyaviewer/lumiya/ui/ThemeMapper;", "Lcom/lumiyaviewer/lumiya/ui/common/ScriptDialogHandler;", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UnreadNotificationManager$NotifyCapture;", "()V", "agentCircuit", "Lcom/lumiyaviewer/lumiya/react/SubscriptionData;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/SLAgentCircuit;", "arrowsToTurn", "", "avatarControl", "Lcom/lumiyaviewer/lumiya/slproto/modules/SLAvatarControl;", "binding", "Lcom/lumiyaviewer/lumiya/databinding/WorldViewBinding;", "buttonsFadeAnimator", "Landroid/animation/ValueAnimator;", "buttonsFadeTask", "Ljava/lang/Runnable;", "getButtonsFadeTask", "()Ljava/lang/Runnable;", "buttonsFadeTask$delegate", "Lkotlin/Lazy;", "buttonsFadeTimerStarted", "buttonsRestoreTask", "camButtonEnabled", "chatEventHandler", "Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity$ChatEventHandler;", "chatOver3D", "chatPanelAtTop", "chatPanelOpen", "currentLocationInfo", "Lcom/lumiyaviewer/lumiya/react/SubscriptionSingleKey;", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/CurrentLocationInfo;", "deniedMusicUrls", "Ljava/util/HashSet;", "", "Lkotlin/collections/HashSet;", "displayedHUDid", "", "drawDistance", "Lcom/lumiyaviewer/lumiya/slproto/modules/SLDrawDistance;", "fadingTextViewLog", "Lcom/lumiyaviewer/lumiya/ui/render/FadingTextViewLog;", "gestureDetector", "Landroidx/core/view/GestureDetectorCompat;", "gestureListener", "Landroid/view/GestureDetector$OnGestureListener;", "hudOffsetX", "", "hudOffsetY", "hudScaleFactor", "isDragging", "isInScaling", "isInteracting", "isSplitScreen", "lastActivityTime", "", "lastAskedMusicUrl", "lastObjectActivityTime", "lastTouchUUID", "localDrawingEnabled", "mGLView", "Lcom/lumiyaviewer/lumiya/ui/render/WorldSurfaceView;", "mHandler", "Landroid/os/Handler;", "manualCamMode", "musicPromptShowing", "myAvatarState", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/MyAvatarState;", "objectDeselectTimerStarted", "objectDeselectTimerTask", "getObjectDeselectTimerTask", "objectDeselectTimerTask$delegate", "oldScaleFocusX", "oldScaleFocusY", "pickedAvatarNameRetriever", "Lcom/lumiyaviewer/lumiya/slproto/users/ChatterNameRetriever;", "pickedIntersectInfo", "Lcom/lumiyaviewer/lumiya/render/picking/ObjectIntersectInfo;", "pickedObject", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "prefDrawDistance", "prevDisplayedHUDid", "scaleGestureDetector", "Landroid/view/ScaleGestureDetector;", "scaleGestureListener", "Landroid/view/ScaleGestureDetector$OnScaleGestureListener;", "selectedObjectProfile", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectProfileData;", "userManager", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;", "voiceActiveChatter", "Lcom/lumiyaviewer/lumiya/slproto/users/ChatterID;", "voiceChatInfo", "Lcom/lumiyaviewer/lumiya/voice/common/model/VoiceChatInfo;", "wasInScaling", "worldViewTouchListener", "applyChatPanelGeometry", "", "applyImmersiveFullscreen", "beginCountingButtonsFade", "beginCountingObjectDeselect", "beginDragSelection", "chatWithObject", "objectInfo", "closeChatPanel", "detailsVisible", "dispatchKeyEvent", "keyEvent", "Landroid/view/KeyEvent;", "displayHUD", "id", "dragSelectorSetRawPosition", "x", "y", "endDragSelection", "enterVrView", "handleBakingProgressEvent", "bakingProgressEvent", "Lcom/lumiyaviewer/lumiya/slproto/events/SLBakingProgressEvent;", "handleChatEvent", "chatMessageEvent", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/ActiveChattersManager$ChatMessageEvent;", "handlePickedObject", "objectIntersectInfo", "initContentView", "isRootDetailsFragment", "cls", "Ljava/lang/Class;", "Landroidx/fragment/app/Fragment;", "mapThemeResourceId", "resourceId", "maybePromptParcelMusic", "locationInfo", "moveTouchEvent", "mask", "motionEvent", "Landroid/view/MotionEvent;", "onAgentCircuit", "circuit", "onAnimSyncButton", "onCamOffButton", "onCamOnButton", "onChatButton", "onConfigurationChanged", "newConfig", "Landroid/content/res/Configuration;", "onCreate", "savedInstanceState", "Landroid/os/Bundle;", "onCreateOptionsMenu", "menu", "Landroid/view/Menu;", "onCurrentLocation", "onDetailsStackEmpty", "onGesturesButton", "onGetNotifyCaptureIntent", "Landroid/content/Intent;", "unreadNotificationInfo", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UnreadNotificationInfo;", "intent", "onGlobalOptionsChanged", "globalOptionsChangedEvent", "Lcom/lumiyaviewer/lumiya/GlobalOptions$GlobalOptionsChangedEvent;", "onGroundSitButton", "onHUDButton", "onMusicPromptAnswered", "url", "parcelName", "allowed", "onMyAvatarState", "state", "onNewIntent", "onObjectChatButton", "onObjectMoreButton", "onObjectPayButton", "onObjectSitButton", "onObjectStandButton", "onObjectTouchButton", "onOptionsItemSelected", "menuItem", "Landroid/view/MenuItem;", "onPause", "onPickedAvatarNameUpdated", "chatterNameRetriever", "onPrepareOptionsMenu", "onRequestPermissionsResult", "requestCode", "permissions", "", "grantResults", "", "(I[Ljava/lang/String;[I)V", "onResume", "onSelectedObjectProfile", "profileData", "onStart", "onStop", "onStopFlyingButton", "onTouch", "view", "Landroid/view/View;", "onUserInteraction", "onVoiceActiveChatter", ChatterFragment.CHATTER_ID_KEY, "onVoiceChatInfo", "info", "onVolumeButton", "onWindowFocusChanged", "hasFocus", "openChatPanel", "processScreenshot", "bitmap", "Landroid/graphics/Bitmap;", "rendererAdvancedRenderingChanged", "rendererShaderCompileError", "rendererSurfaceCreated", "selectByDragPointer", "selectHUDtoDisplay", "setLastTouchUUID", "uuid", "setTouchedObject", "showDetailsFragment", "bundle", "showObjectInfo", "startFadingButtons", "startFadingButtonsTimer", "startVrActivity", "vrRuntime", "stopAvatarAnimations", "takeScreenshot", "toggleChatPanelPosition", "touchObject", "intersectInfo", "updateObjectPanel", "updateSimTimeOverride", "updateSplitScreenLayout", "ChatEventHandler", "Companion", "SelectableAttachment", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class WorldViewActivity extends DetailsActivity implements View.OnTouchListener, ThemeMapper, ScriptDialogHandler, UnreadNotificationManager.NotifyCapture {
+    private static final long BUTTONS_FADE_TIMEOUT_MILLIS = 7500;
+    private static final float CHAT_PANEL_HEIGHT_FRACTION = 0.45f;
+    private static final String FROM_NOTIFICATION_TAG = "fromNotification";
+    private static final long OBJECT_DESELECT_TIMEOUT_MILLIS = 6000;
+    private static final int PERMISSION_AUDIO_REQUEST_CODE = 100;
+    private static final float TURNING_SPEED = 50.0f;
+    private boolean arrowsToTurn;
+    private SLAvatarControl avatarControl;
+    private WorldViewBinding binding;
+    private ValueAnimator buttonsFadeAnimator;
+    private boolean buttonsFadeTimerStarted;
+    private boolean camButtonEnabled;
+    private boolean chatOver3D;
+    private boolean chatPanelAtTop;
+    private boolean chatPanelOpen;
+    private int displayedHUDid;
+    private SLDrawDistance drawDistance;
+    private FadingTextViewLog fadingTextViewLog;
+    private GestureDetectorCompat gestureDetector;
+    private float hudOffsetX;
+    private float hudOffsetY;
+    private boolean isDragging;
+    private boolean isInScaling;
+    private boolean isInteracting;
+    private boolean isSplitScreen;
+    private String lastAskedMusicUrl;
+    private UUID lastTouchUUID;
+    private boolean localDrawingEnabled;
+    private WorldSurfaceView mGLView;
+    private boolean manualCamMode;
+    private boolean musicPromptShowing;
+    private boolean objectDeselectTimerStarted;
+    private ChatterNameRetriever pickedAvatarNameRetriever;
+    private ObjectIntersectInfo pickedIntersectInfo;
+    private SLObjectInfo pickedObject;
+    private int prevDisplayedHUDid;
+    private ScaleGestureDetector scaleGestureDetector;
+    private UserManager userManager;
+    private boolean wasInScaling;
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private int prefDrawDistance = 20;
+    private float hudScaleFactor = 1.0f;
+    private long lastActivityTime = SystemClock.uptimeMillis();
+    private long lastObjectActivityTime = SystemClock.uptimeMillis();
+    private float oldScaleFocusX = Float.NaN;
+    private float oldScaleFocusY = Float.NaN;
+    private final HashSet<String> deniedMusicUrls = new HashSet<>();
+    private final SubscriptionData<UUID, SLAgentCircuit> agentCircuit = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda11
+        @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+        public final void onData(Object obj) {
+            WorldViewActivity.agentCircuit$lambda$0(WorldViewActivity.this, (SLAgentCircuit) obj);
+        }
+    }, null, 4, null);
+    private final SubscriptionData<SubscriptionSingleKey, MyAvatarState> myAvatarState = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda22
+        @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+        public final void onData(Object obj) {
+            WorldViewActivity.myAvatarState$lambda$1(WorldViewActivity.this, (MyAvatarState) obj);
+        }
+    }, null, 4, null);
+    private final SubscriptionData<Integer, SLObjectProfileData> selectedObjectProfile = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda24
+        @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+        public final void onData(Object obj) {
+            WorldViewActivity.selectedObjectProfile$lambda$2(WorldViewActivity.this, (SLObjectProfileData) obj);
+        }
+    }, null, 4, null);
+    private final SubscriptionData<SubscriptionSingleKey, CurrentLocationInfo> currentLocationInfo = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda25
+        @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+        public final void onData(Object obj) {
+            WorldViewActivity.currentLocationInfo$lambda$3(WorldViewActivity.this, (CurrentLocationInfo) obj);
+        }
+    }, null, 4, null);
+    private final SubscriptionData<SubscriptionSingleKey, ChatterID> voiceActiveChatter = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda26
+        @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+        public final void onData(Object obj) {
+            WorldViewActivity.voiceActiveChatter$lambda$4(WorldViewActivity.this, (ChatterID) obj);
+        }
+    }, null, 4, null);
+    private final SubscriptionData<ChatterID, VoiceChatInfo> voiceChatInfo = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda27
+        @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+        public final void onData(Object obj) {
+            WorldViewActivity.voiceChatInfo$lambda$5(WorldViewActivity.this, (VoiceChatInfo) obj);
+        }
+    }, null, 4, null);
+    private final ChatEventHandler chatEventHandler = new ChatEventHandler();
+
+    /* JADX INFO: renamed from: objectDeselectTimerTask$delegate, reason: from kotlin metadata */
+    private final Lazy objectDeselectTimerTask = LazyKt.lazy(new Function0<Runnable>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$objectDeselectTimerTask$2
+        /* JADX WARN: Can't rename method to resolve collision */
+        /* JADX WARN: Type inference failed for: r0v0, types: [com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$objectDeselectTimerTask$2$1] */
+        @Override // kotlin.jvm.functions.Function0
+        public final Runnable invoke() {
+            final WorldViewActivity worldViewActivity = WorldViewActivity.this;
+            return new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$objectDeselectTimerTask$2.1
+                @Override // java.lang.Runnable
+                public void run() {
+                    worldViewActivity.objectDeselectTimerStarted = false;
+                    if (!worldViewActivity.detailsVisible() && !worldViewActivity.isDragging) {
+                        long remaining = (worldViewActivity.lastObjectActivityTime + 6000) - SystemClock.uptimeMillis();
+                        Debug.Printf("ObjectDeselect: remaining %d", Long.valueOf(remaining));
+                        if (remaining > 0) {
+                            worldViewActivity.objectDeselectTimerStarted = true;
+                            worldViewActivity.mHandler.postDelayed(worldViewActivity.getObjectDeselectTimerTask(), remaining);
+                        } else {
+                            worldViewActivity.handlePickedObject(null);
+                        }
+                    }
+                }
+            };
+        }
+    });
+
+    /* JADX INFO: renamed from: buttonsFadeTask$delegate, reason: from kotlin metadata */
+    private final Lazy buttonsFadeTask = LazyKt.lazy(new Function0<Runnable>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$buttonsFadeTask$2
+        /* JADX WARN: Can't rename method to resolve collision */
+        /* JADX WARN: Type inference failed for: r0v0, types: [com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$buttonsFadeTask$2$1] */
+        @Override // kotlin.jvm.functions.Function0
+        public final Runnable invoke() {
+            final WorldViewActivity worldViewActivity = WorldViewActivity.this;
+            return new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$buttonsFadeTask$2.1
+                @Override // java.lang.Runnable
+                public void run() {
+                    worldViewActivity.buttonsFadeTimerStarted = false;
+                    if (!worldViewActivity.chatPanelOpen && !worldViewActivity.detailsVisible() && !worldViewActivity.isDragging && worldViewActivity.agentCircuit.hasData()) {
+                        VoiceChatInfo info = (VoiceChatInfo) worldViewActivity.voiceChatInfo.getData();
+                        if (info == null || info.getState() != VoiceChatInfo.VoiceChatState.Active || !info.getLocalMicActive()) {
+                            long remaining = (worldViewActivity.lastActivityTime + 7500) - SystemClock.uptimeMillis();
+                            Debug.Printf("ButtonsFade: remaining %d", Long.valueOf(remaining));
+                            if (remaining > 0) {
+                                worldViewActivity.buttonsFadeTimerStarted = true;
+                                worldViewActivity.mHandler.postDelayed(worldViewActivity.getButtonsFadeTask(), remaining);
+                            } else {
+                                worldViewActivity.startFadingButtons();
+                            }
+                        }
+                    }
+                }
+            };
+        }
+    });
+    private final Runnable buttonsRestoreTask = new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$buttonsRestoreTask$1
+        @Override // java.lang.Runnable
+        public void run() {
+            if (WorldViewActivity.this.binding != null && !WorldViewActivity.this.chatPanelOpen) {
+                ValueAnimator valueAnimator = WorldViewActivity.this.buttonsFadeAnimator;
+                if (valueAnimator != null) {
+                    valueAnimator.cancel();
+                }
+                WorldViewBinding worldViewBinding = WorldViewActivity.this.binding;
+                if (worldViewBinding == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding = null;
+                }
+                worldViewBinding.insetsBackground.setAlpha(1.0f);
+            }
+        }
+    };
+    private final View.OnTouchListener worldViewTouchListener = new View.OnTouchListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$worldViewTouchListener$1
+        @Override // android.view.View.OnTouchListener
+        public boolean onTouch(View view, MotionEvent motionEvent) {
+            Intrinsics.checkNotNullParameter(view, "view");
+            Intrinsics.checkNotNullParameter(motionEvent, "motionEvent");
+            boolean z = false;
+            boolean wasInteracting = WorldViewActivity.this.isInteracting;
+            switch (motionEvent.getActionMasked()) {
+                case 0:
+                    WorldViewActivity.this.isInteracting = true;
+                    z = true;
+                    break;
+                case 1:
+                    WorldViewActivity.this.isInteracting = false;
+                    z = true;
+                    break;
+            }
+            WorldSurfaceView worldSurfaceView = null;
+            if (WorldViewActivity.this.isInteracting && !wasInteracting) {
+                WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+                if (worldSurfaceView2 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                    worldSurfaceView2 = null;
+                }
+                worldSurfaceView2.setIsInteracting$app_debug(true);
+            }
+            WorldViewActivity.this.wasInScaling = WorldViewActivity.this.isInScaling;
+            ScaleGestureDetector scaleGestureDetector = WorldViewActivity.this.scaleGestureDetector;
+            if (scaleGestureDetector == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("scaleGestureDetector");
+                scaleGestureDetector = null;
+            }
+            boolean zOnTouchEvent = scaleGestureDetector.onTouchEvent(motionEvent) | z;
+            GestureDetectorCompat gestureDetectorCompat = WorldViewActivity.this.gestureDetector;
+            if (gestureDetectorCompat == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("gestureDetector");
+                gestureDetectorCompat = null;
+            }
+            boolean onTouchEvent = zOnTouchEvent | gestureDetectorCompat.onTouchEvent(motionEvent);
+            if (wasInteracting && !WorldViewActivity.this.isInteracting) {
+                WorldSurfaceView worldSurfaceView3 = WorldViewActivity.this.mGLView;
+                if (worldSurfaceView3 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                } else {
+                    worldSurfaceView = worldSurfaceView3;
+                }
+                worldSurfaceView.setIsInteracting$app_debug(false);
+            }
+            return onTouchEvent;
+        }
+    };
+    private final GestureDetector.OnGestureListener gestureListener = new GestureDetector.SimpleOnGestureListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$gestureListener$1
+        @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnGestureListener
+        public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
+            Intrinsics.checkNotNullParameter(e2, "e2");
+            if (WorldViewActivity.this.isInScaling || WorldViewActivity.this.wasInScaling || WorldViewActivity.this.isDragging) {
+                return false;
+            }
+            float f = velocityX * 60.0f;
+            WorldViewBinding worldViewBinding = WorldViewActivity.this.binding;
+            WorldViewBinding worldViewBinding2 = null;
+            if (worldViewBinding == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding = null;
+            }
+            float height = f / worldViewBinding.worldViewHolder.getHeight();
+            float f2 = (-velocityY) * 60.0f;
+            WorldViewBinding worldViewBinding3 = WorldViewActivity.this.binding;
+            if (worldViewBinding3 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+            } else {
+                worldViewBinding2 = worldViewBinding3;
+            }
+            float height2 = f2 / worldViewBinding2.worldViewHolder.getHeight();
+            SLAvatarControl control = WorldViewActivity.this.avatarControl;
+            if (control == null) {
+                return true;
+            }
+            control.processCameraFling(height / 1.5f, height2 / 2.5f);
+            return true;
+        }
+
+        @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnGestureListener
+        public void onLongPress(MotionEvent e) {
+            Intrinsics.checkNotNullParameter(e, "e");
+            float rawX = e.getRawX();
+            float rawY = e.getRawY();
+            if (!WorldViewActivity.this.isDragging) {
+                if (WorldViewActivity.this.isInScaling || WorldViewActivity.this.wasInScaling) {
+                    return;
+                }
+                int[] location = new int[2];
+                WorldViewBinding worldViewBinding = WorldViewActivity.this.binding;
+                WorldSurfaceView worldSurfaceView = null;
+                if (worldViewBinding == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding = null;
+                }
+                worldViewBinding.worldViewHolder.getLocationOnScreen(location);
+                WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+                if (worldSurfaceView2 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                } else {
+                    worldSurfaceView = worldSurfaceView2;
+                }
+                worldSurfaceView.pickObjectHover$app_debug(rawX - location[0], rawY - location[1]);
+                return;
+            }
+            WorldViewActivity.this.dragSelectorSetRawPosition((int) rawX, (int) rawY);
+        }
+
+        @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnGestureListener
+        public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
+            Intrinsics.checkNotNullParameter(e2, "e2");
+            WorldViewBinding worldViewBinding = null;
+            WorldViewBinding worldViewBinding2 = null;
+            WorldSurfaceView worldSurfaceView = null;
+            if (WorldViewActivity.this.isDragging) {
+                WorldViewBinding worldViewBinding3 = WorldViewActivity.this.binding;
+                if (worldViewBinding3 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding3 = null;
+                }
+                ViewGroup.LayoutParams layoutParams = worldViewBinding3.dragPointerView.getLayoutParams();
+                AbsoluteLayout.LayoutParams layoutParams2 = layoutParams instanceof AbsoluteLayout.LayoutParams ? (AbsoluteLayout.LayoutParams) layoutParams : null;
+                if (layoutParams2 != null) {
+                    int i = (int) (layoutParams2.x - distanceX);
+                    WorldViewBinding worldViewBinding4 = WorldViewActivity.this.binding;
+                    if (worldViewBinding4 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding4 = null;
+                    }
+                    int width = worldViewBinding4.dragPointerLayout.getWidth();
+                    WorldViewBinding worldViewBinding5 = WorldViewActivity.this.binding;
+                    if (worldViewBinding5 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding5 = null;
+                    }
+                    layoutParams2.x = Math.max(Math.min(i, width - worldViewBinding5.dragPointerView.getWidth()), 0);
+                    int i2 = (int) (layoutParams2.y - distanceY);
+                    WorldViewBinding worldViewBinding6 = WorldViewActivity.this.binding;
+                    if (worldViewBinding6 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding6 = null;
+                    }
+                    int height = worldViewBinding6.dragPointerLayout.getHeight();
+                    WorldViewBinding worldViewBinding7 = WorldViewActivity.this.binding;
+                    if (worldViewBinding7 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding7 = null;
+                    }
+                    layoutParams2.y = Math.max(Math.min(i2, height - worldViewBinding7.dragPointerView.getHeight()), 0);
+                    WorldViewBinding worldViewBinding8 = WorldViewActivity.this.binding;
+                    if (worldViewBinding8 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    } else {
+                        worldViewBinding2 = worldViewBinding8;
+                    }
+                    worldViewBinding2.dragPointerView.setLayoutParams(layoutParams2);
+                    WorldViewActivity.this.selectByDragPointer(layoutParams2.x, layoutParams2.y);
+                }
+                return true;
+            }
+            if (WorldViewActivity.this.isInScaling || WorldViewActivity.this.wasInScaling) {
+                return false;
+            }
+            if (WorldViewActivity.this.displayedHUDid != 0) {
+                WorldViewActivity worldViewActivity = WorldViewActivity.this;
+                float f = worldViewActivity.hudOffsetX;
+                WorldViewBinding worldViewBinding9 = WorldViewActivity.this.binding;
+                if (worldViewBinding9 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding9 = null;
+                }
+                worldViewActivity.hudOffsetX = f + ((distanceX / worldViewBinding9.worldViewHolder.getHeight()) / 2.0f);
+                WorldViewActivity worldViewActivity2 = WorldViewActivity.this;
+                float f2 = worldViewActivity2.hudOffsetY;
+                WorldViewBinding worldViewBinding10 = WorldViewActivity.this.binding;
+                if (worldViewBinding10 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding10 = null;
+                }
+                worldViewActivity2.hudOffsetY = f2 + ((distanceY / worldViewBinding10.worldViewHolder.getHeight()) / 2.0f);
+                WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+                if (worldSurfaceView2 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                } else {
+                    worldSurfaceView = worldSurfaceView2;
+                }
+                worldSurfaceView.setHUDOffset$app_debug(WorldViewActivity.this.hudOffsetX, WorldViewActivity.this.hudOffsetY);
+            } else {
+                float f3 = (-distanceX) * 60.0f;
+                WorldViewBinding worldViewBinding11 = WorldViewActivity.this.binding;
+                if (worldViewBinding11 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding11 = null;
+                }
+                float height2 = f3 / worldViewBinding11.worldViewHolder.getHeight();
+                float f4 = 60.0f * distanceY;
+                WorldViewBinding worldViewBinding12 = WorldViewActivity.this.binding;
+                if (worldViewBinding12 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                } else {
+                    worldViewBinding = worldViewBinding12;
+                }
+                float height3 = f4 / worldViewBinding.worldViewHolder.getHeight();
+                SLAvatarControl sLAvatarControl = WorldViewActivity.this.avatarControl;
+                if (sLAvatarControl != null) {
+                    sLAvatarControl.processCameraRotate(height2, height3);
+                }
+            }
+            return true;
+        }
+
+        @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnGestureListener
+        public boolean onSingleTapUp(MotionEvent e) {
+            Intrinsics.checkNotNullParameter(e, "e");
+            if (!WorldViewActivity.this.isDragging) {
+                WorldSurfaceView worldSurfaceView = null;
+                if (WorldViewActivity.this.displayedHUDid != 0) {
+                    int[] location = new int[2];
+                    WorldViewBinding worldViewBinding = WorldViewActivity.this.binding;
+                    if (worldViewBinding == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding = null;
+                    }
+                    worldViewBinding.worldViewHolder.getLocationOnScreen(location);
+                    WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+                    if (worldSurfaceView2 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                    } else {
+                        worldSurfaceView = worldSurfaceView2;
+                    }
+                    worldSurfaceView.touchHUD$app_debug(e.getRawX() - location[0], e.getRawY() - location[1]);
+                } else {
+                    WorldViewActivity.this.handlePickedObject(null);
+                }
+            } else {
+                WorldViewActivity.this.dragSelectorSetRawPosition((int) e.getRawX(), (int) e.getRawY());
+            }
+            return true;
+        }
+    };
+    private final ScaleGestureDetector.OnScaleGestureListener scaleGestureListener = new ScaleGestureDetector.SimpleOnScaleGestureListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$scaleGestureListener$1
+        @Override // android.view.ScaleGestureDetector.SimpleOnScaleGestureListener, android.view.ScaleGestureDetector.OnScaleGestureListener
+        public boolean onScale(ScaleGestureDetector detector) {
+            Intrinsics.checkNotNullParameter(detector, "detector");
+            Debug.Printf("Gesture: scale factor: %f", Float.valueOf(detector.getScaleFactor()));
+            WorldViewBinding worldViewBinding = null;
+            WorldSurfaceView worldSurfaceView = null;
+            if (WorldViewActivity.this.displayedHUDid == 0) {
+                WorldViewBinding worldViewBinding2 = WorldViewActivity.this.binding;
+                if (worldViewBinding2 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                    worldViewBinding2 = null;
+                }
+                float width = worldViewBinding2.worldViewTouchReceiver.getWidth();
+                WorldViewBinding worldViewBinding3 = WorldViewActivity.this.binding;
+                if (worldViewBinding3 == null) {
+                    Intrinsics.throwUninitializedPropertyAccessException("binding");
+                } else {
+                    worldViewBinding = worldViewBinding3;
+                }
+                float height = worldViewBinding.worldViewTouchReceiver.getHeight();
+                float focusX = detector.getFocusX();
+                float focusY = detector.getFocusY();
+                float f = ((focusX / width) - 0.5f) * (height / width);
+                float f2 = (focusY / height) - 0.5f;
+                float f3 = (focusX - WorldViewActivity.this.oldScaleFocusX) / height;
+                float f4 = (focusY - WorldViewActivity.this.oldScaleFocusY) / height;
+                WorldViewActivity.this.oldScaleFocusX = focusX;
+                WorldViewActivity.this.oldScaleFocusY = focusY;
+                SLAvatarControl sLAvatarControl = WorldViewActivity.this.avatarControl;
+                if (sLAvatarControl != null) {
+                    sLAvatarControl.processCameraZoom(detector.getScaleFactor(), (-f) * 2.0f, 2.0f * (-f2), f3, f4);
+                    return true;
+                }
+                return true;
+            }
+            WorldViewActivity.this.hudScaleFactor = Math.max(0.1f, Math.min(WorldViewActivity.this.hudScaleFactor * detector.getScaleFactor(), 10.0f));
+            WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+            if (worldSurfaceView2 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            } else {
+                worldSurfaceView = worldSurfaceView2;
+            }
+            worldSurfaceView.setHUDScaleFactor$app_debug(WorldViewActivity.this.hudScaleFactor);
+            return true;
+        }
+
+        @Override // android.view.ScaleGestureDetector.SimpleOnScaleGestureListener, android.view.ScaleGestureDetector.OnScaleGestureListener
+        public boolean onScaleBegin(ScaleGestureDetector detector) {
+            Intrinsics.checkNotNullParameter(detector, "detector");
+            WorldViewActivity.this.isInScaling = true;
+            WorldViewActivity.this.oldScaleFocusX = detector.getFocusX();
+            WorldViewActivity.this.oldScaleFocusY = detector.getFocusY();
+            return true;
+        }
+
+        @Override // android.view.ScaleGestureDetector.SimpleOnScaleGestureListener, android.view.ScaleGestureDetector.OnScaleGestureListener
+        public void onScaleEnd(ScaleGestureDetector detector) {
+            Intrinsics.checkNotNullParameter(detector, "detector");
+            WorldViewActivity.this.isInScaling = false;
+        }
+    };
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void agentCircuit$lambda$0(WorldViewActivity this$0, SLAgentCircuit data) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(data, "data");
+        this$0.onAgentCircuit(data);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void myAvatarState$lambda$1(WorldViewActivity this$0, MyAvatarState data) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(data, "data");
+        this$0.onMyAvatarState(data);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void selectedObjectProfile$lambda$2(WorldViewActivity this$0, SLObjectProfileData data) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(data, "data");
+        this$0.onSelectedObjectProfile(data);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void currentLocationInfo$lambda$3(WorldViewActivity this$0, CurrentLocationInfo data) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(data, "data");
+        this$0.onCurrentLocation(data);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void voiceActiveChatter$lambda$4(WorldViewActivity this$0, ChatterID data) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(data, "data");
+        this$0.onVoiceActiveChatter(data);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void voiceChatInfo$lambda$5(WorldViewActivity this$0, VoiceChatInfo data) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(data, "data");
+        this$0.onVoiceChatInfo(data);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: compiled from: WorldViewActivity.kt */
+    @Metadata(d1 = {"\u0000\u0018\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\b\u0082\u0004\u0018\u00002\u00020\u0001B\u0005¢\u0006\u0002\u0010\u0002J\u0010\u0010\u0003\u001a\u00020\u00042\u0006\u0010\u0005\u001a\u00020\u0006H\u0007¨\u0006\u0007"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity$ChatEventHandler;", "", "(Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity;)V", "onChatMessage", "", "chatMessageEvent", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/ActiveChattersManager$ChatMessageEvent;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    final class ChatEventHandler {
+        public ChatEventHandler() {
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public static final void onChatMessage$lambda$0(WorldViewActivity this$0, ActiveChattersManager.ChatMessageEvent chatMessageEvent) {
+            Intrinsics.checkNotNullParameter(this$0, "this$0");
+            Intrinsics.checkNotNullParameter(chatMessageEvent, "$chatMessageEvent");
+            this$0.handleChatEvent(chatMessageEvent);
+        }
+
+        @Subscribe
+        public final void onChatMessage(final ActiveChattersManager.ChatMessageEvent chatMessageEvent) {
+            Intrinsics.checkNotNullParameter(chatMessageEvent, "chatMessageEvent");
+            Handler handler = WorldViewActivity.this.mHandler;
+            final WorldViewActivity worldViewActivity = WorldViewActivity.this;
+            handler.post(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$ChatEventHandler$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WorldViewActivity.ChatEventHandler.onChatMessage$lambda$0(worldViewActivity, chatMessageEvent);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public final Runnable getObjectDeselectTimerTask() {
+        return (Runnable) this.objectDeselectTimerTask.getValue();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public final Runnable getButtonsFadeTask() {
+        return (Runnable) this.buttonsFadeTask.getValue();
+    }
+
+    /* JADX INFO: compiled from: WorldViewActivity.kt */
+    @Metadata(d1 = {"\u0000\u0018\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\b\n\u0000\n\u0002\u0010\u000e\n\u0002\b\u0004\b\u0002\u0018\u00002\u00020\u0001B\u0015\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005¢\u0006\u0002\u0010\u0006J\u0006\u0010\u0007\u001a\u00020\u0003J\b\u0010\b\u001a\u00020\u0005H\u0016R\u000e\u0010\u0004\u001a\u00020\u0005X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0002\u001a\u00020\u0003X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\t"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/render/WorldViewActivity$SelectableAttachment;", "", "localID", "", "attachmentName", "", "(ILjava/lang/String;)V", "getLocalID", "toString", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    private static final class SelectableAttachment {
+        private final String attachmentName;
+        private final int localID;
+
+        public SelectableAttachment(int localID, String attachmentName) {
+            Intrinsics.checkNotNullParameter(attachmentName, "attachmentName");
+            this.localID = localID;
+            this.attachmentName = attachmentName;
+        }
+
+        public final int getLocalID() {
+            return this.localID;
+        }
+
+        @Override
+        public String toString() {
+            return this.attachmentName;
+        }
+    }
+
+    private final void beginCountingButtonsFade() {
+        this.lastActivityTime = SystemClock.uptimeMillis();
+        this.lastObjectActivityTime = this.lastActivityTime;
+        startFadingButtonsTimer();
+    }
+
+    private final void beginCountingObjectDeselect() {
+        if (this.pickedObject != null) {
+            this.lastObjectActivityTime = SystemClock.uptimeMillis();
+            if (this.objectDeselectTimerStarted) {
+                return;
+            }
+            this.objectDeselectTimerStarted = true;
+            this.mHandler.postDelayed(getObjectDeselectTimerTask(), OBJECT_DESELECT_TIMEOUT_MILLIS);
+        }
+    }
+
+    private final void beginDragSelection() {
+        this.isDragging = true;
+        removeAllDetails();
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldSurfaceView worldSurfaceView = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        ViewGroup.LayoutParams layoutParams = worldViewBinding.dragPointerView.getLayoutParams();
+        Intrinsics.checkNotNull(layoutParams, "null cannot be cast to non-null type android.widget.AbsoluteLayout.LayoutParams");
+        AbsoluteLayout.LayoutParams layoutParams2 = (AbsoluteLayout.LayoutParams) layoutParams;
+        WorldViewBinding worldViewBinding2 = this.binding;
+        if (worldViewBinding2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding2 = null;
+        }
+        int width = worldViewBinding2.dragPointerLayout.getWidth();
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding3 = null;
+        }
+        layoutParams2.x = (width - worldViewBinding3.dragPointerView.getWidth()) / 2;
+        WorldViewBinding worldViewBinding4 = this.binding;
+        if (worldViewBinding4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4 = null;
+        }
+        int height = worldViewBinding4.dragPointerLayout.getHeight();
+        WorldViewBinding worldViewBinding5 = this.binding;
+        if (worldViewBinding5 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding5 = null;
+        }
+        layoutParams2.y = (height - worldViewBinding5.dragPointerView.getHeight()) / 2;
+        WorldViewBinding worldViewBinding6 = this.binding;
+        if (worldViewBinding6 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding6 = null;
+        }
+        worldViewBinding6.dragPointerView.setLayoutParams(layoutParams2);
+        selectByDragPointer(layoutParams2.x, layoutParams2.y);
+        WorldSurfaceView worldSurfaceView2 = this.mGLView;
+        if (worldSurfaceView2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+        } else {
+            worldSurfaceView = worldSurfaceView2;
+        }
+        worldSurfaceView.setOwnAvatarHidden$app_debug(true);
+        updateObjectPanel();
+    }
+
+    private final void chatWithObject(SLObjectInfo objectInfo) {
+        if (!(objectInfo instanceof SLObjectAvatarInfo) || ((SLObjectAvatarInfo) objectInfo).getIsMyAvatarField()) {
+            return;
+        }
+        ChatFragment.Companion companion = ChatFragment.INSTANCE;
+        ChatterID.Companion companion2 = ChatterID.INSTANCE;
+        UserManager userManager = this.userManager;
+        Intrinsics.checkNotNull(userManager);
+        DetailsActivity.INSTANCE.showEmbeddedDetails(this, ChatFragment.class, companion.makeSelection(companion2.getUserChatterID(userManager.getUserID(), objectInfo.getId())));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public final boolean detailsVisible() {
+        FragmentManager fragmentManager = getSupportFragmentManager();
+        Intrinsics.checkNotNullExpressionValue(fragmentManager, "getSupportFragmentManager(...)");
+        Fragment fragment = fragmentManager.findFragmentById(R.id.details);
+        return fragment != null && fragment.isVisible();
+    }
+
+    private final void displayHUD(int id) {
+        Debug.Printf("Displaying HUD with ID %d", Integer.valueOf(id));
+        this.displayedHUDid = id;
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        worldSurfaceView.setDisplayedHUDid$app_debug(id);
+        if (this.displayedHUDid != this.prevDisplayedHUDid) {
+            this.hudScaleFactor = 1.0f;
+            this.hudOffsetX = 0.0f;
+            this.hudOffsetY = 0.0f;
+            this.prevDisplayedHUDid = this.displayedHUDid;
+        }
+        WorldSurfaceView worldSurfaceView2 = this.mGLView;
+        if (worldSurfaceView2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView2 = null;
+        }
+        worldSurfaceView2.setHUDScaleFactor$app_debug(this.hudScaleFactor);
+        WorldSurfaceView worldSurfaceView3 = this.mGLView;
+        if (worldSurfaceView3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView3 = null;
+        }
+        worldSurfaceView3.setHUDOffset$app_debug(this.hudOffsetX, this.hudOffsetY);
+        if (this.displayedHUDid != 0) {
+            handlePickedObject(null);
+        }
+        updateObjectPanel();
+    }
+
+    public final void dragSelectorSetRawPosition(int x, int y) {
+        int[] location = new int[2];
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.dragPointerLayout.getLocationOnScreen(location);
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding3 = null;
+        }
+        int width = x - (worldViewBinding3.dragPointerView.getWidth() / 2);
+        WorldViewBinding worldViewBinding4 = this.binding;
+        if (worldViewBinding4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4 = null;
+        }
+        int height = y - (worldViewBinding4.dragPointerView.getHeight() / 2);
+        WorldViewBinding worldViewBinding5 = this.binding;
+        if (worldViewBinding5 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding5 = null;
+        }
+        ViewGroup.LayoutParams layoutParams = worldViewBinding5.dragPointerView.getLayoutParams();
+        AbsoluteLayout.LayoutParams layoutParams2 = layoutParams instanceof AbsoluteLayout.LayoutParams ? (AbsoluteLayout.LayoutParams) layoutParams : null;
+        if (layoutParams2 != null) {
+            int i = width - location[0];
+            WorldViewBinding worldViewBinding6 = this.binding;
+            if (worldViewBinding6 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding6 = null;
+            }
+            int width2 = worldViewBinding6.dragPointerLayout.getWidth();
+            WorldViewBinding worldViewBinding7 = this.binding;
+            if (worldViewBinding7 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding7 = null;
+            }
+            layoutParams2.x = Math.max(Math.min(i, width2 - worldViewBinding7.dragPointerView.getWidth()), 0);
+            int i2 = height - location[1];
+            WorldViewBinding worldViewBinding8 = this.binding;
+            if (worldViewBinding8 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding8 = null;
+            }
+            int height2 = worldViewBinding8.dragPointerLayout.getHeight();
+            WorldViewBinding worldViewBinding9 = this.binding;
+            if (worldViewBinding9 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding9 = null;
+            }
+            layoutParams2.y = Math.max(Math.min(i2, height2 - worldViewBinding9.dragPointerView.getHeight()), 0);
+            WorldViewBinding worldViewBinding10 = this.binding;
+            if (worldViewBinding10 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+            } else {
+                worldViewBinding2 = worldViewBinding10;
+            }
+            worldViewBinding2.dragPointerView.setLayoutParams(layoutParams2);
+            selectByDragPointer(layoutParams2.x, layoutParams2.y);
+        }
+    }
+
+    private final void endDragSelection() {
+        this.isDragging = false;
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        worldSurfaceView.setOwnAvatarHidden$app_debug(false);
+        updateObjectPanel();
+        beginCountingButtonsFade();
+        beginCountingObjectDeselect();
+    }
+
+    private final void enterVrView() {
+        if (ContextCompat.checkSelfPermission(this, "android.permission.RECORD_AUDIO") != 0) {
+            Debug.Printf("Cardboard: audio permission not yet granted", new Object[0]);
+            ActivityCompat.requestPermissions(this, new String[]{"android.permission.RECORD_AUDIO"}, 100);
+        } else {
+            Debug.Printf("Cardboard: audio permission already granted", new Object[0]);
+            startVrActivity("cardboard");
+        }
+    }
+
+    private final void initContentView() {
+        WorldViewBinding worldViewBindingInflate = WorldViewBinding.inflate(getLayoutInflater());
+        Intrinsics.checkNotNullExpressionValue(worldViewBindingInflate, "inflate(...)");
+        this.binding = worldViewBindingInflate;
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        setContentView(worldViewBinding.getRoot());
+        setSupportActionBar((Toolbar) findViewById(R.id.toolbar));
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding3 = null;
+        }
+        worldViewBinding3.buttonCamOff.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$6(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding4 = this.binding;
+        if (worldViewBinding4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4 = null;
+        }
+        worldViewBinding4.buttonCamOn.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda8
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$7(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding5 = this.binding;
+        if (worldViewBinding5 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding5 = null;
+        }
+        worldViewBinding5.buttonHud.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda9
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$8(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding6 = this.binding;
+        if (worldViewBinding6 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding6 = null;
+        }
+        worldViewBinding6.buttonVolume.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda10
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$9(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding7 = this.binding;
+        if (worldViewBinding7 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding7 = null;
+        }
+        worldViewBinding7.volumePanelView.setUserManager(this.userManager);
+        WorldViewBinding worldViewBinding8 = this.binding;
+        if (worldViewBinding8 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding8 = null;
+        }
+        worldViewBinding8.volumePanelView.setMusicPlayListener(new Function1<String, Unit>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity.initContentView.5
+            @Override // kotlin.jvm.functions.Function1
+            public /* bridge */ /* synthetic */ Unit invoke(String str) {
+                invoke2(str);
+                return Unit.INSTANCE;
+            }
+
+            /* JADX INFO: renamed from: invoke, reason: avoid collision after fix types in other method */
+            public final void invoke2(String url) {
+                Intrinsics.checkNotNullParameter(url, "url");
+                WorldViewActivity.this.lastAskedMusicUrl = url;
+            }
+        });
+        WorldViewBinding worldViewBinding9 = this.binding;
+        if (worldViewBinding9 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding9 = null;
+        }
+        worldViewBinding9.buttonGestures.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda12
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$10(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding10 = this.binding;
+        if (worldViewBinding10 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding10 = null;
+        }
+        worldViewBinding10.gesturePanelView.setUserManager(this.userManager);
+        WorldViewBinding worldViewBinding11 = this.binding;
+        if (worldViewBinding11 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding11 = null;
+        }
+        worldViewBinding11.buttonChat.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda13
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$11(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding12 = this.binding;
+        if (worldViewBinding12 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding12 = null;
+        }
+        worldViewBinding12.chatPanelView.setUserManager(this.userManager);
+        WorldViewBinding worldViewBinding13 = this.binding;
+        if (worldViewBinding13 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding13 = null;
+        }
+        worldViewBinding13.chatPanelView.setCloseListener(new Function0<Unit>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity.initContentView.8
+            @Override // kotlin.jvm.functions.Function0
+            public /* bridge */ /* synthetic */ Unit invoke() {
+                invoke2();
+                return Unit.INSTANCE;
+            }
+
+            /* JADX INFO: renamed from: invoke, reason: avoid collision after fix types in other method */
+            public final void invoke2() {
+                WorldViewActivity.this.closeChatPanel();
+            }
+        });
+        WorldViewBinding worldViewBinding14 = this.binding;
+        if (worldViewBinding14 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding14 = null;
+        }
+        worldViewBinding14.chatPanelView.setMoveToggleListener(new Function0<Unit>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity.initContentView.9
+            @Override // kotlin.jvm.functions.Function0
+            public /* bridge */ /* synthetic */ Unit invoke() {
+                invoke2();
+                return Unit.INSTANCE;
+            }
+
+            /* JADX INFO: renamed from: invoke, reason: avoid collision after fix types in other method */
+            public final void invoke2() {
+                WorldViewActivity.this.toggleChatPanelPosition();
+            }
+        });
+        WorldViewBinding worldViewBinding15 = this.binding;
+        if (worldViewBinding15 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding15 = null;
+        }
+        worldViewBinding15.buttonStandUp.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda14
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$12(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding16 = this.binding;
+        if (worldViewBinding16 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding16 = null;
+        }
+        worldViewBinding16.buttonGroundSit.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda15
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$13(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding17 = this.binding;
+        if (worldViewBinding17 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding17 = null;
+        }
+        worldViewBinding17.buttonStopFlying.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda16
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$14(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding18 = this.binding;
+        if (worldViewBinding18 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding18 = null;
+        }
+        worldViewBinding18.buttonAnimSync.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda17
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$15(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding19 = this.binding;
+        if (worldViewBinding19 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding19 = null;
+        }
+        worldViewBinding19.objectChatButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda2
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$16(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding20 = this.binding;
+        if (worldViewBinding20 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding20 = null;
+        }
+        worldViewBinding20.objectMoreButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda3
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$17(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding21 = this.binding;
+        if (worldViewBinding21 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding21 = null;
+        }
+        worldViewBinding21.objectPayButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda4
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$18(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding22 = this.binding;
+        if (worldViewBinding22 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding22 = null;
+        }
+        worldViewBinding22.objectSitButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda5
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$19(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding23 = this.binding;
+        if (worldViewBinding23 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding23 = null;
+        }
+        worldViewBinding23.objectStandButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda6
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$20(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding24 = this.binding;
+        if (worldViewBinding24 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding24 = null;
+        }
+        worldViewBinding24.objectTouchButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda7
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$21(WorldViewActivity.this, view);
+            }
+        });
+        UserManager userManager = this.userManager;
+        Intrinsics.checkNotNull(userManager);
+        this.mGLView = new WorldSurfaceView(this, userManager);
+        WorldViewBinding worldViewBinding25 = this.binding;
+        if (worldViewBinding25 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding25 = null;
+        }
+        FrameLayout frameLayout = worldViewBinding25.worldViewHolder;
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        frameLayout.addView(worldSurfaceView);
+        WorldViewBinding worldViewBinding26 = this.binding;
+        if (worldViewBinding26 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding26 = null;
+        }
+        worldViewBinding26.buttonMoveForward.setOnTouchListener(this);
+        WorldViewBinding worldViewBinding27 = this.binding;
+        if (worldViewBinding27 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding27 = null;
+        }
+        worldViewBinding27.buttonMoveBackward.setOnTouchListener(this);
+        WorldViewBinding worldViewBinding28 = this.binding;
+        if (worldViewBinding28 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding28 = null;
+        }
+        worldViewBinding28.buttonTurnLeft.setOnTouchListener(this);
+        WorldViewBinding worldViewBinding29 = this.binding;
+        if (worldViewBinding29 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding29 = null;
+        }
+        worldViewBinding29.buttonTurnRight.setOnTouchListener(this);
+        WorldViewBinding worldViewBinding30 = this.binding;
+        if (worldViewBinding30 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding30 = null;
+        }
+        worldViewBinding30.buttonMoveForward.setFocusable(false);
+        WorldViewBinding worldViewBinding31 = this.binding;
+        if (worldViewBinding31 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding31 = null;
+        }
+        worldViewBinding31.buttonMoveBackward.setFocusable(false);
+        WorldViewBinding worldViewBinding32 = this.binding;
+        if (worldViewBinding32 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding32 = null;
+        }
+        worldViewBinding32.buttonTurnLeft.setFocusable(false);
+        WorldViewBinding worldViewBinding33 = this.binding;
+        if (worldViewBinding33 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding33 = null;
+        }
+        worldViewBinding33.buttonTurnRight.setFocusable(false);
+        WorldViewBinding worldViewBinding34 = this.binding;
+        if (worldViewBinding34 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding34 = null;
+        }
+        worldViewBinding34.buttonFlyUpward.setOnTouchListener(this);
+        WorldViewBinding worldViewBinding35 = this.binding;
+        if (worldViewBinding35 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding35 = null;
+        }
+        worldViewBinding35.buttonFlyDownward.setOnTouchListener(this);
+        WorldViewBinding worldViewBinding36 = this.binding;
+        if (worldViewBinding36 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding36 = null;
+        }
+        worldViewBinding36.buttonFlyUpward.setFocusable(false);
+        WorldViewBinding worldViewBinding37 = this.binding;
+        if (worldViewBinding37 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding37 = null;
+        }
+        worldViewBinding37.buttonFlyDownward.setFocusable(false);
+        WorldViewBinding worldViewBinding38 = this.binding;
+        if (worldViewBinding38 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding38 = null;
+        }
+        worldViewBinding38.voiceStatusView3d.setShowActiveChatterName(true);
+        WorldViewBinding worldViewBinding39 = this.binding;
+        if (worldViewBinding39 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding39 = null;
+        }
+        worldViewBinding39.worldViewTouchReceiver.setOnTouchListener(this.worldViewTouchListener);
+        WorldViewBinding worldViewBinding40 = this.binding;
+        if (worldViewBinding40 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding2 = worldViewBinding40;
+        }
+        worldViewBinding2.objectControlsPanel.setVisibility(8);
+        View offlineLayout = findViewById(R.id.offline_notify_status_layout);
+        if (offlineLayout != null) {
+            offlineLayout.setBackgroundColor(Color.argb(128, 0, 0, 0));
+            int padding = (int) TypedValue.applyDimension(1, 10.0f, getResources().getDisplayMetrics());
+            offlineLayout.setPadding(padding, padding, padding, padding);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$6(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onCamOffButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$7(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onCamOnButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$8(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onHUDButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$9(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onVolumeButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$10(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onGesturesButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$11(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onChatButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$12(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectStandButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$13(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onGroundSitButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$14(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onStopFlyingButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$15(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onAnimSyncButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$16(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectChatButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$17(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectMoreButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$18(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectPayButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$19(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectSitButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$20(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectStandButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$21(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectTouchButton();
+    }
+
+    private final void onAgentCircuit(SLAgentCircuit circuit) {
+        SLDrawDistance sLDrawDistance;
+        if (circuit != null) {
+            SLModules modules = circuit.getModules();
+            this.avatarControl = modules != null ? modules.getAvatarControl() : null;
+            SLModules modules2 = circuit.getModules();
+            this.drawDistance = modules2 != null ? modules2.getDrawDistance() : null;
+            if (this.localDrawingEnabled && (sLDrawDistance = this.drawDistance) != null) {
+                sLDrawDistance.Enable3DView(this.prefDrawDistance);
+            }
+            if (this.camButtonEnabled) {
+                SLAvatarControl sLAvatarControl = this.avatarControl;
+                this.manualCamMode = sLAvatarControl != null ? sLAvatarControl.getIsManualCamming() : false;
+            }
+        } else {
+            handlePickedObject(null);
+            this.avatarControl = null;
+            this.drawDistance = null;
+        }
+        this.mHandler.post(this.buttonsRestoreTask);
+        beginCountingButtonsFade();
+        beginCountingObjectDeselect();
+        updateObjectPanel();
+    }
+
+    private final void onCurrentLocation(CurrentLocationInfo locationInfo) {
+        ParcelData parcelData = locationInfo != null ? locationInfo.getParcelDataValue() : null;
+        String name = parcelData != null ? parcelData.getName() : null;
+        if (name == null) {
+            name = getString(R.string.name_loading_title);
+        }
+        setDefaultTitle(name, null);
+        maybePromptParcelMusic(locationInfo);
+    }
+
+    public final void onChatButton() {
+        if (this.chatPanelOpen) {
+            closeChatPanel();
+        } else {
+            openChatPanel();
+        }
+    }
+
+    private final void openChatPanel() {
+        if (this.chatPanelOpen) {
+            return;
+        }
+        this.chatPanelOpen = true;
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.volumePanelView.setVisibility(8);
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding3 = null;
+        }
+        worldViewBinding3.gesturePanelView.setVisibility(8);
+        applyChatPanelGeometry();
+        WorldViewBinding worldViewBinding4 = this.binding;
+        if (worldViewBinding4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding2 = worldViewBinding4;
+        }
+        worldViewBinding2.chatPanelView.showPanel();
+        startFadingButtons();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public final void closeChatPanel() {
+        if (!this.chatPanelOpen) {
+            return;
+        }
+        this.chatPanelOpen = false;
+        WorldViewBinding worldViewBinding = this.binding;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.chatPanelView.hidePanel();
+        this.mHandler.post(this.buttonsRestoreTask);
+        beginCountingButtonsFade();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public final void toggleChatPanelPosition() {
+        this.chatPanelAtTop = !this.chatPanelAtTop;
+        applyChatPanelGeometry();
+    }
+
+    private final void applyChatPanelGeometry() {
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        ViewGroup.LayoutParams layoutParams = worldViewBinding.chatPanelView.getLayoutParams();
+        Intrinsics.checkNotNull(layoutParams, "null cannot be cast to non-null type android.widget.FrameLayout.LayoutParams");
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) layoutParams;
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding3 = null;
+        }
+        int parentHeight = worldViewBinding3.getRoot().getHeight();
+        if (parentHeight > 0) {
+            params.height = (int) (parentHeight * CHAT_PANEL_HEIGHT_FRACTION);
+        }
+        params.gravity = this.chatPanelAtTop ? 48 : 80;
+        WorldViewBinding worldViewBinding4 = this.binding;
+        if (worldViewBinding4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4 = null;
+        }
+        worldViewBinding4.chatPanelView.setLayoutParams(params);
+        WorldViewBinding worldViewBinding5 = this.binding;
+        if (worldViewBinding5 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding2 = worldViewBinding5;
+        }
+        worldViewBinding2.chatPanelView.setAtTop(this.chatPanelAtTop);
+    }
+
+    private final void applyImmersiveFullscreen() {
+        getWindow().getDecorView().setSystemUiVisibility(5124);
+    }
+
+    @Override // android.app.Activity, android.view.Window.Callback
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveFullscreen();
+        }
+    }
+
+    public final void onVolumeButton() {
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        VolumePanelView volumePanelView = worldViewBinding.volumePanelView;
+        Intrinsics.checkNotNullExpressionValue(volumePanelView, "volumePanelView");
+        if (volumePanelView.getVisibility() == 0) {
+            volumePanelView.setVisibility(8);
+            return;
+        }
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding2 = worldViewBinding3;
+        }
+        worldViewBinding2.gesturePanelView.setVisibility(8);
+        volumePanelView.refreshFromPreferences();
+        volumePanelView.setVisibility(0);
+    }
+
+    public final void onGesturesButton() {
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        GesturePanelView gesturePanelView = worldViewBinding.gesturePanelView;
+        Intrinsics.checkNotNullExpressionValue(gesturePanelView, "gesturePanelView");
+        if (gesturePanelView.getVisibility() == 0) {
+            gesturePanelView.setVisibility(8);
+            return;
+        }
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding2 = worldViewBinding3;
+        }
+        worldViewBinding2.volumePanelView.setVisibility(8);
+        gesturePanelView.refreshGestures();
+        gesturePanelView.setVisibility(0);
+    }
+
+    private final void maybePromptParcelMusic(CurrentLocationInfo locationInfo) {
+        ParcelData parcelData;
+        if (locationInfo == null || (parcelData = locationInfo.getParcelDataValue()) == null) {
+            return;
+        }
+        final String url = parcelData.getMediaURL();
+        if (Strings.isNullOrEmpty(url) || Intrinsics.areEqual(url, this.lastAskedMusicUrl) || this.deniedMusicUrls.contains(url)) {
+            return;
+        }
+        this.lastAskedMusicUrl = url;
+        if (!GlobalOptions.INSTANCE.getInstance().musicEnabled || this.musicPromptShowing || isFinishing() || isDestroyed()) {
+            return;
+        }
+        this.musicPromptShowing = true;
+        final String parcelName = parcelData.getName();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setMessage("Play the music stream of parcel \"" + parcelName + "\"?").setPositiveButton("Play", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda20
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                WorldViewActivity.maybePromptParcelMusic$lambda$22(WorldViewActivity.this, url, parcelName, dialogInterface, i);
+            }
+        }).setNegativeButton("No", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda21
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                WorldViewActivity.maybePromptParcelMusic$lambda$23(WorldViewActivity.this, url, parcelName, dialogInterface, i);
+            }
+        }).setOnDismissListener(new DialogInterface.OnDismissListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda23
+            @Override // android.content.DialogInterface.OnDismissListener
+            public final void onDismiss(DialogInterface dialogInterface) {
+                WorldViewActivity.maybePromptParcelMusic$lambda$24(WorldViewActivity.this, dialogInterface);
+            }
+        });
+        builder.create().show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void maybePromptParcelMusic$lambda$22(WorldViewActivity this$0, String url, String parcelName, DialogInterface dialogInterface, int i) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(url, "$url");
+        Intrinsics.checkNotNullParameter(parcelName, "$parcelName");
+        dialogInterface.dismiss();
+        this$0.onMusicPromptAnswered(url, parcelName, true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void maybePromptParcelMusic$lambda$23(WorldViewActivity this$0, String url, String parcelName, DialogInterface dialogInterface, int i) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(url, "$url");
+        Intrinsics.checkNotNullParameter(parcelName, "$parcelName");
+        dialogInterface.dismiss();
+        this$0.onMusicPromptAnswered(url, parcelName, false);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void maybePromptParcelMusic$lambda$24(WorldViewActivity this$0, DialogInterface it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.musicPromptShowing = false;
+    }
+
+    private final void onMusicPromptAnswered(String url, String parcelName, boolean allowed) {
+        if (allowed) {
+            StreamingMediaService.INSTANCE.startStreamingMediaService(this, this.userManager);
+            return;
+        }
+        this.deniedMusicUrls.add(url);
+        if (Intrinsics.areEqual((Object) StreamingMediaService.isPlayingMedia.getData(), (Object) true)) {
+            Intent intent = new Intent(this, (Class<?>) StreamingMediaService.class);
+            intent.setAction("com.lumiyaviewer.lumiya.ACTION_STOP_MEDIA");
+            StreamingMediaService.INSTANCE.startServiceCompat(this, intent);
+        }
+    }
+
+    private final void onMyAvatarState(MyAvatarState state) {
+        updateObjectPanel();
+    }
+
+    private final void onPickedAvatarNameUpdated(ChatterNameRetriever chatterNameRetriever) {
+        if (Intrinsics.areEqual(chatterNameRetriever, this.pickedAvatarNameRetriever)) {
+            updateObjectPanel();
+        }
+    }
+
+    private final void onSelectedObjectProfile(SLObjectProfileData profileData) {
+        Debug.Printf("got selected object profile: %s", profileData);
+        updateObjectPanel();
+        if (profileData != null) {
+            SLAgentCircuit data = this.agentCircuit.getData();
+            if (profileData.getIsPayable() && profileData.getPayInfo() == null && data != null) {
+                UUID objectUUIDValue = profileData.getObjectUUIDValue();
+                Intrinsics.checkNotNull(objectUUIDValue);
+                data.DoRequestPayPrice(objectUUIDValue);
+            }
+        }
+    }
+
+    private final void onVoiceActiveChatter(ChatterID chatterID) {
+        WorldViewBinding worldViewBinding = this.binding;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.voiceStatusView3d.setChatterID(chatterID);
+        if (chatterID == null || this.userManager == null) {
+            this.voiceChatInfo.unsubscribe();
+            return;
+        }
+        SubscriptionData<ChatterID, VoiceChatInfo> subscriptionData = this.voiceChatInfo;
+        UserManager userManager = this.userManager;
+        Intrinsics.checkNotNull(userManager);
+        subscriptionData.subscribe(userManager.getVoiceChatInfo(), chatterID);
+    }
+
+    private final void onVoiceChatInfo(VoiceChatInfo info) {
+    }
+
+    public final void selectByDragPointer(int x, int y) {
+        int[] location = new int[2];
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldSurfaceView worldSurfaceView = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.dragPointerLayout.getLocationOnScreen(location);
+        int i = location[0];
+        WorldViewBinding worldViewBinding2 = this.binding;
+        if (worldViewBinding2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding2 = null;
+        }
+        int width = i + (worldViewBinding2.dragPointerView.getWidth() / 2) + x;
+        int i2 = location[1];
+        WorldViewBinding worldViewBinding3 = this.binding;
+        if (worldViewBinding3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding3 = null;
+        }
+        int height = i2 + (worldViewBinding3.dragPointerView.getHeight() / 2) + y;
+        int[] worldLocation = new int[2];
+        WorldViewBinding worldViewBinding4 = this.binding;
+        if (worldViewBinding4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4 = null;
+        }
+        worldViewBinding4.worldViewHolder.getLocationOnScreen(worldLocation);
+        WorldSurfaceView worldSurfaceView2 = this.mGLView;
+        if (worldSurfaceView2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+        } else {
+            worldSurfaceView = worldSurfaceView2;
+        }
+        worldSurfaceView.pickObjectHover$app_debug(width - worldLocation[0], height - worldLocation[1]);
+    }
+
+    private final void selectHUDtoDisplay() {
+        SLAttachmentPoint attachmentPoint;
+        final ArrayList attachments = new ArrayList();
+        SLAgentCircuit data = this.agentCircuit.getData();
+        if (data != null) {
+            SLObjectAvatarInfo agentAvatar = data.getGridConnection().parcelInfo.getAgentAvatar();
+            if (agentAvatar != null) {
+                try {
+                    for (SLObjectInfo objectInfo : agentAvatar.getTreeNode()) {
+                        int attachmentID = objectInfo.getAttachmentID();
+                        String strNullToEmpty = Strings.nullToEmpty(objectInfo.getName());
+                        Intrinsics.checkNotNullExpressionValue(strNullToEmpty, "nullToEmpty(...)");
+                        if (!KtTextDefaults.startsWith$default(strNullToEmpty, "#", false, 2, (Object) null) && attachmentID >= 0 && attachmentID < 56 && (attachmentPoint = SLAttachmentPoint.attachmentPoints[attachmentID]) != null && attachmentPoint.getIsHUD()) {
+                            attachments.add(new SelectableAttachment(objectInfo.getLocalID(), objectInfo.name));
+                        }
+                    }
+                } catch (NoSuchElementException e) {
+                    Debug.Warning(e);
+                }
+            }
+            if (attachments.isEmpty()) {
+                return;
+            }
+            if (attachments.size() == 1) {
+                displayHUD(((SelectableAttachment) attachments.get(0)).getLocalID());
+                return;
+            }
+            ArrayAdapter adapter = new ArrayAdapter(this, android.R.layout.simple_list_item_1, attachments);
+            AlertDialog.Builder builder = new AlertDialog.Builder(this);
+            builder.setTitle(R.string.select_hud_title);
+            builder.setAdapter(adapter, new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda29
+                @Override // android.content.DialogInterface.OnClickListener
+                public final void onClick(DialogInterface dialogInterface, int i) {
+                    WorldViewActivity.selectHUDtoDisplay$lambda$25(attachments, WorldViewActivity.this, dialogInterface, i);
+                }
+            });
+            builder.create().show();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void selectHUDtoDisplay$lambda$25(ArrayList attachments, WorldViewActivity this$0, DialogInterface dialogInterface, int which) {
+        Intrinsics.checkNotNullParameter(attachments, "$attachments");
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        if (which >= 0 && which < attachments.size()) {
+            this$0.displayHUD(((SelectableAttachment) attachments.get(which)).getLocalID());
+        }
+    }
+
+    private final void showObjectInfo(SLObjectInfo objectInfo) {
+        UserManager manager = this.userManager;
+        if (manager == null) {
+            return;
+        }
+        if (!objectInfo.isAvatar()) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(this, ObjectDetailsFragment.class, ObjectDetailsFragment.INSTANCE.makeSelection(manager.getUserID(), objectInfo.getLocalID()));
+        } else if (objectInfo instanceof SLObjectAvatarInfo) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(this, UserProfileFragment.class, UserProfileFragment.INSTANCE.makeSelection(ChatterID.INSTANCE.getUserChatterID(manager.getUserID(), objectInfo.getId())));
+        }
+    }
+
+    private final void startVrActivity(String vrRuntime) {
+        UserManager manager = this.userManager;
+        if (manager != null) {
+            Intent intent = new Intent(this, (Class<?>) CardboardTransitionActivity.class);
+            ActivityUtils.setActiveAgentID(intent, manager.getUserID());
+            intent.putExtra(VrIntentContract.EXTRA_VR_RUNTIME, vrRuntime);
+            intent.addFlags(16777216);
+            startActivity(intent);
+        }
+        finish();
+    }
+
+    public final void startFadingButtons() {
+        ValueAnimator valueAnimator;
+        if (this.buttonsFadeAnimator != null && (valueAnimator = this.buttonsFadeAnimator) != null) {
+            valueAnimator.start();
+        }
+    }
+
+    private final void startFadingButtonsTimer() {
+        if (this.buttonsFadeTimerStarted) {
+            return;
+        }
+        Debug.Printf("ButtonsFade: starting timer", new Object[0]);
+        this.buttonsFadeTimerStarted = true;
+        this.mHandler.postDelayed(getButtonsFadeTask(), BUTTONS_FADE_TIMEOUT_MILLIS);
+    }
+
+    private final void stopAvatarAnimations() {
+        SLAvatarControl sLAvatarControl = this.avatarControl;
+        if (sLAvatarControl != null) {
+            sLAvatarControl.StopAvatarAnimations();
+        }
+    }
+
+    private final void takeScreenshot() {
+        Toast.makeText(this, R.string.taking_screenshot, 0).show();
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        worldSurfaceView.takeScreenshot$app_debug();
+    }
+
+    private final void touchObject(SLObjectInfo objectInfo, ObjectIntersectInfo intersectInfo) {
+        SLAgentCircuit data = this.agentCircuit.getData();
+        if (data == null || objectInfo == null) {
+            return;
+        }
+        if (objectInfo.isAvatar()) {
+            if (objectInfo.hasTouchableChildren()) {
+                TouchableObjectsFragment.Companion companion = TouchableObjectsFragment.INSTANCE;
+                UserManager userManager = this.userManager;
+                Intrinsics.checkNotNull(userManager);
+                DetailsActivity.INSTANCE.showEmbeddedDetails(this, TouchableObjectsFragment.class, companion.makeSelection(userManager.getUserID(), objectInfo.getId()));
+                return;
+            }
+            return;
+        }
+        this.lastTouchUUID = objectInfo.getId();
+        if (intersectInfo == null || !intersectInfo.intersectInfo.faceKnown) {
+            data.TouchObject(objectInfo.getLocalID());
+        } else {
+            LLVector3 absolutePosition = objectInfo.getAbsolutePosition();
+            data.TouchObjectFace(objectInfo, intersectInfo.intersectInfo.faceID, absolutePosition.getX(), absolutePosition.getY(), absolutePosition.getZ(), intersectInfo.intersectInfo.u, intersectInfo.intersectInfo.v, intersectInfo.intersectInfo.s, intersectInfo.intersectInfo.t);
+        }
+    }
+
+    /* JADX WARN: Code duplicated, block: B:193:0x025e  */
+    /* JADX WARN: Code duplicated, block: B:195:0x0261  */
+    /* JADX WARN: Code duplicated, block: B:198:0x0268  */
+    /* JADX WARN: Code duplicated, block: B:203:0x0276  */
+    /* JADX WARN: Code duplicated, block: B:206:0x0281  */
+    /* JADX WARN: Code duplicated, block: B:211:0x028d  */
+    /* JADX WARN: Code duplicated, block: B:214:0x0296  */
+    /* JADX WARN: Code duplicated, block: B:217:0x029e  */
+    /* JADX WARN: Code duplicated, block: B:218:0x02a0  */
+    /* JADX WARN: Code duplicated, block: B:221:0x02a9  */
+    /* JADX WARN: Code duplicated, block: B:224:0x02b1  */
+    /* JADX WARN: Code duplicated, block: B:225:0x02b3  */
+    /* JADX WARN: Code duplicated, block: B:228:0x02bc  */
+    /* JADX WARN: Code duplicated, block: B:235:0x02d2  */
+    /* JADX WARN: Code duplicated, block: B:238:0x02d9  */
+    /* JADX WARN: Code duplicated, block: B:240:0x02dd  */
+    /* JADX WARN: Code duplicated, block: B:241:0x02e2  */
+    /* JADX WARN: Code duplicated, block: B:243:0x02e7  */
+    /* JADX WARN: Code duplicated, block: B:251:0x0316  */
+    /* JADX WARN: Code duplicated, block: B:253:0x031a  */
+    /* JADX WARN: Code duplicated, block: B:256:0x0325  */
+    /* JADX WARN: Code duplicated, block: B:84:0x010c  */
+    private final void updateObjectPanel() {
+        boolean canStandUp;
+        boolean canSit;
+        boolean groundSitting;
+        WorldViewBinding worldViewBinding;
+        boolean sittingOnPicked = false;
+        boolean canSitOn;
+        WorldViewBinding worldViewBinding2;
+        int i;
+        WorldViewBinding worldViewBinding3;
+        int i2;
+        WorldViewBinding worldViewBinding4;
+        int i3;
+        WorldViewBinding worldViewBinding5;
+        int i4;
+        WorldViewBinding worldViewBinding6;
+        int i5;
+        SLObjectProfileData profile;
+        String name;
+        WorldViewBinding worldViewBinding7;
+        ChatterNameRetriever chatterNameRetriever;
+        String resolvedName;
+        MyAvatarState state = this.myAvatarState.getData();
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        boolean hasCircuit = circuit != null;
+        boolean isSitting = state != null ? state.getIsSittingValue() : false;
+        boolean hasHUDs = state != null ? state.getHasHUDs() : false;
+        boolean isFlying = state != null ? state.getIsFlying() : false;
+        if (circuit != null) {
+            SLModules modules = circuit.getModules();
+            Intrinsics.checkNotNull(modules);
+            canStandUp = modules.getRlvController().canStandUp();
+        } else {
+            canStandUp = false;
+        }
+        if (circuit != null) {
+            SLModules modules2 = circuit.getModules();
+            Intrinsics.checkNotNull(modules2);
+            canSit = modules2.getRlvController().canSit();
+        } else {
+            canSit = false;
+        }
+        boolean hasPicked = this.pickedObject != null;
+        Debug.Printf("isSitting %b, isFlying %b, hasHUDs %b, isDragging %b", Boolean.valueOf(isSitting), Boolean.valueOf(isFlying), Boolean.valueOf(hasHUDs), Boolean.valueOf(this.isDragging));
+        WorldViewBinding worldViewBinding8 = this.binding;
+        if (worldViewBinding8 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding8 = null;
+        }
+        worldViewBinding8.dragPointerLayout.setVisibility(this.isDragging ? 0 : 4);
+        WorldViewBinding worldViewBinding9 = this.binding;
+        if (worldViewBinding9 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding9 = null;
+        }
+        worldViewBinding9.dragPointerView.setVisibility(this.isDragging ? 0 : 4);
+        boolean camManual = this.camButtonEnabled && this.manualCamMode;
+        boolean showMoveControls = (this.isDragging || hasPicked || (!camManual && (isSitting || !hasCircuit))) ? false : true;
+        WorldViewBinding worldViewBinding10 = this.binding;
+        if (worldViewBinding10 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding10 = null;
+        }
+        worldViewBinding10.flyButtonsLayout.setVisibility(showMoveControls ? 0 : 8);
+        WorldViewBinding worldViewBinding11 = this.binding;
+        if (worldViewBinding11 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding11 = null;
+        }
+        worldViewBinding11.moveButtonsLayout.setVisibility(showMoveControls ? 0 : 4);
+        WorldViewBinding worldViewBinding12 = this.binding;
+        if (worldViewBinding12 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding12 = null;
+        }
+        worldViewBinding12.buttonStandUp.setVisibility((canStandUp && isSitting && !this.isDragging) ? 0 : 8);
+        if (isSitting) {
+            if ((state != null ? state.getSittingOn() : 0) == 0) {
+                groundSitting = true;
+            } else {
+                groundSitting = false;
+            }
+        } else {
+            groundSitting = false;
+        }
+        WorldViewBinding worldViewBinding13 = this.binding;
+        if (worldViewBinding13 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding13 = null;
+        }
+        worldViewBinding13.buttonGroundSit.setVisibility((!hasCircuit || this.isDragging || (!groundSitting && (!canSit || isSitting))) ? 8 : 0);
+        if (groundSitting) {
+            WorldViewBinding worldViewBinding14 = this.binding;
+            if (worldViewBinding14 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding14 = null;
+            }
+            worldViewBinding14.buttonGroundSit.setImageResource(R.drawable.icon_material_eject);
+            WorldViewBinding worldViewBinding15 = this.binding;
+            if (worldViewBinding15 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding15 = null;
+            }
+            worldViewBinding15.buttonGroundSit.setContentDescription(getString(R.string.description_stand_up));
+        } else {
+            WorldViewBinding worldViewBinding16 = this.binding;
+            if (worldViewBinding16 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding16 = null;
+            }
+            worldViewBinding16.buttonGroundSit.setImageResource(R.drawable.icon_material_sit);
+            WorldViewBinding worldViewBinding17 = this.binding;
+            if (worldViewBinding17 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding17 = null;
+            }
+            worldViewBinding17.buttonGroundSit.setContentDescription(getString(R.string.description_ground_sit));
+        }
+        WorldViewBinding worldViewBinding18 = this.binding;
+        if (worldViewBinding18 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding18 = null;
+        }
+        worldViewBinding18.buttonHud.setVisibility((hasHUDs && !this.isDragging && hasCircuit) ? 0 : 8);
+        WorldViewBinding worldViewBinding19 = this.binding;
+        if (worldViewBinding19 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding19 = null;
+        }
+        worldViewBinding19.buttonFlyDownward.setVisibility(((isFlying && hasCircuit) || camManual) ? 0 : 8);
+        WorldViewBinding worldViewBinding20 = this.binding;
+        if (worldViewBinding20 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding20 = null;
+        }
+        worldViewBinding20.buttonStopFlying.setVisibility((isFlying && hasCircuit && !camManual) ? 0 : 8);
+        WorldViewBinding worldViewBinding21 = this.binding;
+        if (worldViewBinding21 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding21 = null;
+        }
+        worldViewBinding21.buttonCamOn.setVisibility((!this.camButtonEnabled || this.manualCamMode || this.isDragging || hasPicked) ? 8 : 0);
+        WorldViewBinding worldViewBinding22 = this.binding;
+        if (worldViewBinding22 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding22 = null;
+        }
+        worldViewBinding22.buttonCamOff.setVisibility((!this.camButtonEnabled || !this.manualCamMode || this.isDragging || hasPicked) ? 8 : 0);
+        SLObjectInfo picked = this.pickedObject;
+        if (picked == null || !hasCircuit) {
+            WorldViewBinding worldViewBinding23 = this.binding;
+            if (worldViewBinding23 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding = null;
+            } else {
+                worldViewBinding = worldViewBinding23;
+            }
+            worldViewBinding.objectControlsPanel.setVisibility(8);
+            return;
+        }
+        WorldViewBinding worldViewBinding24 = this.binding;
+        if (worldViewBinding24 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding24 = null;
+        }
+        worldViewBinding24.objectControlsPanel.setVisibility(0);
+        boolean touchable = picked.isTouchable();
+        boolean isAvatar = picked.isAvatar();
+        if (isAvatar) {
+            touchable |= picked.hasTouchableChildren();
+        }
+        WorldViewBinding worldViewBinding25 = this.binding;
+        if (worldViewBinding25 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding25 = null;
+        }
+        worldViewBinding25.objectTouchButton.setVisibility(touchable ? 0 : 8);
+        if (isSitting && state != null && picked.getLocalID() == state.getSittingOn()) {
+            sittingOnPicked = true;
+        }
+        canSitOn = !isAvatar && !sittingOnPicked;
+        if (isAvatar) {
+            sittingOnPicked = false;
+        }
+        {
+            worldViewBinding2 = this.binding;
+            if (worldViewBinding2 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding2 = null;
+            }
+            ImageButton imageButton = worldViewBinding2.objectSitButton;
+            if (!canSitOn || !canSit) {
+                i = 8;
+            } else {
+                i = 0;
+            }
+            imageButton.setVisibility(i);
+            worldViewBinding3 = this.binding;
+            if (worldViewBinding3 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding3 = null;
+            }
+            ImageButton imageButton2 = worldViewBinding3.objectStandButton;
+            if (!sittingOnPicked || !canStandUp) {
+                i2 = 8;
+            } else {
+                i2 = 0;
+            }
+            imageButton2.setVisibility(i2);
+            worldViewBinding4 = this.binding;
+            if (worldViewBinding4 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding4 = null;
+            }
+            ImageButton imageButton3 = worldViewBinding4.objectChatButton;
+            if (isAvatar) {
+                i3 = 0;
+            } else {
+                i3 = 8;
+            }
+            imageButton3.setVisibility(i3);
+            worldViewBinding5 = this.binding;
+            if (worldViewBinding5 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding5 = null;
+            }
+            ImageView imageView = worldViewBinding5.avatarIconView;
+            if (isAvatar) {
+                i4 = 0;
+            } else {
+                i4 = 8;
+            }
+            imageView.setVisibility(i4);
+            worldViewBinding6 = this.binding;
+            if (worldViewBinding6 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding6 = null;
+            }
+            ImageButton imageButton4 = worldViewBinding6.objectPayButton;
+            if (!picked.isPayable() && picked.getSaleType() == 0) {
+                i5 = 8;
+            } else {
+                i5 = 0;
+            }
+            imageButton4.setVisibility(i5);
+            if (isAvatar) {
+                chatterNameRetriever = this.pickedAvatarNameRetriever;
+                if (chatterNameRetriever != null) {
+                    resolvedName = chatterNameRetriever.getResolvedName();
+                } else {
+                    resolvedName = null;
+                }
+                name = resolvedName;
+            } else {
+                profile = this.selectedObjectProfile.getData();
+                if (profile != null && Objects.equal(profile.getObjectUUIDValue(), picked.getId())) {
+                    name = profile.name().orNull();
+                } else {
+                    name = null;
+                }
+                if (name == null) {
+                    name = picked.name;
+                }
+            }
+            if (name == null) {
+                name = getString(R.string.object_name_loading);
+            }
+            worldViewBinding7 = this.binding;
+            if (worldViewBinding7 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding7 = null;
+            }
+            worldViewBinding7.objectNameTextView.setText(name);
+        }
+    }
+
+    private final void updateSimTimeOverride() {
+        if (this.mGLView != null) {
+            GlobalOptions globalOptions = GlobalOptions.INSTANCE.getInstance();
+            WorldSurfaceView worldSurfaceView = this.mGLView;
+            if (worldSurfaceView == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                worldSurfaceView = null;
+            }
+            worldSurfaceView.setForcedTime$app_debug(globalOptions.getForceDaylightTime(), globalOptions.getForceDaylightHour());
+        }
+    }
+
+    private final void updateSplitScreenLayout() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(R.id.details);
+        Debug.Printf("updateSplitScreenLayout: isSplitScreen now %b details has %b detached %b", Boolean.valueOf(this.isSplitScreen), Boolean.valueOf(fragment != null), Boolean.valueOf(fragment != null ? fragment.isDetached() : false));
+        WorldViewBinding worldViewBinding = null;
+        if (fragment == null || fragment.isDetached()) {
+            WorldViewBinding worldViewBinding2 = this.binding;
+            if (worldViewBinding2 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding2 = null;
+            }
+            worldViewBinding2.worldOverlaysContainer.setVisibility(0);
+        } else {
+            WorldViewBinding worldViewBinding3 = this.binding;
+            if (worldViewBinding3 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding3 = null;
+            }
+            worldViewBinding3.details.setVisibility(0);
+            WorldViewBinding worldViewBinding4 = this.binding;
+            if (worldViewBinding4 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding4 = null;
+            }
+            worldViewBinding4.worldOverlaysContainer.setVisibility(this.isSplitScreen ? 0 : 8);
+        }
+        WorldViewBinding worldViewBinding5 = this.binding;
+        if (worldViewBinding5 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding = worldViewBinding5;
+        }
+        worldViewBinding.objectPopupLeftSpacer.setVisibility(this.isSplitScreen ? 0 : 8);
+    }
+
+    @Override // androidx.appcompat.app.AppCompatActivity, androidx.core.app.ComponentActivity, android.app.Activity, android.view.Window.Callback
+    public boolean dispatchKeyEvent(KeyEvent keyEvent) {
+        Intrinsics.checkNotNullParameter(keyEvent, "keyEvent");
+        WorldViewBinding worldViewBinding = this.binding;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        if (worldViewBinding.details.getVisibility() == 0) {
+            return super.dispatchKeyEvent(keyEvent);
+        }
+        SLAvatarControl control = this.avatarControl;
+        switch (keyEvent.getKeyCode()) {
+            case 19:
+                if (control != null) {
+                    if (keyEvent.getAction() != 0) {
+                        if (keyEvent.getAction() == 1) {
+                            control.StopAgentMotion();
+                        }
+                    } else {
+                        control.stopCamming();
+                        control.StartAgentMotion(2);
+                    }
+                }
+                break;
+            case 20:
+                if (control != null) {
+                    if (keyEvent.getAction() != 0) {
+                        if (keyEvent.getAction() == 1) {
+                            control.StopAgentMotion();
+                        }
+                    } else {
+                        control.stopCamming();
+                        control.StartAgentMotion(4);
+                    }
+                }
+                break;
+            case 21:
+                if (control != null) {
+                    if (keyEvent.getAction() != 0) {
+                        if (keyEvent.getAction() == 1) {
+                            control.stopTurning();
+                        }
+                    } else {
+                        control.startTurning(50.0f);
+                    }
+                }
+                break;
+            case 22:
+                if (control != null) {
+                    if (keyEvent.getAction() != 0) {
+                        if (keyEvent.getAction() == 1) {
+                            control.stopTurning();
+                        }
+                    } else {
+                        control.startTurning(-50.0f);
+                    }
+                }
+                break;
+            case 92:
+                if (control != null) {
+                    if (keyEvent.getAction() != 0) {
+                        if (keyEvent.getAction() == 1) {
+                            control.StopAgentMotion();
+                        }
+                    } else {
+                        control.stopCamming();
+                        control.StartAgentMotion(8);
+                    }
+                }
+                break;
+            case 93:
+                if (control != null) {
+                    if (keyEvent.getAction() != 0) {
+                        if (keyEvent.getAction() == 1) {
+                            control.StopAgentMotion();
+                        }
+                    } else {
+                        control.stopCamming();
+                        control.StartAgentMotion(16);
+                    }
+                }
+                break;
+        }
+        return super.dispatchKeyEvent(keyEvent);
+    }
+
+    @EventHandler
+    public final void handleBakingProgressEvent(SLBakingProgressEvent bakingProgressEvent) {
+        Intrinsics.checkNotNullParameter(bakingProgressEvent, "bakingProgressEvent");
+        if (bakingProgressEvent.first) {
+            Toast.makeText(this, "Updating avatar appearance...", 0).show();
+        }
+    }
+
+    public final void handleChatEvent(ActiveChattersManager.ChatMessageEvent chatMessageEvent) {
+        FadingTextViewLog fadingTextViewLog;
+        Intrinsics.checkNotNullParameter(chatMessageEvent, "chatMessageEvent");
+        if (!this.chatOver3D || detailsVisible() || this.chatPanelOpen || this.userManager == null || this.fadingTextViewLog == null || (fadingTextViewLog = this.fadingTextViewLog) == null) {
+            return;
+        }
+        fadingTextViewLog.handleChatEvent(chatMessageEvent);
+    }
+
+    public final void handlePickedObject(ObjectIntersectInfo objectIntersectInfo) {
+        this.pickedIntersectInfo = objectIntersectInfo;
+        WorldSurfaceView worldSurfaceView = null;
+        this.pickedObject = objectIntersectInfo != null ? objectIntersectInfo.objInfo : null;
+        SLObjectInfo picked = this.pickedObject;
+        if (picked != null) {
+            if (picked.isAvatar()) {
+                ChatterID.Companion companion = ChatterID.INSTANCE;
+                UserManager userManager = this.userManager;
+                Intrinsics.checkNotNull(userManager);
+                ChatterID.ChatterIDUser userChatterID = companion.getUserChatterID(userManager.getUserID(), picked.getId());
+                ChatterNameRetriever chatterNameRetriever = this.pickedAvatarNameRetriever;
+                if (!Objects.equal(chatterNameRetriever != null ? chatterNameRetriever.getChatterID() : null, userChatterID)) {
+                    if (this.pickedAvatarNameRetriever != null) {
+                        ChatterNameRetriever chatterNameRetriever2 = this.pickedAvatarNameRetriever;
+                        if (chatterNameRetriever2 != null) {
+                            chatterNameRetriever2.dispose();
+                        }
+                        this.pickedAvatarNameRetriever = null;
+                    }
+                    this.pickedAvatarNameRetriever = new ChatterNameRetriever(userChatterID, new ChatterNameRetriever.OnChatterNameUpdated() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda30
+                        @Override // com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever.OnChatterNameUpdated
+                        public final void onChatterNameUpdated(ChatterNameRetriever chatterNameRetriever3) {
+                            WorldViewActivity.handlePickedObject$lambda$26(WorldViewActivity.this, chatterNameRetriever3);
+                        }
+                    }, UIThreadExecutor.INSTANCE.getInstance(), false, 8, null);
+                }
+            } else {
+                Debug.Printf("ObjectPick: picked object %d", Integer.valueOf(picked.getLocalID()));
+                SubscriptionData<Integer, SLObjectProfileData> subscriptionData = this.selectedObjectProfile;
+                UserManager userManager2 = this.userManager;
+                Intrinsics.checkNotNull(userManager2);
+                subscriptionData.subscribe(userManager2.getObjectsManager().getObjectProfile(), Integer.valueOf(picked.getLocalID()));
+            }
+            updateObjectPanel();
+            beginCountingObjectDeselect();
+        } else {
+            this.selectedObjectProfile.unsubscribe();
+            if (this.pickedAvatarNameRetriever != null) {
+                ChatterNameRetriever chatterNameRetriever3 = this.pickedAvatarNameRetriever;
+                if (chatterNameRetriever3 != null) {
+                    chatterNameRetriever3.dispose();
+                }
+                this.pickedAvatarNameRetriever = null;
+            }
+        }
+        WorldSurfaceView worldSurfaceView2 = this.mGLView;
+        if (worldSurfaceView2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+        } else {
+            worldSurfaceView = worldSurfaceView2;
+        }
+        worldSurfaceView.setDrawPickedObject$app_debug(this.pickedObject);
+        updateObjectPanel();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void handlePickedObject$lambda$26(WorldViewActivity this$0, ChatterNameRetriever retriever) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(retriever, "retriever");
+        this$0.onPickedAvatarNameUpdated(retriever);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.DetailsActivity
+    protected boolean isRootDetailsFragment(Class<? extends Fragment> cls) {
+        Intrinsics.checkNotNullParameter(cls, "cls");
+        return Intrinsics.areEqual(cls, ContactsFragment.class) || Intrinsics.areEqual(cls, ChatFragment.class) || Intrinsics.areEqual(cls, ObjectDetailsFragment.class) || Intrinsics.areEqual(cls, OutfitsFragment.class) || Intrinsics.areEqual(cls, UserProfileFragment.class);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.ThemeMapper
+    public int mapThemeResourceId(int resourceId) {
+        switch (resourceId) {
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Pink:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Pink_NoActionBar;
+            default:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_NoActionBar;
+        }
+    }
+
+    public final void moveTouchEvent(int mask, MotionEvent motionEvent) {
+        float f;
+        Intrinsics.checkNotNullParameter(motionEvent, "motionEvent");
+        SLAvatarControl control = this.avatarControl;
+        if (control == null) {
+            return;
+        }
+        if (motionEvent.getAction() != 0) {
+            if (motionEvent.getAction() == 1) {
+                if (this.manualCamMode && this.camButtonEnabled) {
+                    control.stopCameraManualControl();
+                    return;
+                } else {
+                    control.StopAgentMotion();
+                    return;
+                }
+            }
+            return;
+        }
+        if (this.manualCamMode && this.camButtonEnabled) {
+            float f2 = -1.0f;
+            if ((mask & 16) != 0) {
+                f = -1.0f;
+            } else {
+                f = (mask & 8) != 0 ? 1.0f : 0.0f;
+            }
+            float f3 = (mask & 2) != 0 ? 1.0f : 0.0f;
+            if ((mask & 4) != 0) {
+                f3 = -1.0f;
+            }
+            if ((mask & 64) == 0) {
+                f2 = (mask & 32) == 0 ? 0.0f : 1.0f;
+            }
+            control.startCameraManualControl(0.0f, f3, f, f2);
+            return;
+        }
+        control.stopCamming();
+        control.StartAgentMotion(mask);
+        if ((mask & 8) == 0 && (mask & 16) == 0) {
+            return;
+        }
+        updateObjectPanel();
+    }
+
+    public final void onCamOffButton() {
+        if (this.camButtonEnabled) {
+            this.manualCamMode = false;
+            SLAvatarControl sLAvatarControl = this.avatarControl;
+            if (sLAvatarControl != null) {
+                sLAvatarControl.setCameraManualControl(false);
+            }
+            updateObjectPanel();
+        }
+    }
+
+    public final void onCamOnButton() {
+        if (this.camButtonEnabled) {
+            this.manualCamMode = true;
+            SLAvatarControl sLAvatarControl = this.avatarControl;
+            if (sLAvatarControl != null) {
+                sLAvatarControl.setCameraManualControl(true);
+            }
+            updateObjectPanel();
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.appcompat.app.AppCompatActivity, androidx.activity.ComponentActivity, android.app.Activity, android.content.ComponentCallbacks
+    public void onConfigurationChanged(Configuration newConfig) {
+        Intrinsics.checkNotNullParameter(newConfig, "newConfig");
+        super.onConfigurationChanged(newConfig);
+        this.isSplitScreen = LumiyaApp.INSTANCE.isSplitScreenNeeded(this);
+        updateSplitScreenLayout();
+        if (this.chatPanelOpen) {
+            WorldViewBinding worldViewBinding = this.binding;
+            if (worldViewBinding == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding = null;
+            }
+            worldViewBinding.chatPanelView.post(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WorldViewActivity.onConfigurationChanged$lambda$27(WorldViewActivity.this);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onConfigurationChanged$lambda$27(WorldViewActivity this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        if (this$0.chatPanelOpen) {
+            this$0.applyChatPanelGeometry();
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.DetailsActivity, com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, com.lumiyaviewer.lumiya.ui.common.ThemedActivity, androidx.fragment.app.FragmentActivity, androidx.activity.ComponentActivity, androidx.core.app.ComponentActivity, android.app.Activity
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        this.userManager = ActivityUtils.getUserManager(getIntent());
+        if (this.userManager == null) {
+            finish();
+            return;
+        }
+        this.isSplitScreen = LumiyaApp.INSTANCE.isSplitScreenNeeded(this);
+        this.scaleGestureDetector = new ScaleGestureDetector(this, this.scaleGestureListener);
+        ScaleGestureDetector scaleGestureDetector = this.scaleGestureDetector;
+        WorldViewBinding worldViewBinding = null;
+        if (scaleGestureDetector == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("scaleGestureDetector");
+            scaleGestureDetector = null;
+        }
+        scaleGestureDetector.setQuickScaleEnabled(true);
+        this.gestureDetector = new GestureDetectorCompat(this, this.gestureListener);
+        initContentView();
+        applyImmersiveFullscreen();
+        UserManager userManager = this.userManager;
+        Intrinsics.checkNotNull(userManager);
+        WorldViewActivity worldViewActivity = this;
+        WorldViewBinding worldViewBinding2 = this.binding;
+        if (worldViewBinding2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        } else {
+            worldViewBinding = worldViewBinding2;
+        }
+        this.fadingTextViewLog = new FadingTextViewLog(userManager, worldViewActivity, worldViewBinding.chatsOverlayLayout, Color.rgb(192, 192, 192), Color.argb(160, 0, 0, 0));
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        animator.setDuration(1000L);
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda28
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public final void onAnimationUpdate(ValueAnimator valueAnimator) {
+                WorldViewActivity.onCreate$lambda$28(WorldViewActivity.this, valueAnimator);
+            }
+        });
+        this.buttonsFadeAnimator = animator;
+        updateSplitScreenLayout();
+        startFadingButtonsTimer();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onCreate$lambda$28(WorldViewActivity this$0, ValueAnimator valueAnimator) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(valueAnimator, "valueAnimator");
+        WorldViewBinding worldViewBinding = this$0.binding;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.insetsBackground.setAlpha(1.0f - valueAnimator.getAnimatedFraction());
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, android.app.Activity
+    public boolean onCreateOptionsMenu(Menu menu) {
+        Intrinsics.checkNotNullParameter(menu, "menu");
+        super.onCreateOptionsMenu(menu);
+        getMenuInflater().inflate(R.menu.world_view_menu, menu);
+        return true;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.DetailsActivity
+    protected boolean onDetailsStackEmpty() {
+        if (super.onDetailsStackEmpty()) {
+            return true;
+        }
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.details.setVisibility(8);
+        if (!this.isSplitScreen) {
+            WorldViewBinding worldViewBinding3 = this.binding;
+            if (worldViewBinding3 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+            } else {
+                worldViewBinding2 = worldViewBinding3;
+            }
+            worldViewBinding2.worldOverlaysContainer.setVisibility(0);
+        }
+        beginCountingButtonsFade();
+        beginCountingObjectDeselect();
+        return false;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.users.manager.UnreadNotificationManager.NotifyCapture
+    public Intent onGetNotifyCaptureIntent(UnreadNotificationInfo unreadNotificationInfo, Intent intent) {
+        Intrinsics.checkNotNullParameter(unreadNotificationInfo, "unreadNotificationInfo");
+        Intrinsics.checkNotNullParameter(intent, "intent");
+        Debug.Printf("NotifyCapture: returning new intent", new Object[0]);
+        Intent newIntent = new Intent(this, (Class<?>) WorldViewActivity.class);
+        newIntent.putExtras(intent);
+        newIntent.putExtra(FROM_NOTIFICATION_TAG, true);
+        newIntent.addFlags(SLMoveEvents.AGENT_CONTROL_LBUTTON_UP);
+        return newIntent;
+    }
+
+    @EventHandler
+    public final void onGlobalOptionsChanged(GlobalOptions.GlobalOptionsChangedEvent globalOptionsChangedEvent) {
+        Intrinsics.checkNotNullParameter(globalOptionsChangedEvent, "globalOptionsChangedEvent");
+        updateSimTimeOverride();
+    }
+
+    public final void onHUDButton() {
+        if (this.displayedHUDid == 0) {
+            selectHUDtoDisplay();
+            return;
+        }
+        this.displayedHUDid = 0;
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        worldSurfaceView.setDisplayedHUDid$app_debug(this.displayedHUDid);
+        updateObjectPanel();
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.activity.ComponentActivity, android.app.Activity
+    protected void onNewIntent(Intent intent) {
+        Intrinsics.checkNotNullParameter(intent, "intent");
+        super.onNewIntent(intent);
+        Debug.Printf("NotifyCapture: got newIntent: %s", intent);
+        this.mHandler.post(this.buttonsRestoreTask);
+        beginCountingButtonsFade();
+        beginCountingObjectDeselect();
+        if (intent.hasExtra(FROM_NOTIFICATION_TAG)) {
+            Bundle bundleExtra = intent.hasExtra(MasterDetailsActivity.INTENT_SELECTION_KEY) ? intent.getBundleExtra(MasterDetailsActivity.INTENT_SELECTION_KEY) : null;
+            if (bundleExtra != null) {
+                DetailsActivity.INSTANCE.showEmbeddedDetails(this, ChatFragment.class, bundleExtra);
+            } else if (this.userManager != null) {
+                UserManager userManager = this.userManager;
+                Intrinsics.checkNotNull(userManager);
+                DetailsActivity.INSTANCE.showEmbeddedDetails(this, ContactsFragment.class, ActivityUtils.makeFragmentArguments(userManager.getUserID(), null));
+            }
+        }
+    }
+
+    public final void onObjectChatButton() {
+        SLObjectInfo it = this.pickedObject;
+        if (it != null) {
+            chatWithObject(it);
+        }
+    }
+
+    public final void onObjectMoreButton() {
+        SLObjectInfo it = this.pickedObject;
+        if (it != null) {
+            showObjectInfo(it);
+        }
+    }
+
+    public final void onObjectPayButton() {
+        SLObjectInfo picked = this.pickedObject;
+        if (picked != null) {
+            String name = picked.getName();
+            if (Strings.isNullOrEmpty(name)) {
+                String string = getString(R.string.object_name_loading);
+                Intrinsics.checkNotNullExpressionValue(string, "getString(...)");
+                name = string;
+            }
+            if (picked.getSaleType() != 0) {
+                AlertDialog.Builder builder = new AlertDialog.Builder(this);
+                StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
+                String string2 = getString(R.string.object_buy_confirm);
+                Intrinsics.checkNotNullExpressionValue(string2, "getString(...)");
+                String str = String.format(string2, Arrays.copyOf(new Object[]{name, Integer.valueOf(picked.getSalePrice())}, 2));
+                Intrinsics.checkNotNullExpressionValue(str, "format(...)");
+                builder.setMessage(str).setCancelable(false).setPositiveButton("Yes", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda18
+                    @Override // android.content.DialogInterface.OnClickListener
+                    public final void onClick(DialogInterface dialogInterface, int i) {
+                        WorldViewActivity.onObjectPayButton$lambda$31(WorldViewActivity.this, dialogInterface, i);
+                    }
+                }).setNegativeButton("No", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambda19
+                    @Override // android.content.DialogInterface.OnClickListener
+                    public final void onClick(DialogInterface dialogInterface, int i) {
+                        dialogInterface.cancel();
+                    }
+                });
+                builder.show();
+                return;
+            }
+            SLObjectProfileData data = this.selectedObjectProfile.getData();
+            if (!picked.isPayable() || data == null || this.userManager == null) {
+                return;
+            }
+            UserManager userManager = this.userManager;
+            Intrinsics.checkNotNull(userManager);
+            ObjectPayDialog.INSTANCE.show(this, userManager, data);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onObjectPayButton$lambda$31(WorldViewActivity this$0, DialogInterface dialogInterface, int i) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        UserManager manager = this$0.userManager;
+        SLAgentCircuit circuit = manager != null ? manager.getActiveAgentCircuit() : null;
+        SLObjectInfo currentPicked = this$0.pickedObject;
+        if (manager != null && circuit != null && currentPicked != null) {
+            circuit.BuyObject(currentPicked.getLocalID(), currentPicked.getSaleType(), currentPicked.getSalePrice());
+        }
+        dialogInterface.dismiss();
+    }
+
+    public final void onObjectSitButton() {
+        SLAvatarControl sLAvatarControl;
+        SLObjectInfo picked = this.pickedObject;
+        if (picked == null || this.avatarControl == null || (sLAvatarControl = this.avatarControl) == null) {
+            return;
+        }
+        sLAvatarControl.SitOnObject(picked.getId());
+    }
+
+    public final void onObjectStandButton() {
+        SLAvatarControl sLAvatarControl = this.avatarControl;
+        if (sLAvatarControl != null) {
+            sLAvatarControl.Stand();
+        }
+    }
+
+    public final void onGroundSitButton() {
+        MyAvatarState state = this.myAvatarState.getData();
+        boolean groundSitting = false;
+        if (state != null ? state.getIsSittingValue() : false) {
+            if ((state != null ? state.getSittingOn() : 0) == 0) {
+                groundSitting = true;
+            }
+        }
+        if (groundSitting) {
+            SLAvatarControl sLAvatarControl = this.avatarControl;
+            if (sLAvatarControl != null) {
+                sLAvatarControl.Stand();
+                return;
+            }
+            return;
+        }
+        SLAvatarControl sLAvatarControl2 = this.avatarControl;
+        if (sLAvatarControl2 != null) {
+            sLAvatarControl2.SitOnGround();
+        }
+    }
+
+    public final void onObjectTouchButton() {
+        SLObjectInfo it = this.pickedObject;
+        if (it != null) {
+            touchObject(it, this.pickedIntersectInfo);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, android.app.Activity
+    public boolean onOptionsItemSelected(MenuItem menuItem) {
+        Intrinsics.checkNotNullParameter(menuItem, "menuItem");
+        switch (menuItem.getItemId()) {
+            case R.id.item_cardboard_view /* com.lumiyaviewer.lumiya.R.id.item_cardboard_view */:
+                enterVrView();
+                return true;
+            case R.id.item_chat /* com.lumiyaviewer.lumiya.R.id.item_chat */:
+                UserManager userManager = this.userManager;
+                Intrinsics.checkNotNull(userManager);
+                DetailsActivity.INSTANCE.showEmbeddedDetails(this, ContactsFragment.class, ActivityUtils.makeFragmentArguments(userManager.getUserID(), null));
+                return true;
+            case R.id.item_outfits /* com.lumiyaviewer.lumiya.R.id.item_outfits */:
+                OutfitsFragment.Companion companion = OutfitsFragment.INSTANCE;
+                UserManager userManager2 = this.userManager;
+                Intrinsics.checkNotNull(userManager2);
+                DetailsActivity.INSTANCE.showEmbeddedDetails(this, OutfitsFragment.class, companion.makeSelection(userManager2.getUserID(), null));
+                return true;
+            case R.id.item_select_object /* com.lumiyaviewer.lumiya.R.id.item_select_object */:
+                if (this.isDragging) {
+                    endDragSelection();
+                    return true;
+                }
+                beginDragSelection();
+                return true;
+            case R.id.item_stop_animations /* com.lumiyaviewer.lumiya.R.id.item_stop_animations */:
+                stopAvatarAnimations();
+                return true;
+            case R.id.item_take_screenshot /* com.lumiyaviewer.lumiya.R.id.item_take_screenshot */:
+                takeScreenshot();
+                return true;
+            default:
+                return super.onOptionsItemSelected(menuItem);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
+    protected void onPause() {
+        Debug.Printf("WorldViewActivity: onPause", new Object[0]);
+        if (this.chatPanelOpen) {
+            closeChatPanel();
+        }
+        UserManager manager = this.userManager;
+        if (manager != null) {
+            manager.getNotificationManager().clearNotifyCapture(this);
+            try {
+                manager.getChatterList().getActiveChattersManager().getChatEventBus().unregister(this.chatEventHandler);
+            } catch (IllegalArgumentException e) {
+            }
+            FadingTextViewLog fadingTextViewLog = this.fadingTextViewLog;
+            if (fadingTextViewLog != null) {
+                fadingTextViewLog.clearChatEvents();
+            }
+        }
+        this.localDrawingEnabled = false;
+        SLDrawDistance sLDrawDistance = this.drawDistance;
+        if (sLDrawDistance != null) {
+            sLDrawDistance.Disable3DView();
+        }
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        worldSurfaceView.onPause();
+        this.mHandler.removeCallbacks(getObjectDeselectTimerTask());
+        this.mHandler.removeCallbacks(getButtonsFadeTask());
+        this.objectDeselectTimerStarted = false;
+        this.buttonsFadeTimerStarted = false;
+        this.myAvatarState.unsubscribe();
+        this.selectedObjectProfile.unsubscribe();
+        this.currentLocationInfo.unsubscribe();
+        System.gc();
+        super.onPause();
+    }
+
+    @Override // android.app.Activity
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        Intrinsics.checkNotNullParameter(menu, "menu");
+        MenuItem findItem = menu.findItem(R.id.item_cardboard_view);
+        if (findItem != null) {
+            findItem.setVisible(true);
+        }
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.DetailsActivity, androidx.fragment.app.FragmentActivity, androidx.activity.ComponentActivity, android.app.Activity
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        Intrinsics.checkNotNullParameter(permissions, "permissions");
+        Intrinsics.checkNotNullParameter(grantResults, "grantResults");
+        Debug.Printf("Cardboard: onRequestPermissionResult, code %d", Integer.valueOf(requestCode));
+        if (requestCode == 100) {
+            startVrActivity("cardboard");
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, com.lumiyaviewer.lumiya.ui.common.ThemedActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
+    protected void onResume() {
+        super.onResume();
+        applyImmersiveFullscreen();
+        Debug.Printf("WorldViewActivity: onResume", new Object[0]);
+        SharedPreferences defaultSharedPreferences = PreferenceManager.getDefaultSharedPreferences(getBaseContext());
+        this.chatOver3D = defaultSharedPreferences.getBoolean("chat_over_3d", true);
+        this.arrowsToTurn = defaultSharedPreferences.getBoolean("arrows_rotate_avatar", false);
+        this.camButtonEnabled = defaultSharedPreferences.getBoolean("cam_button_enabled", false);
+        UserManager manager = this.userManager;
+        if (manager != null) {
+            manager.getNotificationManager().setNotifyCapture(this);
+            this.myAvatarState.subscribe(manager.getObjectsManager().myAvatarState(), SubscriptionSingleKey.Value);
+            this.currentLocationInfo.subscribe(manager.getCurrentLocationInfo(), SubscriptionSingleKey.Value);
+            manager.getChatterList().getActiveChattersManager().getChatEventBus().register(this.chatEventHandler);
+        }
+        Intrinsics.checkNotNull(defaultSharedPreferences);
+        RenderSettings renderSettings = new RenderSettings(defaultSharedPreferences);
+        this.prefDrawDistance = renderSettings.drawDistance;
+        this.localDrawingEnabled = true;
+        SLDrawDistance sLDrawDistance = this.drawDistance;
+        if (sLDrawDistance != null) {
+            sLDrawDistance.Enable3DView(this.prefDrawDistance);
+        }
+        if (this.camButtonEnabled && this.avatarControl != null) {
+            SLAvatarControl sLAvatarControl = this.avatarControl;
+            Intrinsics.checkNotNull(sLAvatarControl);
+            this.manualCamMode = sLAvatarControl.getIsManualCamming();
+        }
+        WorldSurfaceView worldSurfaceView = this.mGLView;
+        WorldSurfaceView worldSurfaceView2 = null;
+        if (worldSurfaceView == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView = null;
+        }
+        worldSurfaceView.setDrawDistance(this.prefDrawDistance);
+        WorldSurfaceView worldSurfaceView3 = this.mGLView;
+        if (worldSurfaceView3 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView3 = null;
+        }
+        worldSurfaceView3.setAvatarCountLimit(renderSettings.avatarCountLimit);
+        WorldSurfaceView worldSurfaceView4 = this.mGLView;
+        if (worldSurfaceView4 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+        } else {
+            worldSurfaceView2 = worldSurfaceView4;
+        }
+        worldSurfaceView2.onResume();
+        updateObjectPanel();
+        FadingTextViewLog fadingTextViewLog = this.fadingTextViewLog;
+        if (fadingTextViewLog != null) {
+            fadingTextViewLog.postRemovingStaleChats();
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ThemedActivity, androidx.appcompat.app.AppCompatActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
+    protected void onStart() {
+        super.onStart();
+        UserManager manager = this.userManager;
+        if (manager != null) {
+            this.agentCircuit.subscribe(UserManager.INSTANCE.agentCircuits(), manager.getUserID());
+            this.voiceActiveChatter.subscribe(manager.getVoiceActiveChatter(), SubscriptionSingleKey.Value);
+        }
+        updateSimTimeOverride();
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ThemedActivity, androidx.appcompat.app.AppCompatActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
+    protected void onStop() {
+        this.agentCircuit.unsubscribe();
+        this.voiceActiveChatter.unsubscribe();
+        this.voiceChatInfo.unsubscribe();
+        if (this.binding != null) {
+            WorldViewBinding worldViewBinding = this.binding;
+            if (worldViewBinding == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding = null;
+            }
+            worldViewBinding.voiceStatusView3d.setChatterID(null);
+        }
+        super.onStop();
+    }
+
+    public final void onStopFlyingButton() {
+        if (this.avatarControl != null) {
+            SLAvatarControl sLAvatarControl = this.avatarControl;
+            Intrinsics.checkNotNull(sLAvatarControl);
+            sLAvatarControl.stopFlying();
+            updateObjectPanel();
+        }
+    }
+
+    public final void onAnimSyncButton() {
+        SLAvatarControl sLAvatarControl = this.avatarControl;
+        int repairs = sLAvatarControl != null ? sLAvatarControl.resyncAnimations() : 0;
+        Debug.Printf("AnimSync: manual resync, %d repairs", Integer.valueOf(repairs));
+        Toast.makeText(this, R.string.description_anim_sync, 0).show();
+    }
+
+    @Override // android.view.View.OnTouchListener
+    public boolean onTouch(View view, MotionEvent motionEvent) {
+        Intrinsics.checkNotNullParameter(view, "view");
+        Intrinsics.checkNotNullParameter(motionEvent, "motionEvent");
+        switch (view.getId()) {
+            case R.id.button_fly_downward /* com.lumiyaviewer.lumiya.R.id.button_fly_downward */:
+                moveTouchEvent(16, motionEvent);
+                return false;
+            case R.id.button_fly_upward /* com.lumiyaviewer.lumiya.R.id.button_fly_upward */:
+                moveTouchEvent(8, motionEvent);
+                return false;
+            case R.id.button_move_backward /* com.lumiyaviewer.lumiya.R.id.button_move_backward */:
+                moveTouchEvent(4, motionEvent);
+                return false;
+            case R.id.button_move_forward /* com.lumiyaviewer.lumiya.R.id.button_move_forward */:
+                moveTouchEvent(2, motionEvent);
+                return false;
+            case R.id.button_turn_left /* com.lumiyaviewer.lumiya.R.id.button_turn_left */:
+                if (this.arrowsToTurn) {
+                    SLAvatarControl control = this.avatarControl;
+                    if (control != null) {
+                        if (this.manualCamMode && this.camButtonEnabled) {
+                            if (motionEvent.getActionMasked() == 0) {
+                                control.startCameraManualControl(50.0f, 0.0f, 0.0f, 0.0f);
+                            } else if (motionEvent.getActionMasked() == 1) {
+                                control.stopCameraManualControl();
+                            }
+                        } else if (motionEvent.getActionMasked() == 0) {
+                            control.startTurning(50.0f);
+                        } else if (motionEvent.getActionMasked() == 1) {
+                            control.stopTurning();
+                        }
+                    }
+                } else {
+                    moveTouchEvent(32, motionEvent);
+                }
+                return false;
+            case R.id.button_turn_right /* com.lumiyaviewer.lumiya.R.id.button_turn_right */:
+                if (this.arrowsToTurn) {
+                    SLAvatarControl control2 = this.avatarControl;
+                    if (control2 != null) {
+                        if (this.manualCamMode && this.camButtonEnabled) {
+                            if (motionEvent.getActionMasked() == 0) {
+                                control2.startCameraManualControl(-50.0f, 0.0f, 0.0f, 0.0f);
+                            } else if (motionEvent.getActionMasked() == 1) {
+                                control2.stopCameraManualControl();
+                            }
+                        } else if (motionEvent.getActionMasked() == 0) {
+                            control2.startTurning(-50.0f);
+                        } else if (motionEvent.getActionMasked() == 1) {
+                            control2.stopTurning();
+                        }
+                    }
+                } else {
+                    moveTouchEvent(64, motionEvent);
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    @Override // android.app.Activity
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        if (this.chatPanelOpen) {
+            return;
+        }
+        Debug.Printf("ButtonsFade: some user interaction", new Object[0]);
+        this.mHandler.post(this.buttonsRestoreTask);
+        beginCountingButtonsFade();
+        beginCountingObjectDeselect();
+    }
+
+    public final void processScreenshot(Bitmap bitmap) {
+        Intrinsics.checkNotNullParameter(bitmap, "bitmap");
+        try {
+            File dir = new File(getCacheDir(), "screenshots");
+            dir.mkdirs();
+            File file = new File(dir, "Lumiya-" + new SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(new Date()) + ".jpg");
+            FileOutputStream outputStream = new FileOutputStream(file);
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, outputStream);
+            outputStream.close();
+            Uri uriForFile = FileProvider.getUriForFile(this, getString(R.string.file_provider_authority), file);
+            SLAgentCircuit data = this.agentCircuit.getData();
+            String agentSLURL = data != null ? data.getAgentSLURL() : null;
+            String text = agentSLURL != null ? getString(R.string.screenshot_taken_slurl, new Object[]{agentSLURL}) : getString(R.string.screenshot_taken_lumiya);
+            Intrinsics.checkNotNull(text);
+            Intent intent = new Intent();
+            intent.setAction("android.intent.action.SEND");
+            intent.putExtra("android.intent.extra.TEXT", text);
+            intent.putExtra("android.intent.extra.STREAM", uriForFile);
+            intent.putExtra("android.intent.extra.SUBJECT", "Screenshot from Lumiya");
+            intent.setType("image/jpeg");
+            intent.setFlags(1);
+            startActivity(Intent.createChooser(intent, getString(R.string.export_screenshot_to)));
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.failed_to_make_screenshot, 0).show();
+        }
+    }
+
+    public final void rendererAdvancedRenderingChanged() {
+        Intent intent = getIntent();
+        finish();
+        startActivity(intent);
+    }
+
+    public final void rendererShaderCompileError() {
+        Toast.makeText(this, "Advanced rendering is not available on your hardware. Falling back to basic rendering.", 1).show();
+        SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(getBaseContext()).edit();
+        Intrinsics.checkNotNullExpressionValue(editor, "edit(...)");
+        editor.putBoolean("advanced_rendering", false);
+        editor.commit();
+        finish();
+        startActivity(new Intent(this, getClass()));
+    }
+
+    public final void rendererSurfaceCreated() {
+        SLDrawDistance sLDrawDistance = this.drawDistance;
+        if (sLDrawDistance != null) {
+            sLDrawDistance.Enable3DView(this.prefDrawDistance);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ScriptDialogHandler
+    public void setLastTouchUUID(UUID uuid) {
+        this.lastTouchUUID = uuid;
+    }
+
+    public final void setTouchedObject(SLObjectInfo objectInfo) {
+        if (objectInfo != null) {
+            this.lastTouchUUID = objectInfo.getId();
+            if (this.lastTouchUUID != null) {
+                Debug.Log("Touch: Last touched object set to " + this.lastTouchUUID);
+            }
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.DetailsActivity
+    public Fragment showDetailsFragment(Class<? extends Fragment> cls, Intent intent, Bundle bundle) {
+        Intrinsics.checkNotNullParameter(cls, "cls");
+        Intrinsics.checkNotNullParameter(intent, "intent");
+        Intrinsics.checkNotNullParameter(bundle, "bundle");
+        if (this.chatPanelOpen) {
+            closeChatPanel();
+        }
+        WorldViewBinding worldViewBinding = this.binding;
+        WorldViewBinding worldViewBinding2 = null;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        worldViewBinding.details.setVisibility(0);
+        if (!this.isSplitScreen) {
+            WorldViewBinding worldViewBinding3 = this.binding;
+            if (worldViewBinding3 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBinding3 = null;
+            }
+            worldViewBinding3.worldOverlaysContainer.setVisibility(8);
+            WorldViewBinding worldViewBinding4 = this.binding;
+            if (worldViewBinding4 == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+            } else {
+                worldViewBinding2 = worldViewBinding4;
+            }
+            worldViewBinding2.voiceStatusView3d.disableMic();
+        }
+        FadingTextViewLog fadingTextViewLog = this.fadingTextViewLog;
+        if (fadingTextViewLog != null) {
+            fadingTextViewLog.clearChatEvents();
+        }
+        return super.showDetailsFragment(cls, intent, bundle);
+    }
+}

@@ -1,0 +1,171 @@
+package com.google.vr.vrcore.common.api;
+
+import android.content.ComponentName;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.IInterface;
+import android.os.Parcel;
+import android.os.RemoteException;
+import com.google.vr.vrcore.logging.api.IVrCoreLoggingService;
+
+/* JADX INFO: loaded from: classes13.dex */
+public interface IVrCoreSdkService extends IInterface {
+    IDaydreamManager getDaydreamManager() throws RemoteException;
+
+    IVrCoreLoggingService getLoggingService() throws RemoteException;
+
+    boolean initialize(int i) throws RemoteException;
+
+    boolean setClientOptions(ComponentName componentName, Bundle bundle) throws RemoteException;
+
+    public static abstract class Stub extends Binder implements IVrCoreSdkService {
+        private static final String DESCRIPTOR = "com.google.vr.vrcore.common.api.IVrCoreSdkService";
+        static final int TRANSACTION_getDaydreamManager = 2;
+        static final int TRANSACTION_getLoggingService = 4;
+        static final int TRANSACTION_initialize = 1;
+        static final int TRANSACTION_setClientOptions = 3;
+
+        private static class Proxy implements IVrCoreSdkService {
+            private IBinder mRemote;
+
+            Proxy(IBinder mRemote) {
+                this.mRemote = mRemote;
+            }
+
+            @Override // android.os.IInterface
+            public IBinder asBinder() {
+                return this.mRemote;
+            }
+
+            @Override // com.google.vr.vrcore.common.api.IVrCoreSdkService
+            public IDaydreamManager getDaydreamManager() throws RemoteException {
+                Parcel obtain = Parcel.obtain();
+                Parcel parcel = Parcel.obtain();
+                try {
+                    obtain.writeInterfaceToken(Stub.DESCRIPTOR);
+                    this.mRemote.transact(2, obtain, parcel, 0);
+                    parcel.readException();
+                    return IDaydreamManager.Stub.asInterface(parcel.readStrongBinder());
+                } finally {
+                    parcel.recycle();
+                    obtain.recycle();
+                }
+            }
+
+            public String getInterfaceDescriptor() {
+                return Stub.DESCRIPTOR;
+            }
+
+            @Override // com.google.vr.vrcore.common.api.IVrCoreSdkService
+            public IVrCoreLoggingService getLoggingService() throws RemoteException {
+                Parcel obtain = Parcel.obtain();
+                Parcel parcel = Parcel.obtain();
+                try {
+                    obtain.writeInterfaceToken(Stub.DESCRIPTOR);
+                    this.mRemote.transact(4, obtain, parcel, 0);
+                    parcel.readException();
+                    return IVrCoreLoggingService.Stub.asInterface(parcel.readStrongBinder());
+                } finally {
+                    parcel.recycle();
+                    obtain.recycle();
+                }
+            }
+
+            @Override // com.google.vr.vrcore.common.api.IVrCoreSdkService
+            public boolean initialize(int i) throws RemoteException {
+                Parcel obtain = Parcel.obtain();
+                Parcel parcel = Parcel.obtain();
+                try {
+                    obtain.writeInterfaceToken(Stub.DESCRIPTOR);
+                    obtain.writeInt(i);
+                    this.mRemote.transact(1, obtain, parcel, 0);
+                    parcel.readException();
+                    return parcel.readInt() != 0;
+                } finally {
+                    parcel.recycle();
+                    obtain.recycle();
+                }
+            }
+
+            @Override // com.google.vr.vrcore.common.api.IVrCoreSdkService
+            public boolean setClientOptions(ComponentName componentName, Bundle bundle) throws RemoteException {
+                Parcel obtain = Parcel.obtain();
+                Parcel parcel = Parcel.obtain();
+                try {
+                    obtain.writeInterfaceToken(Stub.DESCRIPTOR);
+                    if (componentName == null) {
+                        obtain.writeInt(0);
+                    } else {
+                        obtain.writeInt(1);
+                        componentName.writeToParcel(obtain, 0);
+                    }
+                    if (bundle == null) {
+                        obtain.writeInt(0);
+                    } else {
+                        obtain.writeInt(1);
+                        bundle.writeToParcel(obtain, 0);
+                    }
+                    this.mRemote.transact(3, obtain, parcel, 0);
+                    parcel.readException();
+                    return parcel.readInt() != 0;
+                } finally {
+                    parcel.recycle();
+                    obtain.recycle();
+                }
+            }
+        }
+
+        public Stub() {
+            attachInterface(this, DESCRIPTOR);
+        }
+
+        public static IVrCoreSdkService asInterface(IBinder iBinder) {
+            if (iBinder == null) {
+                return null;
+            }
+            IInterface queryLocalInterface = iBinder.queryLocalInterface(DESCRIPTOR);
+            return (queryLocalInterface == null || !(queryLocalInterface instanceof IVrCoreSdkService)) ? new Proxy(iBinder) : (IVrCoreSdkService) queryLocalInterface;
+        }
+
+        @Override // android.os.IInterface
+        public IBinder asBinder() {
+            return this;
+        }
+
+        @Override // android.os.Binder
+        public boolean onTransact(int i, Parcel parcel, Parcel parcel2, int i2) throws RemoteException {
+            switch (i) {
+                case 1:
+                    parcel.enforceInterface(DESCRIPTOR);
+                    boolean zInitialize = initialize(parcel.readInt());
+                    parcel2.writeNoException();
+                    parcel2.writeInt(zInitialize ? 1 : 0);
+                    return true;
+                case 2:
+                    parcel.enforceInterface(DESCRIPTOR);
+                    IDaydreamManager daydreamManager = getDaydreamManager();
+                    parcel2.writeNoException();
+                    parcel2.writeStrongBinder(daydreamManager != null ? daydreamManager.asBinder() : null);
+                    return true;
+                case 3:
+                    parcel.enforceInterface(DESCRIPTOR);
+                    boolean clientOptions = setClientOptions(parcel.readInt() == 0 ? null : (ComponentName) ComponentName.CREATOR.createFromParcel(parcel), parcel.readInt() != 0 ? (Bundle) Bundle.CREATOR.createFromParcel(parcel) : null);
+                    parcel2.writeNoException();
+                    parcel2.writeInt(clientOptions ? 1 : 0);
+                    return true;
+                case 4:
+                    parcel.enforceInterface(DESCRIPTOR);
+                    IVrCoreLoggingService loggingService = getLoggingService();
+                    parcel2.writeNoException();
+                    parcel2.writeStrongBinder(loggingService != null ? loggingService.asBinder() : null);
+                    return true;
+                case 1598968902:
+                    parcel2.writeString(DESCRIPTOR);
+                    return true;
+                default:
+                    return super.onTransact(i, parcel, parcel2, i2);
+            }
+        }
+    }
+}

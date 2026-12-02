@@ -1,0 +1,80 @@
+package com.google.vr.sdk.base;
+
+import android.view.MotionEvent;
+import android.view.View;
+import com.google.vr.ndk.base.GvrSurfaceView;
+
+/* JADX INFO: loaded from: classes16.dex */
+public interface CardboardViewApi {
+    void enableCardboardTriggerEmulation();
+
+    boolean getAsyncReprojectionEnabled();
+
+    void getCurrentEyeParams(HeadTransform headTransform, Eye eye, Eye eye2, Eye eye3, Eye eye4, Eye eye5);
+
+    boolean getDistortionCorrectionEnabled();
+
+    GvrSurfaceView getGvrSurfaceView();
+
+    GvrViewerParams getGvrViewerParams();
+
+    HeadMountedDisplay getHeadMountedDisplay();
+
+    float getInterpupillaryDistance();
+
+    float getNeckModelFactor();
+
+    View getRootView();
+
+    ScreenParams getScreenParams();
+
+    boolean getStereoModeEnabled();
+
+    void onPause();
+
+    void onResume();
+
+    boolean onTouchEvent(MotionEvent motionEvent);
+
+    void recenterHeadTracker();
+
+    void resetHeadTracker();
+
+    boolean setAsyncReprojectionEnabled(boolean asyncReprojectionEnabled);
+
+    void setDepthStencilFormat(int depthStencilFormat);
+
+    void setDistortionCorrectionEnabled(boolean distortionCorrectionEnabled);
+
+    void setDistortionCorrectionScale(float distortionCorrectionScale);
+
+    void setMultisampling(int multisampling);
+
+    void setNeckModelEnabled(boolean neckModelEnabled);
+
+    void setNeckModelFactor(float neckModelFactor);
+
+    void setOnCardboardBackListener(Runnable runnable);
+
+    void setOnCardboardTriggerListener(Runnable runnable);
+
+    void setOnCloseButtonListener(Runnable runnable);
+
+    void setOnTransitionViewDoneListener(Runnable runnable);
+
+    void setRenderer(GvrView.Renderer renderer);
+
+    void setRenderer(GvrView.StereoRenderer stereoRenderer);
+
+    void setStereoModeEnabled(boolean stereoModeEnabled);
+
+    void setTransitionViewEnabled(boolean transitionViewEnabled);
+
+    void shutdown();
+
+    void undistortTexture(int i);
+
+    void updateGvrViewerParams(GvrViewerParams gvrViewerParams);
+
+    void updateScreenParams(ScreenParams screenParams);
+}

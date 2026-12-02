@@ -1,0 +1,707 @@
+package com.lumiyaviewer.lumiya.openjpeg;
+
+import android.graphics.Bitmap;
+import android.opengl.ETC1;
+import android.opengl.GLES10;
+import android.opengl.GLES20;
+import android.opengl.GLES30;
+import androidx.constraintlayout.core.motion.utils.TypedValues;
+import androidx.core.view.MotionEventCompat;
+import androidx.core.view.ViewCompat;
+import com.google.vr.cardboard.VrSettingsProviderContract;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.render.GLTexture;
+import com.lumiyaviewer.lumiya.render.TextureMemoryTracker;
+import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
+import com.lumiyaviewer.lumiya.render.tex.TextureClass;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.Collection;
+import kotlin.Metadata;
+import kotlin.enums.EnumEntries;
+import kotlin.enums.EnumEntriesKt;
+import kotlin.io.CloseableKt;
+import kotlin.jvm.JvmStatic;
+import kotlin.jvm.internal.DefaultConstructorMarker;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: OpenJPEG.kt */
+/* JADX INFO: loaded from: classes13.dex */
+@Metadata(d1 = {"\u0000\u008c\u0001\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\b\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u000b\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u0007\n\u0002\b\u0007\n\u0002\u0010\t\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0011\n\u0002\u0010\u0011\n\u0000\n\u0002\u0010\u0015\n\u0002\b\u0003\n\u0002\u0010\u0014\n\u0002\b\u0006\n\u0002\u0010\u000e\n\u0002\b\u0002\n\u0002\u0010\u0012\n\u0002\b\f\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0005\n\u0002\b\u0017\u0018\u0000 r2\u00020\u0001:\u0002rsB7\b\u0016\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0003\u0012\u0006\u0010\u0005\u001a\u00020\u0003\u0012\u0006\u0010\u0006\u001a\u00020\u0003\u0012\u0006\u0010\u0007\u001a\u00020\u0003\u0012\u0006\u0010\b\u001a\u00020\u0003¢\u0006\u0002\u0010\tB)\b\u0016\u0012\b\u0010\n\u001a\u0004\u0018\u00010\u000b\u0012\u0006\u0010\f\u001a\u00020\u0003\u0012\u0006\u0010\r\u001a\u00020\u0003\u0012\u0006\u0010\u000e\u001a\u00020\u000f¢\u0006\u0002\u0010\u0010B)\b\u0016\u0012\b\u0010\n\u001a\u0004\u0018\u00010\u000b\u0012\u0006\u0010\u0011\u001a\u00020\u0012\u0012\u0006\u0010\u0013\u001a\u00020\u0014\u0012\u0006\u0010\u0015\u001a\u00020\u000f¢\u0006\u0002\u0010\u0016B?\b\u0016\u0012\u0006\u0010\u0017\u001a\u00020\u0018\u0012\u0006\u0010\u0013\u001a\u00020\u0014\u0012\u0006\u0010\u0019\u001a\u00020\u000f\u0012\u0006\u0010\u001a\u001a\u00020\u000f\u0012\u0006\u0010\u001b\u001a\u00020\u001c\u0012\u0006\u0010\u001d\u001a\u00020\u001c\u0012\u0006\u0010\u001e\u001a\u00020\u000f¢\u0006\u0002\u0010\u001fJ\u0006\u0010*\u001a\u00020\u000fJ\u000e\u0010+\u001a\u00020,2\u0006\u0010\n\u001a\u00020\u000bJ\u000e\u0010-\u001a\u00020,2\u0006\u0010\n\u001a\u00020\u000bJ\u000e\u0010.\u001a\u00020,2\u0006\u0010\n\u001a\u00020\u000bJ\u0006\u0010/\u001a\u00020\u0003J\b\u00100\u001a\u00020\u0003H\u0016J\u000e\u00101\u001a\u00020\u00032\u0006\u00102\u001a\u00020\u0003J;\u00103\u001a\u0004\u0018\u00010)2\u0006\u00104\u001a\u00020\u00032\u0006\u00105\u001a\u00020\u00032\u0006\u00106\u001a\u00020\u00032\u0006\u00107\u001a\u00020\u00032\u0006\u00108\u001a\u00020\u00032\u0006\u00109\u001a\u00020\u0003H\u0082 J\u0013\u0010:\u001a\u0004\u0018\u00010)2\u0006\u00104\u001a\u00020\u0003H\u0082 Jf\u0010;\u001a\u00020,2\u0006\u0010<\u001a\u00020)2\u0006\u00104\u001a\u00020\u00032\u0006\u00105\u001a\u00020\u00032\u000e\u0010=\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010)0>2\u0006\u0010?\u001a\u00020@2\u0006\u0010A\u001a\u00020@2\u0006\u0010B\u001a\u00020@2\u0006\u0010C\u001a\u00020D2\u0006\u00106\u001a\u00020\u00032\u0006\u00107\u001a\u00020\u0003H\u0082 ¢\u0006\u0002\u0010EJ\u0016\u0010F\u001a\u00020,2\u0006\u0010G\u001a\u00020\u00002\u0006\u0010H\u001a\u00020\u000fJ;\u0010I\u001a\u0004\u0018\u00010)2\u0006\u0010J\u001a\u00020K2\u0006\u00104\u001a\u00020\u00032\u0006\u00105\u001a\u00020\u00032\u0006\u0010H\u001a\u00020\u000f2\u0006\u00106\u001a\u00020\u00032\u0006\u00107\u001a\u00020\u0003H\u0082 J;\u0010L\u001a\u0004\u0018\u00010)2\u0006\u0010M\u001a\u00020N2\u0006\u0010H\u001a\u00020\u000f2\u0006\u0010O\u001a\u00020\u000f2\u0006\u0010P\u001a\u00020\u001c2\u0006\u0010Q\u001a\u00020\u001c2\u0006\u0010R\u001a\u00020\u000fH\u0082 J\u001e\u0010S\u001a\u00020,2\u0006\u0010G\u001a\u00020\u00002\u0006\u00104\u001a\u00020\u00032\u0006\u0010H\u001a\u00020\u000fJq\u0010T\u001a\u00020,2\u0006\u0010<\u001a\u00020)2\u0006\u00104\u001a\u00020\u00032\u0006\u00105\u001a\u00020\u00032\u0006\u00106\u001a\u00020\u00032\u0006\u0010U\u001a\u00020)2\u0006\u00107\u001a\u00020\u00032\u0006\u00108\u001a\u00020\u00032\u0006\u00109\u001a\u00020\u00032\u0006\u0010V\u001a\u00020\u00032\u0006\u0010H\u001a\u00020\u000f2\u0006\u0010O\u001a\u00020\u000f2\u0006\u0010R\u001a\u00020\u000f2\u0006\u0010W\u001a\u00020\u000fH\u0082 J&\u0010X\u001a\u00020,2\u0006\u0010G\u001a\u00020\u00002\u0006\u00104\u001a\u00020\u00032\u0006\u0010H\u001a\u00020\u000f2\u0006\u0010O\u001a\u00020\u000fJ\b\u0010Y\u001a\u00020,H\u0004J\n\u0010Z\u001a\u0004\u0018\u00010[H\u0016J\u0010\u0010\\\u001a\u00020]2\u0006\u00104\u001a\u00020\u0003H\u0016J\u0006\u0010^\u001a\u00020[J\n\u0010_\u001a\u0004\u0018\u00010)H\u0016J\b\u0010`\u001a\u00020\u0003H\u0016J\u0006\u0010a\u001a\u00020\u0003J\b\u0010b\u001a\u00020\u0003H\u0016J\u0010\u0010c\u001a\u00020\u00032\u0006\u00104\u001a\u00020\u0003H\u0016J\b\u0010d\u001a\u00020\u0003H\u0016J\u0006\u0010e\u001a\u00020\u000fJ\u001e\u0010f\u001a\u00020,2\u0006\u0010g\u001a\u00020\u00032\u0006\u0010?\u001a\u00020@2\u0006\u0010h\u001a\u00020\u0003J\u0013\u0010i\u001a\u0004\u0018\u00010)2\u0006\u0010J\u001a\u00020KH\u0082 J\u0011\u0010j\u001a\u00020,2\u0006\u0010<\u001a\u00020)H\u0082 J\u0016\u0010k\u001a\u00020,2\u0006\u0010l\u001a\u00020\u00032\u0006\u0010m\u001a\u00020]JA\u0010n\u001a\u00020,2\u0006\u0010<\u001a\u00020)2\u0006\u00104\u001a\u00020\u00032\u0006\u00105\u001a\u00020\u00032\u0006\u00106\u001a\u00020\u00032\u0006\u00107\u001a\u00020\u00032\u0006\u00108\u001a\u00020\u00032\u0006\u0010o\u001a\u00020]H\u0082 J9\u0010p\u001a\u00020\u00032\u0006\u0010J\u001a\u00020K2\u0006\u0010<\u001a\u00020)2\u0006\u00104\u001a\u00020\u00032\u0006\u00105\u001a\u00020\u00032\u0006\u00106\u001a\u00020\u00032\u0006\u00107\u001a\u00020\u0003H\u0082 J\u0019\u0010q\u001a\u00020,2\u0006\u0010<\u001a\u00020)2\u0006\u0010J\u001a\u00020KH\u0082 R\u0012\u0010 \u001a\u00020\u00038\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010!\u001a\u00020\u00038\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0004\u001a\u00020\u00038\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\"\u001a\u00020\u000fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010#\u001a\u00020$X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010%\u001a\u00020$X\u0082\u000e¢\u0006\u0002\n\u0000R\u0012\u0010&\u001a\u00020\u00038\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010'\u001a\u00020\u00038\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0010\u0010(\u001a\u0004\u0018\u00010)X\u0082\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0002\u001a\u00020\u00038\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000¨\u0006t"}, d2 = {"Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "Lcom/lumiyaviewer/lumiya/render/GLTexture;", "width", "", "height", "numComponents", "bytesPerPixel", "numExtraComponents", "flags", "(IIIIII)V", "file", "Ljava/io/File;", "maxWidth", "maxHeight", "asPrim", "", "(Ljava/io/File;IIZ)V", "textureClass", "Lcom/lumiyaviewer/lumiya/render/tex/TextureClass;", "imageFormat", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat;", "scalePrim", "(Ljava/io/File;Lcom/lumiyaviewer/lumiya/render/tex/TextureClass;Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat;Z)V", "inputStream", "Ljava/io/InputStream;", "flipVertical", "flipHorizontal", "scaleX", "", "scaleY", "premultiplyAlpha", "(Ljava/io/InputStream;Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat;ZZFFZ)V", "bytes_per_pixel", "error_code", "mmapped", "mmappedAddr", "", "mmappedSize", "num_components", "num_extra_components", "rawBuffer", "Ljava/nio/ByteBuffer;", "CompressETC1", "SaveJPEG2K", "", "SaveRaw", "SaveToFile", "SetAsImmutableTexture", "SetAsTexture", "SetAsTextureTarget", TypedValues.AttributesType.S_TARGET, "allocateNew", "i", "i2", "i3", "i4", "i5", "i6", "allocateRaw", "bakeTerrainRaw", "byteBuffer", "byteBufferArr", "", "ints", "", "ints2", "ints3", "floats", "", "(Ljava/nio/ByteBuffer;II[Ljava/nio/ByteBuffer;[I[I[I[FII)V", "blendAlpha", "other", "z", "decompress", "str", "", "decompressTGA", "bytes", "", "z2", "f", "f2", "z3", "draw", "drawBuf", "byteBuffer2", "i7", "z4", "drawBump", "finalize", "getAsBitmap", "Landroid/graphics/Bitmap;", "getByte", "", "getExtraAsBitmap", "getExtraComponentsBuffer", "getHeight", "getLoadedSize", "getNumComponents", "getRGB", "getWidth", "hasAlphaLayer", "putPixelRow", "row", "count", "readRaw", "release", "setComponent", "component", VrSettingsProviderContract.SETTING_VALUE_KEY, "setComponentBuf", "b", "writeJPEG2K", "writeRaw", "Companion", "ImageFormat", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class OpenJPEG implements GLTexture {
+
+    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+    public static final Companion INSTANCE = new Companion(null);
+    private static final int ETC1_BYTES_PER_PIXEL = 888;
+    public int bytes_per_pixel;
+    public int error_code;
+    public int height;
+    private boolean mmapped;
+    private long mmappedAddr;
+    private long mmappedSize;
+    public int num_components;
+    public int num_extra_components;
+    private ByteBuffer rawBuffer;
+    public int width;
+
+    /* JADX INFO: compiled from: OpenJPEG.kt */
+    @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
+    public /* synthetic */ class WhenMappings {
+        public static final /* synthetic */ int[] $EnumSwitchMapping$0;
+
+        static {
+            int[] iArr = new int[ImageFormat.values().length];
+            try {
+                iArr[ImageFormat.JPEG2000.ordinal()] = 1;
+            } catch (NoSuchFieldError e) {
+            }
+            try {
+                iArr[ImageFormat.Raw.ordinal()] = 2;
+            } catch (NoSuchFieldError e2) {
+            }
+            try {
+                iArr[ImageFormat.TGA.ordinal()] = 3;
+            } catch (NoSuchFieldError e3) {
+            }
+            $EnumSwitchMapping$0 = iArr;
+        }
+    }
+
+    private final native ByteBuffer allocateNew(int i, int i2, int i3, int i4, int i5, int i6);
+
+    private final native ByteBuffer allocateRaw(int i);
+
+    @JvmStatic
+    public static final native void applyFlexibleMorph(ByteBuffer byteBuffer, ByteBuffer byteBuffer2, int i, float[] fArr);
+
+    @JvmStatic
+    public static final native void applyMeshMorph(float f, ByteBuffer byteBuffer, ByteBuffer byteBuffer2, int i, ByteBuffer byteBuffer3, ByteBuffer byteBuffer4, ByteBuffer byteBuffer5, int i2, int i3, int i4, ByteBuffer byteBuffer6);
+
+    @JvmStatic
+    public static final native void applyMorphingTransform(int i, ByteBuffer byteBuffer, ByteBuffer byteBuffer2, ByteBuffer byteBuffer3, int[] iArr, float[] fArr);
+
+    @JvmStatic
+    public static final native void applyRiggedMeshMorph(ByteBuffer byteBuffer, int i, float[] fArr, float[] fArr2, ByteBuffer byteBuffer2, ByteBuffer byteBuffer3, int i2);
+
+    @JvmStatic
+    public static final OpenJPEG bakeTerrain(int i, int i2, OpenJPEG[] openJPEGArr, float[] fArr, int i3, int i4) {
+        return INSTANCE.bakeTerrain(i, i2, openJPEGArr, fArr, i3, i4);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public final native void bakeTerrainRaw(ByteBuffer byteBuffer, int i, int i2, ByteBuffer[] byteBufferArr, int[] ints, int[] ints2, int[] ints3, float[] floats, int i3, int i4);
+
+    @JvmStatic
+    public static final native void calcFlexiSections(float[] fArr, int i, float[] fArr2, float[] fArr3, int i2, float f, float f2, float f3, float f4, float f5, float f6, float f7, float f8, float f9, float f10, boolean z);
+
+    @JvmStatic
+    public static final native int checkFrustrumOcclusion(float[] fArr, float[] fArr2, float f, float f2, float f3);
+
+    private final native ByteBuffer decompress(String str, int i, int i2, boolean z, int i3, int i4);
+
+    private final native ByteBuffer decompressTGA(byte[] bytes, boolean z, boolean z2, float f, float f2, boolean z3);
+
+    private final native void drawBuf(ByteBuffer byteBuffer, int i, int i2, int i3, ByteBuffer byteBuffer2, int i4, int i5, int i6, int i7, boolean z, boolean z2, boolean z3, boolean z4);
+
+    @JvmStatic
+    public static final native int getFlexiDataSize(int i);
+
+    @JvmStatic
+    public static final native void meshPrepareInfluenceBuffer(ByteBuffer byteBuffer, int i, ByteBuffer byteBuffer2, int i2);
+
+    @JvmStatic
+    public static final native void meshPrepareSeparateInfluenceBuffer(ByteBuffer byteBuffer, int i, ByteBuffer byteBuffer2, ByteBuffer byteBuffer3, int i2);
+
+    private final native ByteBuffer readRaw(String str);
+
+    private final native void release(ByteBuffer byteBuffer);
+
+    private final native void setComponentBuf(ByteBuffer byteBuffer, int i, int i2, int i3, int i4, int i5, byte b);
+
+    private final native int writeJPEG2K(String str, ByteBuffer byteBuffer, int i, int i2, int i3, int i4);
+
+    private final native void writeRaw(ByteBuffer byteBuffer, String str);
+
+    /* JADX INFO: compiled from: OpenJPEG.kt */
+    @Metadata(d1 = {"\u0000\f\n\u0002\u0018\u0002\n\u0002\u0010\u0010\n\u0002\b\u0006\b\u0086\u0081\u0002\u0018\u0000 \u00062\b\u0012\u0004\u0012\u00020\u00000\u0001:\u0001\u0006B\u0007\b\u0002¢\u0006\u0002\u0010\u0002j\u0002\b\u0003j\u0002\b\u0004j\u0002\b\u0005¨\u0006\u0007"}, d2 = {"Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat;", "", "(Ljava/lang/String;I)V", "Raw", "JPEG2000", "TGA", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public enum ImageFormat {
+        Raw,
+        JPEG2000,
+        TGA;
+
+        private static final /* synthetic */ ImageFormat[] $VALUES = values();
+        private static final /* synthetic */ EnumEntries $ENTRIES = EnumEntriesKt.enumEntries($VALUES);
+
+        /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+        public static final Companion INSTANCE = new Companion(null);
+
+        public static EnumEntries<ImageFormat> getEntries() {
+            return $ENTRIES;
+        }
+
+        @JvmStatic
+        public static final ImageFormat[] valuesCustom() {
+            return INSTANCE.valuesCustom();
+        }
+
+        /* JADX INFO: compiled from: OpenJPEG.kt */
+        @Metadata(d1 = {"\u0000\u0018\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\u0011\n\u0002\u0018\u0002\n\u0002\b\u0002\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J\u0013\u0010\u0003\u001a\b\u0012\u0004\u0012\u00020\u00050\u0004H\u0007¢\u0006\u0002\u0010\u0006¨\u0006\u0007"}, d2 = {"Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat$Companion;", "", "()V", "valuesCustom", "", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat;", "()[Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$ImageFormat;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+        public static final class Companion {
+            public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+                this();
+            }
+
+            private Companion() {
+            }
+
+            @JvmStatic
+            public final ImageFormat[] valuesCustom() {
+                Collection $this$toTypedArray$iv = ImageFormat.getEntries();
+                return (ImageFormat[]) $this$toTypedArray$iv.toArray(new ImageFormat[0]);
+            }
+        }
+    }
+
+    public OpenJPEG(int width, int height, int numComponents, int bytesPerPixel, int numExtraComponents, int flags) throws OutOfMemoryError {
+        this.width = width;
+        this.height = height;
+        this.num_components = numComponents;
+        this.num_extra_components = numExtraComponents;
+        this.bytes_per_pixel = bytesPerPixel;
+        ByteBuffer byteBufferAllocateNew = allocateNew(width, height, numComponents, bytesPerPixel, numExtraComponents, flags);
+        if (byteBufferAllocateNew == null) {
+            throw new OutOfMemoryError("allocateNew() returned NULL");
+        }
+        this.rawBuffer = byteBufferAllocateNew;
+        ByteBuffer byteBuffer = this.rawBuffer;
+        Intrinsics.checkNotNull(byteBuffer);
+        TextureMemoryTracker.allocOpenJpegMemory(byteBuffer.capacity(), this.mmapped);
+    }
+
+    public OpenJPEG(File file, int maxWidth, int maxHeight, boolean asPrim) throws IOException {
+        if (file == null) {
+            throw new IOException("Null source file");
+        }
+        String absolutePath = file.getAbsolutePath();
+        Intrinsics.checkNotNullExpressionValue(absolutePath, "getAbsolutePath(...)");
+        ByteBuffer byteBufferDecompress = decompress(absolutePath, 0, 0, asPrim, maxWidth, maxHeight);
+        if (byteBufferDecompress == null) {
+            throw new IOException("Failed to decompress texture (" + this.error_code + ") " + file.getAbsolutePath());
+        }
+        this.rawBuffer = byteBufferDecompress;
+        ByteBuffer byteBuffer = this.rawBuffer;
+        Intrinsics.checkNotNull(byteBuffer);
+        TextureMemoryTracker.allocOpenJpegMemory(byteBuffer.capacity(), this.mmapped);
+    }
+
+    public OpenJPEG(File file, TextureClass textureClass, ImageFormat imageFormat, boolean scalePrim) throws IOException {
+        Intrinsics.checkNotNullParameter(textureClass, "textureClass");
+        Intrinsics.checkNotNullParameter(imageFormat, "imageFormat");
+        if (file == null) {
+            throw new IOException("Null source file");
+        }
+        Debug.Log("OpenJPEG: decompressing " + file.getName() + " class " + textureClass + " format " + imageFormat);
+        boolean applyScale = textureClass == TextureClass.Prim && !scalePrim;
+        switch (WhenMappings.$EnumSwitchMapping$0[imageFormat.ordinal()]) {
+            case 1:
+                String absolutePath = file.getAbsolutePath();
+                Intrinsics.checkNotNullExpressionValue(absolutePath, "getAbsolutePath(...)");
+                ByteBuffer byteBufferDecompress = decompress(absolutePath, applyScale ? 1 : 0, applyScale ? 6 : 0, textureClass == TextureClass.Prim, 0, 0);
+                if (byteBufferDecompress == null) {
+                    throw new IOException("Failed to decompress texture (" + this.error_code + ") " + file.getAbsolutePath());
+                }
+                this.rawBuffer = byteBufferDecompress;
+                break;
+            case 2:
+                String absolutePath2 = file.getAbsolutePath();
+                Intrinsics.checkNotNullExpressionValue(absolutePath2, "getAbsolutePath(...)");
+                ByteBuffer raw = readRaw(absolutePath2);
+                if (raw == null) {
+                    throw new IOException("Failed to read raw texture " + file.getAbsolutePath());
+                }
+                this.rawBuffer = raw;
+                break;
+            case 3:
+                throw new IOException("TGA not supported for non-asset files");
+        }
+        ByteBuffer byteBuffer = this.rawBuffer;
+        Intrinsics.checkNotNull(byteBuffer);
+        TextureMemoryTracker.allocOpenJpegMemory(byteBuffer.capacity(), this.mmapped);
+    }
+
+    public OpenJPEG(InputStream inputStream, ImageFormat imageFormat, boolean flipVertical, boolean flipHorizontal, float scaleX, float scaleY, boolean premultiplyAlpha) throws IOException {
+        Intrinsics.checkNotNullParameter(inputStream, "inputStream");
+        Intrinsics.checkNotNullParameter(imageFormat, "imageFormat");
+        if (imageFormat != ImageFormat.TGA) {
+            throw new IOException("Unsupported format for image stream.");
+        }
+        byte[] bytes = new byte[inputStream.available()];
+        inputStream.read(bytes);
+        ByteBuffer byteBufferDecompressTGA = decompressTGA(bytes, flipVertical, flipHorizontal, scaleX, scaleY, premultiplyAlpha);
+        if (byteBufferDecompressTGA == null) {
+            throw new IOException("Failed to decompress TGA texture.");
+        }
+        this.rawBuffer = byteBufferDecompressTGA;
+        ByteBuffer byteBuffer = this.rawBuffer;
+        Intrinsics.checkNotNull(byteBuffer);
+        TextureMemoryTracker.allocOpenJpegMemory(byteBuffer.capacity(), this.mmapped);
+    }
+
+    public final boolean CompressETC1() throws IOException {
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null || this.num_components != 3 || this.num_extra_components != 0 || (this.bytes_per_pixel != 2 && this.bytes_per_pixel != 3)) {
+            return false;
+        }
+        int encodedDataSize = ETC1.getEncodedDataSize(this.width, this.height);
+        ByteBuffer allocateRaw = allocateRaw(encodedDataSize);
+        if (allocateRaw == null) {
+            throw new IOException("Out of memory for " + encodedDataSize + " allocation");
+        }
+        ETC1.encodeImage(buf, this.width, this.height, this.bytes_per_pixel, this.width * this.bytes_per_pixel, allocateRaw);
+        TextureMemoryTracker.releaseOpenJpegMemory(buf.capacity(), this.mmapped);
+        release(buf);
+        this.rawBuffer = allocateRaw;
+        TextureMemoryTracker.allocOpenJpegMemory(allocateRaw.capacity(), this.mmapped);
+        this.bytes_per_pixel = ETC1_BYTES_PER_PIXEL;
+        return true;
+    }
+
+    public final void SaveJPEG2K(File file) throws IOException {
+        Intrinsics.checkNotNullParameter(file, "file");
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null) {
+            return;
+        }
+        String absolutePath = file.getAbsolutePath();
+        Intrinsics.checkNotNullExpressionValue(absolutePath, "getAbsolutePath(...)");
+        if (writeJPEG2K(absolutePath, buf, this.width, this.height, this.num_components, this.num_extra_components) != 0) {
+            throw new IOException("Failed to save JPEG2k to " + file.getAbsolutePath());
+        }
+    }
+
+    public final void SaveRaw(File file) {
+        Intrinsics.checkNotNullParameter(file, "file");
+        ByteBuffer it = this.rawBuffer;
+        if (it != null) {
+            String absolutePath = file.getAbsolutePath();
+            Intrinsics.checkNotNullExpressionValue(absolutePath, "getAbsolutePath(...)");
+            writeRaw(it, absolutePath);
+        }
+    }
+
+    public final void SaveToFile(File file) {
+        Intrinsics.checkNotNullParameter(file, "file");
+        try {
+            FileOutputStream fileOutputStream = new FileOutputStream(file, false);
+            try {
+                FileOutputStream fos = fileOutputStream;
+                fos.getChannel().write(this.rawBuffer);
+                CloseableKt.closeFinally(fileOutputStream, null);
+            } catch (Throwable th) {
+                try {
+                    throw th;
+                } catch (Throwable th2) {
+                    CloseableKt.closeFinally(fileOutputStream, th);
+                    throw th2;
+                }
+            }
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public final int SetAsImmutableTexture() {
+        int internalFormat;
+        int format;
+        ByteBuffer buf = this.rawBuffer;
+        if (buf != null) {
+            if (this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL) {
+                GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D, 1, 37492, this.width, this.height);
+                GLES30.glCompressedTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, 37492, buf.capacity(), buf);
+            } else {
+                int type = 5121;
+                switch (this.num_components) {
+                    case 1:
+                        internalFormat = 33321;
+                        format = 6403;
+                        break;
+                    case 2:
+                    default:
+                        return SetAsTexture();
+                    case 3:
+                        internalFormat = this.bytes_per_pixel == 2 ? 36194 : 32849;
+                        format = 6407;
+                        if (this.bytes_per_pixel == 2) {
+                            type = 33635;
+                        }
+                        break;
+                    case 4:
+                        internalFormat = 32856;
+                        format = 6408;
+                        break;
+                }
+                int finalType = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : type;
+                GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D, 1, internalFormat, this.width, this.height);
+                GLES30.glTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, format, finalType, buf);
+                if (this.num_components == 1) {
+                    GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36418, 1);
+                    GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36419, 1);
+                    GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36420, 1);
+                    GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36421, 6403);
+                }
+            }
+        }
+        int internalFormat2 = getLoadedSize();
+        return internalFormat2;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public int SetAsTexture() {
+        int format;
+        ByteBuffer buf = this.rawBuffer;
+        if (buf != null) {
+            if (this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL) {
+                GLES10.glCompressedTexImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 36196, this.width, this.height, 0, buf.capacity(), buf);
+            } else {
+                switch (this.num_components) {
+                    case 1:
+                        format = 6406;
+                        break;
+                    case 2:
+                    default:
+                        format = this.num_components;
+                        break;
+                    case 3:
+                        format = 6407;
+                        break;
+                    case 4:
+                        format = 6408;
+                        break;
+                }
+                int type = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : 5121;
+                GLES10.glTexImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, format, this.width, this.height, 0, format, type, buf);
+            }
+        }
+        return getLoadedSize();
+    }
+
+    public final int SetAsTextureTarget(int target) {
+        int format;
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null) {
+            return 0;
+        }
+        if (this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL) {
+            int capacity = buf.capacity();
+            GLES20.glCompressedTexImage2D(target, 0, 36196, this.width, this.height, 0, capacity, buf);
+            return capacity;
+        }
+        switch (this.num_components) {
+            case 1:
+                format = 6406;
+                break;
+            case 2:
+            default:
+                format = this.num_components;
+                break;
+            case 3:
+                format = 6407;
+                break;
+            case 4:
+                format = 6408;
+                break;
+        }
+        int type = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : 5121;
+        GLES20.glTexImage2D(target, 0, format, this.width, this.height, 0, format, type, buf);
+        return this.width * this.height * this.bytes_per_pixel;
+    }
+
+    public final void blendAlpha(OpenJPEG other, boolean z) {
+        ByteBuffer otherBuf;
+        Intrinsics.checkNotNullParameter(other, "other");
+        ByteBuffer myBuf = this.rawBuffer;
+        if (myBuf == null || (otherBuf = other.rawBuffer) == null || this.num_components < 4 || other.num_components < 4) {
+            return;
+        }
+        drawBuf(myBuf, this.width, this.height, this.num_components, otherBuf, other.width, other.height, other.num_components, 0, false, true, z, false);
+    }
+
+    public final void draw(OpenJPEG other, int i, boolean z) {
+        ByteBuffer otherBuf;
+        Intrinsics.checkNotNullParameter(other, "other");
+        ByteBuffer myBuf = this.rawBuffer;
+        if (myBuf == null || (otherBuf = other.rawBuffer) == null) {
+            return;
+        }
+        drawBuf(myBuf, this.width, this.height, this.num_components, otherBuf, other.width, other.height, other.num_components, i, z, false, false, false);
+    }
+
+    public final void drawBump(OpenJPEG other, int i, boolean z, boolean z2) {
+        ByteBuffer otherBuf;
+        Intrinsics.checkNotNullParameter(other, "other");
+        ByteBuffer myBuf = this.rawBuffer;
+        if (myBuf == null || (otherBuf = other.rawBuffer) == null || this.num_extra_components < 1 || other.num_components < 4) {
+            return;
+        }
+        drawBuf(myBuf, this.width, this.height, this.num_components, otherBuf, other.width, other.height, other.num_components, 0, false, false, z2, true);
+    }
+
+    protected final void finalize() throws Throwable {
+        ByteBuffer buf = this.rawBuffer;
+        if (buf != null) {
+            TextureMemoryTracker.releaseOpenJpegMemory(buf.capacity(), this.mmapped);
+            release(buf);
+            this.rawBuffer = null;
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public Bitmap getAsBitmap() {
+        int pixel;
+        Bitmap createBitmap = Bitmap.createBitmap(this.width, this.height, Bitmap.Config.ARGB_8888);
+        if (createBitmap == null) {
+            return null;
+        }
+        int i = this.height;
+        for (int j = 0; j < i; j++) {
+            int i2 = this.width;
+            for (int k = 0; k < i2; k++) {
+                if (this.num_components == 1) {
+                    int v = getByte(((this.width * j) + k) * this.num_components) & 255;
+                    pixel = (v << 16) | v | ViewCompat.MEASURED_STATE_MASK | (v << 8);
+                } else {
+                    int offset = ((this.width * j) + k) * this.num_components;
+                    int alpha = this.num_components >= 4 ? getByte(offset + 3) & 255 : 255;
+                    pixel = (alpha << 24) | ((getByte(offset) & 255) << 16) | ((getByte(offset + 1) & 255) << 8) | (255 & getByte(offset + 2));
+                }
+                createBitmap.setPixel(k, (this.height - 1) - j, pixel);
+            }
+        }
+        return createBitmap;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public byte getByte(int i) {
+        ByteBuffer byteBuffer = this.rawBuffer;
+        if (byteBuffer != null) {
+            return byteBuffer.get(i);
+        }
+        return (byte) 0;
+    }
+
+    public final Bitmap getExtraAsBitmap() {
+        int v;
+        Bitmap createBitmap = Bitmap.createBitmap(this.width, this.height, Bitmap.Config.ARGB_8888);
+        Intrinsics.checkNotNullExpressionValue(createBitmap, "createBitmap(...)");
+        int i = this.height;
+        for (int j = 0; j < i; j++) {
+            int i2 = this.width;
+            for (int k = 0; k < i2; k++) {
+                if (this.num_extra_components == 1) {
+                    int v2 = getByte((this.width * this.height * this.num_components) + (this.width * j) + k) & 255;
+                    v = (v2 << 16) | v2 | ViewCompat.MEASURED_STATE_MASK | (v2 << 8);
+                } else {
+                    v = 0;
+                }
+                createBitmap.setPixel(k, (this.height - 1) - j, v);
+            }
+        }
+        return createBitmap;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public ByteBuffer getExtraComponentsBuffer() {
+        ByteBuffer buf;
+        if (this.num_extra_components == 0 || (buf = this.rawBuffer) == null) {
+            return null;
+        }
+        ByteBuffer asReadOnly = buf.asReadOnlyBuffer();
+        int pos = this.width * this.height * this.num_components;
+        boolean z = false;
+        if (pos >= 0 && pos <= asReadOnly.limit()) {
+            z = true;
+        }
+        if (!z) {
+            return null;
+        }
+        asReadOnly.position(pos);
+        return asReadOnly;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public int getHeight() {
+        return this.height;
+    }
+
+    public final int getLoadedSize() {
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null) {
+            return 0;
+        }
+        if (this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL) {
+            return buf.capacity();
+        }
+        return (this.bytes_per_pixel == 3 && this.num_components == 3) ? this.width * this.height * (this.bytes_per_pixel + 1) : this.width * this.height * this.bytes_per_pixel;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    /* JADX INFO: renamed from: getNumComponents, reason: from getter */
+    public int getNumComponents() {
+        return this.num_components;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public int getRGB(int i) {
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null) {
+            return 0;
+        }
+        return ((buf.get(i) << 16) & 16711680) | ((buf.get(i + 1) << 8) & MotionEventCompat.ACTION_POINTER_INDEX_MASK) | (buf.get(i + 2) & 255);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.GLTexture
+    public int getWidth() {
+        return this.width;
+    }
+
+    public final boolean hasAlphaLayer() {
+        return this.bytes_per_pixel != ETC1_BYTES_PER_PIXEL && (this.num_components >= 4 || this.num_components == 1);
+    }
+
+    public final void putPixelRow(int row, int[] ints, int count) {
+        Intrinsics.checkNotNullParameter(ints, "ints");
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null) {
+            return;
+        }
+        int pos = this.width * this.num_components * row;
+        if (this.num_components == 3) {
+            int i = 0;
+            while (i < count) {
+                int px = ints[i];
+                int pos2 = pos + 1;
+                buf.put(pos, (byte) (px >> 16));
+                int pos3 = pos2 + 1;
+                buf.put(pos2, (byte) (px >> 8));
+                buf.put(pos3, (byte) px);
+                i++;
+                pos = pos3 + 1;
+            }
+            return;
+        }
+        int i2 = this.num_components;
+        if (i2 == 4) {
+            for (int i3 = 0; i3 < count; i3++) {
+                int px2 = ints[i3];
+                int pos4 = pos + 1;
+                buf.put(pos, (byte) (px2 >> 16));
+                int pos5 = pos4 + 1;
+                buf.put(pos4, (byte) (px2 >> 8));
+                int pos6 = pos5 + 1;
+                buf.put(pos5, (byte) px2);
+                pos = pos6 + 1;
+                buf.put(pos6, (byte) (px2 >> 24));
+            }
+        }
+    }
+
+    public final void setComponent(int component, byte value) {
+        ByteBuffer it = this.rawBuffer;
+        if (it != null) {
+            setComponentBuf(it, this.width, this.height, this.num_components, this.num_extra_components, component, value);
+        }
+    }
+
+    /* JADX INFO: compiled from: OpenJPEG.kt */
+    @Metadata(d1 = {"\u0000P\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\b\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u0014\n\u0002\b\u0002\n\u0002\u0010\u0007\n\u0002\b\t\n\u0002\u0010\u0015\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u0011\n\u0002\b\r\n\u0002\u0010\u000b\n\u0002\b\u0005\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J)\u0010\u0005\u001a\u00020\u00062\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\u000b\u001a\u00020\fH\u0087 Jc\u0010\r\u001a\u00020\u00062\u0006\u0010\u000e\u001a\u00020\u000f2\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\u0010\u001a\u00020\b2\u0006\u0010\u0011\u001a\u00020\b2\u0006\u0010\u0012\u001a\u00020\b2\u0006\u0010\u0013\u001a\u00020\u00042\u0006\u0010\u0014\u001a\u00020\u00042\u0006\u0010\u0015\u001a\u00020\u00042\b\u0010\u0016\u001a\u0004\u0018\u00010\bH\u0087 J9\u0010\u0017\u001a\u00020\u00062\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\u0010\u001a\u00020\b2\u0006\u0010\u0018\u001a\u00020\u00192\u0006\u0010\u000b\u001a\u00020\fH\u0087 JA\u0010\u001a\u001a\u00020\u00062\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\u000b\u001a\u00020\f2\u0006\u0010\u001b\u001a\u00020\f2\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\u0010\u001a\u00020\b2\u0006\u0010\u0013\u001a\u00020\u0004H\u0087 JE\u0010\u001c\u001a\u00020\u001d2\u0006\u0010\u001e\u001a\u00020\u00042\u0006\u0010\u001f\u001a\u00020\u00042\u000e\u0010 \u001a\n\u0012\u0006\u0012\u0004\u0018\u00010\u001d0!2\u0006\u0010\u000b\u001a\u00020\f2\u0006\u0010\u0014\u001a\u00020\u00042\u0006\u0010\u0015\u001a\u00020\u0004H\u0007¢\u0006\u0002\u0010\"J\u0089\u0001\u0010#\u001a\u00020\u00062\u0006\u0010\u000b\u001a\u00020\f2\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\u001b\u001a\u00020\f2\u0006\u0010$\u001a\u00020\f2\u0006\u0010\u0013\u001a\u00020\u00042\u0006\u0010\u000e\u001a\u00020\u000f2\u0006\u0010%\u001a\u00020\u000f2\u0006\u0010&\u001a\u00020\u000f2\u0006\u0010'\u001a\u00020\u000f2\u0006\u0010(\u001a\u00020\u000f2\u0006\u0010)\u001a\u00020\u000f2\u0006\u0010*\u001a\u00020\u000f2\u0006\u0010+\u001a\u00020\u000f2\u0006\u0010,\u001a\u00020\u000f2\u0006\u0010-\u001a\u00020\u000f2\u0006\u0010.\u001a\u00020/H\u0087 J1\u00100\u001a\u00020\u00042\u0006\u0010\u000b\u001a\u00020\f2\u0006\u0010\u001b\u001a\u00020\f2\u0006\u0010\u000e\u001a\u00020\u000f2\u0006\u0010%\u001a\u00020\u000f2\u0006\u0010&\u001a\u00020\u000fH\u0087 J\u0011\u00101\u001a\u00020\u00042\u0006\u0010\n\u001a\u00020\u0004H\u0087 J)\u00102\u001a\u00020\u00062\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\u0013\u001a\u00020\u0004H\u0087 J1\u00103\u001a\u00020\u00062\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\n\u001a\u00020\u00042\u0006\u0010\t\u001a\u00020\b2\u0006\u0010\u0010\u001a\u00020\b2\u0006\u0010\u0013\u001a\u00020\u0004H\u0087 R\u000e\u0010\u0003\u001a\u00020\u0004X\u0082T¢\u0006\u0002\n\u0000¨\u00064"}, d2 = {"Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG$Companion;", "", "()V", "ETC1_BYTES_PER_PIXEL", "", "applyFlexibleMorph", "", "byteBuffer", "Ljava/nio/ByteBuffer;", "byteBuffer2", "i", "floats", "", "applyMeshMorph", "f", "", "byteBuffer3", "byteBuffer4", "byteBuffer5", "i2", "i3", "i4", "byteBuffer6", "applyMorphingTransform", "ints", "", "applyRiggedMeshMorph", "floats2", "bakeTerrain", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "w", "h", "sources", "", "(II[Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;[FII)Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "calcFlexiSections", "floats3", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "z", "", "checkFrustrumOcclusion", "getFlexiDataSize", "meshPrepareInfluenceBuffer", "meshPrepareSeparateInfluenceBuffer", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public static final class Companion {
+        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+            this();
+        }
+
+        @JvmStatic
+        public final void applyFlexibleMorph(ByteBuffer byteBuffer, ByteBuffer byteBuffer2, int i, float[] floats) {
+            OpenJPEG.applyFlexibleMorph(byteBuffer, byteBuffer2, i, floats);
+        }
+
+        @JvmStatic
+        public final void applyMeshMorph(float f, ByteBuffer byteBuffer, ByteBuffer byteBuffer2, int i, ByteBuffer byteBuffer3, ByteBuffer byteBuffer4, ByteBuffer byteBuffer5, int i2, int i3, int i4, ByteBuffer byteBuffer6) {
+            OpenJPEG.applyMeshMorph(f, byteBuffer, byteBuffer2, i, byteBuffer3, byteBuffer4, byteBuffer5, i2, i3, i4, byteBuffer6);
+        }
+
+        @JvmStatic
+        public final void applyMorphingTransform(int i, ByteBuffer byteBuffer, ByteBuffer byteBuffer2, ByteBuffer byteBuffer3, int[] ints, float[] floats) {
+            OpenJPEG.applyMorphingTransform(i, byteBuffer, byteBuffer2, byteBuffer3, ints, floats);
+        }
+
+        @JvmStatic
+        public final void applyRiggedMeshMorph(ByteBuffer byteBuffer, int i, float[] floats, float[] floats2, ByteBuffer byteBuffer2, ByteBuffer byteBuffer3, int i2) {
+            OpenJPEG.applyRiggedMeshMorph(byteBuffer, i, floats, floats2, byteBuffer2, byteBuffer3, i2);
+        }
+
+        @JvmStatic
+        public final void calcFlexiSections(float[] floats, int i, float[] floats2, float[] floats3, int i2, float f, float f2, float f3, float f4, float f5, float f6, float f7, float f8, float f9, float f10, boolean z) {
+            OpenJPEG.calcFlexiSections(floats, i, floats2, floats3, i2, f, f2, f3, f4, f5, f6, f7, f8, f9, f10, z);
+        }
+
+        @JvmStatic
+        public final int checkFrustrumOcclusion(float[] floats, float[] floats2, float f, float f2, float f3) {
+            return OpenJPEG.checkFrustrumOcclusion(floats, floats2, f, f2, f3);
+        }
+
+        @JvmStatic
+        public final int getFlexiDataSize(int i) {
+            return OpenJPEG.getFlexiDataSize(i);
+        }
+
+        @JvmStatic
+        public final void meshPrepareInfluenceBuffer(ByteBuffer byteBuffer, int i, ByteBuffer byteBuffer2, int i2) {
+            OpenJPEG.meshPrepareInfluenceBuffer(byteBuffer, i, byteBuffer2, i2);
+        }
+
+        @JvmStatic
+        public final void meshPrepareSeparateInfluenceBuffer(ByteBuffer byteBuffer, int i, ByteBuffer byteBuffer2, ByteBuffer byteBuffer3, int i2) {
+            OpenJPEG.meshPrepareSeparateInfluenceBuffer(byteBuffer, i, byteBuffer2, byteBuffer3, i2);
+        }
+
+        private Companion() {
+        }
+
+        @JvmStatic
+        public final OpenJPEG bakeTerrain(int w, int h, OpenJPEG[] sources, float[] floats, int i3, int i4) {
+            Intrinsics.checkNotNullParameter(sources, "sources");
+            Intrinsics.checkNotNullParameter(floats, "floats");
+            OpenJPEG result = new OpenJPEG(w, h, 3, 2, 0, 0);
+            ByteBuffer[] buffers = new ByteBuffer[sources.length];
+            int[] widths = new int[sources.length];
+            int[] heights = new int[sources.length];
+            int[] components = new int[sources.length];
+            int length = sources.length;
+            for (int j = 0; j < length; j++) {
+                OpenJPEG src = sources[j];
+                if (src != null) {
+                    buffers[j] = src.rawBuffer;
+                    widths[j] = src.width;
+                    heights[j] = src.height;
+                    components[j] = src.num_components;
+                } else {
+                    buffers[j] = null;
+                    widths[j] = 0;
+                    heights[j] = 0;
+                    components[j] = 0;
+                }
+            }
+            ByteBuffer byteBuffer = result.rawBuffer;
+            Intrinsics.checkNotNull(byteBuffer);
+            result.bakeTerrainRaw(byteBuffer, w, h, buffers, widths, heights, components, floats, i3, i4);
+            return result;
+        }
+    }
+
+    static {
+        System.loadLibrary("openjpeg");
+    }
+}

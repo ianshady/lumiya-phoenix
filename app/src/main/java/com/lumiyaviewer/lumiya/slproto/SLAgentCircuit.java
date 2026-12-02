@@ -1,0 +1,2631 @@
+package com.lumiyaviewer.lumiya.slproto;
+
+import kotlin.text.KtTextDefaults;
+
+import com.google.common.base.Objects;
+import com.google.common.base.Strings;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.logging.nano.Vr;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GridConnectionService;
+import com.lumiyaviewer.lumiya.dao.UserName;
+import com.lumiyaviewer.lumiya.eventbus.EventBus;
+import com.lumiyaviewer.lumiya.eventbus.EventRateLimiter;
+import com.lumiyaviewer.lumiya.react.Subscribable;
+import com.lumiyaviewer.lumiya.react.Subscription;
+import com.lumiyaviewer.lumiya.react.SubscriptionPool;
+import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
+import com.lumiyaviewer.lumiya.slproto.auth.SLAuthReply;
+import com.lumiyaviewer.lumiya.slproto.caps.SLCapEventQueue;
+import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatBalanceChangedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatFriendshipOfferedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatFriendshipResultEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatGroupInvitationEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatInventoryItemOfferedByGroupNoticeEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatInventoryItemOfferedByYouEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatInventoryItemOfferedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatLureEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatLureRequestEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatLureRequestedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatOnlineOfflineEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatScriptDialog;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatSystemMessageEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatTextBoxDialog;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatTextEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent;
+import com.lumiyaviewer.lumiya.slproto.events.SLObjectPayInfoEvent;
+import com.lumiyaviewer.lumiya.slproto.events.SLRegionInfoChangedEvent;
+import com.lumiyaviewer.lumiya.slproto.events.SLTeleportResultEvent;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLAssetType;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
+import com.lumiyaviewer.lumiya.slproto.llsd.types.LLSDMap;
+import com.lumiyaviewer.lumiya.slproto.messages.AcceptFriendship;
+import com.lumiyaviewer.lumiya.slproto.messages.AgentFOV;
+import com.lumiyaviewer.lumiya.slproto.messages.AgentMovementComplete;
+import com.lumiyaviewer.lumiya.slproto.messages.AgentPause;
+import com.lumiyaviewer.lumiya.slproto.messages.AgentResume;
+import com.lumiyaviewer.lumiya.slproto.messages.AlertMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarAppearance;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarInterestsReply;
+import com.lumiyaviewer.lumiya.slproto.messages.ChatFromSimulator;
+import com.lumiyaviewer.lumiya.slproto.messages.ChatFromViewer;
+import com.lumiyaviewer.lumiya.slproto.messages.CompleteAgentMovement;
+import com.lumiyaviewer.lumiya.slproto.messages.DeRezObject;
+import com.lumiyaviewer.lumiya.slproto.messages.EstateOwnerMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.GenericMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.ImprovedInstantMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.ImprovedTerseObjectUpdate;
+import com.lumiyaviewer.lumiya.slproto.messages.KillObject;
+import com.lumiyaviewer.lumiya.slproto.messages.LargeGenericMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.LayerData;
+import com.lumiyaviewer.lumiya.slproto.messages.LoadURL;
+import com.lumiyaviewer.lumiya.slproto.messages.LogoutRequest;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectBuy;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectDeGrab;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectGrab;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectProperties;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectSelect;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdate;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCached;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCompressed;
+import com.lumiyaviewer.lumiya.slproto.messages.OfflineNotification;
+import com.lumiyaviewer.lumiya.slproto.messages.OnlineNotification;
+import com.lumiyaviewer.lumiya.slproto.messages.PayPriceReply;
+import com.lumiyaviewer.lumiya.slproto.messages.RegionHandshake;
+import com.lumiyaviewer.lumiya.slproto.messages.RegionHandshakeReply;
+import com.lumiyaviewer.lumiya.slproto.messages.RequestMultipleObjects;
+import com.lumiyaviewer.lumiya.slproto.messages.RequestPayPrice;
+import com.lumiyaviewer.lumiya.slproto.messages.RetrieveInstantMessages;
+import com.lumiyaviewer.lumiya.slproto.messages.RezObject;
+import com.lumiyaviewer.lumiya.slproto.messages.ScriptDialog;
+import com.lumiyaviewer.lumiya.slproto.messages.ScriptDialogReply;
+import com.lumiyaviewer.lumiya.slproto.messages.SimulatorViewerTimeMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.StartLure;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportFailed;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportLandmarkRequest;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportLocal;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportLocationRequest;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportLureRequest;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportProgress;
+import com.lumiyaviewer.lumiya.slproto.messages.TeleportStart;
+import com.lumiyaviewer.lumiya.slproto.messages.TerminateFriendship;
+import com.lumiyaviewer.lumiya.slproto.messages.UseCircuitCode;
+import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarAppearance;
+import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
+import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
+import com.lumiyaviewer.lumiya.slproto.modules.SLParticleSim;
+import com.lumiyaviewer.lumiya.slproto.modules.SLSoundPlayer;
+import com.lumiyaviewer.lumiya.slproto.modules.finance.SLFinancialInfo;
+import com.lumiyaviewer.lumiya.slproto.modules.groups.AvatarGroupList;
+import com.lumiyaviewer.lumiya.slproto.modules.mutelist.MuteType;
+import com.lumiyaviewer.lumiya.slproto.modules.mutelist.SLMuteList;
+import com.lumiyaviewer.lumiya.slproto.modules.rlv.RLVController;
+import com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice;
+import com.lumiyaviewer.lumiya.slproto.objects.PayInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectProfileData;
+import com.lumiyaviewer.lumiya.slproto.objects.UnsupportedObjectTypeException;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
+import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
+import com.lumiyaviewer.lumiya.slproto.types.EDeRezDestination;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3d;
+import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
+import com.lumiyaviewer.lumiya.slproto.users.ParcelData;
+import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSource;
+import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceObject;
+import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceUnknown;
+import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceUser;
+import com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.ChatterList;
+import com.lumiyaviewer.lumiya.slproto.users.manager.CurrentLocationInfo;
+import com.lumiyaviewer.lumiya.slproto.users.manager.FriendManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.GroupManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.InventoryManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.MyAvatarState;
+import com.lumiyaviewer.lumiya.slproto.users.manager.ObjectsManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import com.lumiyaviewer.lumiya.ui.common.ChatterFragment;
+import com.lumiyaviewer.lumiya.utils.UUIDPool;
+import java.io.IOException;
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.collections.CollectionsKt;
+import kotlin.jvm.functions.Function1;
+import kotlin.jvm.internal.Intrinsics;
+import kotlin.jvm.internal.StringCompanionObject;
+import kotlin.text.Charsets;
+import kotlin.text.MatchResult;
+import kotlin.text.Regex;
+import kotlin.text.StringsKt;
+
+/* JADX INFO: compiled from: SLAgentCircuit.kt */
+/* JADX INFO: loaded from: classes20.dex */
+@Metadata(d1 = {"\u0000ê\u0003\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010%\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\t\n\u0000\n\u0002\u0010\b\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010!\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u000e\n\u0000\n\u0002\u0010#\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0002\b\n\n\u0002\u0010\u0005\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0013\n\u0002\u0010\u0011\n\u0002\b\u0010\n\u0002\u0018\u0002\n\u0002\b\t\n\u0002\u0010\u0007\n\u0002\b\n\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0018\u0002\n\u0002\b\u000b\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010 \n\u0002\u0010\u0012\n\u0002\b\u0004\b\u0016\u0018\u00002\u00020\u00012\u00020\u0002B1\u0012\u0006\u0010\u0003\u001a\u00020\u0004\u0012\u0006\u0010\u0005\u001a\u00020\u0006\u0012\u0006\u0010\u0007\u001a\u00020\b\u0012\b\u0010\t\u001a\u0004\u0018\u00010\n\u0012\b\u0010\u000b\u001a\u0004\u0018\u00010\f¢\u0006\u0002\u0010\rJ\u0016\u00109\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010<\u001a\u00020\u0013J0\u0010=\u001a\u00020:2\u0006\u0010>\u001a\u00020#2\u0006\u0010?\u001a\u00020\u00112\u0006\u0010;\u001a\u00020\u00132\u0006\u0010<\u001a\u00020\u00132\b\u0010@\u001a\u0004\u0018\u00010\u0013J\u0016\u0010A\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010B\u001a\u000202J\u001e\u0010C\u001a\u00020:2\u0006\u0010>\u001a\u00020#2\u0006\u0010D\u001a\u00020E2\u0006\u0010F\u001a\u00020#J\b\u0010G\u001a\u00020:H\u0016J\u0016\u0010H\u001a\u00020:2\u0006\u0010>\u001a\u00020#2\u0006\u0010I\u001a\u00020JJ\b\u0010K\u001a\u00020:H\u0002J\b\u0010L\u001a\u00020:H\u0002J\u000e\u0010M\u001a\u00020:2\u0006\u0010;\u001a\u00020\u0013J \u0010N\u001a\u00020:2\b\u0010;\u001a\u0004\u0018\u00010\u00132\u0006\u0010>\u001a\u00020#2\u0006\u0010F\u001a\u00020#J\u0010\u0010O\u001a\u00020:2\u0006\u0010P\u001a\u00020QH\u0016J\u0010\u0010R\u001a\u00020:2\u0006\u0010S\u001a\u00020TH\u0016J\u0010\u0010U\u001a\u00020:2\u0006\u0010V\u001a\u00020WH\u0016J\u0010\u0010X\u001a\u00020:2\u0006\u0010Y\u001a\u00020ZH\u0016J\u0010\u0010[\u001a\u00020:2\u0006\u0010\\\u001a\u00020]H\u0016J\u0010\u0010^\u001a\u00020:2\u0006\u0010_\u001a\u00020\u001aH\u0002J\u001e\u0010`\u001a\u00020:2\u0006\u0010a\u001a\u00020&2\u0006\u0010b\u001a\u00020c2\u0006\u0010?\u001a\u00020\u0011J\u0010\u0010d\u001a\u00020:2\u0006\u0010e\u001a\u00020fH\u0016J\u0010\u0010g\u001a\u00020:2\u0006\u0010h\u001a\u00020iH\u0002J\u0010\u0010j\u001a\u00020:2\u0006\u0010h\u001a\u00020iH\u0002J\u0018\u0010k\u001a\u00020:2\u0006\u0010a\u001a\u00020&2\u0006\u0010?\u001a\u00020\u0011H\u0002J\u0010\u0010l\u001a\u00020:2\u0006\u0010h\u001a\u00020iH\u0002J\u0010\u0010m\u001a\u00020:2\u0006\u0010n\u001a\u00020oH\u0016J\u0018\u0010p\u001a\u00020:2\u0006\u0010q\u001a\u00020.2\u0006\u0010r\u001a\u00020sH\u0002J\u0018\u0010t\u001a\u00020:2\u0006\u0010q\u001a\u00020.2\u0006\u0010r\u001a\u00020sH\u0002J\u0010\u0010u\u001a\u00020:2\u0006\u0010q\u001a\u00020.H\u0016J\u0010\u0010v\u001a\u00020:2\u0006\u0010w\u001a\u00020xH\u0016J\u0010\u0010y\u001a\u00020:2\u0006\u0010z\u001a\u00020{H\u0016J\u0010\u0010|\u001a\u00020:2\u0006\u0010}\u001a\u00020~H\u0016J\u0012\u0010\u007f\u001a\u00020:2\b\u0010\u0080\u0001\u001a\u00030\u0081\u0001H\u0016J\u0013\u0010\u0082\u0001\u001a\u00020:2\b\u0010\u0083\u0001\u001a\u00030\u0084\u0001H\u0016J\u0013\u0010\u0085\u0001\u001a\u00020:2\b\u0010\u0086\u0001\u001a\u00030\u0087\u0001H\u0016J\u0013\u0010\u0088\u0001\u001a\u00020:2\b\u0010\u0089\u0001\u001a\u00030\u008a\u0001H\u0016J\u0013\u0010\u008b\u0001\u001a\u00020:2\b\u0010\u008c\u0001\u001a\u00030\u008d\u0001H\u0016J\u0013\u0010\u008e\u0001\u001a\u00020:2\b\u0010\u008f\u0001\u001a\u00030\u0090\u0001H\u0016J\u0013\u0010\u0091\u0001\u001a\u00020:2\b\u0010\u0092\u0001\u001a\u00030\u0093\u0001H\u0016J\u0013\u0010\u0094\u0001\u001a\u00020:2\b\u0010\u0095\u0001\u001a\u00030\u0096\u0001H\u0016J\u0013\u0010\u0097\u0001\u001a\u00020:2\b\u0010\u0098\u0001\u001a\u00030\u0099\u0001H\u0016J\u0013\u0010\u009a\u0001\u001a\u00020:2\b\u0010\u009b\u0001\u001a\u00030\u009c\u0001H\u0016J\u0013\u0010\u009d\u0001\u001a\u00020:2\b\u0010\u009e\u0001\u001a\u00030\u009f\u0001H\u0016J\u0019\u0010 \u0001\u001a\u00020:2\u0006\u0010q\u001a\u00020.2\u0006\u0010r\u001a\u00020sH\u0002J\u0013\u0010¡\u0001\u001a\u00020:2\b\u0010¢\u0001\u001a\u00030£\u0001H\u0016J\u0011\u0010¤\u0001\u001a\u00020:2\u0006\u0010h\u001a\u00020iH\u0002J\u0013\u0010¤\u0001\u001a\u00020:2\b\u0010¥\u0001\u001a\u00030¦\u0001H\u0016J\u0011\u0010§\u0001\u001a\u00020:2\u0006\u0010h\u001a\u00020iH\u0002J\u0013\u0010¨\u0001\u001a\u00020:2\b\u0010©\u0001\u001a\u00030ª\u0001H\u0016J\u0013\u0010«\u0001\u001a\u00020:2\b\u0010¬\u0001\u001a\u00030\u00ad\u0001H\u0016J\u0013\u0010®\u0001\u001a\u00020:2\b\u0010¯\u0001\u001a\u00030°\u0001H\u0016J\u0019\u0010±\u0001\u001a\u00020:2\u0006\u0010r\u001a\u00020s2\u0006\u0010?\u001a\u00020\u0011H\u0002J\u0019\u0010²\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\b\u0010³\u0001\u001a\u00030´\u0001J\u0017\u0010µ\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010B\u001a\u000202J\u0011\u0010¶\u0001\u001a\u00020:2\u0006\u0010_\u001a\u00020\u001aH\u0016J\t\u0010·\u0001\u001a\u00020:H\u0016J\t\u0010¸\u0001\u001a\u00020:H\u0016J\t\u0010¹\u0001\u001a\u00020:H\u0002J\t\u0010º\u0001\u001a\u00020:H\u0002J\t\u0010»\u0001\u001a\u00020:H\u0016J\t\u0010¼\u0001\u001a\u00020:H\u0016J\u000f\u0010½\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u0013J\u0010\u0010¾\u0001\u001a\u00020:2\u0007\u0010¿\u0001\u001a\u00020\u001eJ\u0017\u0010À\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010B\u001a\u000202J\u000f\u0010Á\u0001\u001a\u00020\u00112\u0006\u0010>\u001a\u00020#J\u0011\u0010Â\u0001\u001a\u00020:2\b\u0010³\u0001\u001a\u00030´\u0001J\t\u0010Ã\u0001\u001a\u00020:H\u0002J\u0017\u0010Ä\u0001\u001a\u00020:2\u0006\u0010a\u001a\u00020&2\u0006\u0010B\u001a\u000202J\u0007\u0010Å\u0001\u001a\u00020:J'\u0010Æ\u0001\u001a\u00020:2\u0006\u0010B\u001a\u0002022\u000e\u0010Ç\u0001\u001a\t\u0012\u0004\u0012\u0002020È\u0001H\u0002¢\u0006\u0003\u0010É\u0001J%\u0010Ê\u0001\u001a\u00020:2\u0006\u0010B\u001a\u0002022\u000e\u0010Ç\u0001\u001a\t\u0012\u0004\u0012\u0002020È\u0001¢\u0006\u0003\u0010É\u0001J\u0017\u0010Ë\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010B\u001a\u000202J\u0011\u0010Ì\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u0013H\u0002J\u0017\u0010Í\u0001\u001a\u00020\u00112\u0006\u0010;\u001a\u00020\u00132\u0006\u0010B\u001a\u000202J!\u0010Í\u0001\u001a\u00020\u00112\u0006\u0010;\u001a\u00020\u00132\u0006\u0010B\u001a\u0002022\u0006\u0010>\u001a\u00020#H\u0002J\u0010\u0010Î\u0001\u001a\u00020:2\u0007\u0010Ï\u0001\u001a\u000202J\u0019\u0010Î\u0001\u001a\u00020:2\u0007\u0010Ï\u0001\u001a\u0002022\u0007\u0010Ð\u0001\u001a\u00020\u0011J\u0007\u0010Ñ\u0001\u001a\u00020:J\t\u0010Ò\u0001\u001a\u00020:H\u0002J'\u0010Ó\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010>\u001a\u00020#2\u0006\u0010F\u001a\u00020#2\u0006\u0010B\u001a\u000202J\u0007\u0010Ô\u0001\u001a\u00020:J\u000f\u0010Õ\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u0013J\u0007\u0010Ö\u0001\u001a\u00020:J\u0011\u0010×\u0001\u001a\u00020:2\b\u0010Ø\u0001\u001a\u00030Ù\u0001J\u000f\u0010Ú\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u0013J\u0011\u0010Û\u0001\u001a\u00020\u00112\b\u0010Ø\u0001\u001a\u00030Ù\u0001J\u000f\u0010Ü\u0001\u001a\u00020:2\u0006\u0010;\u001a\u00020\u0013J)\u0010Ý\u0001\u001a\u00020:2\u0007\u0010Þ\u0001\u001a\u00020!2\u0006\u0010>\u001a\u00020#2\u0006\u0010F\u001a\u00020#2\u0007\u0010ß\u0001\u001a\u00020#J\u000f\u0010à\u0001\u001a\u00020:2\u0006\u0010>\u001a\u00020#J^\u0010á\u0001\u001a\u00020:2\u0007\u0010¿\u0001\u001a\u00020\u001e2\u0006\u0010>\u001a\u00020#2\b\u0010â\u0001\u001a\u00030ã\u00012\b\u0010ä\u0001\u001a\u00030ã\u00012\b\u0010å\u0001\u001a\u00030ã\u00012\b\u0010æ\u0001\u001a\u00030ã\u00012\b\u0010ç\u0001\u001a\u00030ã\u00012\b\u0010è\u0001\u001a\u00030ã\u00012\b\u0010é\u0001\u001a\u00030ã\u0001J\u0007\u0010ê\u0001\u001a\u00020:J\u0007\u0010ë\u0001\u001a\u00020:J\u000b\u0010ì\u0001\u001a\u0004\u0018\u00010\u0013H\u0002J\n\u0010í\u0001\u001a\u0005\u0018\u00010î\u0001J\u000b\u0010ï\u0001\u001a\u0004\u0018\u000102H\u0007J\u0007\u0010ð\u0001\u001a\u00020\u0013J\t\u0010ñ\u0001\u001a\u0004\u0018\u00010\nJ\u0007\u0010ò\u0001\u001a\u00020\u0011J\u0007\u0010ó\u0001\u001a\u00020&J\t\u0010ô\u0001\u001a\u0004\u0018\u00010(J\t\u0010õ\u0001\u001a\u00020\u0011H\u0002J\u0012\u0010ö\u0001\u001a\u0005\u0018\u00010÷\u00012\u0006\u0010>\u001a\u00020#J\u0007\u0010ø\u0001\u001a\u00020!J\t\u0010ù\u0001\u001a\u0004\u0018\u000102J\u0007\u0010ú\u0001\u001a\u00020\u0013J\u0019\u0010û\u0001\u001a\u00020\u00112\u0006\u0010a\u001a\u00020&2\u0006\u0010b\u001a\u00020cH\u0002J\u000f\u0010ü\u0001\u001a\u00020\u00112\u0006\u0010;\u001a\u00020\u0013J\u0007\u0010ý\u0001\u001a\u00020:J\u001b\u0010þ\u0001\u001a\u00020:2\b\u0010³\u0001\u001a\u00030´\u00012\u0006\u0010;\u001a\u00020\u0013H\u0002J\u0007\u0010ÿ\u0001\u001a\u00020:J\u0012\u0010\u0080\u0002\u001a\u00020:2\t\u0010¿\u0001\u001a\u0004\u0018\u00010\u001eJ\u0013\u0010\u0081\u0002\u001a\u00020:2\b\u0010\u0082\u0002\u001a\u00030\u0083\u0002H\u0002J'\u0010\u0084\u0002\u001a\u00020:2\t\u0010\u0085\u0002\u001a\u0004\u0018\u0001022\u0011\u0010\u0086\u0002\u001a\f\u0012\u0007\u0012\u0005\u0018\u00010\u0088\u00020\u0087\u0002H\u0002J\u0017\u0010\u0089\u0002\u001a\u00020:2\u0006\u0010;\u001a\u00020\u00132\u0006\u0010?\u001a\u00020\u0011J\u0012\u0010\u008a\u0002\u001a\u00020:2\u0007\u0010\u008b\u0002\u001a\u00020\u0011H\u0016R\u0018\u0010\u000e\u001a\f\u0012\u0002\b\u0003\u0012\u0002\b\u0003\u0018\u00010\u000fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0010\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0012\u001a\u00020\u0013X\u0082\u0004¢\u0006\u0002\n\u0000R\u0016\u0010\u0014\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010\u00160\u0015X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u0017\u001a\u0004\u0018\u00010\nX\u0082\u0004¢\u0006\u0002\n\u0000R\u0014\u0010\u0018\u001a\b\u0012\u0004\u0012\u00020\u001a0\u0019X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001b\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u001c\u001a\u000e\u0012\u0004\u0012\u00020\u0013\u0012\u0004\u0012\u00020\u001e0\u001dX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001f\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010 \u001a\u00020!X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\"\u001a\u00020#X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010$\u001a\u00020!X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010%\u001a\u00020&X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010'\u001a\u0004\u0018\u00010(X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010)\u001a\u000e\u0012\u0004\u0012\u00020\u0013\u0012\u0004\u0012\u00020\u001e0\u001dX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010*\u001a\u00020+X\u0082\u0004¢\u0006\u0002\n\u0000R\u0014\u0010,\u001a\b\u0012\u0004\u0012\u00020.0-X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010/\u001a\u00020!X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u00100\u001a\u0004\u0018\u00010\u0013X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u00101\u001a\u0004\u0018\u000102X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u00103\u001a\b\u0012\u0004\u0012\u00020\u001304X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u00105\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u00106\u001a\b\u0012\u0004\u0012\u00020\u001304X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u00107\u001a\u0004\u0018\u000108X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u008c\u0002"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/SLAgentCircuit;", "Lcom/lumiyaviewer/lumiya/slproto/SLThreadingCircuit;", "Lcom/lumiyaviewer/lumiya/slproto/caps/SLCapEventQueue$ICapsEventHandler;", "sLGridConnection", "Lcom/lumiyaviewer/lumiya/slproto/SLGridConnection;", "sLCircuitInfo", "Lcom/lumiyaviewer/lumiya/slproto/SLCircuitInfo;", "sLAuthReply", "Lcom/lumiyaviewer/lumiya/slproto/auth/SLAuthReply;", "sLCaps", "Lcom/lumiyaviewer/lumiya/slproto/caps/SLCaps;", "sLTempCircuit", "Lcom/lumiyaviewer/lumiya/slproto/SLTempCircuit;", "(Lcom/lumiyaviewer/lumiya/slproto/SLGridConnection;Lcom/lumiyaviewer/lumiya/slproto/SLCircuitInfo;Lcom/lumiyaviewer/lumiya/slproto/auth/SLAuthReply;Lcom/lumiyaviewer/lumiya/slproto/caps/SLCaps;Lcom/lumiyaviewer/lumiya/slproto/SLTempCircuit;)V", "agentNameSubscription", "Lcom/lumiyaviewer/lumiya/react/Subscription;", "agentPaused", "", "agentUUID", "Ljava/util/UUID;", "agentUserName", "Ljava/util/concurrent/atomic/AtomicReference;", "Lcom/lumiyaviewer/lumiya/dao/UserName;", "caps", "capsEventQueue", "Ljava/util/concurrent/ConcurrentLinkedQueue;", "Lcom/lumiyaviewer/lumiya/slproto/caps/SLCapEventQueue$CapsEvent;", "doingObjectSelection", "forceNeedObjectNames", "", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "isEstateManager", "lastObjectSelection", "", "lastPauseId", "", "lastVisibleActivities", "localChatterID", "Lcom/lumiyaviewer/lumiya/slproto/users/ChatterID;", "modules", "Lcom/lumiyaviewer/lumiya/slproto/modules/SLModules;", "objectNamesRequested", "objectPropertiesRateLimiter", "Lcom/lumiyaviewer/lumiya/eventbus/EventRateLimiter;", "pendingGroupMessages", "", "Lcom/lumiyaviewer/lumiya/slproto/messages/ImprovedInstantMessage;", "regionHandle", "regionID", "regionName", "", "startedGroupSessions", "", "teleportRequestSent", "typingUsers", "userManager", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;", "AcceptFriendship", "", "uuid", "uuid2", "AcceptInventoryOffer", "i", "z", "uuid3", "AddFriend", "str", "BuyObject", "b", "", "i2", "CloseCircuit", "DerezObject", "eDeRezDestination", "Lcom/lumiyaviewer/lumiya/slproto/types/EDeRezDestination;", "DoAgentPause", "DoAgentResume", "DoRequestPayPrice", "GenerateChatMoneyEvent", "HandleAgentMovementComplete", "agentMovementComplete", "Lcom/lumiyaviewer/lumiya/slproto/messages/AgentMovementComplete;", "HandleAlertMessage", "alertMessage", "Lcom/lumiyaviewer/lumiya/slproto/messages/AlertMessage;", "HandleAvatarAnimation", "avatarAnimation", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarAnimation;", "HandleAvatarAppearance", "avatarAppearance", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarAppearance;", "HandleAvatarInterestsReply", "avatarInterestsReply", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarInterestsReply;", "HandleCapsEvent", "capsEvent", "HandleChatEvent", ChatterFragment.CHATTER_ID_KEY, "sLChatEvent", "Lcom/lumiyaviewer/lumiya/slproto/chat/generic/SLChatEvent;", "HandleChatFromSimulator", "chatFromSimulator", "Lcom/lumiyaviewer/lumiya/slproto/messages/ChatFromSimulator;", "HandleChatterBoxInvitation", "lLSDNode", "Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNode;", "HandleChatterBoxSessionStartReply", "HandleChatterOnlineStatus", "HandleEstablishAgentCommunication", "HandleGenericMessage", "genericMessage", "Lcom/lumiyaviewer/lumiya/slproto/messages/GenericMessage;", "HandleGroupNotice", "improvedInstantMessage", "chatMessageSource", "Lcom/lumiyaviewer/lumiya/slproto/users/chatsrc/ChatMessageSource;", "HandleIM", "HandleImprovedInstantMessage", "HandleImprovedTerseObjectUpdate", "improvedTerseObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ImprovedTerseObjectUpdate;", "HandleKillObject", "killObject", "Lcom/lumiyaviewer/lumiya/slproto/messages/KillObject;", "HandleLargeGenericMessage", "largeGenericMessage", "Lcom/lumiyaviewer/lumiya/slproto/messages/LargeGenericMessage;", "HandleLayerData", "layerData", "Lcom/lumiyaviewer/lumiya/slproto/messages/LayerData;", "HandleLoadURL", "loadURL", "Lcom/lumiyaviewer/lumiya/slproto/messages/LoadURL;", "HandleObjectProperties", "objectProperties", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectProperties;", "HandleObjectUpdate", "objectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdate;", "HandleObjectUpdateCached", "objectUpdateCached", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdateCached;", "HandleObjectUpdateCompressed", "objectUpdateCompressed", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdateCompressed;", "HandleOfflineNotification", "offlineNotification", "Lcom/lumiyaviewer/lumiya/slproto/messages/OfflineNotification;", "HandleOnlineNotification", "onlineNotification", "Lcom/lumiyaviewer/lumiya/slproto/messages/OnlineNotification;", "HandlePayPriceReply", "payPriceReply", "Lcom/lumiyaviewer/lumiya/slproto/messages/PayPriceReply;", "HandleRegionHandshake", "regionHandshake", "Lcom/lumiyaviewer/lumiya/slproto/messages/RegionHandshake;", "HandleScriptDialog", "scriptDialog", "Lcom/lumiyaviewer/lumiya/slproto/messages/ScriptDialog;", "HandleSessionIM", "HandleSimulatorViewerTimeMessage", "simulatorViewerTimeMessage", "Lcom/lumiyaviewer/lumiya/slproto/messages/SimulatorViewerTimeMessage;", "HandleTeleportFailed", "teleportFailed", "Lcom/lumiyaviewer/lumiya/slproto/messages/TeleportFailed;", "HandleTeleportFinish", "HandleTeleportLocal", "teleportLocal", "Lcom/lumiyaviewer/lumiya/slproto/messages/TeleportLocal;", "HandleTeleportProgress", "teleportProgress", "Lcom/lumiyaviewer/lumiya/slproto/messages/TeleportProgress;", "HandleTeleportStart", "teleportStart", "Lcom/lumiyaviewer/lumiya/slproto/messages/TeleportStart;", "HandleTypingNotification", "OfferInventoryItem", "sLInventoryEntry", "Lcom/lumiyaviewer/lumiya/slproto/inventory/SLInventoryEntry;", "OfferTeleport", "OnCapsEvent", "ProcessIdle", "ProcessNetworkError", "ProcessObjectSelection", "ProcessObjectSelectionTimeout", "ProcessTimeout", "ProcessWakeup", "RemoveFriend", "RequestObjectName", "sLObjectInfo", "RequestTeleport", "RestartRegion", "RezObject", "SendAgentFOV", "SendChatMessage", "SendCompleteAgentMovement", "SendEstateOwnerMessage", "strArr", "", "(Ljava/lang/String;[Ljava/lang/String;)V", "SendGenericMessage", "SendGroupInstantMessage", "SendGroupSessionStart", "SendInstantMessage", "SendLocalChatMessage", "strIn", "checkTriggers", "SendLogoutRequest", "SendRetrieveInstantMessages", "SendScriptDialogReply", "SendUseCode", "StartGroupSessionForVoice", "SynchronizeChatHistory", "TeleportToGlobalPosition", "lLVector3", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "TeleportToLandmarkAsset", "TeleportToLocalPosition", "TeleportToLure", "TeleportToRegion", "j", "i3", "TouchObject", "TouchObjectFace", "f", "", "f2", "f3", "f4", "f5", "f6", "f7", "TryWakeUp", "UnpauseAgent", "getActiveGroupID", "getAgentGlobalPosition", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3d;", "getAgentSLURL", "getAgentUUID", "getCaps", "getIsEstateManager", "getLocalChatterID", "getModules", "getNeedObjectNames", "getObjectProfile", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectProfileData;", "getRegionHandle", "getRegionName", "getSessionID", "isEventMuted", "isUserTyping", "notifyObjectPropertiesChange", "offerInventoryItemInternal", "onNetworkRebound", "processMyAttachmentUpdate", "processMyAvatarUpdate", "sLObjectAvatarInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectAvatarInfo;", "routeGLTFOverride", "method", "params", "", "", "sendTypingNotify", "setBackgroundState", "inBackground", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueue.ICapsEventHandler {
+    private Subscription<?, ?> agentNameSubscription;
+    private boolean agentPaused;
+    private final UUID agentUUID;
+    private final AtomicReference<UserName> agentUserName;
+    private final SLCaps caps;
+    private final ConcurrentLinkedQueue<SLCapEventQueue.CapsEvent> capsEventQueue;
+    private boolean doingObjectSelection;
+    private final Map<UUID, SLObjectInfo> forceNeedObjectNames;
+    private boolean isEstateManager;
+    private long lastObjectSelection;
+    private int lastPauseId;
+    private long lastVisibleActivities;
+    private final ChatterID localChatterID;
+    private final SLModules modules;
+    private final Map<UUID, SLObjectInfo> objectNamesRequested;
+    private final EventRateLimiter objectPropertiesRateLimiter;
+    private final List<ImprovedInstantMessage> pendingGroupMessages;
+    private long regionHandle;
+    private UUID regionID;
+    private String regionName;
+    private final Set<UUID> startedGroupSessions;
+    private boolean teleportRequestSent;
+    private final Set<UUID> typingUsers;
+    private final UserManager userManager;
+
+    /* JADX INFO: compiled from: SLAgentCircuit.kt */
+    @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
+    public /* synthetic */ class WhenMappings {
+        public static final /* synthetic */ int[] $EnumSwitchMapping$0;
+        public static final /* synthetic */ int[] $EnumSwitchMapping$1;
+
+        static {
+            int[] iArr = new int[SLCapEventQueue.CapsEventType.values().length];
+            try {
+                iArr[SLCapEventQueue.CapsEventType.ChatterBoxInvitation.ordinal()] = 1;
+            } catch (NoSuchFieldError e) {
+            }
+            try {
+                iArr[SLCapEventQueue.CapsEventType.ChatterBoxSessionStartReply.ordinal()] = 2;
+            } catch (NoSuchFieldError e2) {
+            }
+            try {
+                iArr[SLCapEventQueue.CapsEventType.EstablishAgentCommunication.ordinal()] = 3;
+            } catch (NoSuchFieldError e3) {
+            }
+            try {
+                iArr[SLCapEventQueue.CapsEventType.TeleportFailed.ordinal()] = 4;
+            } catch (NoSuchFieldError e4) {
+            }
+            try {
+                iArr[SLCapEventQueue.CapsEventType.TeleportFinish.ordinal()] = 5;
+            } catch (NoSuchFieldError e5) {
+            }
+            $EnumSwitchMapping$0 = iArr;
+            int[] iArr2 = new int[ChatterID.ChatterType.values().length];
+            try {
+                iArr2[ChatterID.ChatterType.Group.ordinal()] = 1;
+            } catch (NoSuchFieldError e6) {
+            }
+            try {
+                iArr2[ChatterID.ChatterType.Local.ordinal()] = 2;
+            } catch (NoSuchFieldError e7) {
+            }
+            try {
+                iArr2[ChatterID.ChatterType.User.ordinal()] = 3;
+            } catch (NoSuchFieldError e8) {
+            }
+            $EnumSwitchMapping$1 = iArr2;
+        }
+    }
+
+    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+    public SLAgentCircuit(SLGridConnection sLGridConnection, SLCircuitInfo sLCircuitInfo, SLAuthReply sLAuthReply, SLCaps sLCaps, SLTempCircuit sLTempCircuit) throws IOException {
+        super(sLGridConnection, sLCircuitInfo, sLAuthReply, sLTempCircuit);
+        Intrinsics.checkNotNullParameter(sLGridConnection, "sLGridConnection");
+        Intrinsics.checkNotNullParameter(sLCircuitInfo, "sLCircuitInfo");
+        Intrinsics.checkNotNullParameter(sLAuthReply, "sLAuthReply");
+        this.capsEventQueue = new ConcurrentLinkedQueue<>();
+        this.startedGroupSessions = new HashSet();
+        this.pendingGroupMessages = new LinkedList();
+        this.teleportRequestSent = false;
+        this.regionID = null;
+        this.regionName = null;
+        this.regionHandle = 0L;
+        this.isEstateManager = false;
+        this.lastObjectSelection = 0L;
+        this.doingObjectSelection = false;
+        this.objectPropertiesRateLimiter = new EventRateLimiter(this.eventBus, 500L) { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.1
+            @Override // com.lumiyaviewer.lumiya.eventbus.EventRateLimiter
+            protected Object getEventToFire() {
+                return null;
+            }
+
+            @Override // com.lumiyaviewer.lumiya.eventbus.EventRateLimiter
+            protected void onActualFire() {
+                SLAgentCircuit.this.notifyObjectPropertiesChange();
+            }
+        };
+        this.objectNamesRequested = new ConcurrentHashMap();
+        this.forceNeedObjectNames = new ConcurrentHashMap();
+        this.agentPaused = false;
+        this.lastVisibleActivities = 0L;
+        this.lastPauseId = 0;
+        this.agentUserName = new AtomicReference<>(null);
+        Set<UUID> setSynchronizedSet = Collections.synchronizedSet(new HashSet());
+        Intrinsics.checkNotNullExpressionValue(setSynchronizedSet, "synchronizedSet(...)");
+        this.typingUsers = setSynchronizedSet;
+        this.caps = sLCaps;
+        this.agentUUID = sLCircuitInfo.agentID;
+        this.localChatterID = ChatterID.INSTANCE.getLocalChatterID(this.agentUUID);
+        this.lastVisibleActivities = System.currentTimeMillis();
+        this.userManager = UserManager.INSTANCE.getUserManager(sLCircuitInfo.agentID);
+        if (sLCaps == null || sLAuthReply.isTemporary) {
+            this.modules = null;
+        } else {
+            this.modules = new SLModules(this, sLCaps, sLGridConnection);
+        }
+        if (!sLAuthReply.isTemporary && this.userManager != null) {
+            this.userManager.setActiveAgentCircuit(this);
+            GLTFMaterialStore.INSTANCE.install(this.userManager);
+        }
+        if (sLTempCircuit == null) {
+            return;
+        }
+        for (SLMessage message : sLTempCircuit.getPendingMessages()) {
+            message.Handle(this);
+        }
+    }
+
+    private final void DoAgentPause() {
+        this.agentPaused = true;
+        Debug.Log("AgentPause: Sending agentPause with ID = " + this.lastPauseId);
+        AgentPause agentPause = new AgentPause();
+        agentPause.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        agentPause.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        agentPause.AgentData_Field.SerialNum = this.lastPauseId;
+        agentPause.setReliable(true);
+        SendMessage(agentPause);
+        this.lastPauseId++;
+    }
+
+    private final void DoAgentResume() {
+        this.agentPaused = false;
+        Debug.Log("AgentPause: Sending agentResume with ID = " + this.lastPauseId);
+        AgentResume agentResume = new AgentResume();
+        agentResume.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        agentResume.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        agentResume.AgentData_Field.SerialNum = this.lastPauseId;
+        agentResume.setReliable(true);
+        SendMessage(agentResume);
+        this.lastPauseId++;
+    }
+
+    private final void HandleCapsEvent(SLCapEventQueue.CapsEvent capsEvent) {
+        switch (WhenMappings.$EnumSwitchMapping$0[capsEvent.eventType.ordinal()]) {
+            case 1:
+                HandleChatterBoxInvitation(capsEvent.eventBody);
+                break;
+            case 2:
+                HandleChatterBoxSessionStartReply(capsEvent.eventBody);
+                break;
+            case 3:
+                HandleEstablishAgentCommunication(capsEvent.eventBody);
+                break;
+            case 4:
+                HandleTeleportFailed(capsEvent.eventBody);
+                break;
+            case 5:
+                HandleTeleportFinish(capsEvent.eventBody);
+                break;
+            default:
+                DefaultEventQueueHandler(capsEvent.eventType, capsEvent.eventBody);
+                break;
+        }
+    }
+
+    private final void HandleChatterBoxInvitation(LLSDNode lLSDNode) {
+        ImmutableMap<UUID, AvatarGroupList.AvatarGroupEntry> immutableMap;
+        ImmutableMap<UUID, AvatarGroupList.AvatarGroupEntry> immutableMap2;
+        ChatterList chatterList;
+        GroupManager groupManager;
+        try {
+            Debug.Log("ChatterBoxInvitation: event = " + lLSDNode.serializeToXML());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        try {
+            UUID fromString = UUID.fromString(lLSDNode.byKey("session_id").asString());
+            UserManager userManager = this.userManager;
+            AvatarGroupList.AvatarGroupEntry avatarGroupEntry = null;
+            AvatarGroupList avatarGroupList = (userManager == null || (chatterList = userManager.getChatterList()) == null || (groupManager = chatterList.getGroupManager()) == null) ? null : groupManager.getAvatarGroupList();
+            AvatarGroupList.AvatarGroupEntry avatarGroupEntry2 = (avatarGroupList == null || (immutableMap2 = avatarGroupList.Groups) == null) ? null : immutableMap2.get(fromString);
+            LLSDNode byKey = lLSDNode.byKey("instantmessage").byKey("message_params");
+            UUID asUUID = byKey.keyExists("from_id") ? byKey.byKey("from_id").asUUID() : null;
+            UUID asUUID2 = byKey.byKey("to_id").asUUID();
+            String asString = byKey.byKey("message").asString();
+            if (avatarGroupEntry2 == null) {
+                if (avatarGroupList != null && (immutableMap = avatarGroupList.Groups) != null) {
+                    avatarGroupEntry = immutableMap.get(asUUID2);
+                }
+                avatarGroupEntry2 = avatarGroupEntry;
+            }
+            if (avatarGroupEntry2 != null && asUUID != null) {
+                HandleChatEvent(ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, avatarGroupEntry2.GroupID), new SLChatTextEvent(new ChatMessageSourceUser(asUUID), this.agentUUID, asString), true);
+                return;
+            }
+            Debug.Log("ChatterBoxInvitation: chat from unknown group (" + fromString + "), to_id = " + asUUID2);
+        } catch (LLSDException e2) {
+            Debug.Log("ChatterBoxInvitation: LLSDException " + e2.getMessage());
+            e2.printStackTrace();
+        }
+    }
+
+    private final void HandleChatterBoxSessionStartReply(LLSDNode lLSDNode) {
+        SLVoice voice;
+        try {
+            Debug.Log("ChatterBoxSessionStartReply: event = " + lLSDNode.serializeToXML());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        try {
+            UUID asUUID = lLSDNode.byKey("session_id").asUUID();
+            SLModules sLModules = this.modules;
+            if (sLModules != null && (voice = sLModules.getVoice()) != null) {
+                voice.onGroupSessionReady(asUUID);
+            }
+            synchronized (this.startedGroupSessions) {
+                this.startedGroupSessions.add(asUUID);
+                Iterator<ImprovedInstantMessage> it = this.pendingGroupMessages.iterator();
+                while (it.hasNext()) {
+                    ImprovedInstantMessage next = it.next();
+                    if (Intrinsics.areEqual(next.MessageBlock_Field.ID, asUUID)) {
+                        it.remove();
+                        SendMessage(next);
+                    }
+                }
+                Unit unit = Unit.INSTANCE;
+            }
+        } catch (LLSDException e2) {
+            Debug.Log("ChatterBoxSessionStartReply: LLSDException " + e2.getMessage());
+            e2.printStackTrace();
+        }
+    }
+
+    private final void HandleChatterOnlineStatus(ChatterID chatterID, boolean z) {
+        if (this.userManager != null && this.userManager.isChatterActive(chatterID) && (chatterID instanceof ChatterID.ChatterIDUser)) {
+            HandleChatEvent(chatterID, new SLChatOnlineOfflineEvent(new ChatMessageSourceUser(((ChatterID.ChatterIDUser) chatterID).getUuid()), this.agentUUID, z), false);
+        }
+    }
+
+    private final void HandleEstablishAgentCommunication(LLSDNode lLSDNode) {
+        if (this.teleportRequestSent) {
+            try {
+                Debug.Log("EstablishAgentCommunication: event = " + lLSDNode.serializeToXML());
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+            try {
+                String asString = lLSDNode.byKey("sim-ip-and-port").asString();
+                String asString2 = lLSDNode.byKey("seed-capability").asString();
+                UUID asUUID = lLSDNode.byKey("agent-id").asUUID();
+                List split = KtTextDefaults.split$default((CharSequence) asString, new String[]{":"}, false, 0, 6, (Object) null);
+                getGridConn().addTempCircuit(new SLAuthReply(this.authReply, true, true, asUUID, (String) split.get(0), Integer.parseInt((String) split.get(1)), asString2));
+            } catch (Exception e2) {
+                e2.printStackTrace();
+            }
+        }
+    }
+
+    private final void HandleGroupNotice(ImprovedInstantMessage improvedInstantMessage, ChatMessageSource chatMessageSource) {
+        String str;
+        String stringFromVariableUTF;
+        byte[] bArr = improvedInstantMessage.MessageBlock_Field.BinaryBucket;
+        Intrinsics.checkNotNull(bArr);
+        ByteBuffer wrap = ByteBuffer.wrap(bArr);
+        if (wrap.limit() < 18) {
+            return;
+        }
+        wrap.order(ByteOrder.BIG_ENDIAN);
+        byte b = wrap.get();
+        byte b2 = wrap.get();
+        UUID uuid = new UUID(wrap.getLong(), wrap.getLong());
+        if (b == 0) {
+            str = "";
+        } else {
+            byte[] bArr2 = new byte[wrap.remaining()];
+            wrap.get(bArr2);
+            String str2 = SLMessage.INSTANCE.stringFromVariableOEM(bArr2);
+            str = str2;
+        }
+        Debug.Log("HandleGroupNotice: group UUID = " + uuid);
+        ChatterID.ChatterIDGroup groupChatterID = ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, uuid);
+        boolean equal = Objects.equal(chatMessageSource.getUuid(), getCircuitInfo().agentID);
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr3 = improvedInstantMessage.MessageBlock_Field.Message;
+        Intrinsics.checkNotNull(bArr3);
+        String stringFromVariableUTF2 = companion.stringFromVariableUTF(bArr3);
+        int indexOf = KtTextDefaults.indexOf$default((CharSequence) stringFromVariableUTF2, '|', 0, false, 6, (Object) null);
+        if (indexOf >= 0) {
+            StringBuilder sb = new StringBuilder();
+            String strSubstring = stringFromVariableUTF2.substring(0, indexOf);
+            Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
+            StringBuilder sbAppend = sb.append(strSubstring).append('\n');
+            String strSubstring2 = stringFromVariableUTF2.substring(indexOf + 1);
+            Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
+            stringFromVariableUTF2 = sbAppend.append(strSubstring2).toString();
+        }
+        if (equal && b != 0) {
+            stringFromVariableUTF = stringFromVariableUTF2 + "\n(This notice contains attached item '" + str + "')";
+        } else {
+            stringFromVariableUTF = stringFromVariableUTF2;
+        }
+        HandleChatEvent(groupChatterID, new SLChatTextEvent(chatMessageSource, this.agentUUID, improvedInstantMessage, stringFromVariableUTF), true);
+        if (b != 0 && !equal) {
+            HandleChatEvent(groupChatterID, new SLChatInventoryItemOfferedByGroupNoticeEvent(chatMessageSource, this.agentUUID, improvedInstantMessage, str, SLAssetType.INSTANCE.getByType(b2)), false);
+        }
+    }
+
+    private final void HandleIM(ImprovedInstantMessage improvedInstantMessage, ChatMessageSource chatMessageSource) {
+        SLSoundPlayer soundPlayer;
+        UUID sourceUUID;
+        ChatterList chatterList;
+        FriendManager friendManager;
+        SLModules modules = getModules();
+        if (modules == null || !modules.getRlvController().onIncomingIM(improvedInstantMessage)) {
+            int i = improvedInstantMessage.MessageBlock_Field.Dialog;
+            boolean isChatterActive = false;
+            switch (i) {
+                case 0:
+                case 20:
+                    UUID uuid = this.agentUUID;
+                    SLMessage.Companion companion = SLMessage.INSTANCE;
+                    byte[] bArr = improvedInstantMessage.MessageBlock_Field.Message;
+                    Intrinsics.checkNotNull(bArr);
+                    SLChatTextEvent sLChatTextEvent = new SLChatTextEvent(chatMessageSource, uuid, improvedInstantMessage, companion.stringFromVariableUTF(bArr));
+                    ChatterID defaultChatter = chatMessageSource.getDefaultChatter(this.agentUUID);
+                    UserManager userManager = this.userManager;
+                    if (userManager != null && userManager.isChatterActive(defaultChatter)) {
+                        isChatterActive = true;
+                    }
+                    HandleChatEvent(defaultChatter, sLChatTextEvent, true);
+                    if (this.userManager != null && !this.userManager.isChatterMuted(defaultChatter) && i != 20 && improvedInstantMessage.MessageBlock_Field.Offline == 0) {
+                        byte[] bArr2 = improvedInstantMessage.MessageBlock_Field.Message;
+                        Intrinsics.checkNotNull(bArr2);
+                        if (bArr2.length != 0 && !isChatterActive && (defaultChatter instanceof ChatterID.ChatterIDUser)) {
+                            String autoresponse = SLGridConnection.INSTANCE.getAutoresponse();
+                            if (!Strings.isNullOrEmpty(autoresponse)) {
+                                UUID chatterUUID = ((ChatterID.ChatterIDUser) defaultChatter).getUuid();
+                                Intrinsics.checkNotNull(autoresponse);
+                                SendInstantMessage(chatterUUID, autoresponse, 20);
+                            }
+                        }
+                    }
+                    if (i == 0 && !isChatterActive && (defaultChatter instanceof ChatterID.ChatterIDUser) && this.userManager != null && !this.userManager.isChatterMuted(defaultChatter) && improvedInstantMessage.MessageBlock_Field.Offline == 0) {
+                        byte[] bArr3 = improvedInstantMessage.MessageBlock_Field.Message;
+                        Intrinsics.checkNotNull(bArr3);
+                        if (bArr3.length != 0 && !Intrinsics.areEqual(((ChatterID.ChatterIDUser) defaultChatter).getUuid(), this.agentUUID) && modules != null && (soundPlayer = modules.getSoundPlayer()) != null) {
+                            soundPlayer.playIMSessionSound();
+                            break;
+                        }
+                    }
+                    break;
+                case 1:
+                case 2:
+                    ChatterID chatterID = this.localChatterID;
+                    ChatMessageSourceUnknown companion2 = ChatMessageSourceUnknown.INSTANCE.getInstance();
+                    UUID uuid2 = this.agentUUID;
+                    SLMessage.Companion companion3 = SLMessage.INSTANCE;
+                    byte[] bArr4 = improvedInstantMessage.MessageBlock_Field.Message;
+                    Intrinsics.checkNotNull(bArr4);
+                    HandleChatEvent(chatterID, new SLChatSystemMessageEvent(companion2, uuid2, companion3.stringFromVariableUTF(bArr4)), true);
+                    break;
+                case 3:
+                    HandleChatEvent(chatMessageSource.getDefaultChatter(this.agentUUID), new SLChatGroupInvitationEvent(chatMessageSource, this.agentUUID, improvedInstantMessage), true);
+                    break;
+                case 4:
+                    HandleChatEvent(chatMessageSource.getDefaultChatter(this.agentUUID), new SLChatInventoryItemOfferedEvent(chatMessageSource, this.agentUUID, improvedInstantMessage), true);
+                    break;
+                case 9:
+                    ChatterID chatterID2 = this.localChatterID;
+                    UUID uuid3 = improvedInstantMessage.AgentData_Field.AgentID;
+                    Intrinsics.checkNotNull(uuid3);
+                    SLMessage.Companion companion4 = SLMessage.INSTANCE;
+                    byte[] bArr5 = improvedInstantMessage.MessageBlock_Field.FromAgentName;
+                    Intrinsics.checkNotNull(bArr5);
+                    HandleChatEvent(chatterID2, new SLChatInventoryItemOfferedEvent(new ChatMessageSourceObject(uuid3, companion4.stringFromVariableOEM(bArr5)), this.agentUUID, improvedInstantMessage), true);
+                    break;
+                case 17:
+                    HandleSessionIM(improvedInstantMessage, chatMessageSource);
+                    break;
+                case 19:
+                case 31:
+                    ChatterID defaultChatter2 = chatMessageSource.getDefaultChatter(this.agentUUID);
+                    UUID uuid4 = this.agentUUID;
+                    SLMessage.Companion companion5 = SLMessage.INSTANCE;
+                    byte[] bArr6 = improvedInstantMessage.MessageBlock_Field.Message;
+                    Intrinsics.checkNotNull(bArr6);
+                    HandleChatEvent(defaultChatter2, new SLChatTextEvent(chatMessageSource, uuid4, improvedInstantMessage, companion5.stringFromVariableUTF(bArr6)), true);
+                    break;
+                case 22:
+                    boolean lureHandled = false;
+                    if (chatMessageSource.getSourceType() == ChatMessageSource.ChatMessageSourceType.User) {
+                        UUID sourceUUID2 = chatMessageSource.getUuid();
+                        if (modules != null && sourceUUID2 != null && modules.getRlvController().autoAcceptTeleport(sourceUUID2)) {
+                            UUID uuid5 = improvedInstantMessage.MessageBlock_Field.ID;
+                            Intrinsics.checkNotNull(uuid5);
+                            TeleportToLure(uuid5);
+                            lureHandled = true;
+                        }
+                    }
+                    if (!lureHandled) {
+                        HandleChatEvent(chatMessageSource.getDefaultChatter(this.agentUUID), new SLChatLureEvent(chatMessageSource, this.agentUUID, improvedInstantMessage), true);
+                    }
+                    break;
+                case 26:
+                    if (chatMessageSource.getSourceType() == ChatMessageSource.ChatMessageSourceType.User && modules != null) {
+                        RLVController rlvController = modules.getRlvController();
+                        UUID sourceUUID3 = chatMessageSource.getUuid();
+                        Intrinsics.checkNotNull(sourceUUID3);
+                        if (!rlvController.canTeleportToLure(sourceUUID3)) {
+                            HandleGroupNotice(improvedInstantMessage, chatMessageSource);
+                        }
+                    }
+                    HandleChatEvent(chatMessageSource.getDefaultChatter(this.agentUUID), new SLChatLureRequestEvent(chatMessageSource, this.agentUUID, improvedInstantMessage), true);
+                    break;
+                case 32:
+                case 37:
+                    HandleGroupNotice(improvedInstantMessage, chatMessageSource);
+                    break;
+                case 38:
+                    HandleChatEvent(chatMessageSource.getDefaultChatter(this.agentUUID), new SLChatFriendshipOfferedEvent(chatMessageSource, this.agentUUID, improvedInstantMessage), true);
+                    break;
+                case 39:
+                case 40:
+                    HandleChatEvent(chatMessageSource.getDefaultChatter(this.agentUUID), new SLChatFriendshipResultEvent(chatMessageSource, this.agentUUID, improvedInstantMessage), true);
+                    if (i == 39 && chatMessageSource.getSourceType() == ChatMessageSource.ChatMessageSourceType.User && (sourceUUID = chatMessageSource.getUuid()) != null) {
+                        UserManager userManager2 = this.userManager;
+                        if (userManager2 != null && (chatterList = userManager2.getChatterList()) != null && (friendManager = chatterList.getFriendManager()) != null) {
+                            friendManager.addFriend(sourceUUID);
+                        }
+                        String string = sourceUUID.toString();
+                        Intrinsics.checkNotNullExpressionValue(string, "toString(...)");
+                        SendGenericMessage("requestonlinenotification", new String[]{string});
+                        break;
+                    }
+                    break;
+                case 41:
+                    HandleTypingNotification(chatMessageSource, true);
+                    break;
+                case 42:
+                    HandleTypingNotification(chatMessageSource, false);
+                    break;
+                default:
+                    StringBuilder sbAppend = new StringBuilder().append("HandleIM: unknown type = ").append(i).append(", sessionId = ").append(improvedInstantMessage.AgentData_Field.SessionID).append(", toAgentID = ").append(improvedInstantMessage.MessageBlock_Field.ToAgentID).append(", fromGroup = ").append(improvedInstantMessage.MessageBlock_Field.FromGroup).append(", message = '");
+                    SLMessage.Companion companion6 = SLMessage.INSTANCE;
+                    byte[] bArr7 = improvedInstantMessage.MessageBlock_Field.Message;
+                    Intrinsics.checkNotNull(bArr7);
+                    Debug.Log(sbAppend.append(companion6.stringFromVariableUTF(bArr7)).append('\'').toString());
+                    break;
+            }
+        }
+    }
+
+    private final void HandleSessionIM(ImprovedInstantMessage improvedInstantMessage, ChatMessageSource chatMessageSource) {
+        ChatterID.ChatterIDGroup groupChatterID = ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, improvedInstantMessage.MessageBlock_Field.ID);
+        UUID uuid = this.agentUUID;
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr = improvedInstantMessage.MessageBlock_Field.Message;
+        Intrinsics.checkNotNull(bArr);
+        HandleChatEvent(groupChatterID, new SLChatTextEvent(chatMessageSource, uuid, improvedInstantMessage, companion.stringFromVariableUTF(bArr)), true);
+    }
+
+    private final void HandleTeleportFailed(LLSDNode lLSDNode) {
+        try {
+            Debug.Log("TeleportFailed: event = " + lLSDNode.serializeToXML());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        if (this.teleportRequestSent) {
+            this.teleportRequestSent = false;
+            this.eventBus.publish(new SLTeleportResultEvent(false, "Teleport has failed."));
+        }
+    }
+
+    private final void HandleTeleportFinish(LLSDNode lLSDNode) {
+        SLAvatarControl avatarControl;
+        try {
+            Debug.Log("TeleportFinish: event = " + lLSDNode.serializeToXML());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        if (!this.teleportRequestSent) {
+            Debug.Log("TeleportFinish: stale teleport finish?");
+            return;
+        }
+        this.teleportRequestSent = false;
+        try {
+            LLSDNode byIndex = lLSDNode.byKey("Info").byIndex(0);
+            String asString = byIndex.byKey("SeedCapability").asString();
+            byte[] asBinary = byIndex.byKey("SimIP").asBinary();
+            SLAuthReply sLAuthReply = this.authReply;
+            UUID uuid = this.authReply.agentID;
+            StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
+            String str = String.format("%d.%d.%d.%d", Arrays.copyOf(new Object[]{Integer.valueOf(asBinary[0] & 255), Integer.valueOf(asBinary[1] & 255), Integer.valueOf(asBinary[2] & 255), Integer.valueOf(asBinary[3] & 255)}, 4));
+            Intrinsics.checkNotNullExpressionValue(str, "format(...)");
+            SLAuthReply sLAuthReply2 = new SLAuthReply(sLAuthReply, true, false, uuid, str, byIndex.byKey("SimPort").asInt(), asString);
+            Debug.Printf("new sim address: %s", sLAuthReply2.simAddress);
+            SLModules sLModules = this.modules;
+            if (sLModules != null && (avatarControl = sLModules.getAvatarControl()) != null) {
+                avatarControl.setEnableAgentUpdates(false);
+            }
+            getGridConn().HandleTeleportFinish(sLAuthReply2);
+        } catch (LLSDException e2) {
+            Debug.Log("TeleportFinish: LLSDException, teleport apparently failed");
+            e2.printStackTrace();
+        }
+    }
+
+    private final void HandleTypingNotification(ChatMessageSource chatMessageSource, boolean z) {
+        UUID sourceUUID;
+        UserManager userManager;
+        ChatterList chatterList;
+        UserManager userManager2;
+        ChatterList chatterList2;
+        if ((chatMessageSource instanceof ChatMessageSourceUser) && (sourceUUID = chatMessageSource.getUuid()) != null) {
+            if (z) {
+                if (!this.typingUsers.add(sourceUUID) || (userManager2 = this.userManager) == null || (chatterList2 = userManager2.getChatterList()) == null) {
+                    return;
+                }
+                chatterList2.updateUserTypingStatus(sourceUUID);
+                return;
+            }
+            if (!this.typingUsers.remove(sourceUUID) || (userManager = this.userManager) == null || (chatterList = userManager.getChatterList()) == null) {
+                return;
+            }
+            chatterList.updateUserTypingStatus(sourceUUID);
+        }
+    }
+
+    private final void ProcessObjectSelection() {
+        if (getNeedObjectNames() && !this.doingObjectSelection) {
+            ObjectSelect objectSelect = null;
+            for (SLObjectInfo sLObjectInfo : this.forceNeedObjectNames.values()) {
+                if (objectSelect == null) {
+                    objectSelect = new ObjectSelect();
+                    objectSelect.AgentData_Field.AgentID = getCircuitInfo().agentID;
+                    objectSelect.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+                }
+                if (objectSelect.ObjectData_Fields.size() > 16) {
+                    break;
+                }
+                ObjectSelect.ObjectData objectData = new ObjectSelect.ObjectData();
+                objectData.ObjectLocalID = sLObjectInfo.getLocalID();
+                objectSelect.ObjectData_Fields.add(objectData);
+                sLObjectInfo.setNameRequested(true);
+                sLObjectInfo.setNameRequestedAt(System.currentTimeMillis());
+                Map<UUID, SLObjectInfo> map = this.objectNamesRequested;
+                UUID id = sLObjectInfo.getId();
+                Intrinsics.checkNotNull(id);
+                map.put(id, sLObjectInfo);
+            }
+            synchronized (getGridConn().parcelInfo.objectNamesQueue) {
+                for (SLObjectInfo sLObjectInfo2 : getGridConn().parcelInfo.objectNamesQueue.values()) {
+                    if (objectSelect == null) {
+                        objectSelect = new ObjectSelect();
+                        objectSelect.AgentData_Field.AgentID = getCircuitInfo().agentID;
+                        objectSelect.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+                    }
+                    if (objectSelect.ObjectData_Fields.size() > 16) {
+                        break;
+                    }
+                    ObjectSelect.ObjectData objectData2 = new ObjectSelect.ObjectData();
+                    objectData2.ObjectLocalID = sLObjectInfo2.getLocalID();
+                    objectSelect.ObjectData_Fields.add(objectData2);
+                    sLObjectInfo2.setNameRequested(true);
+                    sLObjectInfo2.setNameRequestedAt(System.currentTimeMillis());
+                    Map<UUID, SLObjectInfo> map2 = this.objectNamesRequested;
+                    UUID id2 = sLObjectInfo2.getId();
+                    Intrinsics.checkNotNull(id2);
+                    map2.put(id2, sLObjectInfo2);
+                }
+                Unit unit = Unit.INSTANCE;
+            }
+            if (objectSelect != null) {
+                Debug.Log("ObjectSelect: Sending ObjectSelect for " + objectSelect.ObjectData_Fields.size() + " objects, " + getGridConn().parcelInfo.objectNamesQueue.size() + " remains.");
+                objectSelect.setReliable(true);
+                SendMessage(objectSelect);
+                this.lastObjectSelection = System.currentTimeMillis();
+                this.doingObjectSelection = true;
+            }
+        }
+    }
+
+    private final void ProcessObjectSelectionTimeout() {
+        for (SLObjectInfo sLObjectInfo : this.objectNamesRequested.values()) {
+            Map<UUID, SLObjectInfo> map = getGridConn().parcelInfo.objectNamesQueue;
+            UUID id = sLObjectInfo.getId();
+            Intrinsics.checkNotNull(id);
+            SLObjectInfo remove = map.remove(id);
+            if (remove != null) {
+                Map<UUID, SLObjectInfo> map2 = getGridConn().parcelInfo.objectNamesQueue;
+                UUID id2 = remove.getId();
+                Intrinsics.checkNotNull(id2);
+                map2.put(id2, remove);
+            }
+            Map<UUID, SLObjectInfo> map3 = this.forceNeedObjectNames;
+            UUID id3 = sLObjectInfo.getId();
+            Intrinsics.checkNotNull(id3);
+            map3.remove(id3);
+        }
+        this.objectNamesRequested.clear();
+    }
+
+    private final void SendAgentFOV() {
+        AgentFOV agentFOV = new AgentFOV();
+        agentFOV.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        agentFOV.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        agentFOV.AgentData_Field.CircuitCode = getCircuitInfo().circuitCode;
+        agentFOV.FOVBlock_Field.GenCounter = 0;
+        agentFOV.FOVBlock_Field.VerticalAngle = 3.0543263f;
+        agentFOV.setReliable(true);
+        SendMessage(agentFOV);
+    }
+
+    public final void SendCompleteAgentMovement() {
+        CompleteAgentMovement completeAgentMovement = new CompleteAgentMovement();
+        completeAgentMovement.AgentData_Field.CircuitCode = getCircuitInfo().circuitCode;
+        completeAgentMovement.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        completeAgentMovement.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        completeAgentMovement.setReliable(true);
+        SendMessage(completeAgentMovement);
+    }
+
+    private final void SendEstateOwnerMessage(String str, String[] strArr) {
+        EstateOwnerMessage estateOwnerMessage = new EstateOwnerMessage();
+        estateOwnerMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        estateOwnerMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        estateOwnerMessage.AgentData_Field.TransactionID = new UUID(0L, 0L);
+        estateOwnerMessage.MethodData_Field.Method = SLMessage.INSTANCE.stringToVariableOEM(str);
+        estateOwnerMessage.MethodData_Field.Invoice = new UUID(0L, 0L);
+        for (String str2 : strArr) {
+            EstateOwnerMessage.ParamList paramList = new EstateOwnerMessage.ParamList();
+            paramList.Parameter = SLMessage.INSTANCE.stringToVariableOEM(str2);
+            estateOwnerMessage.ParamList_Fields.add(paramList);
+        }
+        estateOwnerMessage.setReliable(true);
+        SendMessage(estateOwnerMessage);
+    }
+
+    private final void SendGroupSessionStart(UUID uuid) {
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = uuid;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        ImprovedInstantMessage.MessageBlock messageBlock = improvedInstantMessage.MessageBlock_Field;
+        SLModules sLModules = this.modules;
+        Intrinsics.checkNotNull(sLModules);
+        messageBlock.Position = sLModules.getAvatarControl().getAgentPosition().getPosition();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = 15;
+        improvedInstantMessage.MessageBlock_Field.ID = uuid;
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF("");
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[1];
+        improvedInstantMessage.setReliable(true);
+        SendMessage(improvedInstantMessage);
+    }
+
+    private final boolean SendInstantMessage(UUID uuid, String str, int i) {
+        SLModules modules = getModules();
+        Intrinsics.checkNotNull(modules);
+        if (!modules.getRlvController().canSendIM(uuid)) {
+            return false;
+        }
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = uuid;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        improvedInstantMessage.MessageBlock_Field.Position = new LLVector3();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = i;
+        improvedInstantMessage.MessageBlock_Field.ID = new UUID(uuid.getMostSignificantBits() ^ getCircuitInfo().agentID.getMostSignificantBits(), uuid.getLeastSignificantBits() ^ getCircuitInfo().agentID.getLeastSignificantBits());
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[0];
+        improvedInstantMessage.setReliable(true);
+        SendMessage(improvedInstantMessage);
+        if (i != 20 && i != 41 && i != 42) {
+            if (i == 26) {
+                HandleChatEvent(ChatterID.INSTANCE.getUserChatterID(this.agentUUID, uuid), new SLChatLureRequestedEvent(str, this.agentUUID), false);
+            } else {
+                HandleChatEvent(ChatterID.INSTANCE.getUserChatterID(this.agentUUID, uuid), new SLChatTextEvent(new ChatMessageSourceUser(getCircuitInfo().agentID), this.agentUUID, str), false);
+            }
+        }
+        return true;
+    }
+
+    private final void SendRetrieveInstantMessages() {
+        RetrieveInstantMessages retrieveInstantMessages = new RetrieveInstantMessages();
+        retrieveInstantMessages.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        retrieveInstantMessages.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        retrieveInstantMessages.setReliable(true);
+        SendMessage(retrieveInstantMessages);
+    }
+
+    private final UUID getActiveGroupID() {
+        if (this.modules != null) {
+            return this.modules.getGroupManager().getActiveGroupID();
+        }
+        return null;
+    }
+
+    private final boolean getNeedObjectNames() {
+        if (!this.forceNeedObjectNames.isEmpty()) {
+            return true;
+        }
+        if (this.modules != null) {
+            return this.modules.getDrawDistance().isObjectSelectEnabled();
+        }
+        return false;
+    }
+
+    private final boolean isEventMuted(ChatterID chatterID, SLChatEvent sLChatEvent) {
+        if (this.modules == null) {
+            return false;
+        }
+        SLMuteList sLMuteList = this.modules.getMuteList();
+        ChatMessageSource source = sLChatEvent.getSourceField();
+        if (source.getSourceType() == ChatMessageSource.ChatMessageSourceType.User) {
+            UUID sourceUUID = source.getUuid();
+            Intrinsics.checkNotNull(sourceUUID);
+            if (sLMuteList.isMuted(sourceUUID, MuteType.AGENT)) {
+                return true;
+            }
+        } else if (source.getSourceType() == ChatMessageSource.ChatMessageSourceType.Object) {
+            UUID sourceUUID2 = source.getUuid();
+            if (sourceUUID2 != null && !Intrinsics.areEqual(sourceUUID2, UUIDPool.ZeroUUID) && sLMuteList.isMuted(sourceUUID2, MuteType.OBJECT)) {
+                return true;
+            }
+            UserManager userManager = this.userManager;
+            Intrinsics.checkNotNull(userManager);
+            String sourceName = source.getSourceName(userManager);
+            if (sourceName != null && sLMuteList.isMutedByName(sourceName)) {
+                return true;
+            }
+        }
+        if (!(chatterID instanceof ChatterID.ChatterIDGroup)) {
+            return false;
+        }
+        UUID chatterUUID = ((ChatterID.ChatterIDGroup) chatterID).getUuid();
+        return !Intrinsics.areEqual(chatterUUID, UUIDPool.ZeroUUID) && sLMuteList.isMuted(chatterUUID, MuteType.GROUP);
+    }
+
+    public final void notifyObjectPropertiesChange() {
+        if (this.userManager != null) {
+            this.userManager.getObjectsManager().requestObjectListUpdate();
+        }
+    }
+
+    private final void processMyAvatarUpdate(SLObjectAvatarInfo sLObjectAvatarInfo) {
+        if (this.modules != null) {
+            this.modules.getAvatarControl().setAgentPosition(sLObjectAvatarInfo.getAbsolutePosition(), sLObjectAvatarInfo.getObjectCoords().get(2));
+        }
+    }
+
+    public final void AcceptFriendship(UUID uuid, UUID uuid2) {
+        ChatterList chatterList;
+        FriendManager friendManager;
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(uuid2, "uuid2");
+        UserManager userManager = this.userManager;
+        if (userManager != null && (chatterList = userManager.getChatterList()) != null && (friendManager = chatterList.getFriendManager()) != null) {
+            friendManager.addFriend(uuid);
+        }
+        AcceptFriendship acceptFriendship = new AcceptFriendship();
+        acceptFriendship.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        acceptFriendship.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        UUID callingCardsFolderUUID = this.modules != null ? this.modules.getInventory().getCallingCardsFolderUUID() : null;
+        AcceptFriendship.FolderData folderData = new AcceptFriendship.FolderData();
+        if (callingCardsFolderUUID == null) {
+            callingCardsFolderUUID = UUIDPool.ZeroUUID;
+        }
+        folderData.FolderID = callingCardsFolderUUID;
+        acceptFriendship.FolderData_Fields.add(folderData);
+        acceptFriendship.TransactionBlock_Field.TransactionID = uuid2;
+        acceptFriendship.setReliable(true);
+        SendMessage(acceptFriendship);
+    }
+
+    public final void AcceptInventoryOffer(int i, boolean z, UUID uuid, UUID uuid2, UUID uuid3) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(uuid2, "uuid2");
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = uuid;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        improvedInstantMessage.MessageBlock_Field.Position = new LLVector3();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        if (z) {
+            improvedInstantMessage.MessageBlock_Field.Dialog = i + 1;
+        } else {
+            improvedInstantMessage.MessageBlock_Field.Dialog = i + 2;
+        }
+        improvedInstantMessage.MessageBlock_Field.ID = uuid2;
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF("");
+        if (uuid3 != null) {
+            ByteBuffer wrap = ByteBuffer.wrap(new byte[16]);
+            wrap.order(ByteOrder.BIG_ENDIAN);
+            wrap.putLong(uuid3.getMostSignificantBits());
+            wrap.putLong(uuid3.getLeastSignificantBits());
+            wrap.position(0);
+            improvedInstantMessage.MessageBlock_Field.BinaryBucket = wrap.array();
+        } else {
+            improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[0];
+        }
+        improvedInstantMessage.setReliable(true);
+        SendMessage(improvedInstantMessage);
+    }
+
+    public final void AddFriend(UUID uuid, String str) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(str, "str");
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = uuid;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        improvedInstantMessage.MessageBlock_Field.Position = new LLVector3();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = 38;
+        improvedInstantMessage.MessageBlock_Field.ID = new UUID(uuid.getMostSignificantBits() ^ getCircuitInfo().agentID.getMostSignificantBits(), uuid.getLeastSignificantBits() ^ getCircuitInfo().agentID.getLeastSignificantBits());
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[0];
+        improvedInstantMessage.setReliable(true);
+        SendMessage(improvedInstantMessage);
+    }
+
+    public final void BuyObject(int i, byte b, int i2) {
+        UUID activeGroupID = getActiveGroupID();
+        ObjectBuy objectBuy = new ObjectBuy();
+        objectBuy.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        objectBuy.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        ObjectBuy.AgentData agentData = objectBuy.AgentData_Field;
+        if (activeGroupID == null) {
+            activeGroupID = UUIDPool.ZeroUUID;
+        }
+        agentData.GroupID = activeGroupID;
+        ObjectBuy.AgentData agentData2 = objectBuy.AgentData_Field;
+        SLModules modules = getModules();
+        Intrinsics.checkNotNull(modules);
+        SLInventoryEntry sLInventoryEntry = modules.getInventory().rootFolder;
+        Intrinsics.checkNotNull(sLInventoryEntry);
+        agentData2.CategoryID = sLInventoryEntry.uuid;
+        ObjectBuy.ObjectData objectData = new ObjectBuy.ObjectData();
+        objectData.ObjectLocalID = i;
+        objectData.SaleType = b;
+        objectData.SalePrice = i2;
+        objectBuy.ObjectData_Fields.add(objectData);
+        objectBuy.setReliable(true);
+        SendMessage(objectBuy);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
+    public void CloseCircuit() {
+        Debug.Printf("AgentCircuit: closing circuit.", new Object[0]);
+        if (this.modules != null) {
+            this.modules.HandleCloseCircuit();
+        }
+        if (this.userManager != null) {
+            this.userManager.clearActiveAgentCircuit(this);
+        }
+        if (this.agentNameSubscription != null) {
+            Subscription<?, ?> subscription = this.agentNameSubscription;
+            Intrinsics.checkNotNull(subscription);
+            subscription.unsubscribe();
+            this.agentNameSubscription = null;
+        }
+        super.CloseCircuit();
+    }
+
+    public final void DerezObject(int i, EDeRezDestination eDeRezDestination) {
+        Intrinsics.checkNotNullParameter(eDeRezDestination, "eDeRezDestination");
+        UUID activeGroupID = getActiveGroupID();
+        DeRezObject deRezObject = new DeRezObject();
+        deRezObject.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        deRezObject.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        DeRezObject.AgentBlock agentBlock = deRezObject.AgentBlock_Field;
+        if (activeGroupID == null) {
+            activeGroupID = new UUID(0L, 0L);
+        }
+        agentBlock.GroupID = activeGroupID;
+        deRezObject.AgentBlock_Field.Destination = eDeRezDestination.getCode();
+        deRezObject.AgentBlock_Field.DestinationID = new UUID(0L, 0L);
+        deRezObject.AgentBlock_Field.PacketCount = 1;
+        deRezObject.AgentBlock_Field.PacketNumber = 0;
+        deRezObject.AgentBlock_Field.TransactionID = UUID.randomUUID();
+        DeRezObject.ObjectData objectData = new DeRezObject.ObjectData();
+        objectData.ObjectLocalID = i;
+        deRezObject.ObjectData_Fields.add(objectData);
+        deRezObject.setReliable(true);
+        SendMessage(deRezObject);
+    }
+
+    public final void DoRequestPayPrice(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        SLObjectInfo sLObjectInfo = getGridConn().parcelInfo.allObjectsNearby.get(uuid);
+        if (sLObjectInfo != null) {
+            if (sLObjectInfo.getPayInfo() != null) {
+                this.eventBus.publish(new SLObjectPayInfoEvent(sLObjectInfo));
+                return;
+            }
+            RequestPayPrice requestPayPrice = new RequestPayPrice();
+            requestPayPrice.ObjectData_Field.ObjectID = uuid;
+            requestPayPrice.setReliable(true);
+            SendMessage(requestPayPrice);
+        }
+    }
+
+    public final void GenerateChatMoneyEvent(UUID uuid, int i, int i2) {
+        HandleChatEvent(uuid != null ? ChatterID.INSTANCE.getUserChatterID(this.agentUUID, uuid) : this.localChatterID, new SLChatBalanceChangedEvent(uuid != null ? new ChatMessageSourceUser(uuid) : ChatMessageSourceUnknown.INSTANCE.getInstance(), this.agentUUID, true, i, i2), true);
+        if (this.modules != null) {
+            SLFinancialInfo financialInfo = this.modules.getFinancialInfo();
+            Intrinsics.checkNotNull(uuid);
+            financialInfo.RecordChatEvent(uuid, i, i2);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleAgentMovementComplete(AgentMovementComplete agentMovementComplete) {
+        Intrinsics.checkNotNullParameter(agentMovementComplete, "agentMovementComplete");
+        this.regionHandle = agentMovementComplete.Data_Field.RegionHandle;
+        SLModules sLModules = this.modules;
+        Intrinsics.checkNotNull(sLModules);
+        SLAvatarControl avatarControl = sLModules.getAvatarControl();
+        LLVector3 lLVector3 = agentMovementComplete.Data_Field.Position;
+        Intrinsics.checkNotNull(lLVector3);
+        avatarControl.setAgentPosition(lLVector3, null);
+        Debug.Printf("Got agentPosition: %s", this.modules.getAvatarControl().getAgentPosition().getImmutablePosition());
+        SendAgentFOV();
+        this.modules.getAvatarAppearance().SendAgentWearablesRequest();
+        SendRetrieveInstantMessages();
+        this.modules.getAvatarControl().setEnableAgentUpdates(true);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleAlertMessage(AlertMessage alertMessage) {
+        Intrinsics.checkNotNullParameter(alertMessage, "alertMessage");
+        ChatterID chatterID = this.localChatterID;
+        ChatMessageSourceUnknown companion = ChatMessageSourceUnknown.INSTANCE.getInstance();
+        UUID uuid = this.agentUUID;
+        SLMessage.Companion companion2 = SLMessage.INSTANCE;
+        byte[] bArr = alertMessage.AlertData_Field.Message;
+        Intrinsics.checkNotNull(bArr);
+        HandleChatEvent(chatterID, new SLChatSystemMessageEvent(companion, uuid, companion2.stringFromVariableOEM(bArr)), true);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleAvatarAnimation(AvatarAnimation avatarAnimation) {
+        Intrinsics.checkNotNullParameter(avatarAnimation, "avatarAnimation");
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        if (this.modules == null) {
+            return;
+        }
+        sLParcelInfo.ApplyAvatarAnimation$app_debug(avatarAnimation, this.modules.getAvatarControl());
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleAvatarAppearance(AvatarAppearance avatarAppearance) {
+        Intrinsics.checkNotNullParameter(avatarAppearance, "avatarAppearance");
+        Debug.Log("Got AvatarAppearance, ID = " + avatarAppearance.Sender_Field.ID + " isTrial = " + avatarAppearance.Sender_Field.IsTrial + ", our ID = " + getCircuitInfo().agentID);
+        if (Intrinsics.areEqual(avatarAppearance.Sender_Field.ID, getCircuitInfo().agentID) && this.modules != null) {
+            this.modules.getAvatarAppearance().HandleAvatarAppearance(avatarAppearance);
+        }
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        sLParcelInfo.ApplyAvatarAppearance$app_debug(avatarAppearance);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleAvatarInterestsReply(AvatarInterestsReply avatarInterestsReply) {
+        Intrinsics.checkNotNullParameter(avatarInterestsReply, "avatarInterestsReply");
+        StringBuilder sbAppend = new StringBuilder().append("got AvatarInterestsReply: wantToText = ");
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr = avatarInterestsReply.PropertiesData_Field.WantToText;
+        Intrinsics.checkNotNull(bArr);
+        Debug.Log(sbAppend.append(companion.stringFromVariableOEM(bArr)).toString());
+        StringBuilder sbAppend2 = new StringBuilder().append("got AvatarInterestsReply: skillText = ");
+        SLMessage.Companion companion2 = SLMessage.INSTANCE;
+        byte[] bArr2 = avatarInterestsReply.PropertiesData_Field.SkillsText;
+        Intrinsics.checkNotNull(bArr2);
+        Debug.Log(sbAppend2.append(companion2.stringFromVariableOEM(bArr2)).toString());
+    }
+
+    public final void HandleChatEvent(ChatterID chatterID, SLChatEvent sLChatEvent, boolean z) {
+        UserManager userManager;
+        ChatterList chatterList;
+        ActiveChattersManager activeChattersManager;
+        Intrinsics.checkNotNullParameter(chatterID, "chatterID");
+        Intrinsics.checkNotNullParameter(sLChatEvent, "sLChatEvent");
+        if (!isEventMuted(chatterID, sLChatEvent) && (userManager = this.userManager) != null && (chatterList = userManager.getChatterList()) != null && (activeChattersManager = chatterList.getActiveChattersManager()) != null) {
+            activeChattersManager.HandleChatEvent(chatterID, sLChatEvent, z);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleChatFromSimulator(ChatFromSimulator chatFromSimulator) {
+        Intrinsics.checkNotNullParameter(chatFromSimulator, "chatFromSimulator");
+        SLModules modules = getModules();
+        if (modules == null || !modules.getRlvController().onIncomingChat(chatFromSimulator)) {
+            UUID uuid = chatFromSimulator.ChatData_Field.SourceID;
+            SLMessage.Companion companion = SLMessage.INSTANCE;
+            byte[] bArr = chatFromSimulator.ChatData_Field.FromName;
+            Intrinsics.checkNotNull(bArr);
+            String stringFromVariableOEM = companion.stringFromVariableOEM(bArr);
+            SLMessage.Companion companion2 = SLMessage.INSTANCE;
+            byte[] bArr2 = chatFromSimulator.ChatData_Field.Message;
+            Intrinsics.checkNotNull(bArr2);
+            String stringFromVariableUTF = companion2.stringFromVariableUTF(bArr2);
+            UUID uuidFromString = null;
+            if (chatFromSimulator.ChatData_Field.ChatType == 8 && chatFromSimulator.ChatData_Field.SourceType == 2 && KtTextDefaults.startsWith$default(stringFromVariableOEM, "#Firestorm LSL Bridge", false, 2, (Object) null) && KtTextDefaults.startsWith$default(stringFromVariableUTF, "<bridgeURL>", false, 2, (Object) null)) {
+                return;
+            }
+            if (chatFromSimulator.ChatData_Field.SourceType == 1 && modules != null) {
+                RLVController rlvController = modules.getRlvController();
+                Intrinsics.checkNotNull(uuid);
+                if (!rlvController.canRecvChat(stringFromVariableUTF, uuid)) {
+                    return;
+                }
+            }
+            if (chatFromSimulator.ChatData_Field.Audible != 1 || chatFromSimulator.ChatData_Field.ChatType == 6 || chatFromSimulator.ChatData_Field.ChatType == 4 || chatFromSimulator.ChatData_Field.ChatType == 5) {
+                return;
+            }
+            switch (chatFromSimulator.ChatData_Field.SourceType) {
+                case 1:
+                    ChatterID chatterID = this.localChatterID;
+                    Intrinsics.checkNotNull(uuid);
+                    HandleChatEvent(chatterID, new SLChatTextEvent(new ChatMessageSourceUser(uuid), this.agentUUID, stringFromVariableUTF), true);
+                    break;
+                case 2:
+                    MatchResult relayMatch = StringsKt.isBlank(stringFromVariableOEM) ? SLAgentCircuitKt.RELAY_CHAT_REGEX.find(stringFromVariableUTF, 0) : null;
+                    if (relayMatch != null) {
+                        try {
+                            uuidFromString = UUID.fromString(relayMatch.getGroupValues().get(1));
+                        } catch (Exception e) {
+                        }
+                        UUID speakerUUID = uuidFromString;
+                        String strippedText = relayMatch.getGroupValues().get(3);
+                        if (speakerUUID != null) {
+                            HandleChatEvent(this.localChatterID, new SLChatTextEvent(new ChatMessageSourceUser(speakerUUID), this.agentUUID, strippedText), true);
+                        } else {
+                            ChatterID chatterID2 = this.localChatterID;
+                            Intrinsics.checkNotNull(uuid);
+                            HandleChatEvent(chatterID2, new SLChatTextEvent(new ChatMessageSourceObject(uuid, relayMatch.getGroupValues().get(2)), this.agentUUID, strippedText), true);
+                        }
+                    } else {
+                        ChatterID chatterID3 = this.localChatterID;
+                        Intrinsics.checkNotNull(uuid);
+                        HandleChatEvent(chatterID3, new SLChatTextEvent(new ChatMessageSourceObject(uuid, stringFromVariableOEM), this.agentUUID, stringFromVariableUTF), true);
+                    }
+                    break;
+                default:
+                    HandleChatEvent(this.localChatterID, new SLChatTextEvent(ChatMessageSourceUnknown.INSTANCE.getInstance(), this.agentUUID, stringFromVariableUTF), true);
+                    break;
+            }
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleImprovedInstantMessage(ImprovedInstantMessage improvedInstantMessage) {
+        ChatMessageSource chatMessageSourceObject;
+        Intrinsics.checkNotNullParameter(improvedInstantMessage, "improvedInstantMessage");
+        int i = improvedInstantMessage.MessageBlock_Field.Dialog;
+        if (i == 19 || i == 31) {
+            UUID uuid = improvedInstantMessage.AgentData_Field.AgentID;
+            Intrinsics.checkNotNull(uuid);
+            SLMessage.Companion companion = SLMessage.INSTANCE;
+            byte[] bArr = improvedInstantMessage.MessageBlock_Field.FromAgentName;
+            Intrinsics.checkNotNull(bArr);
+            ChatMessageSource chatMessageSourceObject2 = new ChatMessageSourceObject(uuid, companion.stringFromVariableOEM(bArr));
+            chatMessageSourceObject = chatMessageSourceObject2;
+        } else if (i == 3) {
+            ChatMessageSource chatMessageSourceObject3 = ChatMessageSourceUnknown.INSTANCE.getInstance();
+            chatMessageSourceObject = chatMessageSourceObject3;
+        } else if (Intrinsics.areEqual(UUIDPool.ZeroUUID, improvedInstantMessage.AgentData_Field.AgentID)) {
+            ChatMessageSource chatMessageSourceObject4 = ChatMessageSourceUnknown.INSTANCE.getInstance();
+            chatMessageSourceObject = chatMessageSourceObject4;
+        } else {
+            UUID uuid2 = improvedInstantMessage.AgentData_Field.AgentID;
+            Intrinsics.checkNotNull(uuid2);
+            ChatMessageSource chatMessageSourceObject5 = new ChatMessageSourceUser(uuid2);
+            chatMessageSourceObject = chatMessageSourceObject5;
+            SLModules modules = getModules();
+            Intrinsics.checkNotNull(modules);
+            RLVController rlvController = modules.getRlvController();
+            UUID sourceUUID = chatMessageSourceObject.getUuid();
+            Intrinsics.checkNotNull(sourceUUID);
+            if (!rlvController.canRecvIM(sourceUUID)) {
+                return;
+            }
+        }
+        HandleIM(improvedInstantMessage, chatMessageSourceObject);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleImprovedTerseObjectUpdate(ImprovedTerseObjectUpdate improvedTerseObjectUpdate) {
+        Intrinsics.checkNotNullParameter(improvedTerseObjectUpdate, "improvedTerseObjectUpdate");
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        RequestMultipleObjects requestMultipleObjects = null;
+        for (ImprovedTerseObjectUpdate.ObjectData objectData : improvedTerseObjectUpdate.ObjectData_Fields) {
+            SLObjectInfo.Companion companion = SLObjectInfo.INSTANCE;
+            Intrinsics.checkNotNull(objectData);
+            int localID = companion.getLocalID(objectData);
+            UUID uuid = sLParcelInfo.uuidsNearby.get(Integer.valueOf(localID));
+            SLObjectInfo sLObjectInfo = null;
+            if (uuid != null) {
+                SLObjectInfo sLObjectInfo2 = sLParcelInfo.allObjectsNearby.get(uuid);
+                sLObjectInfo = sLObjectInfo2;
+                if (sLObjectInfo != null) {
+                    sLObjectInfo.ApplyTerseObjectUpdate(objectData);
+                    if ((sLObjectInfo instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField()) {
+                        processMyAvatarUpdate((SLObjectAvatarInfo) sLObjectInfo);
+                    } else if (sLObjectInfo.isMyAttachment()) {
+                        processMyAttachmentUpdate(sLObjectInfo);
+                    }
+                }
+            }
+            if (sLObjectInfo == null) {
+                if (requestMultipleObjects == null) {
+                    requestMultipleObjects = new RequestMultipleObjects();
+                    requestMultipleObjects.AgentData_Field.AgentID = getCircuitInfo().agentID;
+                    requestMultipleObjects.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+                }
+                RequestMultipleObjects.ObjectData objectData2 = new RequestMultipleObjects.ObjectData();
+                objectData2.CacheMissType = 0;
+                objectData2.ID = localID;
+                requestMultipleObjects.ObjectData_Fields.add(objectData2);
+            }
+        }
+        if (requestMultipleObjects != null) {
+            Debug.Log("Handing cache miss for terse update: " + requestMultipleObjects.ObjectData_Fields.size() + " objects.");
+            requestMultipleObjects.setReliable(true);
+            SendMessage(requestMultipleObjects);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleKillObject(KillObject killObject) {
+        SLParticleSim particleSim;
+        Intrinsics.checkNotNullParameter(killObject, "killObject");
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        boolean z = false;
+        for (KillObject.ObjectData objectData : killObject.ObjectData_Fields) {
+            SLModules sLModules = this.modules;
+            if (sLModules != null && (particleSim = sLModules.getParticleSim()) != null) {
+                particleSim.onObjectKilled(objectData.ID);
+            }
+            if (sLParcelInfo.killObject$app_debug(this, objectData.ID)) {
+                z = true;
+            }
+        }
+        if (z) {
+            this.objectPropertiesRateLimiter.fire();
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleLayerData(LayerData layerData) {
+        Intrinsics.checkNotNullParameter(layerData, "layerData");
+        if (layerData.LayerID_Field.Type != 76) {
+            return;
+        }
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        TerrainData terrainData = sLParcelInfo.terrainData;
+        byte[] bArr = layerData.LayerDataData_Field.Data;
+        Intrinsics.checkNotNull(bArr);
+        terrainData.ProcessLayerData(bArr);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleLoadURL(LoadURL loadURL) {
+        Intrinsics.checkNotNullParameter(loadURL, "loadURL");
+        ChatterID chatterID = this.localChatterID;
+        UUID uuid = loadURL.Data_Field.ObjectID;
+        Intrinsics.checkNotNull(uuid);
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr = loadURL.Data_Field.ObjectName;
+        Intrinsics.checkNotNull(bArr);
+        HandleChatEvent(chatterID, new SLChatTextEvent(new ChatMessageSourceObject(uuid, companion.stringFromVariableOEM(bArr)), this.agentUUID, loadURL), true);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleObjectProperties(ObjectProperties objectProperties) {
+        UUID id;
+        UserManager userManager;
+        ObjectsManager objectsManager;
+        ObjectsManager objectsManager2;
+        ObjectsManager objectsManager3;
+        Intrinsics.checkNotNullParameter(objectProperties, "objectProperties");
+        Debug.Log("ObjectProperties: " + objectProperties.ObjectData_Fields.size() + " ObjectSelect replies. Reqd " + this.objectNamesRequested.size() + " obj, remains " + getGridConn().parcelInfo.objectNamesQueue.size() + " objects.");
+        for (ObjectProperties.ObjectData objectData : objectProperties.ObjectData_Fields) {
+            UUID objectID = objectData.ObjectID;
+            Intrinsics.checkNotNull(objectID);
+            SLObjectInfo remove = getGridConn().parcelInfo.objectNamesQueue.remove(objectID);
+            if (remove != null) {
+                Intrinsics.checkNotNull(objectData);
+                remove.ApplyObjectProperties(objectData);
+                UserManager userManager2 = this.userManager;
+                if (userManager2 != null && (objectsManager3 = userManager2.getObjectsManager()) != null) {
+                    objectsManager3.requestObjectProfileUpdate(remove.getLocalID());
+                }
+            }
+            SLObjectInfo remove2 = this.forceNeedObjectNames.remove(objectID);
+            if (remove2 != null) {
+                Intrinsics.checkNotNull(objectData);
+                remove2.ApplyObjectProperties(objectData);
+                UserManager userManager3 = this.userManager;
+                if (userManager3 != null && (objectsManager2 = userManager3.getObjectsManager()) != null) {
+                    objectsManager2.requestObjectProfileUpdate(remove2.getLocalID());
+                }
+                SLObjectInfo parentObject = remove2.getParentObject();
+                if (parentObject != null && (id = parentObject.getId()) != null && (userManager = this.userManager) != null && (objectsManager = userManager.getObjectsManager()) != null) {
+                    objectsManager.requestTouchableChildrenUpdate(id);
+                }
+            }
+            this.objectNamesRequested.remove(objectID);
+        }
+        if (this.objectNamesRequested.isEmpty()) {
+            this.doingObjectSelection = false;
+            ProcessObjectSelection();
+        }
+        this.objectPropertiesRateLimiter.fire();
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleObjectUpdate(ObjectUpdate objectUpdate) {
+        UserManager userManager;
+        ObjectsManager objectsManager;
+        SubscriptionPool<SubscriptionSingleKey, MyAvatarState> subscriptionPoolMyAvatarState;
+        SLAvatarAppearance avatarAppearance;
+        Intrinsics.checkNotNullParameter(objectUpdate, "objectUpdate");
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        boolean z = false;
+        boolean z2 = false;
+        for (ObjectUpdate.ObjectData objectData : objectUpdate.ObjectData_Fields) {
+            if (objectData.PCode == 47 || objectData.PCode == 9) {
+                UUID fullID = objectData.FullID;
+                SLObjectInfo sLObjectInfo = fullID != null ? sLParcelInfo.allObjectsNearby.get(fullID) : null;
+                if (sLObjectInfo != null) {
+                    int i = sLObjectInfo.getParentID();
+                    Intrinsics.checkNotNull(objectData);
+                    sLObjectInfo.ApplyObjectUpdate(objectData);
+                    sLParcelInfo.updateObjectParent$app_debug(i, sLObjectInfo);
+                    if (sLObjectInfo.getParentID() != i && (sLObjectInfo instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField()) {
+                        z = true;
+                    }
+                    z2 = true;
+                } else {
+                    SLObjectInfo.Companion companion = SLObjectInfo.INSTANCE;
+                    UUID uuid = this.agentUUID;
+                    Intrinsics.checkNotNull(objectData);
+                    sLObjectInfo = companion.create(uuid, objectData, getCircuitInfo().agentID);
+                    if (sLParcelInfo.addObject$app_debug(sLObjectInfo)) {
+                        z2 = true;
+                    }
+                    if ((sLObjectInfo instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField()) {
+                        Debug.Log("ObjectUpdate: got my avatar (normal)");
+                        sLParcelInfo.setAgentAvatar((SLObjectAvatarInfo) sLObjectInfo);
+                        SLModules sLModules = this.modules;
+                        if (sLModules != null && (avatarAppearance = sLModules.getAvatarAppearance()) != null) {
+                            avatarAppearance.OnMyAvatarCreated((SLObjectAvatarInfo) sLObjectInfo);
+                        }
+                        z = true;
+                    }
+                }
+                if ((sLObjectInfo instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField()) {
+                    processMyAvatarUpdate((SLObjectAvatarInfo) sLObjectInfo);
+                } else if (sLObjectInfo.isMyAttachment()) {
+                    processMyAttachmentUpdate(sLObjectInfo);
+                }
+            }
+        }
+        if (z && (userManager = this.userManager) != null && (objectsManager = userManager.getObjectsManager()) != null && (subscriptionPoolMyAvatarState = objectsManager.myAvatarState()) != null) {
+            subscriptionPoolMyAvatarState.requestUpdate(SubscriptionSingleKey.Value);
+        }
+        if (z2) {
+            ProcessObjectSelection();
+            this.objectPropertiesRateLimiter.fire();
+        }
+    }
+
+    private final void routeGLTFOverride(String method, List<byte[]> params) {
+        LLSDNode node;
+        for (byte[] param : params) {
+            if (param != null) {
+                if (!(param.length == 0)) {
+                    try {
+                        node = LLSDNode.INSTANCE.fromNotation(new String(param, Charsets.UTF_8));
+                    } catch (Exception e) {
+                        node = null;
+                    }
+                    if (node != null && (node instanceof LLSDMap) && node.keyExists("id") && node.keyExists("te")) {
+                        Debug.Printf("GLTF: override message via method=%s", method);
+                        GLTFMaterialStore.INSTANCE.applyOverrideLLSD(node, new Function1<UUID, GLTFMaterialStore.MaterialListener>() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.routeGLTFOverride.1
+                            @Override // kotlin.jvm.functions.Function1
+                            public final GLTFMaterialStore.MaterialListener invoke(UUID objectUUID) {
+                                Intrinsics.checkNotNullParameter(objectUUID, "objectUUID");
+                                return SLAgentCircuit.this.getGridConn().parcelInfo.allObjectsNearby.get(objectUUID);
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleGenericMessage(GenericMessage genericMessage) {
+        Intrinsics.checkNotNullParameter(genericMessage, "genericMessage");
+        byte[] it = genericMessage.MethodData_Field.Method;
+        String str = it != null ? new String(it, Charsets.UTF_8) : null;
+        Iterable $this$map$iv = genericMessage.ParamList_Fields;
+        Collection destination$iv$iv = new ArrayList(CollectionsKt.collectionSizeOrDefault($this$map$iv, 10));
+        for (Object item$iv$iv : $this$map$iv) {
+            destination$iv$iv.add(((GenericMessage.ParamList) item$iv$iv).Parameter);
+        }
+        routeGLTFOverride(str, (List) destination$iv$iv);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleLargeGenericMessage(LargeGenericMessage largeGenericMessage) {
+        Intrinsics.checkNotNullParameter(largeGenericMessage, "largeGenericMessage");
+        byte[] it = largeGenericMessage.MethodData_Field.Method;
+        String str = it != null ? new String(it, Charsets.UTF_8) : null;
+        Iterable $this$map$iv = largeGenericMessage.ParamList_Fields;
+        Collection destination$iv$iv = new ArrayList(CollectionsKt.collectionSizeOrDefault($this$map$iv, 10));
+        for (Object item$iv$iv : $this$map$iv) {
+            destination$iv$iv.add(((LargeGenericMessage.ParamList) item$iv$iv).Parameter);
+        }
+        routeGLTFOverride(str, (List) destination$iv$iv);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleObjectUpdateCached(ObjectUpdateCached objectUpdateCached) {
+        Intrinsics.checkNotNullParameter(objectUpdateCached, "objectUpdateCached");
+        RequestMultipleObjects requestMultipleObjects = new RequestMultipleObjects();
+        requestMultipleObjects.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        requestMultipleObjects.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        for (ObjectUpdateCached.ObjectData objectData : objectUpdateCached.ObjectData_Fields) {
+            RequestMultipleObjects.ObjectData objectData2 = new RequestMultipleObjects.ObjectData();
+            objectData2.CacheMissType = 0;
+            objectData2.ID = objectData.ID;
+            requestMultipleObjects.ObjectData_Fields.add(objectData2);
+        }
+        requestMultipleObjects.setReliable(true);
+        SendMessage(requestMultipleObjects);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleObjectUpdateCompressed(ObjectUpdateCompressed objectUpdateCompressed) {
+        UserManager userManager;
+        ObjectsManager objectsManager;
+        SubscriptionPool<SubscriptionSingleKey, MyAvatarState> subscriptionPoolMyAvatarState;
+        Intrinsics.checkNotNullParameter(objectUpdateCompressed, "objectUpdateCompressed");
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        boolean z2 = false;
+        boolean z3 = false;
+        for (ObjectUpdateCompressed.ObjectData objectData : objectUpdateCompressed.ObjectData_Fields) {
+            try {
+                Map<Integer, UUID> map = sLParcelInfo.uuidsNearby;
+                SLObjectInfo.Companion companion = SLObjectInfo.INSTANCE;
+                Intrinsics.checkNotNull(objectData);
+                UUID uuid = map.get(Integer.valueOf(companion.getLocalID(objectData)));
+                SLObjectInfo sLObjectInfo = uuid != null ? sLParcelInfo.allObjectsNearby.get(uuid) : null;
+                boolean z = false;
+                if (sLObjectInfo != null) {
+                    int i = sLObjectInfo.getParentID();
+                    sLObjectInfo.ApplyObjectUpdate(objectData);
+                    sLParcelInfo.updateObjectParent$app_debug(i, sLObjectInfo);
+                    z = sLObjectInfo.getParentID() != i;
+                    z3 = true;
+                } else {
+                    sLObjectInfo = SLObjectInfo.INSTANCE.create(objectData);
+                    if (sLParcelInfo.addObject$app_debug(sLObjectInfo)) {
+                        z3 = true;
+                    }
+                }
+                if ((sLObjectInfo instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField()) {
+                    if (z) {
+                        z2 = true;
+                    }
+                    processMyAvatarUpdate((SLObjectAvatarInfo) sLObjectInfo);
+                } else if (sLObjectInfo.isMyAttachment()) {
+                    processMyAttachmentUpdate(sLObjectInfo);
+                }
+            } catch (UnsupportedObjectTypeException e) {
+            } catch (Exception e2) {
+                Debug.Warning(e2);
+            }
+        }
+        if (z3) {
+            ProcessObjectSelection();
+            this.objectPropertiesRateLimiter.fire();
+        }
+        if (!z2 || (userManager = this.userManager) == null || (objectsManager = userManager.getObjectsManager()) == null || (subscriptionPoolMyAvatarState = objectsManager.myAvatarState()) == null) {
+            return;
+        }
+        subscriptionPoolMyAvatarState.requestUpdate(SubscriptionSingleKey.Value);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleOfflineNotification(OfflineNotification offlineNotification) {
+        ChatterList chatterList;
+        FriendManager friendManager;
+        Intrinsics.checkNotNullParameter(offlineNotification, "offlineNotification");
+        ArrayList arrayList = new ArrayList(offlineNotification.AgentBlock_Fields.size());
+        for (OfflineNotification.AgentBlock agentBlock : offlineNotification.AgentBlock_Fields) {
+            UUID uuid = agentBlock.AgentID;
+            Intrinsics.checkNotNull(uuid);
+            arrayList.add(uuid);
+        }
+        UserManager userManager = this.userManager;
+        if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
+            return;
+        }
+        friendManager.setUsersOnline(arrayList, false);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleOnlineNotification(OnlineNotification onlineNotification) {
+        ChatterList chatterList;
+        FriendManager friendManager;
+        Intrinsics.checkNotNullParameter(onlineNotification, "onlineNotification");
+        ArrayList arrayList = new ArrayList(onlineNotification.AgentBlock_Fields.size());
+        for (OnlineNotification.AgentBlock agentBlock : onlineNotification.AgentBlock_Fields) {
+            UUID uuid = agentBlock.AgentID;
+            Intrinsics.checkNotNull(uuid);
+            arrayList.add(uuid);
+        }
+        UserManager userManager = this.userManager;
+        if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
+            return;
+        }
+        friendManager.setUsersOnline(arrayList, true);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandlePayPriceReply(PayPriceReply payPriceReply) {
+        Intrinsics.checkNotNullParameter(payPriceReply, "payPriceReply");
+        UUID payObjectID = payPriceReply.ObjectData_Field.ObjectID;
+        SLObjectInfo sLObjectInfo = payObjectID != null ? getGridConn().parcelInfo.allObjectsNearby.get(payObjectID) : null;
+        if (sLObjectInfo != null) {
+            int i = payPriceReply.ObjectData_Field.DefaultPayPrice;
+            int[] iArr = new int[payPriceReply.ButtonData_Fields.size()];
+            int length = iArr.length;
+            for (int i2 = 0; i2 < length; i2++) {
+                iArr[i2] = payPriceReply.ButtonData_Fields.get(i2).PayButton;
+            }
+            sLObjectInfo.setPayInfo(PayInfo.INSTANCE.create(i, iArr));
+            if (this.userManager != null) {
+                this.userManager.getObjectsManager().requestObjectProfileUpdate(sLObjectInfo.getLocalID());
+            }
+            this.eventBus.publish(new SLObjectPayInfoEvent(sLObjectInfo));
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleRegionHandshake(RegionHandshake regionHandshake) {
+        Subscribable<UUID, UserName> userNames;
+        Intrinsics.checkNotNullParameter(regionHandshake, "regionHandshake");
+        if (this.authReply.isTemporary) {
+            return;
+        }
+        RegionHandshakeReply regionHandshakeReply = new RegionHandshakeReply();
+        regionHandshakeReply.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        regionHandshakeReply.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        regionHandshakeReply.RegionInfo_Field.Flags = 0;
+        if (getGridConn().parcelInfo != null) {
+            getGridConn().parcelInfo.terrainData.ApplyRegionInfo(regionHandshake.RegionInfo_Field);
+        }
+        SendMessage(regionHandshakeReply);
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr = regionHandshake.RegionInfo_Field.SimName;
+        Intrinsics.checkNotNull(bArr);
+        this.regionName = companion.stringFromVariableOEM(bArr);
+        if (regionHandshake.RegionInfo2_Field.RegionID != null) {
+            this.regionID = regionHandshake.RegionInfo2_Field.RegionID;
+        }
+        this.isEstateManager = regionHandshake.RegionInfo_Field.IsEstateManager;
+        UserManager userManager = this.userManager;
+        this.agentNameSubscription = (userManager == null || (userNames = userManager.getUserNames()) == null) ? null : userNames.subscribe(getCircuitInfo().agentID, new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit$$ExternalSyntheticLambda0
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                SLAgentCircuit.HandleRegionHandshake$lambda$6(SLAgentCircuit.this, (UserName) obj);
+            }
+        });
+        this.eventBus.publish(new SLRegionInfoChangedEvent());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void HandleRegionHandshake$lambda$6(SLAgentCircuit this$0, UserName userName) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(userName, "userName");
+        this$0.agentUserName.set(userName);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleScriptDialog(ScriptDialog scriptDialog) {
+        String[] strArr;
+        Intrinsics.checkNotNullParameter(scriptDialog, "scriptDialog");
+        String[] strArr2 = null;
+        boolean z = false;
+        int i = 0;
+        if (scriptDialog.Buttons_Fields.size() > 0) {
+            String[] strArr3 = new String[scriptDialog.Buttons_Fields.size()];
+            int i2 = 0;
+            for (ScriptDialog.Buttons buttons : scriptDialog.Buttons_Fields) {
+                SLMessage.Companion companion = SLMessage.INSTANCE;
+                byte[] bArr = buttons.ButtonLabel;
+                Intrinsics.checkNotNull(bArr);
+                strArr3[i2] = companion.stringFromVariableUTF(bArr);
+                if (Intrinsics.areEqual(strArr3[i2], "!!llTextBox!!")) {
+                    i = i2;
+                    z = true;
+                    break;
+                }
+                i2++;
+            }
+            strArr2 = strArr3;
+        }
+        if (z) {
+            HandleChatEvent(this.localChatterID, new SLChatTextBoxDialog(scriptDialog, this.agentUUID, i), true);
+            return;
+        }
+        ChatterID chatterID = this.localChatterID;
+        UUID uuid = this.agentUUID;
+        if (strArr2 != null) {
+            strArr = strArr2;
+        } else {
+            strArr = new String[0];
+        }
+        HandleChatEvent(chatterID, new SLChatScriptDialog(scriptDialog, uuid, strArr), true);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleSimulatorViewerTimeMessage(SimulatorViewerTimeMessage simulatorViewerTimeMessage) {
+        Intrinsics.checkNotNullParameter(simulatorViewerTimeMessage, "simulatorViewerTimeMessage");
+        if (this.authReply.isTemporary || getGridConn().parcelInfo == null) {
+            return;
+        }
+        float f = (simulatorViewerTimeMessage.TimeInfo_Field.SunPhase / 6.2831855f) + 0.25f;
+        getGridConn().parcelInfo.setSunHour$app_debug(f - ((float) Math.floor(f)));
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleTeleportFailed(TeleportFailed teleportFailed) {
+        Intrinsics.checkNotNullParameter(teleportFailed, "teleportFailed");
+        StringBuilder sbAppend = new StringBuilder().append("TeleportFailed: reason = ");
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr = teleportFailed.Info_Field.Reason;
+        Intrinsics.checkNotNull(bArr);
+        Debug.Log(sbAppend.append(companion.stringFromVariableOEM(bArr)).toString());
+        this.teleportRequestSent = false;
+        EventBus eventBus = this.eventBus;
+        SLMessage.Companion companion2 = SLMessage.INSTANCE;
+        byte[] bArr2 = teleportFailed.Info_Field.Reason;
+        Intrinsics.checkNotNull(bArr2);
+        eventBus.publish(new SLTeleportResultEvent(false, companion2.stringFromVariableOEM(bArr2)));
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleTeleportLocal(TeleportLocal teleportLocal) {
+        Intrinsics.checkNotNullParameter(teleportLocal, "teleportLocal");
+        this.teleportRequestSent = false;
+        this.eventBus.publish(new SLTeleportResultEvent(true, null));
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleTeleportProgress(TeleportProgress teleportProgress) {
+        Intrinsics.checkNotNullParameter(teleportProgress, "teleportProgress");
+        StringBuilder sbAppend = new StringBuilder().append("Teleport progress: flags = ").append(teleportProgress.Info_Field.TeleportFlags).append(", progress = ");
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        byte[] bArr = teleportProgress.Info_Field.Message;
+        Intrinsics.checkNotNull(bArr);
+        Debug.Log(sbAppend.append(companion.stringFromVariableOEM(bArr)).toString());
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleTeleportStart(TeleportStart teleportStart) {
+        Intrinsics.checkNotNullParameter(teleportStart, "teleportStart");
+        Debug.Log("TeleportStart: flags = " + teleportStart.Info_Field.TeleportFlags);
+    }
+
+    public final void OfferInventoryItem(final UUID uuid, final SLInventoryEntry sLInventoryEntry) {
+        InventoryManager inventoryManager;
+        Executor executor;
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(sLInventoryEntry, "sLInventoryEntry");
+        UserManager userManager = this.userManager;
+        if (userManager == null || (inventoryManager = userManager.getInventoryManager()) == null || (executor = inventoryManager.getExecutor()) == null) {
+            return;
+        }
+        executor.execute(new Runnable() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                SLAgentCircuit.OfferInventoryItem$lambda$7(SLAgentCircuit.this, sLInventoryEntry, uuid);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void OfferInventoryItem$lambda$7(SLAgentCircuit this$0, SLInventoryEntry sLInventoryEntry, UUID uuid) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(sLInventoryEntry, "$sLInventoryEntry");
+        Intrinsics.checkNotNullParameter(uuid, "$uuid");
+        this$0.offerInventoryItemInternal(sLInventoryEntry, uuid);
+    }
+
+    private final void offerInventoryItemInternal(SLInventoryEntry sLInventoryEntry, UUID uuid) {
+        ArrayList<SLInventoryEntry> arrayList = new ArrayList();
+        arrayList.add(sLInventoryEntry);
+        if (sLInventoryEntry.isFolder) {
+            SLModules sLModules = this.modules;
+            Intrinsics.checkNotNull(sLModules);
+            arrayList.addAll(sLModules.getInventory().CollectGiveableItems(sLInventoryEntry));
+        }
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = uuid;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        improvedInstantMessage.MessageBlock_Field.Position = new LLVector3();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = 4;
+        improvedInstantMessage.MessageBlock_Field.ID = UUID.randomUUID();
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        ImprovedInstantMessage.MessageBlock messageBlock = improvedInstantMessage.MessageBlock_Field;
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        String str = sLInventoryEntry.name;
+        Intrinsics.checkNotNull(str);
+        messageBlock.Message = companion.stringToVariableUTF(str);
+        ByteBuffer wrap = ByteBuffer.wrap(new byte[arrayList.size() * 17]);
+        wrap.order(ByteOrder.BIG_ENDIAN);
+        for (SLInventoryEntry entry : arrayList) {
+            wrap.put((byte) (entry.isFolder ? SLAssetType.AT_CATEGORY.getTypeCode() : entry.assetType));
+            UUID uuid2 = entry.uuid;
+            Intrinsics.checkNotNull(uuid2);
+            wrap.putLong(uuid2.getMostSignificantBits());
+            UUID uuid3 = entry.uuid;
+            Intrinsics.checkNotNull(uuid3);
+            wrap.putLong(uuid3.getLeastSignificantBits());
+        }
+        wrap.position(0);
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = wrap.array();
+        improvedInstantMessage.setReliable(true);
+        SendMessage(improvedInstantMessage);
+        ChatterID.ChatterIDUser userChatterID = ChatterID.INSTANCE.getUserChatterID(this.agentUUID, uuid);
+        UUID uuid4 = this.agentUUID;
+        String str2 = sLInventoryEntry.name;
+        Intrinsics.checkNotNull(str2);
+        HandleChatEvent(userChatterID, new SLChatInventoryItemOfferedByYouEvent(uuid4, str2), false);
+    }
+
+    public final void OfferTeleport(UUID uuid, String str) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(str, "str");
+        StartLure startLure = new StartLure();
+        startLure.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        startLure.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        startLure.Info_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
+        StartLure.TargetData targetData = new StartLure.TargetData();
+        targetData.TargetID = uuid;
+        startLure.TargetData_Fields.add(targetData);
+        startLure.setReliable(true);
+        SendMessage(startLure);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.caps.SLCapEventQueue.ICapsEventHandler
+    public void OnCapsEvent(SLCapEventQueue.CapsEvent capsEvent) {
+        Intrinsics.checkNotNullParameter(capsEvent, "capsEvent");
+        try {
+            this.capsEventQueue.add(capsEvent);
+            getSelector().wakeup();
+        } catch (Exception e) {
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
+    public void ProcessIdle() {
+        if (this.doingObjectSelection && System.currentTimeMillis() > this.lastObjectSelection + ((long) 15000)) {
+            this.doingObjectSelection = false;
+            ProcessObjectSelectionTimeout();
+        }
+        if (!this.teleportRequestSent && getNeedObjectNames() && !this.doingObjectSelection && System.currentTimeMillis() >= this.lastObjectSelection + ((long) 500)) {
+            ProcessObjectSelection();
+        }
+        if (!this.agentPaused) {
+            long currentTimeMillis = System.currentTimeMillis();
+            if (GridConnectionService.INSTANCE.hasVisibleActivities()) {
+                this.lastVisibleActivities = currentTimeMillis;
+            } else if (currentTimeMillis >= this.lastVisibleActivities + ((long) Vr.VREvent.EventType.STREET_VIEW_COLLECTION)) {
+                DoAgentPause();
+            }
+        }
+        this.objectPropertiesRateLimiter.firePending();
+    }
+
+    public final void onNetworkRebound() {
+        Debug.Printf("SLAgentCircuit: Network rebound event received.", new Object[0]);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.SLThreadingCircuit, com.lumiyaviewer.lumiya.slproto.SLCircuit
+    public void ProcessNetworkError() {
+        super.ProcessNetworkError();
+        Debug.Printf("Network: Network error.", new Object[0]);
+        if (this.modules != null) {
+            this.modules.getAvatarControl().setEnableAgentUpdates(false);
+        }
+        if (!this.authReply.isTemporary) {
+            getGridConn().processDisconnect(false, "Network connection lost.");
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.SLThreadingCircuit, com.lumiyaviewer.lumiya.slproto.SLCircuit
+    public void ProcessTimeout() {
+        super.ProcessTimeout();
+        if (this.modules != null) {
+            this.modules.getAvatarControl().setEnableAgentUpdates(false);
+        }
+        if (this.authReply.isTemporary) {
+            return;
+        }
+        getGridConn().processDisconnect(false, "Connection has timed out.");
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
+    public void ProcessWakeup() {
+        super.ProcessWakeup();
+        while (true) {
+            try {
+                SLCapEventQueue.CapsEvent poll = this.capsEventQueue.poll();
+                if (poll != null) {
+                    HandleCapsEvent(poll);
+                } else {
+                    ProcessIdle();
+                    return;
+                }
+            } catch (Exception e) {
+            }
+        }
+    }
+
+    public final void RemoveFriend(UUID uuid) {
+        ChatterList chatterList;
+        FriendManager friendManager;
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        TerminateFriendship terminateFriendship = new TerminateFriendship();
+        terminateFriendship.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        terminateFriendship.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        terminateFriendship.ExBlock_Field.OtherID = uuid;
+        terminateFriendship.setReliable(true);
+        SendMessage(terminateFriendship);
+        UserManager userManager = this.userManager;
+        if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
+            return;
+        }
+        friendManager.removeFriend(uuid);
+    }
+
+    public final void RequestObjectName(SLObjectInfo sLObjectInfo) {
+        Intrinsics.checkNotNullParameter(sLObjectInfo, "sLObjectInfo");
+        UUID id = sLObjectInfo.getId();
+        if (id != null && !this.objectNamesRequested.containsKey(id) && !this.forceNeedObjectNames.containsKey(id)) {
+            this.forceNeedObjectNames.put(id, sLObjectInfo);
+        }
+        TryWakeUp();
+    }
+
+    public final void RequestTeleport(UUID uuid, String str) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(str, "str");
+        SendInstantMessage(uuid, str, 26);
+    }
+
+    public final boolean RestartRegion(int i) {
+        if (!this.isEstateManager) {
+            return false;
+        }
+        SendEstateOwnerMessage("restart", new String[]{String.valueOf(i)});
+        return true;
+    }
+
+    public final void RezObject(SLInventoryEntry sLInventoryEntry) {
+        ChatterList chatterList;
+        GroupManager groupManager;
+        Intrinsics.checkNotNullParameter(sLInventoryEntry, "sLInventoryEntry");
+        UUID uuid = null;
+        UUID uuid2 = UUIDPool.ZeroUUID;
+        UserManager userManager = this.userManager;
+        AvatarGroupList avatarGroupList = null;
+        CurrentLocationInfo currentLocationInfoSnapshot = userManager != null ? userManager.getCurrentLocationInfoSnapshot() : null;
+        ParcelData parcelData = currentLocationInfoSnapshot != null ? currentLocationInfoSnapshot.getParcelDataValue() : null;
+        UUID ownerID = (parcelData == null || !parcelData.getIsGroupOwnedField()) ? null : parcelData.getOwnerID();
+        if (ownerID != null && !Intrinsics.areEqual(ownerID, UUIDPool.ZeroUUID)) {
+            uuid = ownerID;
+        }
+        if (uuid != null) {
+            UserManager userManager2 = this.userManager;
+            if (userManager2 != null && (chatterList = userManager2.getChatterList()) != null && (groupManager = chatterList.getGroupManager()) != null) {
+                avatarGroupList = groupManager.getAvatarGroupList();
+            }
+            if (avatarGroupList == null || !avatarGroupList.Groups.containsKey(uuid)) {
+                uuid = uuid2;
+            }
+        } else {
+            uuid = getActiveGroupID();
+        }
+        if (uuid == null) {
+            uuid = UUIDPool.ZeroUUID;
+        }
+        RezObject rezObject = new RezObject();
+        rezObject.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        rezObject.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        rezObject.AgentData_Field.GroupID = uuid;
+        rezObject.RezData_Field.FromTaskID = UUIDPool.ZeroUUID;
+        rezObject.RezData_Field.BypassRaycast = 1;
+        RezObject.RezData rezData = rezObject.RezData_Field;
+        SLModules sLModules = this.modules;
+        Intrinsics.checkNotNull(sLModules);
+        rezData.RayStart = sLModules.getAvatarControl().getAgentPosition().getPosition();
+        RezObject.RezData rezData2 = rezObject.RezData_Field;
+        LLVector3 lLVector3 = rezObject.RezData_Field.RayStart;
+        Intrinsics.checkNotNull(lLVector3);
+        SLModules modules = getModules();
+        Intrinsics.checkNotNull(modules);
+        rezData2.RayEnd = lLVector3.getRotatedOffset(1.5f, modules.getAvatarControl().getAgentHeading());
+        rezObject.RezData_Field.RayEndIsIntersection = true;
+        rezObject.RezData_Field.RayTargetID = UUIDPool.ZeroUUID;
+        rezObject.RezData_Field.RezSelected = false;
+        rezObject.RezData_Field.RemoveItem = false;
+        rezObject.RezData_Field.ItemFlags = 0;
+        rezObject.RezData_Field.GroupMask = sLInventoryEntry.groupMask;
+        rezObject.RezData_Field.EveryoneMask = sLInventoryEntry.everyoneMask;
+        rezObject.RezData_Field.NextOwnerMask = sLInventoryEntry.nextOwnerMask;
+        rezObject.InventoryData_Field.ItemID = sLInventoryEntry.uuid;
+        rezObject.InventoryData_Field.FolderID = sLInventoryEntry.parentUUID;
+        rezObject.InventoryData_Field.CreatorID = sLInventoryEntry.creatorUUID;
+        rezObject.InventoryData_Field.OwnerID = sLInventoryEntry.ownerUUID;
+        rezObject.InventoryData_Field.GroupID = sLInventoryEntry.groupUUID;
+        rezObject.InventoryData_Field.BaseMask = sLInventoryEntry.baseMask;
+        rezObject.InventoryData_Field.OwnerMask = sLInventoryEntry.ownerMask;
+        rezObject.InventoryData_Field.GroupMask = sLInventoryEntry.groupMask;
+        rezObject.InventoryData_Field.EveryoneMask = sLInventoryEntry.everyoneMask;
+        rezObject.InventoryData_Field.NextOwnerMask = sLInventoryEntry.nextOwnerMask;
+        rezObject.InventoryData_Field.GroupOwned = sLInventoryEntry.isGroupOwned;
+        rezObject.InventoryData_Field.TransactionID = UUID.randomUUID();
+        rezObject.InventoryData_Field.Type = sLInventoryEntry.assetType;
+        rezObject.InventoryData_Field.InvType = sLInventoryEntry.invType;
+        rezObject.InventoryData_Field.Flags = sLInventoryEntry.flags;
+        rezObject.InventoryData_Field.SaleType = sLInventoryEntry.saleType;
+        rezObject.InventoryData_Field.SalePrice = sLInventoryEntry.salePrice;
+        RezObject.InventoryData inventoryData = rezObject.InventoryData_Field;
+        SLMessage.Companion companion = SLMessage.INSTANCE;
+        String str = sLInventoryEntry.name;
+        Intrinsics.checkNotNull(str);
+        inventoryData.Name = companion.stringToVariableOEM(str);
+        RezObject.InventoryData inventoryData2 = rezObject.InventoryData_Field;
+        SLMessage.Companion companion2 = SLMessage.INSTANCE;
+        String str2 = sLInventoryEntry.description;
+        Intrinsics.checkNotNull(str2);
+        inventoryData2.Description = companion2.stringToVariableOEM(str2);
+        rezObject.InventoryData_Field.CreationDate = sLInventoryEntry.creationDate;
+        rezObject.InventoryData_Field.CRC = 0;
+        rezObject.setReliable(true);
+        if ((sLInventoryEntry.ownerMask & 32768) == 0) {
+            final UUID uuid3 = sLInventoryEntry.parentUUID;
+            rezObject.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.RezObject.1
+                @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+                public void onMessageAcknowledged(SLMessage sLMessage) {
+                    Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                    if (SLAgentCircuit.this.userManager != null) {
+                        InventoryManager inventoryManager = SLAgentCircuit.this.userManager.getInventoryManager();
+                        UUID uuid4 = uuid3;
+                        Intrinsics.checkNotNull(uuid4);
+                        inventoryManager.requestFolderUpdate(uuid4);
+                    }
+                }
+
+                @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+                public void onMessageTimeout(SLMessage sLMessage) {
+                    Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                }
+            });
+        }
+        SendMessage(rezObject);
+    }
+
+    public final void SendChatMessage(ChatterID chatterID, String str) {
+        Intrinsics.checkNotNullParameter(chatterID, "chatterID");
+        Intrinsics.checkNotNullParameter(str, "str");
+        switch (WhenMappings.$EnumSwitchMapping$1[chatterID.getChatterType().ordinal()]) {
+            case 1:
+                UUID optionalChatterUUID = chatterID.getOptionalChatterUUID();
+                Intrinsics.checkNotNull(optionalChatterUUID);
+                SendGroupInstantMessage(optionalChatterUUID, str);
+                break;
+            case 2:
+                SendLocalChatMessage(str);
+                break;
+            case 3:
+                UUID optionalChatterUUID2 = chatterID.getOptionalChatterUUID();
+                Intrinsics.checkNotNull(optionalChatterUUID2);
+                SendInstantMessage(optionalChatterUUID2, str);
+                break;
+        }
+    }
+
+    public final void SendGenericMessage(String str, String[] strArr) {
+        Intrinsics.checkNotNullParameter(str, "str");
+        Intrinsics.checkNotNullParameter(strArr, "strArr");
+        GenericMessage genericMessage = new GenericMessage();
+        genericMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        genericMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        genericMessage.AgentData_Field.TransactionID = new UUID(0L, 0L);
+        genericMessage.MethodData_Field.Method = SLMessage.INSTANCE.stringToVariableOEM(str);
+        genericMessage.MethodData_Field.Invoice = new UUID(0L, 0L);
+        for (String str2 : strArr) {
+            GenericMessage.ParamList paramList = new GenericMessage.ParamList();
+            paramList.Parameter = SLMessage.INSTANCE.stringToVariableOEM(str2);
+            genericMessage.ParamList_Fields.add(paramList);
+        }
+        genericMessage.setReliable(true);
+        SendMessage(genericMessage);
+    }
+
+    public final void SendGroupInstantMessage(UUID uuid, String str) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(str, "str");
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = uuid;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        ImprovedInstantMessage.MessageBlock messageBlock = improvedInstantMessage.MessageBlock_Field;
+        SLModules sLModules = this.modules;
+        Intrinsics.checkNotNull(sLModules);
+        messageBlock.Position = sLModules.getAvatarControl().getAgentPosition().getPosition();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = 17;
+        improvedInstantMessage.MessageBlock_Field.ID = uuid;
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[1];
+        improvedInstantMessage.setReliable(true);
+        synchronized (this.startedGroupSessions) {
+            if (this.startedGroupSessions.contains(uuid)) {
+                SendMessage(improvedInstantMessage);
+                Unit unit = Unit.INSTANCE;
+            } else {
+                SendGroupSessionStart(uuid);
+                Boolean.valueOf(this.pendingGroupMessages.add(improvedInstantMessage));
+            }
+        }
+    }
+
+    public final boolean SendInstantMessage(UUID uuid, String str) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(str, "str");
+        return SendInstantMessage(uuid, str, 0);
+    }
+
+    public final void SendLocalChatMessage(String strIn) {
+        Intrinsics.checkNotNullParameter(strIn, "strIn");
+        SendLocalChatMessage(strIn, true);
+    }
+
+    public final void SendLocalChatMessage(String strIn, boolean checkTriggers) {
+        Intrinsics.checkNotNullParameter(strIn, "strIn");
+        String str = strIn;
+        int i = 0;
+        if (KtTextDefaults.startsWith$default(str, "/", false, 2, (Object) null)) {
+            int i2 = 0;
+            for (int i3 = 1; i3 < str.length() && Character.isDigit(str.charAt(i3)); i3++) {
+                i2++;
+            }
+            if (i2 >= 0) {
+                try {
+                    String strSubstring = str.substring(1, i2 + 1);
+                    Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
+                    i = Integer.parseInt(strSubstring);
+                    String strSubstring2 = str.substring(i2 + 1);
+                    Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
+                    str = StringsKt.trim((CharSequence) strSubstring2).toString();
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+        }
+        if (checkTriggers && i == 0) {
+            SLModules modules = getModules();
+            Intrinsics.checkNotNull(modules);
+            str = modules.getGesturePlayer().triggerAndReviseString(str);
+            if (str.length() == 0) {
+                return;
+            }
+        }
+        SLModules modules2 = getModules();
+        Intrinsics.checkNotNull(modules2);
+        if (modules2.getRlvController().onSendLocalChat(i, str)) {
+            ChatFromViewer chatFromViewer = new ChatFromViewer();
+            chatFromViewer.AgentData_Field.AgentID = getCircuitInfo().agentID;
+            chatFromViewer.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+            chatFromViewer.ChatData_Field.Channel = i;
+            chatFromViewer.ChatData_Field.Type = 1;
+            chatFromViewer.ChatData_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
+            chatFromViewer.setReliable(true);
+            SendMessage(chatFromViewer);
+        }
+    }
+
+    public final void SendLogoutRequest() {
+        Debug.Log("Logout: Sending logout request.");
+        SLModules sLModules = this.modules;
+        Intrinsics.checkNotNull(sLModules);
+        sLModules.getAvatarControl().setEnableAgentUpdates(false);
+        LogoutRequest logoutRequest = new LogoutRequest();
+        logoutRequest.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        logoutRequest.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        logoutRequest.setReliable(true);
+        logoutRequest.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.SendLogoutRequest.1
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageAcknowledged(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                Debug.Log("Logout: Logout request acknowledged.");
+                SLAgentCircuit.this.getGridConn().processDisconnect(true, "Logged out.");
+            }
+
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageTimeout(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                Debug.Log("Logout: LogoutRequest timed out!");
+                SLAgentCircuit.this.getGridConn().processDisconnect(false, "Logout request has timed out.");
+            }
+        });
+        SendMessage(logoutRequest);
+    }
+
+    public final void SendScriptDialogReply(UUID uuid, int i, int i2, String str) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(str, "str");
+        ScriptDialogReply scriptDialogReply = new ScriptDialogReply();
+        scriptDialogReply.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        scriptDialogReply.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        scriptDialogReply.setReliable(true);
+        scriptDialogReply.Data_Field.ObjectID = uuid;
+        scriptDialogReply.Data_Field.ChatChannel = i;
+        scriptDialogReply.Data_Field.ButtonIndex = i2;
+        scriptDialogReply.Data_Field.ButtonLabel = SLMessage.INSTANCE.stringToVariableUTF(str);
+        SendMessage(scriptDialogReply);
+    }
+
+    public final void SendUseCode() {
+        Debug.Printf("Using circuitCode: %d", Integer.valueOf(getCircuitInfo().circuitCode));
+        UseCircuitCode useCircuitCode = new UseCircuitCode();
+        useCircuitCode.CircuitCode_Field.Code = getCircuitInfo().circuitCode;
+        useCircuitCode.CircuitCode_Field.SessionID = getCircuitInfo().sessionID;
+        useCircuitCode.CircuitCode_Field.ID = getCircuitInfo().agentID;
+        useCircuitCode.setReliable(true);
+        useCircuitCode.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.SendUseCode.1
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageAcknowledged(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                Debug.Log("SLAgentCircuit: UseCircuitCode acknowledged.");
+                if (SLAgentCircuit.this.authReply.isTemporary) {
+                    return;
+                }
+                if (SLAgentCircuit.this.authReply.fromTeleport) {
+                    Debug.Log("SLAgentCircuit: Ack from teleport, sending Teleport success.");
+                    SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(true, null));
+                } else {
+                    SLAgentCircuit.this.getGridConn().notifyLoginSuccess();
+                }
+                SLAgentCircuit.this.SendCompleteAgentMovement();
+                if (SLAgentCircuit.this.modules != null) {
+                    SLAgentCircuit.this.modules.HandleCircuitReady();
+                }
+            }
+
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageTimeout(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                if (SLAgentCircuit.this.authReply.fromTeleport) {
+                    SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(false, "Timed out while connecting to the simulator."));
+                } else {
+                    SLAgentCircuit.this.getGridConn().notifyLoginError("Timed out while connecting to the simulator.");
+                }
+            }
+        });
+        SendMessage(useCircuitCode);
+    }
+
+    public final void StartGroupSessionForVoice(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        boolean z = false;
+        synchronized (this.startedGroupSessions) {
+            if (!this.startedGroupSessions.contains(uuid)) {
+                SendGroupSessionStart(uuid);
+                z = true;
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+        if (z) {
+            return;
+        }
+        SLModules sLModules = this.modules;
+        Intrinsics.checkNotNull(sLModules);
+        sLModules.getVoice().onGroupSessionReady(uuid);
+    }
+
+    public final void TeleportToGlobalPosition(LLVector3 lLVector3) {
+        Intrinsics.checkNotNullParameter(lLVector3, "lLVector3");
+        int floor = (int) Math.floor(lLVector3.getX());
+        int floor2 = (int) Math.floor(lLVector3.getY());
+        long j = ((long) (floor2 - (floor2 % 256))) | (((long) (floor - (floor % 256))) << 32);
+        LLVector3 lLVector32 = new LLVector3(lLVector3.getX() % 256.0f, lLVector3.getY() % 256.0f, lLVector3.getZ());
+        LLVector3 lLVector33 = new LLVector3(lLVector32);
+        lLVector33.setX(lLVector33.getX() + 1.0f);
+        Debug.Printf("regionHandle = %s, globalPos = %s", Long.toHexString(j), lLVector3);
+        this.teleportRequestSent = true;
+        TeleportLocationRequest teleportLocationRequest = new TeleportLocationRequest();
+        teleportLocationRequest.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        teleportLocationRequest.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        teleportLocationRequest.Info_Field.RegionHandle = j;
+        teleportLocationRequest.Info_Field.Position = lLVector32;
+        teleportLocationRequest.Info_Field.LookAt = lLVector33;
+        teleportLocationRequest.setReliable(true);
+        teleportLocationRequest.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.TeleportToGlobalPosition.1
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageAcknowledged(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+            }
+
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageTimeout(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(false, "Teleport request has timed out."));
+            }
+        });
+        SendMessage(teleportLocationRequest);
+    }
+
+    public final void TeleportToLandmarkAsset(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        SLModules modules = getModules();
+        Intrinsics.checkNotNull(modules);
+        if (modules.getRlvController().canTeleportToLandmark()) {
+            this.teleportRequestSent = true;
+            TeleportLandmarkRequest teleportLandmarkRequest = new TeleportLandmarkRequest();
+            teleportLandmarkRequest.Info_Field.AgentID = getCircuitInfo().agentID;
+            teleportLandmarkRequest.Info_Field.SessionID = getCircuitInfo().sessionID;
+            teleportLandmarkRequest.Info_Field.LandmarkID = uuid;
+            teleportLandmarkRequest.setReliable(true);
+            teleportLandmarkRequest.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.TeleportToLandmarkAsset.1
+                @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+                public void onMessageAcknowledged(SLMessage sLMessage) {
+                    Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                }
+
+                @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+                public void onMessageTimeout(SLMessage sLMessage) {
+                    Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                    SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(false, "Teleport request has timed out."));
+                }
+            });
+            SendMessage(teleportLandmarkRequest);
+        }
+    }
+
+    public final boolean TeleportToLocalPosition(LLVector3 lLVector3) {
+        Intrinsics.checkNotNullParameter(lLVector3, "lLVector3");
+        if (this.regionID == null) {
+            return false;
+        }
+        Debug.Printf("Teleport: localPos = %s, regionHandle = %d", lLVector3.toString(), Long.valueOf(this.regionHandle));
+        this.teleportRequestSent = true;
+        TeleportLocationRequest teleportLocationRequest = new TeleportLocationRequest();
+        teleportLocationRequest.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        teleportLocationRequest.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        teleportLocationRequest.Info_Field.RegionHandle = this.regionHandle;
+        teleportLocationRequest.Info_Field.Position = lLVector3;
+        teleportLocationRequest.Info_Field.LookAt = new LLVector3(lLVector3);
+        LLVector3 lLVector4 = teleportLocationRequest.Info_Field.LookAt;
+        Intrinsics.checkNotNull(lLVector4);
+        lLVector4.setX(lLVector4.getX() + 10.0f);
+        teleportLocationRequest.setReliable(true);
+        teleportLocationRequest.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.TeleportToLocalPosition.1
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageAcknowledged(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+            }
+
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageTimeout(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(false, "Teleport request has timed out."));
+            }
+        });
+        SendMessage(teleportLocationRequest);
+        return true;
+    }
+
+    public final void TeleportToLure(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        this.teleportRequestSent = true;
+        TeleportLureRequest teleportLureRequest = new TeleportLureRequest();
+        teleportLureRequest.Info_Field.AgentID = getCircuitInfo().agentID;
+        teleportLureRequest.Info_Field.SessionID = getCircuitInfo().sessionID;
+        teleportLureRequest.Info_Field.LureID = uuid;
+        teleportLureRequest.setReliable(true);
+        teleportLureRequest.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.TeleportToLure.1
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageAcknowledged(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+            }
+
+            @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+            public void onMessageTimeout(SLMessage sLMessage) {
+                Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(false, "Teleport request has timed out."));
+            }
+        });
+        SendMessage(teleportLureRequest);
+    }
+
+    public final void TeleportToRegion(long j, int i, int i2, int i3) {
+        SLModules modules = getModules();
+        Intrinsics.checkNotNull(modules);
+        if (modules.getRlvController().canTeleportToLocation()) {
+            Debug.Log("TeleportToRegion: regionHandle = " + Long.toHexString(j) + ", pos = (" + i + ", " + i2 + ", " + i3 + ')');
+            this.teleportRequestSent = true;
+            TeleportLocationRequest teleportLocationRequest = new TeleportLocationRequest();
+            teleportLocationRequest.AgentData_Field.AgentID = getCircuitInfo().agentID;
+            teleportLocationRequest.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+            teleportLocationRequest.Info_Field.RegionHandle = j;
+            teleportLocationRequest.Info_Field.Position = new LLVector3(i, i2, i3);
+            teleportLocationRequest.Info_Field.LookAt = new LLVector3(0.0f, 1.0f, 0.0f);
+            teleportLocationRequest.setReliable(true);
+            teleportLocationRequest.setEventListener(new SLMessageEventListener() { // from class: com.lumiyaviewer.lumiya.slproto.SLAgentCircuit.TeleportToRegion.1
+                @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+                public void onMessageAcknowledged(SLMessage sLMessage) {
+                    Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                }
+
+                @Override // com.lumiyaviewer.lumiya.slproto.SLMessageEventListener
+                public void onMessageTimeout(SLMessage sLMessage) {
+                    Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
+                    SLAgentCircuit.this.eventBus.publish(new SLTeleportResultEvent(false, "Teleport request has timed out."));
+                }
+            });
+            SendMessage(teleportLocationRequest);
+        }
+    }
+
+    public final void TouchObject(int i) {
+        ObjectGrab objectGrab = new ObjectGrab();
+        objectGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        objectGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        objectGrab.ObjectData_Field.LocalID = i;
+        objectGrab.ObjectData_Field.GrabOffset = new LLVector3();
+        objectGrab.setReliable(true);
+        SendMessage(objectGrab);
+        ObjectDeGrab objectDeGrab = new ObjectDeGrab();
+        objectDeGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        objectDeGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        objectDeGrab.ObjectData_Field.LocalID = i;
+        objectDeGrab.setReliable(true);
+        SendMessage(objectDeGrab);
+    }
+
+    public final void TouchObjectFace(SLObjectInfo sLObjectInfo, int i, float f, float f2, float f3, float f4, float f5, float f6, float f7) {
+        Intrinsics.checkNotNullParameter(sLObjectInfo, "sLObjectInfo");
+        Debug.Printf("Touch: Object %d, face %d, pos (%f, %f, %f), uv (%f, %f)", Integer.valueOf(sLObjectInfo.getLocalID()), Integer.valueOf(i), Float.valueOf(f), Float.valueOf(f2), Float.valueOf(f3), Float.valueOf(f4), Float.valueOf(f5));
+        ObjectGrab objectGrab = new ObjectGrab();
+        objectGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        objectGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        objectGrab.ObjectData_Field.LocalID = sLObjectInfo.getLocalID();
+        objectGrab.ObjectData_Field.GrabOffset = new LLVector3();
+        ObjectGrab.SurfaceInfo surfaceInfo = new ObjectGrab.SurfaceInfo();
+        surfaceInfo.FaceIndex = i;
+        surfaceInfo.Position = new LLVector3(f, f2, f3);
+        surfaceInfo.UVCoord = new LLVector3(f4, f5, 0.0f);
+        surfaceInfo.STCoord = new LLVector3(f6, f7, 0.0f);
+        surfaceInfo.Normal = new LLVector3(1.0f, 0.0f, 0.0f);
+        surfaceInfo.Binormal = new LLVector3(0.0f, 0.0f, 1.0f);
+        objectGrab.SurfaceInfo_Fields.add(surfaceInfo);
+        objectGrab.setReliable(true);
+        SendMessage(objectGrab);
+        ObjectDeGrab objectDeGrab = new ObjectDeGrab();
+        objectDeGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        objectDeGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        objectDeGrab.ObjectData_Field.LocalID = sLObjectInfo.getLocalID();
+        objectDeGrab.setReliable(true);
+        SendMessage(objectDeGrab);
+    }
+
+    public final void TryWakeUp() {
+        try {
+            getSelector().wakeup();
+        } catch (Exception e) {
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
+    public void setBackgroundState(boolean inBackground) {
+        super.setBackgroundState(inBackground);
+        if (inBackground) {
+            if (!this.agentPaused) {
+                DoAgentPause();
+                return;
+            }
+            return;
+        }
+        UnpauseAgent();
+    }
+
+    public final void SynchronizeChatHistory() {
+        try {
+            RetrieveInstantMessages retrieveIMs = new RetrieveInstantMessages();
+            retrieveIMs.AgentData_Field.AgentID = getCircuitInfo().agentID;
+            retrieveIMs.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+            retrieveIMs.setReliable(true);
+            SendMessage(retrieveIMs);
+            Debug.Log("SynchronizeChatHistory: Sent RetrieveInstantMessages request on foreground resumption");
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+    }
+
+    public final void UnpauseAgent() {
+        this.lastVisibleActivities = System.currentTimeMillis();
+        if (this.agentPaused) {
+            DoAgentResume();
+        }
+        if (getBackgroundStateField()) {
+            super.setBackgroundState(false);
+            SynchronizeChatHistory();
+        }
+    }
+
+    public final LLVector3d getAgentGlobalPosition() {
+        if (this.modules == null) {
+            return null;
+        }
+        LLVector3 position = this.modules.getAvatarControl().getAgentPosition().getPosition();
+        int i = (int) ((this.regionHandle >> 32) & 4294967295L);
+        int i2 = (int) (this.regionHandle & 4294967295L);
+        LLVector3d lLVector3d = new LLVector3d();
+        lLVector3d.x = i + position.getX();
+        lLVector3d.y = i2 + position.getY();
+        lLVector3d.z = position.getZ();
+        return lLVector3d;
+    }
+
+    public final String getAgentSLURL() {
+        if (this.modules == null || !Objects.equal(this.authReply.loginURL, "https://login.agni.lindenlab.com/cgi-bin/login.cgi") || this.regionName == null) {
+            return null;
+        }
+        LLVector3 position = this.modules.getAvatarControl().getAgentPosition().getPosition();
+        try {
+            StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
+            String str = String.format("https://maps.secondlife.com/secondlife/%s/%d/%d/%d", Arrays.copyOf(new Object[]{URLEncoder.encode(this.regionName, "UTF-8"), Integer.valueOf((int) position.getX()), Integer.valueOf((int) position.getY()), Integer.valueOf((int) position.getZ())}, 4));
+            Intrinsics.checkNotNullExpressionValue(str, "format(...)");
+            return str;
+        } catch (UnsupportedEncodingException e) {
+            return null;
+        }
+    }
+
+    public final UUID getAgentUUID() {
+        return this.agentUUID;
+    }
+
+    public final SLCaps getCaps() {
+        return this.caps;
+    }
+
+    public final boolean getIsEstateManager() {
+        return this.isEstateManager;
+    }
+
+    public final ChatterID getLocalChatterID() {
+        return this.localChatterID;
+    }
+
+    public final SLModules getModules() {
+        return this.modules;
+    }
+
+    public final SLObjectProfileData getObjectProfile(int i) {
+        SLObjectInfo objectInfo = getGridConn().parcelInfo.getObjectInfo(i);
+        if (objectInfo == null) {
+            return null;
+        }
+        SLObjectProfileData create = SLObjectProfileData.INSTANCE.create(objectInfo);
+        if (!create.name().isPresent() && !objectInfo.getIsDead()) {
+            RequestObjectName(objectInfo);
+        }
+        return create;
+    }
+
+    public final long getRegionHandle() {
+        return this.regionHandle;
+    }
+
+    public final String getRegionName() {
+        return this.regionName;
+    }
+
+    public final UUID getSessionID() {
+        return getCircuitInfo().sessionID;
+    }
+
+    public final boolean isUserTyping(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        return this.typingUsers.contains(uuid);
+    }
+
+    public final void processMyAttachmentUpdate(SLObjectInfo sLObjectInfo) {
+        if (sLObjectInfo != null && !sLObjectInfo.getNameKnown() && !sLObjectInfo.getIsDead()) {
+            RequestObjectName(sLObjectInfo);
+        }
+        SLModules modules = getModules();
+        Intrinsics.checkNotNull(modules);
+        modules.getAvatarAppearance().UpdateMyAttachments();
+    }
+
+    public final void sendTypingNotify(UUID uuid, boolean z) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        SendInstantMessage(uuid, "", z ? 41 : 42);
+    }
+}

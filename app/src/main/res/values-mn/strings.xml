@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="abc_action_bar_home_description_format">%1$s, %2$s</string>
+    <string name="abc_action_bar_home_subtitle_description_format">%1$s, %2$s, %3$s</string>
+    <string name="back_button_content_description">буцах</string>
+    <string name="cancel_button">Цуцлах</string>
+    <string name="dialog_button_got_it">ОЙЛГОЛОО</string>
+    <string name="dialog_button_open_help_center">ТУСЛАМЖИЙН ТӨВИЙГ НЭЭХ</string>
+    <string name="dialog_message_incompatible_phone">Daydream-д ашиглах боломжтой утас шаардлагатай. Дэлгэрэнгүй мэдээллийг тусламжийн төвөөс авна уу.</string>
+    <string name="dialog_message_no_cardboard">Үзүүлэгчийг тохируулахын тулд Cardboard aпп суулгана уу.</string>
+    <string name="dialog_message_setup">Үзүүлэгчийг өөртөө хамгийн сайн тохируулаарай.</string>
+    <string name="dialog_title">Тохируулах</string>
+    <string name="dialog_title_incompatible_phone">Нийцэхгүй утас</string>
+    <string name="dialog_title_vr_core_not_enabled">Суулгах шаардлагатай</string>
+    <string name="dialog_title_vr_core_not_installed">Суулгах шаардлагатай</string>
+    <string name="dialog_title_warning">Анхааруулга</string>
+    <string name="dialog_vr_core_not_enabled">Энэ апликешн Google VR үйлчилгээгүйгээр зөв ажиллахгүй байж магадгүй, үргэлжлүүлэхийн өмнө үүнийг утасны Тохиргоо дотор идэвхжүүлнэ үү.</string>
+    <string name="dialog_vr_core_not_installed">Энэ апликешн Google VR үйлчилгээгүйгээр зөв ажиллахгүй байж магадгүй. Үргэлжлүүлэхийн өмнө Google VR үйлчилгээг Play Store дээрээс авч суулгана уу.</string>
+    <string name="go_to_playstore_button">Play Store руу очих</string>
+    <string name="go_to_vr_listeners_settings_button">Тохиргоо руу очих</string>
+    <string name="no_browser_text">Вэбсайтыг нээх хөтөч байхгүй</string>
+    <string name="place_your_phone_into_cardboard">Утсаа Cardboard үзүүлэгч дотор байрлуулна уу</string>
+    <string name="place_your_viewer_into_viewer_format">Утсаа %s үзүүлэгч дотор байрлуулна уу</string>
+    <string name="settings_button_content_description">тохиргоо</string>
+    <string name="setup_button">Тохируулга</string>
+    <string name="switch_viewer_action">Сэлгэх</string>
+    <string name="switch_viewer_prompt">Өөр үзүүлэгч ашиглаж байна уу?</string>
+    </resources>

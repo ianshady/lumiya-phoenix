@@ -1,0 +1,494 @@
+package com.lumiyaviewer.lumiya.slproto.mesh;
+
+import android.opengl.GLES20;
+import androidx.constraintlayout.core.motion.utils.TypedValues;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Maps;
+import com.google.common.collect.UnmodifiableIterator;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
+import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
+import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram;
+import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDValueTypeException;
+import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.zip.InflaterInputStream;
+import kotlin.Metadata;
+import kotlin.io.FilesKt;
+import kotlin.jvm.JvmStatic;
+import kotlin.jvm.internal.DefaultConstructorMarker;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: MeshData.kt */
+/* JADX INFO: loaded from: classes7.dex */
+@Metadata(d1 = {"\u0000~\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0014\n\u0000\n\u0002\u0010\u0011\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0007\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u000b\n\u0002\b\u0005\b\u0016\u0018\u0000 12\u00020\u0001:\u00011B\r\u0012\u0006\u0010\u0002\u001a\u00020\u0003¢\u0006\u0002\u0010\u0004J\u000e\u0010\u0017\u001a\u00020\u00182\u0006\u0010\u0019\u001a\u00020\u001aJ\u000e\u0010\u001b\u001a\u00020\u00182\u0006\u0010\u001c\u001a\u00020\u001dJ\u0016\u0010\u001e\u001a\u00020\u00182\u0006\u0010\u001c\u001a\u00020\u001d2\u0006\u0010\u001f\u001a\u00020 J\u000e\u0010!\u001a\u00020\u00182\u0006\u0010\u001c\u001a\u00020\u001dJ\u0016\u0010\"\u001a\u00020\u00182\u0006\u0010\u001c\u001a\u00020\u001d2\u0006\u0010\u001f\u001a\u00020 J\u001e\u0010#\u001a\u00020\u00182\u0006\u0010\u001f\u001a\u00020 2\u0006\u0010$\u001a\u00020%2\u0006\u0010&\u001a\u00020 J\u000e\u0010'\u001a\u00020\u00182\u0006\u0010(\u001a\u00020)J\u0010\u0010*\u001a\u0004\u0018\u00010\t2\u0006\u0010\u001f\u001a\u00020 J\u0006\u0010+\u001a\u00020 J\u0006\u0010,\u001a\u00020-J\u0006\u0010.\u001a\u00020-J\b\u0010/\u001a\u00020\u0016H\u0002J\u0006\u00100\u001a\u00020-R\u0010\u0010\u0005\u001a\u0004\u0018\u00010\u0006X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u0007\u001a\f\u0012\u0006\u0012\u0004\u0018\u00010\t\u0018\u00010\bX\u0082\u000e¢\u0006\u0004\n\u0002\u0010\nR\u0010\u0010\u000b\u001a\u0004\u0018\u00010\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\r\u001a\u0004\u0018\u00010\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001c\u0010\u000e\u001a\u0010\u0012\u0004\u0012\u00020\u0010\u0012\u0004\u0012\u00020\u0006\u0018\u00010\u000fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0011\u001a\u00020\u0012X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u0013\u001a\u0004\u0018\u00010\u0014X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u0015\u001a\u0004\u0018\u00010\u0016X\u0082\u000e¢\u0006\u0002\n\u0000¨\u00062"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;", "", "file", "Ljava/io/File;", "(Ljava/io/File;)V", "bindShapeMatrix", "", "faces", "", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshFace;", "[Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshFace;", "glJointIndexBuffer", "Lcom/lumiyaviewer/lumiya/render/glres/buffers/GLLoadableBuffer;", "glWeightsBuffer", "jointTranslations", "Lcom/google/common/collect/ImmutableMap;", "Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBoneID;", "pelvisOffset", "", "riggingData", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshRiggingData;", "weightsBuffer", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshWeightsBuffer;", "ApplyJointTranslations", "", "meshJointTranslations", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshJointTranslations;", "PrepareInfluenceBuffers", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "PrepareInfluencesForFace", "i", "", "SetupBuffers30", "SetupFace30", "UpdateRigged", "directByteBuffer", "Lcom/lumiyaviewer/rawbuffers/DirectByteBuffer;", "i2", "UpdateRiggedMatrices", "avatarSkeleton", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarSkeleton;", "getFace", "getFaceCount", "hasExtendedBones", "", "isRiggedMesh", "makeInfluenceBuffers", "riggingFitsGL20", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class MeshData {
+
+    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+    public static final Companion INSTANCE = new Companion(null);
+    private static int MAX_RIGGED_MESH_JOINTS = 256;
+    private float[] bindShapeMatrix;
+    private MeshFace[] faces;
+    private GLLoadableBuffer glJointIndexBuffer;
+    private GLLoadableBuffer glWeightsBuffer;
+    private ImmutableMap<SLSkeletonBoneID, float[]> jointTranslations;
+    private float pelvisOffset;
+    private MeshRiggingData riggingData;
+    private MeshWeightsBuffer weightsBuffer;
+
+    public static final int getMAX_RIGGED_MESH_JOINTS() {
+        return INSTANCE.getMAX_RIGGED_MESH_JOINTS();
+    }
+
+    public static final void setMAX_RIGGED_MESH_JOINTS(int i) {
+        INSTANCE.setMAX_RIGGED_MESH_JOINTS(i);
+    }
+
+    /* JADX WARN: Code duplicated, block: B:100:0x029f A[Catch: LLSDException -> 0x02b1, TryCatch #8 {LLSDException -> 0x02b1, blocks: (B:84:0x024b, B:86:0x0262, B:95:0x027b, B:97:0x0285, B:100:0x029f, B:103:0x02a8), top: B:220:0x024b }] */
+    /* JADX WARN: Code duplicated, block: B:108:0x02c2  */
+    /* JADX WARN: Code duplicated, block: B:112:0x02d2 A[ADDED_TO_REGION, REMOVE] */
+    /* JADX WARN: Code duplicated, block: B:113:0x02da A[ADDED_TO_REGION] */
+    /* JADX WARN: Code duplicated, block: B:116:0x02ed A[Catch: LLSDException -> 0x041c, TryCatch #13 {LLSDException -> 0x041c, blocks: (B:110:0x02cc, B:114:0x02dc, B:116:0x02ed, B:118:0x02f0, B:121:0x02fb), top: B:229:0x02cc }] */
+    /* JADX WARN: Code duplicated, block: B:118:0x02f0 A[Catch: LLSDException -> 0x041c, TryCatch #13 {LLSDException -> 0x041c, blocks: (B:110:0x02cc, B:114:0x02dc, B:116:0x02ed, B:118:0x02f0, B:121:0x02fb), top: B:229:0x02cc }] */
+    /* JADX WARN: Code duplicated, block: B:121:0x02fb A[Catch: LLSDException -> 0x041c, TRY_LEAVE, TryCatch #13 {LLSDException -> 0x041c, blocks: (B:110:0x02cc, B:114:0x02dc, B:116:0x02ed, B:118:0x02f0, B:121:0x02fb), top: B:229:0x02cc }] */
+    /* JADX WARN: Code duplicated, block: B:124:0x031b  */
+    /* JADX WARN: Code duplicated, block: B:131:0x034f A[Catch: LLSDException -> 0x0415, TryCatch #14 {LLSDException -> 0x0415, blocks: (B:129:0x0347, B:131:0x034f, B:133:0x0363, B:136:0x036c, B:137:0x0382, B:140:0x038b, B:142:0x0396, B:144:0x039a, B:146:0x039f, B:148:0x03ae, B:149:0x03bb, B:127:0x032f), top: B:231:0x032f }] */
+    /* JADX WARN: Code duplicated, block: B:133:0x0363 A[Catch: LLSDException -> 0x0415, TryCatch #14 {LLSDException -> 0x0415, blocks: (B:129:0x0347, B:131:0x034f, B:133:0x0363, B:136:0x036c, B:137:0x0382, B:140:0x038b, B:142:0x0396, B:144:0x039a, B:146:0x039f, B:148:0x03ae, B:149:0x03bb, B:127:0x032f), top: B:231:0x032f }] */
+    /* JADX WARN: Code duplicated, block: B:136:0x036c A[Catch: LLSDException -> 0x0415, LOOP:4: B:134:0x0368->B:136:0x036c, LOOP_END, TryCatch #14 {LLSDException -> 0x0415, blocks: (B:129:0x0347, B:131:0x034f, B:133:0x0363, B:136:0x036c, B:137:0x0382, B:140:0x038b, B:142:0x0396, B:144:0x039a, B:146:0x039f, B:148:0x03ae, B:149:0x03bb, B:127:0x032f), top: B:231:0x032f }] */
+    /* JADX WARN: Code duplicated, block: B:140:0x038b A[Catch: LLSDException -> 0x0415, TryCatch #14 {LLSDException -> 0x0415, blocks: (B:129:0x0347, B:131:0x034f, B:133:0x0363, B:136:0x036c, B:137:0x0382, B:140:0x038b, B:142:0x0396, B:144:0x039a, B:146:0x039f, B:148:0x03ae, B:149:0x03bb, B:127:0x032f), top: B:231:0x032f }] */
+    /* JADX WARN: Code duplicated, block: B:142:0x0396 A[Catch: LLSDException -> 0x0415, TryCatch #14 {LLSDException -> 0x0415, blocks: (B:129:0x0347, B:131:0x034f, B:133:0x0363, B:136:0x036c, B:137:0x0382, B:140:0x038b, B:142:0x0396, B:144:0x039a, B:146:0x039f, B:148:0x03ae, B:149:0x03bb, B:127:0x032f), top: B:231:0x032f }] */
+    /* JADX WARN: Code duplicated, block: B:144:0x039a A[Catch: LLSDException -> 0x0415, TryCatch #14 {LLSDException -> 0x0415, blocks: (B:129:0x0347, B:131:0x034f, B:133:0x0363, B:136:0x036c, B:137:0x0382, B:140:0x038b, B:142:0x0396, B:144:0x039a, B:146:0x039f, B:148:0x03ae, B:149:0x03bb, B:127:0x032f), top: B:231:0x032f }] */
+    /* JADX WARN: Code duplicated, block: B:151:0x03c2  */
+    /* JADX WARN: Code duplicated, block: B:154:0x03cb  */
+    /* JADX WARN: Code duplicated, block: B:156:0x03df  */
+    /* JADX WARN: Code duplicated, block: B:159:0x03eb A[Catch: LLSDException -> 0x0410, TRY_LEAVE, TryCatch #10 {LLSDException -> 0x0410, blocks: (B:155:0x03cd, B:157:0x03e3, B:159:0x03eb), top: B:223:0x03cd }] */
+    /* JADX WARN: Code duplicated, block: B:165:0x040b  */
+    /* JADX WARN: Code duplicated, block: B:174:0x0432  */
+    /* JADX WARN: Code duplicated, block: B:177:0x0447 A[ADDED_TO_REGION] */
+    /* JADX WARN: Code duplicated, block: B:184:0x0462 A[Catch: LLSDException -> 0x046c, TryCatch #6 {LLSDException -> 0x046c, blocks: (B:180:0x044c, B:182:0x0458, B:183:0x045f, B:185:0x0468, B:184:0x0462), top: B:216:0x0445 }] */
+    /* JADX WARN: Code duplicated, block: B:220:0x024b A[EXC_TOP_SPLITTER, SYNTHETIC] */
+    /* JADX WARN: Code duplicated, block: B:246:0x00df A[EDGE_INSN: B:246:0x00df->B:36:0x00df BREAK  A[LOOP:9: B:28:0x00bf->B:35:0x00d9], SYNTHETIC] */
+    /* JADX WARN: Code duplicated, block: B:249:0x010c A[SYNTHETIC] */
+    /* JADX WARN: Code duplicated, block: B:27:0x00b1 A[Catch: LLSDException -> 0x018a, TRY_ENTER, TryCatch #5 {LLSDException -> 0x018a, blocks: (B:16:0x007a, B:19:0x008a, B:50:0x0115, B:27:0x00b1, B:28:0x00bf), top: B:214:0x007a }] */
+    /* JADX WARN: Code duplicated, block: B:30:0x00c4 A[Catch: LLSDException -> 0x00a0, TRY_ENTER, TryCatch #1 {LLSDException -> 0x00a0, blocks: (B:21:0x0091, B:23:0x0097, B:30:0x00c4, B:32:0x00cc, B:34:0x00d2, B:35:0x00d9, B:37:0x00e1, B:39:0x00e9, B:41:0x00f7, B:43:0x00fd), top: B:207:0x0091 }] */
+    /* JADX WARN: Code duplicated, block: B:37:0x00e1 A[Catch: LLSDException -> 0x00a0, TryCatch #1 {LLSDException -> 0x00a0, blocks: (B:21:0x0091, B:23:0x0097, B:30:0x00c4, B:32:0x00cc, B:34:0x00d2, B:35:0x00d9, B:37:0x00e1, B:39:0x00e9, B:41:0x00f7, B:43:0x00fd), top: B:207:0x0091 }] */
+    /* JADX WARN: Code duplicated, block: B:39:0x00e9 A[Catch: LLSDException -> 0x00a0, TryCatch #1 {LLSDException -> 0x00a0, blocks: (B:21:0x0091, B:23:0x0097, B:30:0x00c4, B:32:0x00cc, B:34:0x00d2, B:35:0x00d9, B:37:0x00e1, B:39:0x00e9, B:41:0x00f7, B:43:0x00fd), top: B:207:0x0091 }] */
+    /* JADX WARN: Code duplicated, block: B:47:0x010f  */
+    /* JADX WARN: Code duplicated, block: B:50:0x0115 A[Catch: LLSDException -> 0x018a, TRY_ENTER, TRY_LEAVE, TryCatch #5 {LLSDException -> 0x018a, blocks: (B:16:0x007a, B:19:0x008a, B:50:0x0115, B:27:0x00b1, B:28:0x00bf), top: B:214:0x007a }] */
+    /* JADX WARN: Code duplicated, block: B:54:0x015b A[Catch: LLSDException -> 0x0471, LOOP:11: B:53:0x0159->B:54:0x015b, LOOP_END, TryCatch #9 {LLSDException -> 0x0471, blocks: (B:61:0x01a3, B:63:0x01a9, B:65:0x01b2, B:67:0x01bb, B:68:0x01c9, B:69:0x01cb, B:71:0x01d1, B:73:0x020b, B:75:0x0214, B:64:0x01ae, B:52:0x0122, B:54:0x015b, B:55:0x0171, B:56:0x017e, B:57:0x0189), top: B:222:0x0078 }] */
+    /* JADX WARN: Code duplicated, block: B:56:0x017e A[Catch: LLSDException -> 0x0471, TryCatch #9 {LLSDException -> 0x0471, blocks: (B:61:0x01a3, B:63:0x01a9, B:65:0x01b2, B:67:0x01bb, B:68:0x01c9, B:69:0x01cb, B:71:0x01d1, B:73:0x020b, B:75:0x0214, B:64:0x01ae, B:52:0x0122, B:54:0x015b, B:55:0x0171, B:56:0x017e, B:57:0x0189), top: B:222:0x0078 }] */
+    /* JADX WARN: Code duplicated, block: B:71:0x01d1 A[Catch: LLSDException -> 0x0471, TryCatch #9 {LLSDException -> 0x0471, blocks: (B:61:0x01a3, B:63:0x01a9, B:65:0x01b2, B:67:0x01bb, B:68:0x01c9, B:69:0x01cb, B:71:0x01d1, B:73:0x020b, B:75:0x0214, B:64:0x01ae, B:52:0x0122, B:54:0x015b, B:55:0x0171, B:56:0x017e, B:57:0x0189), top: B:222:0x0078 }] */
+    /* JADX WARN: Code duplicated, block: B:73:0x020b A[Catch: LLSDException -> 0x0471, TryCatch #9 {LLSDException -> 0x0471, blocks: (B:61:0x01a3, B:63:0x01a9, B:65:0x01b2, B:67:0x01bb, B:68:0x01c9, B:69:0x01cb, B:71:0x01d1, B:73:0x020b, B:75:0x0214, B:64:0x01ae, B:52:0x0122, B:54:0x015b, B:55:0x0171, B:56:0x017e, B:57:0x0189), top: B:222:0x0078 }] */
+    /* JADX WARN: Code duplicated, block: B:75:0x0214 A[Catch: LLSDException -> 0x0471, TRY_LEAVE, TryCatch #9 {LLSDException -> 0x0471, blocks: (B:61:0x01a3, B:63:0x01a9, B:65:0x01b2, B:67:0x01bb, B:68:0x01c9, B:69:0x01cb, B:71:0x01d1, B:73:0x020b, B:75:0x0214, B:64:0x01ae, B:52:0x0122, B:54:0x015b, B:55:0x0171, B:56:0x017e, B:57:0x0189), top: B:222:0x0078 }] */
+    /* JADX WARN: Code duplicated, block: B:78:0x022c  */
+    /* JADX WARN: Code duplicated, block: B:81:0x0236 A[Catch: LLSDException -> 0x0425, TRY_LEAVE, TryCatch #7 {LLSDException -> 0x0425, blocks: (B:79:0x0230, B:81:0x0236), top: B:218:0x0230 }] */
+    /* JADX WARN: Code duplicated, block: B:86:0x0262 A[Catch: LLSDException -> 0x02b1, TryCatch #8 {LLSDException -> 0x02b1, blocks: (B:84:0x024b, B:86:0x0262, B:95:0x027b, B:97:0x0285, B:100:0x029f, B:103:0x02a8), top: B:220:0x024b }] */
+    /* JADX WARN: Code duplicated, block: B:87:0x0267  */
+    /* JADX WARN: Code duplicated, block: B:90:0x026d  */
+    /* JADX WARN: Code duplicated, block: B:92:0x0273  */
+    /* JADX WARN: Code duplicated, block: B:93:0x0274  */
+    /* JADX WARN: Code duplicated, block: B:94:0x0277  */
+    /* JADX WARN: Code duplicated, block: B:97:0x0285 A[Catch: LLSDException -> 0x02b1, TryCatch #8 {LLSDException -> 0x02b1, blocks: (B:84:0x024b, B:86:0x0262, B:95:0x027b, B:97:0x0285, B:100:0x029f, B:103:0x02a8), top: B:220:0x024b }] */
+    /* JADX WARN: Code duplicated, block: B:98:0x0299  */
+    public MeshData(File file) throws IOException, LLSDValueTypeException {
+        Intrinsics.checkNotNullParameter(file, "file");
+        GlobalOptions.MeshRendering meshRendering = GlobalOptions.INSTANCE.getInstance().meshRendering;
+        if (meshRendering == GlobalOptions.MeshRendering.disabled) {
+            throw new IOException("Mesh rendering is disabled");
+        }
+        Debug.Printf("loading file '%s'", file.toString());
+        float[] floats = null;
+        int[] ints = null;
+        float[] floats2 = null;
+        int boneIndex = 0;
+        boolean hasExtendedBonesFlag = false;
+        EnumMap<SLSkeletonBoneID, float[]> enumMap = null;
+        float pelvisOff = 0.0f;
+        try {
+            byte[] bytes = FilesKt.readBytes(file);
+            ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
+            DataInputStream dataInputStream = new DataInputStream(bais);
+            LLSDNode fromBinary = LLSDNode.INSTANCE.fromBinary(dataInputStream);
+            long headerOffset = (long) (bytes.length - bais.available());
+            if (fromBinary.keyExists("submeshes") || fromBinary.keyExists("submesh_materials")) {
+                LLSDNode subNode = fromBinary.keyExists("submeshes") ? fromBinary.byKey("submeshes") : fromBinary.byKey("submesh_materials");
+                int count = subNode.getCount();
+                MeshFace[] faceArr = new MeshFace[count];
+                for (int j = 0; j < count; j++) {
+                    faceArr[j] = new MeshFace(subNode.byIndex(j));
+                }
+                this.faces = faceArr;
+            } else {
+                LLSDNode lsdNode = null;
+                String lodNameVal = meshRendering.getLodName();
+                if (lodNameVal != null && fromBinary.keyExists(lodNameVal)) {
+                    lsdNode = fromBinary.byKey(lodNameVal);
+                }
+                if (lsdNode == null) {
+                    GlobalOptions.MeshRendering[] valuesCustom = GlobalOptions.MeshRendering.values();
+                    int ordinal = meshRendering.ordinal() + 1;
+                    while (ordinal < valuesCustom.length) {
+                        String lodName = valuesCustom[ordinal].getLodName();
+                        if (lodName != null && fromBinary.keyExists(lodName)) {
+                            lsdNode = fromBinary.byKey(lodName);
+                            break;
+                        }
+                        ordinal++;
+                    }
+                    if (lsdNode == null) {
+                        int ordinal2 = meshRendering.ordinal() - 1;
+                        while (ordinal2 >= 0) {
+                            String lodName2 = valuesCustom[ordinal2].getLodName();
+                            if (lodName2 != null && fromBinary.keyExists(lodName2)) {
+                                lsdNode = fromBinary.byKey(lodName2);
+                                break;
+                            }
+                            ordinal2--;
+                        }
+                    }
+                }
+                if (lsdNode == null) {
+                    throw new IOException("Mesh LOD not found");
+                }
+                int lodOffset = (int) (((long) lsdNode.byKey("offset").asInt()) + headerOffset);
+                ByteArrayInputStream lodBais = new ByteArrayInputStream(bytes, lodOffset, bytes.length - lodOffset);
+                InflaterInputStream inflaterInputStream = new InflaterInputStream(lodBais);
+                DataInputStream dataInputStream2 = new DataInputStream(inflaterInputStream);
+                LLSDNode fromBinary2 = LLSDNode.INSTANCE.fromBinary(dataInputStream2);
+                int count = fromBinary2.getCount();
+                MeshFace[] faceArr = new MeshFace[count];
+                for (int j = 0; j < count; j++) {
+                    faceArr[j] = new MeshFace(fromBinary2.byIndex(j));
+                }
+                this.faces = faceArr;
+                dataInputStream2.close();
+                inflaterInputStream.close();
+            }
+            if (fromBinary.keyExists("skin")) {
+                int skinOffset = (int) (((long) fromBinary.byKey("skin").byKey("offset").asInt()) + headerOffset);
+                ByteArrayInputStream skinBais = new ByteArrayInputStream(bytes, skinOffset, bytes.length - skinOffset);
+                InflaterInputStream inflaterInputStream2 = new InflaterInputStream(skinBais);
+                DataInputStream dataInputStream3 = new DataInputStream(inflaterInputStream2);
+                LLSDNode fromBinary3 = LLSDNode.INSTANCE.fromBinary(dataInputStream3);
+                dataInputStream3.close();
+                inflaterInputStream2.close();
+                if (fromBinary3.keyExists("bind_shape_matrix")) {
+                    LLSDNode bsmNode = fromBinary3.byKey("bind_shape_matrix");
+                    float[] bsmFloats = new float[16];
+                    for (int k = 0; k < 16; k++) {
+                        bsmFloats[k] = (float) bsmNode.byIndex(k).asDouble();
+                    }
+                    floats = bsmFloats;
+                }
+                if (fromBinary3.keyExists("joint_names")) {
+                    LLSDNode jointNamesNode = fromBinary3.byKey("joint_names");
+                    int min = Math.min(jointNamesNode.getCount(), MAX_RIGGED_MESH_JOINTS);
+                    int[] ints2 = new int[min];
+                    for (int m = 0; m < min; m++) {
+                        String jointName = jointNamesNode.byIndex(m).asString();
+                        SLSkeletonBoneID boneId = SLSkeletonBoneID.bones.get(jointName);
+                        int ordinal3 = boneId != null ? boneId.ordinal() : -1;
+                        if (boneId != null && ordinal3 != -1) {
+                            boneIndex = ordinal3;
+                        } else {
+                            SLAttachmentPoint attachmentPoint = SLAttachmentPoint.pointsByName.get(jointName);
+                            if (attachmentPoint != null) {
+                                boneId = attachmentPoint.getBone();
+                                boneIndex = attachmentPoint.getNonHUDindex() + SLSkeletonBoneID.VALUES.length;
+                            } else {
+                                boneIndex = ordinal3;
+                            }
+                        }
+                        if (boneId != null && boneId.getIsExtended()) {
+                            hasExtendedBonesFlag = true;
+                        }
+                        ints2[m] = boneIndex;
+                    }
+                    ints = ints2;
+                }
+                if (!fromBinary3.keyExists("inverse_bind_matrix")) {
+                    floats2 = null;
+                } else if (ints == null) {
+                    floats2 = null;
+                } else {
+                    LLSDNode ibmNode = fromBinary3.byKey("inverse_bind_matrix");
+                    float[] ibmFloats = new float[ints.length * 16];
+                    int count2 = ibmNode.getCount();
+                    for (int n = 0; n < count2; n++) {
+                        if (n < ints.length) {
+                            LLSDNode matrixNode = ibmNode.byIndex(n);
+                            for (int i6 = 0; i6 < 16; i6++) {
+                                ibmFloats[(n * 16) + i6] = (float) matrixNode.byIndex(i6).asDouble();
+                            }
+                        }
+                    }
+                    floats2 = ibmFloats;
+                    Debug.Printf("inverseBindMatrix count %d", Integer.valueOf(ibmNode.getCount()));
+                }
+                if (fromBinary3.keyExists("alt_inverse_bind_matrix")) {
+                    LLSDNode altIbmNode = fromBinary3.byKey("alt_inverse_bind_matrix");
+                    float[] floats3 = new float[altIbmNode.getCount() * 16];
+                    int count3 = altIbmNode.getCount();
+                    for (int i7 = 0; i7 < count3; i7++) {
+                        LLSDNode matrixNode2 = altIbmNode.byIndex(i7);
+                        for (int i8 = 0; i8 < 16; i8++) {
+                            floats3[(i7 * 16) + i8] = (float) matrixNode2.byIndex(i8).asDouble();
+                        }
+                    }
+                    if (ints != null) {
+                        EnumMap<SLSkeletonBoneID, float[]> map = new EnumMap<>(SLSkeletonBoneID.class);
+                        for (int i9 = 0; i9 < ints.length; i9++) {
+                            int idx = ints[i9];
+                            if (idx >= 0 && idx < SLSkeletonBoneID.VALUES.length) {
+                                SLSkeletonBoneID bone = SLSkeletonBoneID.VALUES[idx];
+                                float[] floats4 = new float[3];
+                                for (int i11 = 0; i11 < 3; i11++) {
+                                    floats4[i11] = floats3[(i9 * 16) + 12 + i11];
+                                }
+                                map.put(bone, floats4);
+                            }
+                        }
+                        enumMap = map;
+                    }
+                    Debug.Printf("alt_inverse_bind_matrix count %d", Integer.valueOf(altIbmNode.getCount()));
+                }
+                if (fromBinary3.keyExists("pelvis_offset")) {
+                    pelvisOff = (float) fromBinary3.byKey("pelvis_offset").asDouble();
+                    Debug.Printf("Pelvis offset: %f", Float.valueOf(pelvisOff));
+                }
+            }
+            if (ints == null || floats == null || floats2 == null) {
+                this.riggingData = null;
+                this.bindShapeMatrix = null;
+                this.jointTranslations = null;
+            } else {
+                this.riggingData = MeshRiggingData.INSTANCE.create(ints, floats2, hasExtendedBonesFlag);
+                this.bindShapeMatrix = floats;
+                this.jointTranslations = enumMap != null ? Maps.immutableEnumMap(enumMap) : null;
+            }
+            this.pelvisOffset = pelvisOff;
+        } catch (LLSDException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    private final MeshWeightsBuffer makeInfluenceBuffers() {
+        int count = 0;
+        MeshFace[] faceList = this.faces;
+        if (faceList == null) {
+            return new MeshWeightsBuffer(0);
+        }
+        for (MeshFace meshFace : faceList) {
+            if (meshFace != null) {
+                count += meshFace.getNumVertices();
+            }
+        }
+        MeshWeightsBuffer meshWeightsBuffer = new MeshWeightsBuffer(count);
+        int offset = 0;
+        for (MeshFace meshFace2 : faceList) {
+            if (meshFace2 != null) {
+                meshFace2.PrepareInfluenceBuffer$app_debug(meshWeightsBuffer, offset);
+                offset += meshFace2.getNumVertices();
+            }
+        }
+        return meshWeightsBuffer;
+    }
+
+    public final void ApplyJointTranslations(MeshJointTranslations meshJointTranslations) {
+        Intrinsics.checkNotNullParameter(meshJointTranslations, "meshJointTranslations");
+        meshJointTranslations.pelvisOffset += this.pelvisOffset;
+        ImmutableMap<SLSkeletonBoneID, float[]> immutableMap = this.jointTranslations;
+        if (immutableMap != null) {
+            EnumMap<SLSkeletonBoneID, float[]> enumMap = meshJointTranslations.jointTranslations;
+            UnmodifiableIterator it = ((ImmutableSet) immutableMap.entrySet()).iterator();
+            while (it.hasNext()) {
+                Map.Entry entry = (Map.Entry) it.next();
+                Intrinsics.checkNotNull(entry);
+                SLSkeletonBoneID key = (SLSkeletonBoneID) entry.getKey();
+                float[] value = (float[]) entry.getValue();
+                enumMap.put(key, value);
+            }
+        }
+    }
+
+    public final void PrepareInfluenceBuffers(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        MeshRiggingData rigging = this.riggingData;
+        if (rigging != null) {
+            if (this.glJointIndexBuffer == null || this.glWeightsBuffer == null) {
+                if (this.weightsBuffer == null) {
+                    this.weightsBuffer = makeInfluenceBuffers();
+                }
+                MeshWeightsBuffer weights = this.weightsBuffer;
+                if (this.glJointIndexBuffer == null && weights != null) {
+                    this.glJointIndexBuffer = new GLLoadableBuffer(weights.jointIndexBuffer);
+                }
+                if (this.glWeightsBuffer == null && weights != null) {
+                    this.glWeightsBuffer = new GLLoadableBuffer(weights.weightsBuffer);
+                }
+            }
+            float[] fArr = this.bindShapeMatrix;
+            Intrinsics.checkNotNull(fArr);
+            rigging.PrepareInfluenceBuffers$app_debug(renderContext, fArr);
+        }
+    }
+
+    public final void PrepareInfluencesForFace(RenderContext renderContext, int i) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        GLLoadableBuffer jointBuf = this.glJointIndexBuffer;
+        if (jointBuf != null) {
+            RiggedMeshProgram riggedMeshProgram = renderContext.getRiggedMeshProgram();
+            Intrinsics.checkNotNull(riggedMeshProgram);
+            jointBuf.Bind20(renderContext, riggedMeshProgram.vJoint, 4, 5121, 4, i * 4);
+        }
+        GLLoadableBuffer weightsBuf = this.glWeightsBuffer;
+        if (weightsBuf != null) {
+            RiggedMeshProgram riggedMeshProgram2 = renderContext.getRiggedMeshProgram();
+            Intrinsics.checkNotNull(riggedMeshProgram2);
+            weightsBuf.Bind20(renderContext, riggedMeshProgram2.vWeight, 4, 5126, 16, i * 4 * 4);
+        }
+    }
+
+    public final void SetupBuffers30(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        renderContext.bindRiggingMeshData(this.riggingData);
+        RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
+        Intrinsics.checkNotNull(riggedMeshProgram30);
+        int i = riggedMeshProgram30.uBindShapeMatrix;
+        float[] fArr = this.bindShapeMatrix;
+        Intrinsics.checkNotNull(fArr);
+        GLES20.glUniformMatrix4fv(i, 1, false, fArr, 0);
+    }
+
+    public final void SetupFace30(RenderContext renderContext, int i) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (this.glJointIndexBuffer == null || this.glWeightsBuffer == null) {
+            if (this.weightsBuffer == null) {
+                this.weightsBuffer = makeInfluenceBuffers();
+            }
+            MeshWeightsBuffer weights = this.weightsBuffer;
+            if (this.glJointIndexBuffer == null && weights != null) {
+                this.glJointIndexBuffer = new GLLoadableBuffer(weights.jointIndexBuffer);
+            }
+            if (this.glWeightsBuffer == null && weights != null) {
+                this.glWeightsBuffer = new GLLoadableBuffer(weights.weightsBuffer);
+            }
+        }
+        GLLoadableBuffer jointBuf = this.glJointIndexBuffer;
+        if (jointBuf != null) {
+            RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
+            Intrinsics.checkNotNull(riggedMeshProgram30);
+            jointBuf.Bind30Integer(renderContext, riggedMeshProgram30.vJoint, 4, 5121, 0, i * 4);
+        }
+        GLLoadableBuffer weightsBuf = this.glWeightsBuffer;
+        if (weightsBuf != null) {
+            RiggedMeshProgram30 riggedMeshProgram31 = renderContext.currentRiggedMeshProgram;
+            Intrinsics.checkNotNull(riggedMeshProgram31);
+            weightsBuf.Bind20(renderContext, riggedMeshProgram31.vWeight, 4, 5126, 16, i * 4 * 4);
+        }
+    }
+
+    public final void UpdateRigged(int i, DirectByteBuffer directByteBuffer, int i2) {
+        MeshFace face;
+        Intrinsics.checkNotNullParameter(directByteBuffer, "directByteBuffer");
+        MeshRiggingData rigging = this.riggingData;
+        MeshFace[] faceList = this.faces;
+        if (rigging != null && faceList != null) {
+            boolean z = false;
+            if (i >= 0 && i < faceList.length) {
+                z = true;
+            }
+            if (z && (face = faceList[i]) != null) {
+                float[] fArr = this.bindShapeMatrix;
+                Intrinsics.checkNotNull(fArr);
+                rigging.UpdateRigged$app_debug(face, fArr, directByteBuffer, i2);
+            }
+        }
+    }
+
+    public final void UpdateRiggedMatrices(AvatarSkeleton avatarSkeleton) {
+        Intrinsics.checkNotNullParameter(avatarSkeleton, "avatarSkeleton");
+        MeshRiggingData rigging = this.riggingData;
+        if (rigging != null) {
+            rigging.UpdateRiggedMatrices$app_debug(avatarSkeleton);
+        }
+    }
+
+    public final MeshFace getFace(int i) {
+        MeshFace[] faceList = this.faces;
+        if (faceList != null) {
+            boolean z = false;
+            if (i >= 0 && i < faceList.length) {
+                z = true;
+            }
+            if (z) {
+                return faceList[i];
+            }
+        }
+        return null;
+    }
+
+    public final int getFaceCount() {
+        MeshFace[] meshFaceArr = this.faces;
+        if (meshFaceArr != null) {
+            return meshFaceArr.length;
+        }
+        return 0;
+    }
+
+    public final boolean hasExtendedBones() {
+        MeshRiggingData meshRiggingData = this.riggingData;
+        if (meshRiggingData != null) {
+            return meshRiggingData.getHasExtendedBones();
+        }
+        return false;
+    }
+
+    public final boolean isRiggedMesh() {
+        return this.riggingData != null;
+    }
+
+    public final boolean riggingFitsGL20() {
+        MeshRiggingData meshRiggingData = this.riggingData;
+        if (meshRiggingData != null) {
+            return meshRiggingData.fitsGL20();
+        }
+        return false;
+    }
+
+    /* JADX INFO: compiled from: MeshData.kt */
+    @Metadata(d1 = {"\u0000\u0014\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0006\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002R$\u0010\u0003\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\u0005\u0010\u0002\u001a\u0004\b\u0006\u0010\u0007\"\u0004\b\b\u0010\t¨\u0006\n"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData$Companion;", "", "()V", "MAX_RIGGED_MESH_JOINTS", "", "getMAX_RIGGED_MESH_JOINTS$annotations", "getMAX_RIGGED_MESH_JOINTS", "()I", "setMAX_RIGGED_MESH_JOINTS", "(I)V", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public static final class Companion {
+        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+            this();
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getMAX_RIGGED_MESH_JOINTS$annotations() {
+        }
+
+        private Companion() {
+        }
+
+        public final int getMAX_RIGGED_MESH_JOINTS() {
+            return MeshData.MAX_RIGGED_MESH_JOINTS;
+        }
+
+        public final void setMAX_RIGGED_MESH_JOINTS(int i) {
+            MeshData.MAX_RIGGED_MESH_JOINTS = i;
+        }
+    }
+}

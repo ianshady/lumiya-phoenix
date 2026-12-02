@@ -1,0 +1,1852 @@
+package com.lumiyaviewer.lumiya.slproto.objects;
+
+import kotlin.text.KtTextDefaults;
+
+import android.opengl.Matrix;
+import androidx.constraintlayout.motion.widget.Key;
+import androidx.core.view.MotionEventCompat;
+import com.google.common.base.Objects;
+import com.google.common.base.Strings;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.render.DrawableObject;
+import com.lumiyaviewer.lumiya.render.MatrixStack;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
+import com.lumiyaviewer.lumiya.render.spatial.DrawListPrimEntry;
+import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
+import com.lumiyaviewer.lumiya.render.spatial.SpatialObjectIndex;
+import com.lumiyaviewer.lumiya.slproto.SLMessage;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
+import com.lumiyaviewer.lumiya.slproto.messages.ImprovedTerseObjectUpdate;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectProperties;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdate;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCompressed;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
+import com.lumiyaviewer.lumiya.slproto.prims.PartSysData;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimParamsPool;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimVolumeParams;
+import com.lumiyaviewer.lumiya.slproto.textures.MutableSLTextureEntryFace;
+import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
+import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
+import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.slproto.types.Vector3Array;
+import com.lumiyaviewer.lumiya.utils.Identifiable;
+import com.lumiyaviewer.lumiya.utils.IdentityMatrix;
+import com.lumiyaviewer.lumiya.utils.LinkedTreeNode;
+import com.lumiyaviewer.lumiya.utils.UUIDPool;
+import java.io.UnsupportedEncodingException;
+import java.lang.ref.WeakReference;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.Charset;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.UUID;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.collections.CollectionsKt;
+import kotlin.collections.SetsKt;
+import kotlin.jvm.JvmStatic;
+import kotlin.jvm.internal.DefaultConstructorMarker;
+import kotlin.jvm.internal.Intrinsics;
+import kotlin.ranges.RangesKt;
+import kotlin.text.StringsKt;
+
+/* JADX INFO: compiled from: SLObjectInfo.kt */
+/* JADX INFO: loaded from: classes20.dex */
+@Metadata(d1 = {"\u0000ü\u0001\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0010\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0002\b\u0010\n\u0002\u0010\t\n\u0002\b\u0005\n\u0002\u0010\u0007\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\"\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010\u0005\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0010\u0014\n\u0002\b\u0005\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0010\u0012\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u000b\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\n\n\u0002\u0010\u0015\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\f\n\u0002\u0018\u0002\n\u0002\b\u0005\b&\u0018\u0000 ¿\u00012\b\u0012\u0004\u0012\u00020\u00020\u00012\u00020\u0003:\u0002¿\u0001B\u0005¢\u0006\u0002\u0010\u0004J\u000e\u0010h\u001a\u00020i2\u0006\u0010j\u001a\u00020kJ\u000e\u0010l\u001a\u00020i2\u0006\u0010j\u001a\u00020mJ\u000e\u0010l\u001a\u00020i2\u0006\u0010j\u001a\u00020nJ\u000e\u0010o\u001a\u00020i2\u0006\u0010j\u001a\u00020pJ\u0010\u0010q\u001a\u00020i2\u0006\u0010r\u001a\u00020sH\u0002J\u000e\u0010t\u001a\u00020i2\u0006\u0010u\u001a\u00020\u0000J\u0012\u0010v\u001a\u00020i2\b\u0010\u001e\u001a\u0004\u0018\u00010\u001fH\u0002J\u0012\u0010w\u001a\u00020i2\b\u0010x\u001a\u0004\u0018\u00010yH\u0002J\u0010\u0010z\u001a\u00020\u00062\u0006\u0010{\u001a\u00020\u0006H\u0002J\u0012\u0010|\u001a\u0004\u0018\u00010c2\u0006\u0010}\u001a\u00020cH\u0002J\u0006\u0010~\u001a\u00020iJ\n\u0010\u007f\u001a\u0004\u0018\u00010\u001aH$J\b\u0010\u0080\u0001\u001a\u00030\u0081\u0001J\t\u0010\u0082\u0001\u001a\u0004\u0018\u00010\u0000J\u0007\u0010\u0083\u0001\u001a\u00020\u0017J\t\u0010\u0084\u0001\u001a\u0004\u0018\u00010\u001aJ\f\u0010\u0085\u0001\u001a\u0005\u0018\u00010\u0086\u0001H\u0002J\t\u0010\u0087\u0001\u001a\u0004\u0018\u00010\u001aJ\t\u0010\u0088\u0001\u001a\u0004\u0018\u00010\u001fJ\t\u0010\u0089\u0001\u001a\u00020\u0002H\u0016J\t\u0010\u008a\u0001\u001a\u00020\u0017H\u0016J\u0007\u0010\u008b\u0001\u001a\u00020>J.\u0010\u008c\u0001\u001a\u00020i2\b\u0010\u008d\u0001\u001a\u00030\u008e\u00012\u0007\u0010\u008f\u0001\u001a\u00020!2\b\u0010\u0090\u0001\u001a\u00030\u0081\u00012\b\u0010\u0091\u0001\u001a\u00030\u0081\u0001J\t\u0010\u0092\u0001\u001a\u0004\u0018\u00010\u0002J\t\u0010\u0093\u0001\u001a\u0004\u0018\u00010\u0000J\t\u0010\u0094\u0001\u001a\u0004\u0018\u00010GJ\t\u0010\u0095\u0001\u001a\u0004\u0018\u00010IJ\u0007\u0010\u0096\u0001\u001a\u00020\u0000J\t\u0010\u0097\u0001\u001a\u0004\u0018\u00010NJ\u0007\u0010\u0098\u0001\u001a\u00020\u0017J(\u0010\u0099\u0001\u001a\u00030\u009a\u00012\b\u0010\u009b\u0001\u001a\u00030\u009a\u00012\b\u0010\u009c\u0001\u001a\u00030\u009a\u00012\b\u0010\u009d\u0001\u001a\u00030\u009e\u0001H\u0002J\u0007\u0010\u009f\u0001\u001a\u00020!J\t\u0010 \u0001\u001a\u00020!H&J\u0007\u0010¡\u0001\u001a\u00020!J\u0007\u0010¢\u0001\u001a\u00020!J\u0007\u0010£\u0001\u001a\u00020!J\u0007\u0010¤\u0001\u001a\u00020!J/\u0010¥\u0001\u001a\u00020!2\u0007\u0010¦\u0001\u001a\u00020s2\u0007\u0010§\u0001\u001a\u00020\u00062\b\u0010¨\u0001\u001a\u00030©\u00012\u0007\u0010ª\u0001\u001a\u00020cH\u0082 J\t\u0010«\u0001\u001a\u00020iH\u0016J\u0015\u0010¬\u0001\u001a\u00020i2\n\u0010\u00ad\u0001\u001a\u0005\u0018\u00010®\u0001H\u0014J\u0012\u0010¯\u0001\u001a\u00020i2\u0007\u0010°\u0001\u001a\u00020\u0017H\u0002J\u000f\u0010±\u0001\u001a\u00020i2\u0006\u0010u\u001a\u00020\u0000J\u0007\u0010²\u0001\u001a\u00020iJ\u000f\u0010³\u0001\u001a\u00020i2\u0006\u0010 \u001a\u00020!J\u000f\u0010´\u0001\u001a\u00020i2\u0006\u0010F\u001a\u00020GJ\u001b\u0010µ\u0001\u001a\u00020\u00062\u0007\u0010¶\u0001\u001a\u00020\u00062\u0007\u0010·\u0001\u001a\u00020cH\u0002J\t\u0010¸\u0001\u001a\u00020iH\u0002J\u001e\u0010¹\u0001\u001a\u00020i2\n\u0010º\u0001\u001a\u0005\u0018\u00010»\u00012\u0007\u0010\u008f\u0001\u001a\u00020!H\u0002J\u0010\u0010¹\u0001\u001a\u00020i2\u0007\u0010\u008f\u0001\u001a\u00020!J\u0010\u0010¼\u0001\u001a\u00020i2\u0007\u0010\u008f\u0001\u001a\u00020!J\u0012\u0010½\u0001\u001a\u00020I2\u0007\u0010¾\u0001\u001a\u00020IH\u0002R\u001a\u0010\u0005\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0007\u0010\b\"\u0004\b\t\u0010\nR\u001c\u0010\u000b\u001a\u0004\u0018\u00010\u0002X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\f\u0010\r\"\u0004\b\u000e\u0010\u000fR\u001a\u0010\u0010\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0011\u0010\b\"\u0004\b\u0012\u0010\nR\u001c\u0010\u0013\u001a\u0004\u0018\u00010\u0002X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0014\u0010\r\"\u0004\b\u0015\u0010\u000fR\u0012\u0010\u0016\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0016\u0010\u0018\u001a\n\u0012\u0004\u0012\u00020\u001a\u0018\u00010\u0019X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u001b\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u001c\u0010\b\"\u0004\b\u001d\u0010\nR\u0010\u0010\u001e\u001a\u0004\u0018\u00010\u001fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010 \u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b \u0010\"\"\u0004\b#\u0010$R\u001a\u0010%\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b%\u0010\"\"\u0004\b&\u0010$R\u001a\u0010'\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b(\u0010\b\"\u0004\b)\u0010\nR\u0012\u0010*\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u001a\u0010+\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b,\u0010\"\"\u0004\b-\u0010$R\u001a\u0010.\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b/\u0010\"\"\u0004\b0\u0010$R\u001a\u00101\u001a\u000202X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b3\u00104\"\u0004\b5\u00106R\u001a\u00107\u001a\u000208X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b9\u0010:\"\u0004\b;\u0010<R\u000e\u0010=\u001a\u00020>X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010?\u001a\u0004\u0018\u00010\u00028\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u001a\u0010@\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bA\u0010\b\"\u0004\bB\u0010\nR\u0012\u0010C\u001a\u00020\u00068\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0014\u0010D\u001a\u0004\u0018\u00010E8\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0010\u0010F\u001a\u0004\u0018\u00010GX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010H\u001a\u0004\u0018\u00010IX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010J\u001a\u0004\u0018\u00010IX\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010K\u001a\b\u0012\u0004\u0012\u00020\u00020LX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010M\u001a\u0004\u0018\u00010NX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010O\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bP\u0010\b\"\u0004\bQ\u0010\nR\u001a\u0010R\u001a\u00020SX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bT\u0010U\"\u0004\bV\u0010WR\u0012\u0010X\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R \u0010Y\u001a\b\u0012\u0004\u0012\u00020\u00000ZX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b[\u0010\\\"\u0004\b]\u0010^R\u001c\u0010_\u001a\u0004\u0018\u00010\u0002X\u0084\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b`\u0010\r\"\u0004\ba\u0010\u000fR\u001c\u0010b\u001a\u0004\u0018\u00010cX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bd\u0010e\"\u0004\bf\u0010g¨\u0006À\u0001"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "Lcom/lumiyaviewer/lumiya/utils/Identifiable;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/prims/GLTFMaterialStore$MaterialListener;", "()V", "UpdateFlags", "", "getUpdateFlags", "()I", "setUpdateFlags", "(I)V", "attachedToUUID", "getAttachedToUUID", "()Ljava/util/UUID;", "setAttachedToUUID", "(Ljava/util/UUID;)V", "attachmentID", "getAttachmentID", "setAttachmentID", "creatorUUID", "getCreatorUUID", "setCreatorUUID", "description", "", "drawListEntry", "Ljava/lang/ref/WeakReference;", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListObjectEntry;", "hierLevel", "getHierLevel", "setHierLevel", "hoverText", "Lcom/lumiyaviewer/lumiya/slproto/objects/HoverText;", "isAttachment", "", "()Z", "setAttachment", "(Z)V", "isDead", "setDead", "localID", "getLocalID", "setLocalID", "name", "nameKnown", "getNameKnown", "setNameKnown", "nameRequested", "getNameRequested", "setNameRequested", "nameRequestedAt", "", "getNameRequestedAt", "()J", "setNameRequestedAt", "(J)V", "objRadius", "", "getObjRadius", "()F", "setObjRadius", "(F)V", "objectCoords", "Lcom/lumiyaviewer/lumiya/slproto/types/Vector3Array;", "ownerUUID", "parentID", "getParentID", "setParentID", "particleBlockCRC", "particleData", "Lcom/lumiyaviewer/lumiya/slproto/prims/PartSysData;", "payInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/PayInfo;", "primDrawParams", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimDrawParams;", "rawDrawParams", "registeredMaterialIDs", "", Key.ROTATION, "Lcom/lumiyaviewer/lumiya/slproto/types/LLQuaternion;", "salePrice", "getSalePrice", "setSalePrice", "saleType", "", "getSaleType", "()B", "setSaleType", "(B)V", "touchName", "treeNode", "Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "getTreeNode", "()Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "setTreeNode", "(Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;)V", "uuid", "getUuid", "setUuid", "worldMatrix", "", "getWorldMatrix", "()[F", "setWorldMatrix", "([F)V", "ApplyObjectProperties", "", "objectData", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectProperties$ObjectData;", "ApplyObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdate$ObjectData;", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdateCompressed$ObjectData;", "ApplyTerseObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ImprovedTerseObjectUpdate$ObjectData;", "ParseObjectData", "byteBuffer", "Ljava/nio/ByteBuffer;", "addChild", "objectInfo", "applyHoverText", "applyParticleBlock", "psBlock", "", "attachmentIDFromState", "i", "calculateWorldMatrix", "floats3", "clearDrawListEntry", "createDrawListEntry", "getAbsolutePosition", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "getAttachedTo", "getDescription", "getDrawListEntry", "getDrawableObject", "Lcom/lumiyaviewer/lumiya/render/DrawableObject;", "getExistingDrawListEntry", "getHoverText", "getId", "getName", "getObjectCoords", "getObjectExtents", "matrixStack", "Lcom/lumiyaviewer/lumiya/render/MatrixStack;", "z", "vector3", "vector33", "getOwnerUUID", "getParentObject", "getPayInfo", "getPrimDrawParams", "getRootPrim", "getRotation", "getTouchName", "gltfFace", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;", "source", "defaultFace", "material", "Lcom/lumiyaviewer/lumiya/slproto/prims/GLTFMaterial;", "hasTouchableChildren", "isAvatar", "isAvatarSittingOn", "isMyAttachment", "isPayable", "isTouchable", "nativeApplyObjectUpdate", "dataBuffer", "length", "outInts", "", "outFloats", "onGLTFMaterialChanged", "onTexturesUpdate", "textureEntry", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;", "parseNameValuePairs", "str", "removeChild", "removeFromSpatialIndex", "setIsAttachmentAll", "setPayInfo", "tintRGBA", "stored", "factor", "updateAttachments", "updateSpatialIndex", "spatialObjectIndex", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;", "updateWorldMatrix", "withGLTFMaterials", "raw", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialStore.MaterialListener {
+    private static int OBJ_COORD_POSITION;
+    private static boolean isNativeLoaded;
+    private int UpdateFlags;
+    private UUID attachedToUUID;
+    private int attachmentID;
+    private UUID creatorUUID;
+    private WeakReference<DrawListObjectEntry> drawListEntry;
+    private int hierLevel;
+    private HoverText hoverText;
+    private boolean isAttachment;
+    private boolean isDead;
+    private int localID;
+    private boolean nameKnown;
+    private boolean nameRequested;
+    private long nameRequestedAt;
+    private float objRadius;
+    public UUID ownerUUID;
+    private int parentID;
+    public int particleBlockCRC;
+    public PartSysData particleData;
+    private PayInfo payInfo;
+    private PrimDrawParams primDrawParams;
+    private PrimDrawParams rawDrawParams;
+    private LLQuaternion rotation;
+    private int salePrice;
+    private byte saleType;
+    private UUID uuid;
+    private float[] worldMatrix;
+
+    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+    public static final Companion INSTANCE = new Companion(null);
+    private static int AGENT_ATTACH_MASK = 240;
+    private static int AGENT_ATTACH_OFFSET = 4;
+    private static int FLAGS_ALLOW_INVENTORY_DROP = 65536;
+    private static int FLAGS_ANIM_SOURCE = 2097152;
+    private static int FLAGS_CAMERA_DECOUPLED = 1048576;
+    private static int FLAGS_CAMERA_SOURCE = 4194304;
+    private static int FLAGS_CAST_SHADOWS = 8388608;
+    private static int FLAGS_CREATE_SELECTED = 2;
+    private static int FLAGS_HANDLE_TOUCH = 128;
+    private static int FLAGS_INCLUDE_IN_SEARCH = 32768;
+    private static int FLAGS_INVENTORY_EMPTY = 2048;
+    private static int FLAGS_JOINT_HINGE = 4096;
+    private static int FLAGS_JOINT_LP2P = 16384;
+    private static int FLAGS_JOINT_P2P = 8192;
+    private static int FLAGS_OBJECT_ANY_OWNER = 16;
+    private static int FLAGS_OBJECT_COPY = 8;
+    private static int FLAGS_OBJECT_GROUP_OWNED = 262144;
+    private static int FLAGS_OBJECT_MODIFY = 4;
+    private static int FLAGS_OBJECT_MOVE = 256;
+    private static int FLAGS_OBJECT_OWNER_MODIFY = SLMoveEvents.AGENT_CONTROL_LBUTTON_DOWN;
+    private static int FLAGS_OBJECT_TRANSFER = 131072;
+    private static int FLAGS_OBJECT_YOU_OWNER = 32;
+    private static int FLAGS_PHANTOM = 1024;
+    private static int FLAGS_SCRIPTED = 64;
+    private static int FLAGS_TAKES_MONEY = 512;
+    private static int FLAGS_TEMPORARY = 1073741824;
+    private static int FLAGS_TEMPORARY_ON_REZ = SLMoveEvents.AGENT_CONTROL_LBUTTON_UP;
+    private static int FLAGS_USE_PHYSICS = 1;
+    private static int FLAGS_ZLIB_COMPRESSED = Integer.MIN_VALUE;
+    private static int OBJ_COORD_SCALE = 1;
+    private static int OBJ_COORD_VELOCITY = 2;
+    private static int OBJ_COORD_WORLD_CENTER = 3;
+    private static int PAY_DEFAULT = -2;
+    private static int PAY_HIDE = -1;
+    private Set<UUID> registeredMaterialIDs = SetsKt.emptySet();
+    public String name = "(loading)";
+    public String description = "";
+    public String touchName = "";
+    private Vector3Array objectCoords = new Vector3Array(4);
+    private LinkedTreeNode<SLObjectInfo> treeNode = new LinkedTreeNode<>(this);
+
+    public static final int getFLAGS_ALLOW_INVENTORY_DROP() {
+        return INSTANCE.getFLAGS_ALLOW_INVENTORY_DROP();
+    }
+
+    public static final int getFLAGS_ANIM_SOURCE() {
+        return INSTANCE.getFLAGS_ANIM_SOURCE();
+    }
+
+    public static final int getFLAGS_CAMERA_DECOUPLED() {
+        return INSTANCE.getFLAGS_CAMERA_DECOUPLED();
+    }
+
+    public static final int getFLAGS_CAMERA_SOURCE() {
+        return INSTANCE.getFLAGS_CAMERA_SOURCE();
+    }
+
+    public static final int getFLAGS_CAST_SHADOWS() {
+        return INSTANCE.getFLAGS_CAST_SHADOWS();
+    }
+
+    public static final int getFLAGS_CREATE_SELECTED() {
+        return INSTANCE.getFLAGS_CREATE_SELECTED();
+    }
+
+    public static final int getFLAGS_HANDLE_TOUCH() {
+        return INSTANCE.getFLAGS_HANDLE_TOUCH();
+    }
+
+    public static final int getFLAGS_INCLUDE_IN_SEARCH() {
+        return INSTANCE.getFLAGS_INCLUDE_IN_SEARCH();
+    }
+
+    public static final int getFLAGS_INVENTORY_EMPTY() {
+        return INSTANCE.getFLAGS_INVENTORY_EMPTY();
+    }
+
+    public static final int getFLAGS_JOINT_HINGE() {
+        return INSTANCE.getFLAGS_JOINT_HINGE();
+    }
+
+    public static final int getFLAGS_JOINT_LP2P() {
+        return INSTANCE.getFLAGS_JOINT_LP2P();
+    }
+
+    public static final int getFLAGS_JOINT_P2P() {
+        return INSTANCE.getFLAGS_JOINT_P2P();
+    }
+
+    public static final int getFLAGS_OBJECT_ANY_OWNER() {
+        return INSTANCE.getFLAGS_OBJECT_ANY_OWNER();
+    }
+
+    public static final int getFLAGS_OBJECT_COPY() {
+        return INSTANCE.getFLAGS_OBJECT_COPY();
+    }
+
+    public static final int getFLAGS_OBJECT_GROUP_OWNED() {
+        return INSTANCE.getFLAGS_OBJECT_GROUP_OWNED();
+    }
+
+    public static final int getFLAGS_OBJECT_MODIFY() {
+        return INSTANCE.getFLAGS_OBJECT_MODIFY();
+    }
+
+    public static final int getFLAGS_OBJECT_MOVE() {
+        return INSTANCE.getFLAGS_OBJECT_MOVE();
+    }
+
+    public static final int getFLAGS_OBJECT_OWNER_MODIFY() {
+        return INSTANCE.getFLAGS_OBJECT_OWNER_MODIFY();
+    }
+
+    public static final int getFLAGS_OBJECT_TRANSFER() {
+        return INSTANCE.getFLAGS_OBJECT_TRANSFER();
+    }
+
+    public static final int getFLAGS_OBJECT_YOU_OWNER() {
+        return INSTANCE.getFLAGS_OBJECT_YOU_OWNER();
+    }
+
+    public static final int getFLAGS_PHANTOM() {
+        return INSTANCE.getFLAGS_PHANTOM();
+    }
+
+    public static final int getFLAGS_SCRIPTED() {
+        return INSTANCE.getFLAGS_SCRIPTED();
+    }
+
+    public static final int getFLAGS_TAKES_MONEY() {
+        return INSTANCE.getFLAGS_TAKES_MONEY();
+    }
+
+    public static final int getFLAGS_TEMPORARY() {
+        return INSTANCE.getFLAGS_TEMPORARY();
+    }
+
+    public static final int getFLAGS_TEMPORARY_ON_REZ() {
+        return INSTANCE.getFLAGS_TEMPORARY_ON_REZ();
+    }
+
+    public static final int getFLAGS_USE_PHYSICS() {
+        return INSTANCE.getFLAGS_USE_PHYSICS();
+    }
+
+    public static final int getFLAGS_ZLIB_COMPRESSED() {
+        return INSTANCE.getFLAGS_ZLIB_COMPRESSED();
+    }
+
+    public static final int getOBJ_COORD_POSITION() {
+        return INSTANCE.getOBJ_COORD_POSITION();
+    }
+
+    public static final int getOBJ_COORD_SCALE() {
+        return INSTANCE.getOBJ_COORD_SCALE();
+    }
+
+    public static final int getOBJ_COORD_VELOCITY() {
+        return INSTANCE.getOBJ_COORD_VELOCITY();
+    }
+
+    public static final int getOBJ_COORD_WORLD_CENTER() {
+        return INSTANCE.getOBJ_COORD_WORLD_CENTER();
+    }
+
+    public static final int getPAY_DEFAULT() {
+        return INSTANCE.getPAY_DEFAULT();
+    }
+
+    public static final int getPAY_HIDE() {
+        return INSTANCE.getPAY_HIDE();
+    }
+
+    private final native boolean nativeApplyObjectUpdate(ByteBuffer dataBuffer, int length, int[] outInts, float[] outFloats);
+
+    public static final void setFLAGS_ALLOW_INVENTORY_DROP(int i) {
+        INSTANCE.setFLAGS_ALLOW_INVENTORY_DROP(i);
+    }
+
+    public static final void setFLAGS_ANIM_SOURCE(int i) {
+        INSTANCE.setFLAGS_ANIM_SOURCE(i);
+    }
+
+    public static final void setFLAGS_CAMERA_DECOUPLED(int i) {
+        INSTANCE.setFLAGS_CAMERA_DECOUPLED(i);
+    }
+
+    public static final void setFLAGS_CAMERA_SOURCE(int i) {
+        INSTANCE.setFLAGS_CAMERA_SOURCE(i);
+    }
+
+    public static final void setFLAGS_CAST_SHADOWS(int i) {
+        INSTANCE.setFLAGS_CAST_SHADOWS(i);
+    }
+
+    public static final void setFLAGS_CREATE_SELECTED(int i) {
+        INSTANCE.setFLAGS_CREATE_SELECTED(i);
+    }
+
+    public static final void setFLAGS_HANDLE_TOUCH(int i) {
+        INSTANCE.setFLAGS_HANDLE_TOUCH(i);
+    }
+
+    public static final void setFLAGS_INCLUDE_IN_SEARCH(int i) {
+        INSTANCE.setFLAGS_INCLUDE_IN_SEARCH(i);
+    }
+
+    public static final void setFLAGS_INVENTORY_EMPTY(int i) {
+        INSTANCE.setFLAGS_INVENTORY_EMPTY(i);
+    }
+
+    public static final void setFLAGS_JOINT_HINGE(int i) {
+        INSTANCE.setFLAGS_JOINT_HINGE(i);
+    }
+
+    public static final void setFLAGS_JOINT_LP2P(int i) {
+        INSTANCE.setFLAGS_JOINT_LP2P(i);
+    }
+
+    public static final void setFLAGS_JOINT_P2P(int i) {
+        INSTANCE.setFLAGS_JOINT_P2P(i);
+    }
+
+    public static final void setFLAGS_OBJECT_ANY_OWNER(int i) {
+        INSTANCE.setFLAGS_OBJECT_ANY_OWNER(i);
+    }
+
+    public static final void setFLAGS_OBJECT_COPY(int i) {
+        INSTANCE.setFLAGS_OBJECT_COPY(i);
+    }
+
+    public static final void setFLAGS_OBJECT_GROUP_OWNED(int i) {
+        INSTANCE.setFLAGS_OBJECT_GROUP_OWNED(i);
+    }
+
+    public static final void setFLAGS_OBJECT_MODIFY(int i) {
+        INSTANCE.setFLAGS_OBJECT_MODIFY(i);
+    }
+
+    public static final void setFLAGS_OBJECT_MOVE(int i) {
+        INSTANCE.setFLAGS_OBJECT_MOVE(i);
+    }
+
+    public static final void setFLAGS_OBJECT_OWNER_MODIFY(int i) {
+        INSTANCE.setFLAGS_OBJECT_OWNER_MODIFY(i);
+    }
+
+    public static final void setFLAGS_OBJECT_TRANSFER(int i) {
+        INSTANCE.setFLAGS_OBJECT_TRANSFER(i);
+    }
+
+    public static final void setFLAGS_OBJECT_YOU_OWNER(int i) {
+        INSTANCE.setFLAGS_OBJECT_YOU_OWNER(i);
+    }
+
+    public static final void setFLAGS_PHANTOM(int i) {
+        INSTANCE.setFLAGS_PHANTOM(i);
+    }
+
+    public static final void setFLAGS_SCRIPTED(int i) {
+        INSTANCE.setFLAGS_SCRIPTED(i);
+    }
+
+    public static final void setFLAGS_TAKES_MONEY(int i) {
+        INSTANCE.setFLAGS_TAKES_MONEY(i);
+    }
+
+    public static final void setFLAGS_TEMPORARY(int i) {
+        INSTANCE.setFLAGS_TEMPORARY(i);
+    }
+
+    public static final void setFLAGS_TEMPORARY_ON_REZ(int i) {
+        INSTANCE.setFLAGS_TEMPORARY_ON_REZ(i);
+    }
+
+    public static final void setFLAGS_USE_PHYSICS(int i) {
+        INSTANCE.setFLAGS_USE_PHYSICS(i);
+    }
+
+    public static final void setFLAGS_ZLIB_COMPRESSED(int i) {
+        INSTANCE.setFLAGS_ZLIB_COMPRESSED(i);
+    }
+
+    public static final void setOBJ_COORD_POSITION(int i) {
+        INSTANCE.setOBJ_COORD_POSITION(i);
+    }
+
+    public static final void setOBJ_COORD_SCALE(int i) {
+        INSTANCE.setOBJ_COORD_SCALE(i);
+    }
+
+    public static final void setOBJ_COORD_VELOCITY(int i) {
+        INSTANCE.setOBJ_COORD_VELOCITY(i);
+    }
+
+    public static final void setOBJ_COORD_WORLD_CENTER(int i) {
+        INSTANCE.setOBJ_COORD_WORLD_CENTER(i);
+    }
+
+    public static final void setPAY_DEFAULT(int i) {
+        INSTANCE.setPAY_DEFAULT(i);
+    }
+
+    public static final void setPAY_HIDE(int i) {
+        INSTANCE.setPAY_HIDE(i);
+    }
+
+    protected abstract DrawListObjectEntry createDrawListEntry();
+
+    public abstract boolean isAvatar();
+
+    /* JADX INFO: compiled from: SLObjectInfo.kt */
+    @Metadata(d1 = {"\u00009\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\b\n\u0003\b\u008a\u0001\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J\u0012\u0010\u0090\u0001\u001a\u00030\u0091\u00012\b\u0010\u0092\u0001\u001a\u00030\u0093\u0001J&\u0010\u0090\u0001\u001a\u00030\u0091\u00012\b\u0010\u0094\u0001\u001a\u00030\u0095\u00012\b\u0010\u0092\u0001\u001a\u00030\u0096\u00012\b\u0010\u0097\u0001\u001a\u00030\u0095\u0001J\u0011\u0010\u0098\u0001\u001a\u00020\u00042\b\u0010\u0092\u0001\u001a\u00030\u0099\u0001J\u0011\u0010\u0098\u0001\u001a\u00020\u00042\b\u0010\u0092\u0001\u001a\u00030\u0093\u0001R\u0018\u0010\u0003\u001a\u00020\u00048\u0002@\u0002X\u0083\u000e¢\u0006\b\n\u0000\u0012\u0004\b\u0005\u0010\u0002R\u0018\u0010\u0006\u001a\u00020\u00048\u0002@\u0002X\u0083\u000e¢\u0006\b\n\u0000\u0012\u0004\b\u0007\u0010\u0002R$\u0010\b\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\t\u0010\u0002\u001a\u0004\b\n\u0010\u000b\"\u0004\b\f\u0010\rR$\u0010\u000e\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\u000f\u0010\u0002\u001a\u0004\b\u0010\u0010\u000b\"\u0004\b\u0011\u0010\rR$\u0010\u0012\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\u0013\u0010\u0002\u001a\u0004\b\u0014\u0010\u000b\"\u0004\b\u0015\u0010\rR$\u0010\u0016\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\u0017\u0010\u0002\u001a\u0004\b\u0018\u0010\u000b\"\u0004\b\u0019\u0010\rR$\u0010\u001a\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\u001b\u0010\u0002\u001a\u0004\b\u001c\u0010\u000b\"\u0004\b\u001d\u0010\rR$\u0010\u001e\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b\u001f\u0010\u0002\u001a\u0004\b \u0010\u000b\"\u0004\b!\u0010\rR$\u0010\"\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b#\u0010\u0002\u001a\u0004\b$\u0010\u000b\"\u0004\b%\u0010\rR$\u0010&\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b'\u0010\u0002\u001a\u0004\b(\u0010\u000b\"\u0004\b)\u0010\rR$\u0010*\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b+\u0010\u0002\u001a\u0004\b,\u0010\u000b\"\u0004\b-\u0010\rR$\u0010.\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b/\u0010\u0002\u001a\u0004\b0\u0010\u000b\"\u0004\b1\u0010\rR$\u00102\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b3\u0010\u0002\u001a\u0004\b4\u0010\u000b\"\u0004\b5\u0010\rR$\u00106\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b7\u0010\u0002\u001a\u0004\b8\u0010\u000b\"\u0004\b9\u0010\rR$\u0010:\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b;\u0010\u0002\u001a\u0004\b<\u0010\u000b\"\u0004\b=\u0010\rR$\u0010>\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b?\u0010\u0002\u001a\u0004\b@\u0010\u000b\"\u0004\bA\u0010\rR$\u0010B\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bC\u0010\u0002\u001a\u0004\bD\u0010\u000b\"\u0004\bE\u0010\rR$\u0010F\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bG\u0010\u0002\u001a\u0004\bH\u0010\u000b\"\u0004\bI\u0010\rR$\u0010J\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bK\u0010\u0002\u001a\u0004\bL\u0010\u000b\"\u0004\bM\u0010\rR$\u0010N\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bO\u0010\u0002\u001a\u0004\bP\u0010\u000b\"\u0004\bQ\u0010\rR$\u0010R\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bS\u0010\u0002\u001a\u0004\bT\u0010\u000b\"\u0004\bU\u0010\rR$\u0010V\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bW\u0010\u0002\u001a\u0004\bX\u0010\u000b\"\u0004\bY\u0010\rR$\u0010Z\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b[\u0010\u0002\u001a\u0004\b\\\u0010\u000b\"\u0004\b]\u0010\rR$\u0010^\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b_\u0010\u0002\u001a\u0004\b`\u0010\u000b\"\u0004\ba\u0010\rR$\u0010b\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bc\u0010\u0002\u001a\u0004\bd\u0010\u000b\"\u0004\be\u0010\rR$\u0010f\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bg\u0010\u0002\u001a\u0004\bh\u0010\u000b\"\u0004\bi\u0010\rR$\u0010j\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bk\u0010\u0002\u001a\u0004\bl\u0010\u000b\"\u0004\bm\u0010\rR$\u0010n\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bo\u0010\u0002\u001a\u0004\bp\u0010\u000b\"\u0004\bq\u0010\rR$\u0010r\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bs\u0010\u0002\u001a\u0004\bt\u0010\u000b\"\u0004\bu\u0010\rR$\u0010v\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\bw\u0010\u0002\u001a\u0004\bx\u0010\u000b\"\u0004\by\u0010\rR$\u0010z\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0014\n\u0000\u0012\u0004\b{\u0010\u0002\u001a\u0004\b|\u0010\u000b\"\u0004\b}\u0010\rR&\u0010~\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0016\n\u0000\u0012\u0004\b\u007f\u0010\u0002\u001a\u0005\b\u0080\u0001\u0010\u000b\"\u0005\b\u0081\u0001\u0010\rR(\u0010\u0082\u0001\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0017\n\u0000\u0012\u0005\b\u0083\u0001\u0010\u0002\u001a\u0005\b\u0084\u0001\u0010\u000b\"\u0005\b\u0085\u0001\u0010\rR(\u0010\u0086\u0001\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0017\n\u0000\u0012\u0005\b\u0087\u0001\u0010\u0002\u001a\u0005\b\u0088\u0001\u0010\u000b\"\u0005\b\u0089\u0001\u0010\rR(\u0010\u008a\u0001\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0017\n\u0000\u0012\u0005\b\u008b\u0001\u0010\u0002\u001a\u0005\b\u008c\u0001\u0010\u000b\"\u0005\b\u008d\u0001\u0010\rR\u0010\u0010\u008e\u0001\u001a\u00030\u008f\u0001X\u0082\u000e¢\u0006\u0002\n\u0000¨\u0006\u009a\u0001"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo$Companion;", "", "()V", "AGENT_ATTACH_MASK", "", "getAGENT_ATTACH_MASK$annotations", "AGENT_ATTACH_OFFSET", "getAGENT_ATTACH_OFFSET$annotations", "FLAGS_ALLOW_INVENTORY_DROP", "getFLAGS_ALLOW_INVENTORY_DROP$annotations", "getFLAGS_ALLOW_INVENTORY_DROP", "()I", "setFLAGS_ALLOW_INVENTORY_DROP", "(I)V", "FLAGS_ANIM_SOURCE", "getFLAGS_ANIM_SOURCE$annotations", "getFLAGS_ANIM_SOURCE", "setFLAGS_ANIM_SOURCE", "FLAGS_CAMERA_DECOUPLED", "getFLAGS_CAMERA_DECOUPLED$annotations", "getFLAGS_CAMERA_DECOUPLED", "setFLAGS_CAMERA_DECOUPLED", "FLAGS_CAMERA_SOURCE", "getFLAGS_CAMERA_SOURCE$annotations", "getFLAGS_CAMERA_SOURCE", "setFLAGS_CAMERA_SOURCE", "FLAGS_CAST_SHADOWS", "getFLAGS_CAST_SHADOWS$annotations", "getFLAGS_CAST_SHADOWS", "setFLAGS_CAST_SHADOWS", "FLAGS_CREATE_SELECTED", "getFLAGS_CREATE_SELECTED$annotations", "getFLAGS_CREATE_SELECTED", "setFLAGS_CREATE_SELECTED", "FLAGS_HANDLE_TOUCH", "getFLAGS_HANDLE_TOUCH$annotations", "getFLAGS_HANDLE_TOUCH", "setFLAGS_HANDLE_TOUCH", "FLAGS_INCLUDE_IN_SEARCH", "getFLAGS_INCLUDE_IN_SEARCH$annotations", "getFLAGS_INCLUDE_IN_SEARCH", "setFLAGS_INCLUDE_IN_SEARCH", "FLAGS_INVENTORY_EMPTY", "getFLAGS_INVENTORY_EMPTY$annotations", "getFLAGS_INVENTORY_EMPTY", "setFLAGS_INVENTORY_EMPTY", "FLAGS_JOINT_HINGE", "getFLAGS_JOINT_HINGE$annotations", "getFLAGS_JOINT_HINGE", "setFLAGS_JOINT_HINGE", "FLAGS_JOINT_LP2P", "getFLAGS_JOINT_LP2P$annotations", "getFLAGS_JOINT_LP2P", "setFLAGS_JOINT_LP2P", "FLAGS_JOINT_P2P", "getFLAGS_JOINT_P2P$annotations", "getFLAGS_JOINT_P2P", "setFLAGS_JOINT_P2P", "FLAGS_OBJECT_ANY_OWNER", "getFLAGS_OBJECT_ANY_OWNER$annotations", "getFLAGS_OBJECT_ANY_OWNER", "setFLAGS_OBJECT_ANY_OWNER", "FLAGS_OBJECT_COPY", "getFLAGS_OBJECT_COPY$annotations", "getFLAGS_OBJECT_COPY", "setFLAGS_OBJECT_COPY", "FLAGS_OBJECT_GROUP_OWNED", "getFLAGS_OBJECT_GROUP_OWNED$annotations", "getFLAGS_OBJECT_GROUP_OWNED", "setFLAGS_OBJECT_GROUP_OWNED", "FLAGS_OBJECT_MODIFY", "getFLAGS_OBJECT_MODIFY$annotations", "getFLAGS_OBJECT_MODIFY", "setFLAGS_OBJECT_MODIFY", "FLAGS_OBJECT_MOVE", "getFLAGS_OBJECT_MOVE$annotations", "getFLAGS_OBJECT_MOVE", "setFLAGS_OBJECT_MOVE", "FLAGS_OBJECT_OWNER_MODIFY", "getFLAGS_OBJECT_OWNER_MODIFY$annotations", "getFLAGS_OBJECT_OWNER_MODIFY", "setFLAGS_OBJECT_OWNER_MODIFY", "FLAGS_OBJECT_TRANSFER", "getFLAGS_OBJECT_TRANSFER$annotations", "getFLAGS_OBJECT_TRANSFER", "setFLAGS_OBJECT_TRANSFER", "FLAGS_OBJECT_YOU_OWNER", "getFLAGS_OBJECT_YOU_OWNER$annotations", "getFLAGS_OBJECT_YOU_OWNER", "setFLAGS_OBJECT_YOU_OWNER", "FLAGS_PHANTOM", "getFLAGS_PHANTOM$annotations", "getFLAGS_PHANTOM", "setFLAGS_PHANTOM", "FLAGS_SCRIPTED", "getFLAGS_SCRIPTED$annotations", "getFLAGS_SCRIPTED", "setFLAGS_SCRIPTED", "FLAGS_TAKES_MONEY", "getFLAGS_TAKES_MONEY$annotations", "getFLAGS_TAKES_MONEY", "setFLAGS_TAKES_MONEY", "FLAGS_TEMPORARY", "getFLAGS_TEMPORARY$annotations", "getFLAGS_TEMPORARY", "setFLAGS_TEMPORARY", "FLAGS_TEMPORARY_ON_REZ", "getFLAGS_TEMPORARY_ON_REZ$annotations", "getFLAGS_TEMPORARY_ON_REZ", "setFLAGS_TEMPORARY_ON_REZ", "FLAGS_USE_PHYSICS", "getFLAGS_USE_PHYSICS$annotations", "getFLAGS_USE_PHYSICS", "setFLAGS_USE_PHYSICS", "FLAGS_ZLIB_COMPRESSED", "getFLAGS_ZLIB_COMPRESSED$annotations", "getFLAGS_ZLIB_COMPRESSED", "setFLAGS_ZLIB_COMPRESSED", "OBJ_COORD_POSITION", "getOBJ_COORD_POSITION$annotations", "getOBJ_COORD_POSITION", "setOBJ_COORD_POSITION", "OBJ_COORD_SCALE", "getOBJ_COORD_SCALE$annotations", "getOBJ_COORD_SCALE", "setOBJ_COORD_SCALE", "OBJ_COORD_VELOCITY", "getOBJ_COORD_VELOCITY$annotations", "getOBJ_COORD_VELOCITY", "setOBJ_COORD_VELOCITY", "OBJ_COORD_WORLD_CENTER", "getOBJ_COORD_WORLD_CENTER$annotations", "getOBJ_COORD_WORLD_CENTER", "setOBJ_COORD_WORLD_CENTER", "PAY_DEFAULT", "getPAY_DEFAULT$annotations", "getPAY_DEFAULT", "setPAY_DEFAULT", "PAY_HIDE", "getPAY_HIDE$annotations", "getPAY_HIDE", "setPAY_HIDE", "isNativeLoaded", "", "create", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "objectData", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdateCompressed$ObjectData;", "uuid", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdate$ObjectData;", "uuid2", "getLocalID", "Lcom/lumiyaviewer/lumiya/slproto/messages/ImprovedTerseObjectUpdate$ObjectData;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public static final class Companion {
+        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+            this();
+        }
+
+        @JvmStatic
+        private static /* synthetic */ void getAGENT_ATTACH_MASK$annotations() {
+        }
+
+        @JvmStatic
+        private static /* synthetic */ void getAGENT_ATTACH_OFFSET$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_ALLOW_INVENTORY_DROP$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_ANIM_SOURCE$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_CAMERA_DECOUPLED$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_CAMERA_SOURCE$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_CAST_SHADOWS$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_CREATE_SELECTED$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_HANDLE_TOUCH$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_INCLUDE_IN_SEARCH$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_INVENTORY_EMPTY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_JOINT_HINGE$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_JOINT_LP2P$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_JOINT_P2P$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_ANY_OWNER$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_COPY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_GROUP_OWNED$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_MODIFY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_MOVE$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_OWNER_MODIFY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_TRANSFER$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_OBJECT_YOU_OWNER$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_PHANTOM$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_SCRIPTED$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_TAKES_MONEY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_TEMPORARY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_TEMPORARY_ON_REZ$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_USE_PHYSICS$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getFLAGS_ZLIB_COMPRESSED$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getOBJ_COORD_POSITION$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getOBJ_COORD_SCALE$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getOBJ_COORD_VELOCITY$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getOBJ_COORD_WORLD_CENTER$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getPAY_DEFAULT$annotations() {
+        }
+
+        @JvmStatic
+        public static /* synthetic */ void getPAY_HIDE$annotations() {
+        }
+
+        private Companion() {
+        }
+
+        public final int getFLAGS_ALLOW_INVENTORY_DROP() {
+            return SLObjectInfo.FLAGS_ALLOW_INVENTORY_DROP;
+        }
+
+        public final void setFLAGS_ALLOW_INVENTORY_DROP(int i) {
+            SLObjectInfo.FLAGS_ALLOW_INVENTORY_DROP = i;
+        }
+
+        public final int getFLAGS_ANIM_SOURCE() {
+            return SLObjectInfo.FLAGS_ANIM_SOURCE;
+        }
+
+        public final void setFLAGS_ANIM_SOURCE(int i) {
+            SLObjectInfo.FLAGS_ANIM_SOURCE = i;
+        }
+
+        public final int getFLAGS_CAMERA_DECOUPLED() {
+            return SLObjectInfo.FLAGS_CAMERA_DECOUPLED;
+        }
+
+        public final void setFLAGS_CAMERA_DECOUPLED(int i) {
+            SLObjectInfo.FLAGS_CAMERA_DECOUPLED = i;
+        }
+
+        public final int getFLAGS_CAMERA_SOURCE() {
+            return SLObjectInfo.FLAGS_CAMERA_SOURCE;
+        }
+
+        public final void setFLAGS_CAMERA_SOURCE(int i) {
+            SLObjectInfo.FLAGS_CAMERA_SOURCE = i;
+        }
+
+        public final int getFLAGS_CAST_SHADOWS() {
+            return SLObjectInfo.FLAGS_CAST_SHADOWS;
+        }
+
+        public final void setFLAGS_CAST_SHADOWS(int i) {
+            SLObjectInfo.FLAGS_CAST_SHADOWS = i;
+        }
+
+        public final int getFLAGS_CREATE_SELECTED() {
+            return SLObjectInfo.FLAGS_CREATE_SELECTED;
+        }
+
+        public final void setFLAGS_CREATE_SELECTED(int i) {
+            SLObjectInfo.FLAGS_CREATE_SELECTED = i;
+        }
+
+        public final int getFLAGS_HANDLE_TOUCH() {
+            return SLObjectInfo.FLAGS_HANDLE_TOUCH;
+        }
+
+        public final void setFLAGS_HANDLE_TOUCH(int i) {
+            SLObjectInfo.FLAGS_HANDLE_TOUCH = i;
+        }
+
+        public final int getFLAGS_INCLUDE_IN_SEARCH() {
+            return SLObjectInfo.FLAGS_INCLUDE_IN_SEARCH;
+        }
+
+        public final void setFLAGS_INCLUDE_IN_SEARCH(int i) {
+            SLObjectInfo.FLAGS_INCLUDE_IN_SEARCH = i;
+        }
+
+        public final int getFLAGS_INVENTORY_EMPTY() {
+            return SLObjectInfo.FLAGS_INVENTORY_EMPTY;
+        }
+
+        public final void setFLAGS_INVENTORY_EMPTY(int i) {
+            SLObjectInfo.FLAGS_INVENTORY_EMPTY = i;
+        }
+
+        public final int getFLAGS_JOINT_HINGE() {
+            return SLObjectInfo.FLAGS_JOINT_HINGE;
+        }
+
+        public final void setFLAGS_JOINT_HINGE(int i) {
+            SLObjectInfo.FLAGS_JOINT_HINGE = i;
+        }
+
+        public final int getFLAGS_JOINT_LP2P() {
+            return SLObjectInfo.FLAGS_JOINT_LP2P;
+        }
+
+        public final void setFLAGS_JOINT_LP2P(int i) {
+            SLObjectInfo.FLAGS_JOINT_LP2P = i;
+        }
+
+        public final int getFLAGS_JOINT_P2P() {
+            return SLObjectInfo.FLAGS_JOINT_P2P;
+        }
+
+        public final void setFLAGS_JOINT_P2P(int i) {
+            SLObjectInfo.FLAGS_JOINT_P2P = i;
+        }
+
+        public final int getFLAGS_OBJECT_ANY_OWNER() {
+            return SLObjectInfo.FLAGS_OBJECT_ANY_OWNER;
+        }
+
+        public final void setFLAGS_OBJECT_ANY_OWNER(int i) {
+            SLObjectInfo.FLAGS_OBJECT_ANY_OWNER = i;
+        }
+
+        public final int getFLAGS_OBJECT_COPY() {
+            return SLObjectInfo.FLAGS_OBJECT_COPY;
+        }
+
+        public final void setFLAGS_OBJECT_COPY(int i) {
+            SLObjectInfo.FLAGS_OBJECT_COPY = i;
+        }
+
+        public final int getFLAGS_OBJECT_GROUP_OWNED() {
+            return SLObjectInfo.FLAGS_OBJECT_GROUP_OWNED;
+        }
+
+        public final void setFLAGS_OBJECT_GROUP_OWNED(int i) {
+            SLObjectInfo.FLAGS_OBJECT_GROUP_OWNED = i;
+        }
+
+        public final int getFLAGS_OBJECT_MODIFY() {
+            return SLObjectInfo.FLAGS_OBJECT_MODIFY;
+        }
+
+        public final void setFLAGS_OBJECT_MODIFY(int i) {
+            SLObjectInfo.FLAGS_OBJECT_MODIFY = i;
+        }
+
+        public final int getFLAGS_OBJECT_MOVE() {
+            return SLObjectInfo.FLAGS_OBJECT_MOVE;
+        }
+
+        public final void setFLAGS_OBJECT_MOVE(int i) {
+            SLObjectInfo.FLAGS_OBJECT_MOVE = i;
+        }
+
+        public final int getFLAGS_OBJECT_OWNER_MODIFY() {
+            return SLObjectInfo.FLAGS_OBJECT_OWNER_MODIFY;
+        }
+
+        public final void setFLAGS_OBJECT_OWNER_MODIFY(int i) {
+            SLObjectInfo.FLAGS_OBJECT_OWNER_MODIFY = i;
+        }
+
+        public final int getFLAGS_OBJECT_TRANSFER() {
+            return SLObjectInfo.FLAGS_OBJECT_TRANSFER;
+        }
+
+        public final void setFLAGS_OBJECT_TRANSFER(int i) {
+            SLObjectInfo.FLAGS_OBJECT_TRANSFER = i;
+        }
+
+        public final int getFLAGS_OBJECT_YOU_OWNER() {
+            return SLObjectInfo.FLAGS_OBJECT_YOU_OWNER;
+        }
+
+        public final void setFLAGS_OBJECT_YOU_OWNER(int i) {
+            SLObjectInfo.FLAGS_OBJECT_YOU_OWNER = i;
+        }
+
+        public final int getFLAGS_PHANTOM() {
+            return SLObjectInfo.FLAGS_PHANTOM;
+        }
+
+        public final void setFLAGS_PHANTOM(int i) {
+            SLObjectInfo.FLAGS_PHANTOM = i;
+        }
+
+        public final int getFLAGS_SCRIPTED() {
+            return SLObjectInfo.FLAGS_SCRIPTED;
+        }
+
+        public final void setFLAGS_SCRIPTED(int i) {
+            SLObjectInfo.FLAGS_SCRIPTED = i;
+        }
+
+        public final int getFLAGS_TAKES_MONEY() {
+            return SLObjectInfo.FLAGS_TAKES_MONEY;
+        }
+
+        public final void setFLAGS_TAKES_MONEY(int i) {
+            SLObjectInfo.FLAGS_TAKES_MONEY = i;
+        }
+
+        public final int getFLAGS_TEMPORARY() {
+            return SLObjectInfo.FLAGS_TEMPORARY;
+        }
+
+        public final void setFLAGS_TEMPORARY(int i) {
+            SLObjectInfo.FLAGS_TEMPORARY = i;
+        }
+
+        public final int getFLAGS_TEMPORARY_ON_REZ() {
+            return SLObjectInfo.FLAGS_TEMPORARY_ON_REZ;
+        }
+
+        public final void setFLAGS_TEMPORARY_ON_REZ(int i) {
+            SLObjectInfo.FLAGS_TEMPORARY_ON_REZ = i;
+        }
+
+        public final int getFLAGS_USE_PHYSICS() {
+            return SLObjectInfo.FLAGS_USE_PHYSICS;
+        }
+
+        public final void setFLAGS_USE_PHYSICS(int i) {
+            SLObjectInfo.FLAGS_USE_PHYSICS = i;
+        }
+
+        public final int getFLAGS_ZLIB_COMPRESSED() {
+            return SLObjectInfo.FLAGS_ZLIB_COMPRESSED;
+        }
+
+        public final void setFLAGS_ZLIB_COMPRESSED(int i) {
+            SLObjectInfo.FLAGS_ZLIB_COMPRESSED = i;
+        }
+
+        public final int getOBJ_COORD_POSITION() {
+            return SLObjectInfo.OBJ_COORD_POSITION;
+        }
+
+        public final void setOBJ_COORD_POSITION(int i) {
+            SLObjectInfo.OBJ_COORD_POSITION = i;
+        }
+
+        public final int getOBJ_COORD_SCALE() {
+            return SLObjectInfo.OBJ_COORD_SCALE;
+        }
+
+        public final void setOBJ_COORD_SCALE(int i) {
+            SLObjectInfo.OBJ_COORD_SCALE = i;
+        }
+
+        public final int getOBJ_COORD_VELOCITY() {
+            return SLObjectInfo.OBJ_COORD_VELOCITY;
+        }
+
+        public final void setOBJ_COORD_VELOCITY(int i) {
+            SLObjectInfo.OBJ_COORD_VELOCITY = i;
+        }
+
+        public final int getOBJ_COORD_WORLD_CENTER() {
+            return SLObjectInfo.OBJ_COORD_WORLD_CENTER;
+        }
+
+        public final void setOBJ_COORD_WORLD_CENTER(int i) {
+            SLObjectInfo.OBJ_COORD_WORLD_CENTER = i;
+        }
+
+        public final int getPAY_DEFAULT() {
+            return SLObjectInfo.PAY_DEFAULT;
+        }
+
+        public final void setPAY_DEFAULT(int i) {
+            SLObjectInfo.PAY_DEFAULT = i;
+        }
+
+        public final int getPAY_HIDE() {
+            return SLObjectInfo.PAY_HIDE;
+        }
+
+        public final void setPAY_HIDE(int i) {
+            SLObjectInfo.PAY_HIDE = i;
+        }
+
+        public final SLObjectInfo create(ObjectUpdateCompressed.ObjectData objectData) throws UnsupportedObjectTypeException {
+            Intrinsics.checkNotNullParameter(objectData, "objectData");
+            SLObjectPrimInfo objectPrimInfo = new SLObjectPrimInfo();
+            objectPrimInfo.ApplyObjectUpdate(objectData);
+            return objectPrimInfo;
+        }
+
+        public final SLObjectInfo create(UUID uuid, ObjectUpdate.ObjectData objectData, UUID uuid2) {
+            SLObjectInfo sLObjectPrimInfo;
+            Intrinsics.checkNotNullParameter(uuid, "uuid");
+            Intrinsics.checkNotNullParameter(objectData, "objectData");
+            Intrinsics.checkNotNullParameter(uuid2, "uuid2");
+            if (objectData.PCode == 47) {
+                UUIDPool.Companion companion = UUIDPool.INSTANCE;
+                UUID uuid3 = objectData.FullID;
+                Intrinsics.checkNotNull(uuid3);
+                sLObjectPrimInfo = new SLObjectAvatarInfo(uuid, companion.getUUID(uuid3), uuid2.equals(objectData.FullID));
+            } else {
+                sLObjectPrimInfo = new SLObjectPrimInfo();
+            }
+            SLObjectInfo objectInfo = sLObjectPrimInfo;
+            objectInfo.ApplyObjectUpdate(objectData);
+            return objectInfo;
+        }
+
+        public final int getLocalID(ImprovedTerseObjectUpdate.ObjectData objectData) {
+            Intrinsics.checkNotNullParameter(objectData, "objectData");
+            ByteBuffer wrap = ByteBuffer.wrap(objectData.Data);
+            wrap.order(ByteOrder.LITTLE_ENDIAN);
+            return wrap.getInt();
+        }
+
+        public final int getLocalID(ObjectUpdateCompressed.ObjectData objectData) {
+            Intrinsics.checkNotNullParameter(objectData, "objectData");
+            ByteBuffer wrap = ByteBuffer.wrap(objectData.Data);
+            wrap.position(16);
+            wrap.order(ByteOrder.LITTLE_ENDIAN);
+            return wrap.getInt();
+        }
+    }
+
+    static {
+        try {
+            System.loadLibrary("rust_mirror");
+            isNativeLoaded = true;
+        } catch (Throwable th) {
+            Debug.Log("SLObjectInfo: librust_mirror.so not loaded, using JVM fallback");
+            isNativeLoaded = false;
+        }
+    }
+
+    public final int getUpdateFlags() {
+        return this.UpdateFlags;
+    }
+
+    public final void setUpdateFlags(int i) {
+        this.UpdateFlags = i;
+    }
+
+    public final int getLocalID() {
+        return this.localID;
+    }
+
+    public final void setLocalID(int i) {
+        this.localID = i;
+    }
+
+    public final float getObjRadius() {
+        return this.objRadius;
+    }
+
+    public final void setObjRadius(float f) {
+        this.objRadius = f;
+    }
+
+    public final int getSalePrice() {
+        return this.salePrice;
+    }
+
+    public final void setSalePrice(int i) {
+        this.salePrice = i;
+    }
+
+    protected final UUID getUuid() {
+        return this.uuid;
+    }
+
+    protected final void setUuid(UUID uuid) {
+        this.uuid = uuid;
+    }
+
+    public final float[] getWorldMatrix() {
+        return this.worldMatrix;
+    }
+
+    public final void setWorldMatrix(float[] fArr) {
+        this.worldMatrix = fArr;
+    }
+
+    public final int getParentID() {
+        return this.parentID;
+    }
+
+    public final void setParentID(int i) {
+        this.parentID = i;
+    }
+
+    public final UUID getAttachedToUUID() {
+        return this.attachedToUUID;
+    }
+
+    public final void setAttachedToUUID(UUID uuid) {
+        this.attachedToUUID = uuid;
+    }
+
+    public final UUID getCreatorUUID() {
+        return this.creatorUUID;
+    }
+
+    public final void setCreatorUUID(UUID uuid) {
+        this.creatorUUID = uuid;
+    }
+
+    public final byte getSaleType() {
+        return this.saleType;
+    }
+
+    public final void setSaleType(byte b) {
+        this.saleType = b;
+    }
+
+    public final int getAttachmentID() {
+        return this.attachmentID;
+    }
+
+    public final void setAttachmentID(int i) {
+        this.attachmentID = i;
+    }
+
+    /* JADX INFO: renamed from: isDead, reason: from getter */
+    public final boolean getIsDead() {
+        return this.isDead;
+    }
+
+    public final void setDead(boolean z) {
+        this.isDead = z;
+    }
+
+    /* JADX INFO: renamed from: isAttachment, reason: from getter */
+    public final boolean getIsAttachment() {
+        return this.isAttachment;
+    }
+
+    public final void setAttachment(boolean z) {
+        this.isAttachment = z;
+    }
+
+    public final boolean getNameKnown() {
+        return this.nameKnown;
+    }
+
+    public final void setNameKnown(boolean z) {
+        this.nameKnown = z;
+    }
+
+    public final boolean getNameRequested() {
+        return this.nameRequested;
+    }
+
+    public final void setNameRequested(boolean z) {
+        this.nameRequested = z;
+    }
+
+    public final long getNameRequestedAt() {
+        return this.nameRequestedAt;
+    }
+
+    public final void setNameRequestedAt(long j) {
+        this.nameRequestedAt = j;
+    }
+
+    public final int getHierLevel() {
+        return this.hierLevel;
+    }
+
+    public final void setHierLevel(int i) {
+        this.hierLevel = i;
+    }
+
+    public final LinkedTreeNode<SLObjectInfo> getTreeNode() {
+        return this.treeNode;
+    }
+
+    public final void setTreeNode(LinkedTreeNode<SLObjectInfo> linkedTreeNode) {
+        Intrinsics.checkNotNullParameter(linkedTreeNode, "<set-?>");
+        this.treeNode = linkedTreeNode;
+    }
+
+    private final void ParseObjectData(ByteBuffer byteBuffer) {
+        byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+        switch (byteBuffer.limit()) {
+            case 16:
+                this.objectCoords.set(0, LLVector3.INSTANCE.parseU8Vec(byteBuffer, 384.0f, 384.0f, -256.0f, 4096.0f));
+                this.objectCoords.set(2, LLVector3.INSTANCE.parseU8Vec(byteBuffer, -256.0f, 256.0f, -256.0f, 256.0f));
+                byteBuffer.position(byteBuffer.position() + 3);
+                this.rotation = LLQuaternion.INSTANCE.parseU8Vec3(byteBuffer, -1.0f, 1.0f);
+                break;
+            case 32:
+            case 48:
+                if (byteBuffer.limit() == 48) {
+                    byteBuffer.position(byteBuffer.position() + 16);
+                }
+                this.objectCoords.set(0, LLVector3.INSTANCE.parseU16Vec(byteBuffer, -128.0f, 384.0f, -256.0f, 4096.0f));
+                this.objectCoords.set(2, LLVector3.INSTANCE.parseU16Vec(byteBuffer, -256.0f, 256.0f, -256.0f, 256.0f));
+                byteBuffer.position(byteBuffer.position() + 6);
+                this.rotation = LLQuaternion.INSTANCE.parseU16Vec3(byteBuffer, -1.0f, 1.0f);
+                break;
+            case 60:
+            case 76:
+                if (byteBuffer.limit() == 76) {
+                    byteBuffer.position(byteBuffer.position() + 16);
+                }
+                this.objectCoords.set(0, LLVector3.INSTANCE.parseFloatVec(byteBuffer));
+                this.objectCoords.set(2, LLVector3.INSTANCE.parseFloatVec(byteBuffer));
+                byteBuffer.position(byteBuffer.position() + 12);
+                this.rotation = LLQuaternion.INSTANCE.parseFloatVec3(byteBuffer);
+                break;
+        }
+    }
+
+    private final void applyHoverText(HoverText hoverText) {
+        if (Objects.equal(this.hoverText, hoverText)) {
+            return;
+        }
+        this.hoverText = hoverText;
+        DrawableObject drawableObject = getDrawableObject();
+        if (drawableObject != null && hoverText != null) {
+            drawableObject.setHoverText(hoverText);
+        }
+    }
+
+    private final int attachmentIDFromState(int i) {
+        return (((i & 255) & AGENT_ATTACH_MASK) >> 4) | (((i & 255) & (-241)) << 4);
+    }
+
+    private final float[] calculateWorldMatrix(float[] floats3) {
+        LLQuaternion rot = this.rotation;
+        if (rot == null) {
+            return null;
+        }
+        float[] floats = new float[16];
+        float[] floats2 = new float[16];
+        this.objectCoords.MatrixTranslate(floats2, 0, floats3, 0, 0);
+        Matrix.multiplyMM(floats, 0, floats2, 0, rot.getInverseMatrix(), 0);
+        return floats;
+    }
+
+    private final DrawableObject getDrawableObject() {
+        DrawListObjectEntry existingDrawListEntry = getExistingDrawListEntry();
+        if (existingDrawListEntry instanceof DrawListPrimEntry) {
+            return ((DrawListPrimEntry) existingDrawListEntry).getDrawableObject();
+        }
+        return null;
+    }
+
+    private final void parseNameValuePairs(String str) {
+        for (String line : KtTextDefaults.split$default((CharSequence) str, new String[]{"\n"}, false, 0, 6, (Object) null)) {
+            String part = line;
+            if (KtTextDefaults.startsWith$default(part, "AttachItemID ", false, 2, (Object) null)) {
+                int i = 0;
+                String part2 = part;
+                while (i < 4) {
+                    int indexOf = KtTextDefaults.indexOf$default((CharSequence) part2, ' ', 0, false, 6, (Object) null);
+                    if (indexOf >= 0) {
+                        String strSubstring = part2.substring(indexOf + 1);
+                        Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
+                        part2 = strSubstring;
+                    }
+                    i++;
+                    part2 = StringsKt.trim((CharSequence) part2).toString();
+                }
+                try {
+                    UUIDPool.Companion companion = UUIDPool.INSTANCE;
+                    UUID uuidFromString = UUID.fromString(part2);
+                    Intrinsics.checkNotNullExpressionValue(uuidFromString, "fromString(...)");
+                    this.attachedToUUID = companion.getUUID(uuidFromString);
+                } catch (Exception e) {
+                    this.attachedToUUID = null;
+                }
+            } else if (KtTextDefaults.startsWith$default(part, "DisplayName ", false, 2, (Object) null)) {
+                int i2 = 0;
+                while (i2 < 4) {
+                    int index = KtTextDefaults.indexOf$default((CharSequence) part, ' ', 0, false, 6, (Object) null);
+                    if (index >= 0) {
+                        String strSubstring2 = part.substring(index + 1);
+                        Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
+                        part = strSubstring2;
+                    }
+                    i2++;
+                    part = StringsKt.trim((CharSequence) part).toString();
+                }
+                this.name = part;
+                this.nameKnown = true;
+            }
+        }
+    }
+
+    private final void updateAttachments() {
+        DrawableAvatar it;
+        if (isAvatar() && (it = SpatialIndex.INSTANCE.getInstance().getDrawableAvatar(this)) != null && it != null) {
+            it.updateAttachments();
+        }
+    }
+
+    private final void updateSpatialIndex(SpatialObjectIndex spatialObjectIndex, boolean z) {
+        updateWorldMatrix(false);
+        if (z) {
+            synchronized (this) {
+                this.drawListEntry = null;
+                Unit unit = Unit.INSTANCE;
+            }
+        }
+        if (spatialObjectIndex != null && !this.isDead) {
+            DrawListObjectEntry drawListEntry = getDrawListEntry();
+            Intrinsics.checkNotNull(drawListEntry);
+            spatialObjectIndex.updateObject(drawListEntry);
+        }
+        if (isAvatar()) {
+            Iterator<SLObjectInfo> it = this.treeNode.iterator();
+            while (it.hasNext()) {
+                it.next().updateWorldMatrix(true);
+            }
+        } else {
+            Iterator<SLObjectInfo> it2 = this.treeNode.iterator();
+            while (it2.hasNext()) {
+                it2.next().updateSpatialIndex(z);
+            }
+        }
+    }
+
+    public final void ApplyObjectProperties(ObjectProperties.ObjectData objectData) {
+        Intrinsics.checkNotNullParameter(objectData, "objectData");
+        this.name = SLMessage.INSTANCE.stringFromVariableOEM(objectData.Name);
+        this.description = SLMessage.INSTANCE.stringFromVariableUTF(objectData.Description);
+        this.touchName = SLMessage.INSTANCE.stringFromVariableUTF(objectData.TouchName);
+        this.creatorUUID = objectData.CreatorID;
+        this.ownerUUID = objectData.OwnerID;
+        this.saleType = (byte) objectData.SaleType;
+        this.salePrice = objectData.SalePrice;
+        this.nameKnown = true;
+        this.nameRequested = false;
+    }
+
+    private final void applyParticleBlock(byte[] psBlock) {
+        if (psBlock != null) {
+            if (!(psBlock.length == 0)) {
+                int crc = PartSysData.INSTANCE.blockCRC(psBlock);
+                if (crc == 0) {
+                    this.particleData = null;
+                    this.particleBlockCRC = 0;
+                    return;
+                } else {
+                    if (crc == this.particleBlockCRC) {
+                        return;
+                    }
+                    PartSysData.ParseOutcome outcome = PartSysData.INSTANCE.parse(psBlock);
+                    this.particleData = outcome.data;
+                    this.particleBlockCRC = crc;
+                    return;
+                }
+            }
+        }
+        this.particleData = null;
+        this.particleBlockCRC = 0;
+    }
+
+    public final void ApplyObjectUpdate(ObjectUpdate.ObjectData objectData) {
+        int i;
+        HoverText hover;
+        Intrinsics.checkNotNullParameter(objectData, "objectData");
+        this.localID = objectData.ID;
+        applyParticleBlock(objectData.PSBlock);
+        UUIDPool.Companion companion = UUIDPool.INSTANCE;
+        UUID uuid = objectData.FullID;
+        Intrinsics.checkNotNull(uuid);
+        this.uuid = companion.getUUID(uuid);
+        this.UpdateFlags = objectData.UpdateFlags;
+        this.parentID = objectData.ParentID;
+        this.attachmentID = attachmentIDFromState(objectData.State);
+        UUID ownerID = objectData.OwnerID;
+        if (ownerID != null && (ownerID.getLeastSignificantBits() != 0 || ownerID.getMostSignificantBits() != 0)) {
+            this.ownerUUID = UUIDPool.INSTANCE.getUUID(ownerID);
+        }
+        Vector3Array vector3Array = this.objectCoords;
+        LLVector3 lLVector3 = objectData.Scale;
+        Intrinsics.checkNotNull(lLVector3);
+        vector3Array.set(1, lLVector3);
+        String stringFromVariableOEM = SLMessage.INSTANCE.stringFromVariableOEM(objectData.Text);
+        byte[] textColor = objectData.TextColor;
+        if (Strings.isNullOrEmpty(stringFromVariableOEM)) {
+            hover = null;
+        } else {
+            HoverText.Companion companion2 = HoverText.INSTANCE;
+            if (textColor == null || textColor.length < 4) {
+                i = 0;
+            } else {
+                i = ((textColor[1] << 8) & MotionEventCompat.ACTION_POINTER_INDEX_MASK) | (textColor[0] & 255) | ((textColor[2] << 16) & 16711680) | ((textColor[3] & 255) << 24);
+            }
+            hover = companion2.create(stringFromVariableOEM, i);
+        }
+        applyHoverText(hover);
+        PrimVolumeParams createFromObjectUpdate = PrimVolumeParams.INSTANCE.createFromObjectUpdate(objectData);
+        if (createFromObjectUpdate != null && objectData.ExtraParams != null) {
+            ByteBuffer byteBufferOrder = ByteBuffer.wrap(objectData.ExtraParams).order(ByteOrder.LITTLE_ENDIAN);
+            Intrinsics.checkNotNullExpressionValue(byteBufferOrder, "order(...)");
+            createFromObjectUpdate.unpackExtraParams(byteBufferOrder);
+        }
+        ByteBuffer byteBufferWrap = ByteBuffer.wrap(objectData.ObjectData);
+        Intrinsics.checkNotNullExpressionValue(byteBufferWrap, "wrap(...)");
+        ParseObjectData(byteBufferWrap);
+        PrimParamsPool.Companion companion3 = PrimParamsPool.INSTANCE;
+        PrimVolumeParams primVolumeParams = createFromObjectUpdate != null ? PrimParamsPool.INSTANCE.get(createFromObjectUpdate) : null;
+        SLTextureEntry.Companion companion4 = SLTextureEntry.INSTANCE;
+        byte[] bArr = objectData.TextureEntry;
+        Intrinsics.checkNotNull(bArr);
+        ByteBuffer byteBufferWrap2 = ByteBuffer.wrap(bArr);
+        Intrinsics.checkNotNullExpressionValue(byteBufferWrap2, "wrap(...)");
+        byte[] bArr2 = objectData.TextureEntry;
+        Intrinsics.checkNotNull(bArr2);
+        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length)));
+        onTexturesUpdate(rawDrawParams.getTextures());
+        PrimDrawParams primDrawParams = withGLTFMaterials(rawDrawParams);
+        if (!Objects.equal(this.primDrawParams, primDrawParams)) {
+            this.primDrawParams = primDrawParams;
+            DrawableObject drawableObject = getDrawableObject();
+            if (drawableObject != null) {
+                drawableObject.setPrimDrawParams(this.primDrawParams, "full");
+            }
+        }
+        this.primDrawParams = PrimParamsPool.INSTANCE.get(primDrawParams);
+        parseNameValuePairs(SLMessage.INSTANCE.stringFromVariableUTF(objectData.NameValue));
+        updateSpatialIndex(false);
+    }
+
+    public final void ApplyObjectUpdate(ObjectUpdateCompressed.ObjectData objectData) throws UnsupportedObjectTypeException {
+        SLTextureEntry textureEntry;
+        String str;
+        HoverText hoverTextCreate;
+        Intrinsics.checkNotNullParameter(objectData, "objectData");
+        byte[] compressedData = objectData.Data;
+        if (isNativeLoaded && compressedData != null) {
+            try {
+                ByteBuffer buf = ByteBuffer.allocateDirect(compressedData.length);
+                buf.put(compressedData);
+                buf.flip();
+                int[] outInts = new int[5];
+                float[] outFloats = new float[10];
+                Intrinsics.checkNotNull(buf);
+                if (nativeApplyObjectUpdate(buf, compressedData.length, outInts, outFloats)) {
+                    this.localID = outInts[0];
+                    this.attachmentID = outInts[2];
+                    this.parentID = outInts[3];
+                    this.UpdateFlags = outInts[4];
+                    this.objectCoords.set(0, new LLVector3(outFloats[0], outFloats[1], outFloats[2]));
+                    this.objectCoords.set(1, new LLVector3(outFloats[3], outFloats[4], outFloats[5]));
+                    this.rotation = new LLQuaternion(outFloats[6], outFloats[7], outFloats[8], outFloats[9]);
+                }
+            } catch (Throwable e) {
+                Debug.Log("SLObjectInfo: nativeApplyObjectUpdate failed, using JVM fallback: " + e.getMessage());
+            }
+        }
+        this.UpdateFlags = objectData.UpdateFlags;
+        ByteBuffer byteBuffer = ByteBuffer.wrap(objectData.Data);
+        byteBuffer.order(ByteOrder.BIG_ENDIAN);
+        this.uuid = UUIDPool.INSTANCE.setUUID(this.uuid, byteBuffer.getLong(), byteBuffer.getLong());
+        byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+        this.localID = byteBuffer.getInt();
+        byte b = byteBuffer.get();
+        if (b != 9) {
+            throw new UnsupportedObjectTypeException(b);
+        }
+        this.attachmentID = attachmentIDFromState(byteBuffer.get());
+        byteBuffer.position(byteBuffer.position() + 4 + 1 + 1);
+        LLVector3.Companion companion = LLVector3.INSTANCE;
+        Intrinsics.checkNotNull(byteBuffer);
+        LLVector3 floatVec = companion.parseFloatVec(byteBuffer);
+        LLVector3 floatVec2 = LLVector3.INSTANCE.parseFloatVec(byteBuffer);
+        this.objectCoords.set(1, floatVec);
+        this.objectCoords.set(0, floatVec2);
+        this.rotation = LLQuaternion.INSTANCE.parseFloatVec3(byteBuffer);
+        int i = byteBuffer.getInt();
+        byteBuffer.order(ByteOrder.BIG_ENDIAN);
+        long j = byteBuffer.getLong();
+        long j2 = byteBuffer.getLong();
+        if (this.ownerUUID == null || (j != 0 && j2 != 0)) {
+            this.ownerUUID = UUIDPool.INSTANCE.setUUID(this.ownerUUID, j, j2);
+        }
+        byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+        if ((i & 128) != 0) {
+            byteBuffer.position(byteBuffer.position() + 12);
+        }
+        if ((i & 32) != 0) {
+            this.parentID = byteBuffer.getInt();
+        }
+        if ((i & 2) != 0) {
+            byteBuffer.position(byteBuffer.position() + 1);
+        } else if ((i & 1) != 0) {
+            byteBuffer.position((byteBuffer.get() & 255) + byteBuffer.position());
+        }
+        if ((i & 4) != 0) {
+            int iPosition = byteBuffer.position();
+            int i2 = 0;
+            while (iPosition + i2 < byteBuffer.capacity() && byteBuffer.get(iPosition + i2) != 0) {
+                i2++;
+            }
+            if (i2 != 0) {
+                byte[] bytes = new byte[i2];
+                byteBuffer.get(bytes, 0, i2);
+                try {
+                    Charset charsetForName = Charset.forName("ISO-8859-1");
+                    Intrinsics.checkNotNullExpressionValue(charsetForName, "forName(...)");
+                    str = new String(bytes, charsetForName);
+                } catch (RuntimeException e2) {
+                    str = null;
+                }
+            } else {
+                str = null;
+            }
+            byteBuffer.position(i2 + iPosition + 1);
+            if (Strings.isNullOrEmpty(str)) {
+                hoverTextCreate = null;
+            } else {
+                HoverText.Companion companion2 = HoverText.INSTANCE;
+                Intrinsics.checkNotNull(str);
+                hoverTextCreate = companion2.create(str, byteBuffer.getInt());
+            }
+            applyHoverText(hoverTextCreate);
+        }
+        if ((i & 512) != 0) {
+            while (byteBuffer.get() != 0) {
+            }
+        }
+        if ((i & 8) != 0) {
+            byteBuffer.position(byteBuffer.position() + 86);
+        }
+        int iPosition2 = byteBuffer.position();
+        int i3 = byteBuffer.get() & 255;
+        for (int k = 0; k < i3; k++) {
+            byteBuffer.getShort();
+            byteBuffer.position(byteBuffer.getInt() + byteBuffer.position());
+        }
+        int k2 = i & 16;
+        if (k2 != 0) {
+            byteBuffer.position(byteBuffer.position() + 16);
+            byteBuffer.position(byteBuffer.position() + 4 + 1 + 4);
+        }
+        if ((i & 256) != 0) {
+            while (byteBuffer.get() != 0) {
+            }
+        }
+        PrimVolumeParams fromPackedData = PrimVolumeParams.INSTANCE.createFromPackedData(byteBuffer);
+        try {
+            textureEntry = SLTextureEntry.INSTANCE.create(byteBuffer, byteBuffer.getInt());
+        } catch (Exception e3) {
+            textureEntry = null;
+        }
+        try {
+            onTexturesUpdate(textureEntry);
+        } catch (Exception e4) {
+            Debug.Log("Failed to retrieve textures in compressed update");
+        }
+        if (fromPackedData != null) {
+            byteBuffer.position(iPosition2);
+            fromPackedData.unpackExtraParams(byteBuffer);
+        }
+        PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
+        if (!Objects.equal(this.primDrawParams, primDrawParams)) {
+            this.primDrawParams = primDrawParams;
+            DrawableObject drawableObject = getDrawableObject();
+            if (drawableObject != null) {
+                drawableObject.setPrimDrawParams(this.primDrawParams, "full");
+            }
+        }
+        updateSpatialIndex(false);
+    }
+
+    public final void ApplyTerseObjectUpdate(ImprovedTerseObjectUpdate.ObjectData objectData) {
+        Intrinsics.checkNotNullParameter(objectData, "objectData");
+        ByteBuffer wrap = ByteBuffer.wrap(objectData.Data);
+        wrap.order(ByteOrder.LITTLE_ENDIAN);
+        wrap.getInt();
+        this.attachmentID = attachmentIDFromState(wrap.get());
+        if (wrap.get() != 0) {
+            wrap.position(wrap.position() + 16);
+        }
+        LLVector3.Companion companion = LLVector3.INSTANCE;
+        Intrinsics.checkNotNull(wrap);
+        LLVector3 parseFloatVec = companion.parseFloatVec(wrap);
+        LLVector3 parseU16Vec = LLVector3.INSTANCE.parseU16Vec(wrap, -128.0f, 128.0f, -128.0f, 128.0f);
+        this.objectCoords.set(0, parseFloatVec);
+        this.objectCoords.set(2, parseU16Vec);
+        wrap.position(wrap.position() + 6);
+        this.rotation = LLQuaternion.INSTANCE.parseU16Vec3(wrap, -1.0f, 1.0f);
+        wrap.position(wrap.position() + 6);
+        byte[] bArr = objectData.TextureEntry;
+        Intrinsics.checkNotNull(bArr);
+        if (bArr.length > 4) {
+            byte[] bArr2 = objectData.TextureEntry;
+            Intrinsics.checkNotNull(bArr2);
+            ByteBuffer byteBuffer = ByteBuffer.wrap(bArr2);
+            byteBuffer.position(4);
+            SLTextureEntry.Companion companion2 = SLTextureEntry.INSTANCE;
+            Intrinsics.checkNotNull(byteBuffer);
+            SLTextureEntry create = companion2.create(byteBuffer, byteBuffer.remaining());
+            onTexturesUpdate(create);
+            PrimDrawParams currentPrimDrawParams = this.primDrawParams;
+            if (currentPrimDrawParams != null && !create.equals(currentPrimDrawParams.getTextures())) {
+                PrimDrawParams primDrawParams2 = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)));
+                if (!Objects.equal(this.primDrawParams, primDrawParams2)) {
+                    this.primDrawParams = primDrawParams2;
+                    DrawableObject drawableObject = getDrawableObject();
+                    if (drawableObject != null) {
+                        drawableObject.setPrimDrawParams(this.primDrawParams, "terse");
+                    }
+                }
+            }
+        }
+        updateSpatialIndex(false);
+    }
+
+    public final void addChild(SLObjectInfo objectInfo) {
+        SLObjectInfo attachedTo;
+        Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
+        this.treeNode.addChild(objectInfo.treeNode);
+        if (objectInfo.isAttachment && (attachedTo = objectInfo.getAttachedTo()) != null) {
+            attachedTo.updateAttachments();
+        }
+    }
+
+    public final void clearDrawListEntry() {
+        synchronized (this) {
+            this.drawListEntry = null;
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final LLVector3 getAbsolutePosition() {
+        SLObjectInfo parentObject = getParentObject();
+        LLVector3 vector3 = this.objectCoords.get(0);
+        if (parentObject == null) {
+            return vector3;
+        }
+        while (parentObject != null) {
+            parentObject.objectCoords.addToVector(0, vector3);
+            parentObject = parentObject.getParentObject();
+        }
+        return vector3;
+    }
+
+    public final SLObjectInfo getAttachedTo() {
+        SLObjectInfo parentObject = getParentObject();
+        if (parentObject != null) {
+            return parentObject.isAvatar() ? parentObject : parentObject.getAttachedTo();
+        }
+        return null;
+    }
+
+    public final String getDescription() {
+        return this.description;
+    }
+
+    public final DrawListObjectEntry getDrawListEntry() {
+        WeakReference<DrawListObjectEntry> weakReference = this.drawListEntry;
+        DrawListObjectEntry drawListObjectEntryCreateDrawListEntry = weakReference != null ? weakReference.get() : null;
+        if (drawListObjectEntryCreateDrawListEntry == null) {
+            synchronized (this) {
+                WeakReference<DrawListObjectEntry> weakReference2 = this.drawListEntry;
+                drawListObjectEntryCreateDrawListEntry = weakReference2 != null ? weakReference2.get() : null;
+                if (drawListObjectEntryCreateDrawListEntry == null) {
+                    drawListObjectEntryCreateDrawListEntry = createDrawListEntry();
+                    this.drawListEntry = new WeakReference<>(drawListObjectEntryCreateDrawListEntry);
+                }
+                Unit unit = Unit.INSTANCE;
+            }
+        }
+        return drawListObjectEntryCreateDrawListEntry;
+    }
+
+    public final DrawListObjectEntry getExistingDrawListEntry() {
+        WeakReference<DrawListObjectEntry> weakReference = this.drawListEntry;
+        if (weakReference != null) {
+            return weakReference.get();
+        }
+        return null;
+    }
+
+    public final HoverText getHoverText() {
+        return this.hoverText;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.utils.Identifiable
+    public UUID getId() {
+        UUID uuid = this.uuid;
+        return uuid == null ? UUIDPool.ZeroUUID : uuid;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public final Vector3Array getObjectCoords() {
+        return this.objectCoords;
+    }
+
+    public final void getObjectExtents(MatrixStack matrixStack, boolean z, LLVector3 vector3, LLVector3 vector33) {
+        Intrinsics.checkNotNullParameter(matrixStack, "matrixStack");
+        Intrinsics.checkNotNullParameter(vector3, "vector3");
+        Intrinsics.checkNotNullParameter(vector33, "vector33");
+        int elementOffset = this.objectCoords.getElementOffset(0);
+        int elementOffset2 = this.objectCoords.getElementOffset(1);
+        float[] data = this.objectCoords.getData();
+        matrixStack.glPushMatrix();
+        matrixStack.glTranslatef(data[elementOffset + 0], data[elementOffset + 1], data[elementOffset + 2]);
+        LLQuaternion rot = this.rotation;
+        if (rot != null) {
+            matrixStack.glMultMatrixf(rot.getInverseMatrix(), 0);
+        }
+        float[] floats = {(-data[elementOffset2 + 0]) / 2.0f, (-data[elementOffset2 + 1]) / 2.0f, (-data[elementOffset2 + 2]) / 2.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        Matrix.multiplyMV(floats, 4, matrixStack.getMMatrix(), matrixStack.getMTop(), floats, 0);
+        if (z) {
+            vector3.setX(floats[4]);
+            vector3.setY(floats[5]);
+            vector3.setZ(floats[6]);
+            vector33.setX(floats[4]);
+            vector33.setY(floats[5]);
+            vector33.setZ(floats[6]);
+        } else {
+            vector3.setX(Math.min(vector3.getX(), floats[4]));
+            vector3.setY(Math.min(vector3.getY(), floats[5]));
+            vector3.setZ(Math.min(vector3.getZ(), floats[6]));
+            vector33.setX(Math.max(vector33.getX(), floats[4]));
+            vector33.setY(Math.max(vector33.getY(), floats[5]));
+            vector33.setZ(Math.max(vector33.getZ(), floats[6]));
+        }
+        floats[0] = data[elementOffset2 + 0] / 2.0f;
+        floats[1] = data[elementOffset2 + 1] / 2.0f;
+        floats[2] = data[elementOffset2 + 2] / 2.0f;
+        floats[3] = 1.0f;
+        Matrix.multiplyMV(floats, 4, matrixStack.getMMatrix(), matrixStack.getMTop(), floats, 0);
+        vector3.setX(Math.min(vector3.getX(), floats[4]));
+        vector3.setY(Math.min(vector3.getY(), floats[5]));
+        vector3.setZ(Math.min(vector3.getZ(), floats[6]));
+        vector33.setX(Math.max(vector33.getX(), floats[4]));
+        vector33.setY(Math.max(vector33.getY(), floats[5]));
+        vector33.setZ(Math.max(vector33.getZ(), floats[6]));
+        try {
+            Iterator<SLObjectInfo> it = this.treeNode.iterator();
+            while (it.hasNext()) {
+                it.next().getObjectExtents(matrixStack, false, vector3, vector33);
+            }
+        } catch (NoSuchElementException e) {
+            e.printStackTrace();
+        }
+        matrixStack.glPopMatrix();
+    }
+
+    public final UUID getOwnerUUID() {
+        UUID owner = this.ownerUUID;
+        return (owner != null && owner.getLeastSignificantBits() == 0 && owner.getMostSignificantBits() == 0) ? this.creatorUUID : owner;
+    }
+
+    public final SLObjectInfo getParentObject() {
+        return this.treeNode.getParent();
+    }
+
+    public final PayInfo getPayInfo() {
+        return this.payInfo;
+    }
+
+    public final PrimDrawParams getPrimDrawParams() {
+        return this.primDrawParams;
+    }
+
+    private final PrimDrawParams withGLTFMaterials(PrimDrawParams raw) {
+        GLTFMaterial material;
+        this.rawDrawParams = raw;
+        PrimVolumeParams volumeParams = raw.getVolumeParams();
+        HashMap<Integer, UUID> map = volumeParams != null ? volumeParams.RenderMaterialIDs : null;
+        HashMap<Integer, UUID> map2 = map;
+        if (map2 == null || map2.isEmpty()) {
+            return raw;
+        }
+        Collection<UUID> collectionValues = map.values();
+        Intrinsics.checkNotNullExpressionValue(collectionValues, "<get-values>(...)");
+        Set<UUID> set = CollectionsKt.toSet(collectionValues);
+        if (!Intrinsics.areEqual(set, this.registeredMaterialIDs)) {
+            this.registeredMaterialIDs = set;
+            GLTFMaterialStore.INSTANCE.registerObject(this.localID, getId(), this, set);
+        }
+        SLTextureEntry textures = raw.getTextures();
+        if (textures == null) {
+            return raw;
+        }
+        SLTextureEntryFace defaultFace = textures.getDefaultTexture();
+        SLTextureEntryFace[] faces = null;
+        for (Map.Entry<Integer, UUID> entry : map.entrySet()) {
+            int faceIndex = entry.getKey().intValue();
+            UUID assetID = entry.getValue();
+            if (faceIndex >= 0 && faceIndex < 32 && (material = GLTFMaterialStore.INSTANCE.effectiveMaterial(getId(), faceIndex, assetID)) != null) {
+                if (faces == null) {
+                    SLTextureEntryFace[] sLTextureEntryFaceArr = new SLTextureEntryFace[32];
+                    for (int i = 0; i < 32; i++) {
+                        sLTextureEntryFaceArr[i] = textures.GetFace(i);
+                    }
+                    faces = sLTextureEntryFaceArr;
+                }
+                SLTextureEntryFace sLTextureEntryFaceGetFace = textures.GetFace(faceIndex);
+                if (sLTextureEntryFaceGetFace == null) {
+                    sLTextureEntryFaceGetFace = defaultFace;
+                }
+                faces[faceIndex] = gltfFace(sLTextureEntryFaceGetFace, defaultFace, material);
+                UUID id = getId();
+                Integer numValueOf = Integer.valueOf(faceIndex);
+                SLTextureEntryFace sLTextureEntryFaceGetFace2 = textures.GetFace(faceIndex);
+                Debug.Printf("GLTF: object %s face %d: TE tex %s -> material %s baseColorTex %s", id, numValueOf, sLTextureEntryFaceGetFace2 != null ? sLTextureEntryFaceGetFace2.getTextureID(defaultFace) : null, assetID, material.getBaseColorTexture());
+            }
+        }
+        if (faces == null) {
+            return raw;
+        }
+        SLTextureEntryFace[] effectiveFaces = faces;
+        SLTextureEntry effective = SLTextureEntry.INSTANCE.create(defaultFace, effectiveFaces);
+        return Intrinsics.areEqual(effective, textures) ? raw : new PrimDrawParams(raw.getVolumeParams(), effective, raw.getBakes());
+    }
+
+    private final SLTextureEntryFace gltfFace(SLTextureEntryFace source, SLTextureEntryFace defaultFace, GLTFMaterial material) {
+        MutableSLTextureEntryFace mutable = new MutableSLTextureEntryFace(-1);
+        if (material.getHasBaseColorTexture()) {
+            UUID baseColorTexture = material.getBaseColorTexture();
+            if (baseColorTexture == null) {
+                baseColorTexture = UUIDPool.ZeroUUID;
+            }
+            mutable.setTextureID(baseColorTexture);
+        } else {
+            mutable.setTextureID(source.getTextureID(defaultFace));
+        }
+        mutable.setRGBA(tintRGBA(source.getRGBA(defaultFace), material.getBaseColorFactor()));
+        GLTFMaterial.TextureTransform transform = material.getBaseColorTransform();
+        if (transform != null) {
+            mutable.setRepeatU(transform.getScaleU());
+            mutable.setRepeatV(transform.getScaleV());
+            mutable.setOffsetU(transform.getOffsetU());
+            mutable.setOffsetV((1.0f - transform.getOffsetV()) - transform.getScaleV());
+            mutable.setRotation(-transform.getRotation());
+        } else {
+            mutable.setRepeatU(source.getRepeatU(defaultFace));
+            mutable.setRepeatV(source.getRepeatV(defaultFace));
+            mutable.setOffsetU(source.getOffsetU(defaultFace));
+            mutable.setOffsetV(source.getOffsetV(defaultFace));
+            mutable.setRotation(source.getRotation(defaultFace));
+        }
+        mutable.setGlow(source.getGlow(defaultFace));
+        mutable.setMaterial(source.getMaterial(defaultFace));
+        mutable.setMedia(source.getMedia(defaultFace));
+        SLTextureEntryFace sLTextureEntryFaceCreate = SLTextureEntryFace.INSTANCE.create(mutable);
+        Intrinsics.checkNotNull(sLTextureEntryFaceCreate);
+        return sLTextureEntryFaceCreate;
+    }
+
+    private static final int tintRGBA$channel(int i, float f) {
+        float actual = (255 - i) / 255.0f;
+        float out = RangesKt.coerceIn(actual * f, 0.0f, 1.0f);
+        return 255 - ((int) ((255.0f * out) + 0.5f));
+    }
+
+    private final int tintRGBA(int stored, float[] factor) {
+        int r = tintRGBA$channel(stored & 255, factor[0]);
+        int g = tintRGBA$channel((stored >> 8) & 255, factor[1]);
+        int b = tintRGBA$channel((stored >> 16) & 255, factor[2]);
+        int a = tintRGBA$channel((stored >> 24) & 255, factor[3]);
+        return (g << 8) | r | (b << 16) | (a << 24);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore.MaterialListener
+    public void onGLTFMaterialChanged() {
+        PrimDrawParams raw = this.rawDrawParams;
+        if (raw == null) {
+            return;
+        }
+        PrimDrawParams effective = withGLTFMaterials(raw);
+        synchronized (this) {
+            if (!Objects.equal(this.primDrawParams, effective)) {
+                this.primDrawParams = PrimParamsPool.INSTANCE.get(effective);
+                DrawableObject drawableObject = getDrawableObject();
+                if (drawableObject != null) {
+                    drawableObject.setPrimDrawParams(this.primDrawParams, "poke");
+                }
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final SLObjectInfo getRootPrim() {
+        SLObjectInfo parent = this.treeNode.getParent();
+        return (parent == null || parent.isAvatar()) ? this : parent.getRootPrim();
+    }
+
+    public final LLQuaternion getRotation() {
+        return this.rotation;
+    }
+
+    public final String getTouchName() {
+        return this.touchName;
+    }
+
+    public final boolean hasTouchableChildren() {
+        try {
+            Iterator<SLObjectInfo> it = this.treeNode.iterator();
+            while (it.hasNext()) {
+                if (it.next().isTouchable()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (NoSuchElementException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    public final boolean isAvatarSittingOn() {
+        try {
+            for (SLObjectInfo objectInfo : this.treeNode) {
+                if ((objectInfo instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) objectInfo).getIsMyAvatarField()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (NoSuchElementException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    public final boolean isMyAttachment() {
+        SLObjectInfo parentObject = getParentObject();
+        if (parentObject instanceof SLObjectAvatarInfo) {
+            return ((SLObjectAvatarInfo) parentObject).getIsMyAvatarField();
+        }
+        return false;
+    }
+
+    public final boolean isPayable() {
+        return (this.UpdateFlags & 512) != 0;
+    }
+
+    public final boolean isTouchable() {
+        return (this.UpdateFlags & 128) != 0;
+    }
+
+    protected void onTexturesUpdate(SLTextureEntry textureEntry) {
+    }
+
+    public final void removeChild(SLObjectInfo objectInfo) {
+        SLObjectInfo attachedTo;
+        Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
+        if (objectInfo.isAttachment && (attachedTo = objectInfo.getAttachedTo()) != null) {
+            attachedTo.updateAttachments();
+        }
+        this.treeNode.removeChild(objectInfo.treeNode);
+    }
+
+    public final void removeFromSpatialIndex() {
+        DrawListObjectEntry existingDrawListEntry = getExistingDrawListEntry();
+        if (existingDrawListEntry != null) {
+            existingDrawListEntry.requestEntryRemoval();
+        }
+        if (isAvatar()) {
+            return;
+        }
+        Iterator<SLObjectInfo> it = this.treeNode.iterator();
+        while (it.hasNext()) {
+            it.next().removeFromSpatialIndex();
+        }
+    }
+
+    public final void setIsAttachmentAll(boolean isAttachment) {
+        this.isAttachment = isAttachment;
+        try {
+            for (SLObjectInfo objectInfo : this.treeNode) {
+                if (!objectInfo.isAvatar()) {
+                    objectInfo.setIsAttachmentAll(isAttachment);
+                }
+            }
+        } catch (NoSuchElementException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public final void setPayInfo(PayInfo payInfo) {
+        Intrinsics.checkNotNullParameter(payInfo, "payInfo");
+        this.payInfo = payInfo;
+    }
+
+    public final void updateSpatialIndex(boolean z) {
+        updateSpatialIndex(SpatialIndex.INSTANCE.getInstance().getObjectIndex(), z);
+    }
+
+    public final void updateWorldMatrix(boolean z) {
+        SLObjectInfo parentObject = getParentObject();
+        float[] matrix = (parentObject == null || parentObject.isAvatar()) ? IdentityMatrix.INSTANCE.getMatrix() : parentObject.worldMatrix;
+        if (matrix != null) {
+            this.objRadius = this.objectCoords.getMaxComponent(1) / 2.0f;
+            float[] calculateWorldMatrix = calculateWorldMatrix(matrix);
+            float[] currentWorldMatrix = this.worldMatrix;
+            if (calculateWorldMatrix != null) {
+                if (currentWorldMatrix == null || !Arrays.equals(calculateWorldMatrix, currentWorldMatrix)) {
+                    this.worldMatrix = calculateWorldMatrix;
+                    this.objectCoords.set(3, calculateWorldMatrix[12], calculateWorldMatrix[13], calculateWorldMatrix[14]);
+                    if (z) {
+                        Iterator<SLObjectInfo> it = this.treeNode.iterator();
+                        while (it.hasNext()) {
+                            it.next().updateWorldMatrix(true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,1193 @@
+package com.lumiyaviewer.lumiya.ui.inventory;
+
+import kotlin.text.KtTextDefaults;
+
+import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuInflater;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ListAdapter;
+import android.widget.ListView;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
+import com.google.common.base.Objects;
+import com.google.common.base.Strings;
+import com.google.common.collect.ImmutableCollection;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Table;
+import com.google.common.collect.UnmodifiableIterator;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.dao.ChatMessage;
+import com.lumiyaviewer.lumiya.eventbus.EventBus;
+import com.lumiyaviewer.lumiya.eventbus.EventHandler;
+import com.lumiyaviewer.lumiya.orm.InventoryEntryList;
+import com.lumiyaviewer.lumiya.orm.InventoryQuery;
+import com.lumiyaviewer.lumiya.phoenix.R;
+import com.lumiyaviewer.lumiya.react.Subscription;
+import com.lumiyaviewer.lumiya.react.SubscriptionData;
+import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
+import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
+import com.lumiyaviewer.lumiya.slproto.SLMessage;
+import com.lumiyaviewer.lumiya.slproto.assets.SLWearable;
+import com.lumiyaviewer.lumiya.slproto.assets.SLWearableType;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatInventoryItemOfferedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLAssetType;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLInventory;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryType;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarPropertiesReply;
+import com.lumiyaviewer.lumiya.slproto.messages.PickInfoReply;
+import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
+import com.lumiyaviewer.lumiya.slproto.modules.SLUserProfiles;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3d;
+import com.lumiyaviewer.lumiya.slproto.users.manager.InventoryManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import com.lumiyaviewer.lumiya.ui.common.ActivityUtils;
+import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
+import com.lumiyaviewer.lumiya.ui.common.FragmentWithTitle;
+import com.lumiyaviewer.lumiya.ui.common.LoadingLayout;
+import com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity;
+import com.lumiyaviewer.lumiya.ui.common.ReloadableFragment;
+import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
+import com.lumiyaviewer.lumiya.utils.UUIDPool;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.UUID;
+import kotlin.Metadata;
+import kotlin.jvm.JvmStatic;
+import kotlin.jvm.internal.DefaultConstructorMarker;
+import kotlin.jvm.internal.Intrinsics;
+import kotlin.text.StringsKt;
+
+/* JADX INFO: compiled from: InventoryFragment.kt */
+/* JADX INFO: loaded from: classes12.dex */
+@Metadata(d1 = {"\u0000\u0082\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0010\b\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\t\n\u0002\b\u0019\n\u0002\u0018\u0002\n\u0002\b\u0003\b\u0016\u0018\u0000 }2\u00020\u00012\u00020\u0002:\u0001}B\u0005¢\u0006\u0002\u0010\u0003J\u001a\u0010'\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\b\u0010+\u001a\u0004\u0018\u00010,H\u0002J\"\u0010-\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\u0006\u0010.\u001a\u00020\u00152\b\u0010/\u001a\u0004\u0018\u000100H\u0002J\b\u00101\u001a\u00020\u0015H\u0002J\n\u00102\u001a\u0004\u0018\u00010\bH\u0002J\n\u00103\u001a\u0004\u0018\u000104H\u0002J\b\u00105\u001a\u00020\u000eH\u0002J\n\u00106\u001a\u0004\u0018\u000107H\u0002J\n\u00108\u001a\u0004\u0018\u000109H\u0002J\b\u0010:\u001a\u00020\u0015H\u0002J\b\u0010;\u001a\u00020\u0015H\u0002J\b\u0010<\u001a\u00020\u0015H\u0002J\u0010\u0010=\u001a\u00020(2\u0006\u0010>\u001a\u00020\bH\u0002J\u0012\u0010?\u001a\u00020(2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\"\u0010B\u001a\u00020(2\u0006\u0010C\u001a\u00020\u00122\u0006\u0010D\u001a\u00020\u00122\b\u0010E\u001a\u0004\u0018\u00010FH\u0016J\u000e\u0010G\u001a\u00020(2\u0006\u0010H\u001a\u00020\tJ\u000e\u0010I\u001a\u00020(2\u0006\u0010J\u001a\u00020\fJ\u0012\u0010K\u001a\u00020(2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\u0018\u0010L\u001a\u00020(2\u0006\u0010M\u001a\u00020N2\u0006\u0010O\u001a\u00020PH\u0016J&\u0010Q\u001a\u0004\u0018\u00010R2\u0006\u0010S\u001a\u00020T2\b\u0010U\u001a\u0004\u0018\u00010V2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\u000e\u0010W\u001a\u00020(2\u0006\u0010X\u001a\u00020\u000fJ\u0010\u0010Y\u001a\u00020(2\u0006\u0010Z\u001a\u00020[H\u0007J,\u0010\\\u001a\u00020(2\n\u0010]\u001a\u0006\u0012\u0002\b\u00030^2\u0006\u0010_\u001a\u00020R2\u0006\u0010C\u001a\u00020\u00122\u0006\u0010`\u001a\u00020aH\u0002J\u000e\u0010b\u001a\u00020(2\u0006\u0010c\u001a\u00020\u0015J\u0010\u0010d\u001a\u00020\u00152\u0006\u0010e\u001a\u00020\u0013H\u0016J\u0010\u0010f\u001a\u00020(2\u0006\u0010M\u001a\u00020NH\u0016J\u0010\u0010g\u001a\u00020(2\u0006\u0010_\u001a\u00020RH\u0002J\b\u0010h\u001a\u00020(H\u0016J\b\u0010i\u001a\u00020(H\u0016J\u001a\u0010j\u001a\u00020(2\u0012\u0010k\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\"0\u0011J \u0010l\u001a\u00020(2\u0018\u0010m\u001a\u0014\u0012\u0004\u0012\u00020%\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020&0$J\u0018\u0010n\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\u0006\u0010o\u001a\u000207H\u0002J\b\u0010p\u001a\u00020(H\u0002J\u001c\u0010q\u001a\u00020(2\b\u0010E\u001a\u0004\u0018\u00010F2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\u0010\u0010r\u001a\u00020(2\b\u0010s\u001a\u0004\u0018\u00010\"J\u0018\u0010t\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\u0006\u0010>\u001a\u00020\bH\u0002J\u0012\u0010u\u001a\u00020(2\b\u0010v\u001a\u0004\u0018\u00010\u000eH\u0002J\b\u0010w\u001a\u00020(H\u0002J\b\u0010x\u001a\u00020(H\u0002J.\u0010y\u001a\u00020(2\b\u0010s\u001a\u0004\u0018\u00010\"2\u0006\u0010z\u001a\u00020{2\b\u0010>\u001a\u0004\u0018\u00010\b2\b\u0010|\u001a\u0004\u0018\u00010\bH\u0002R\u0010\u0010\u0004\u001a\u0004\u0018\u00010\u0005X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u0006\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\t0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\n\u001a\u000e\u0012\u0004\u0012\u00020\u000b\u0012\u0004\u0012\u00020\f0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\r\u001a\u000e\u0012\u0004\u0012\u00020\u000e\u0012\u0004\u0012\u00020\u000f0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\u0012\u0012\u0004\u0012\u00020\u00130\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u0014\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\u00150\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\u0017X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0018\u001a\u00020\u0019X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001a\u001a\u00020\u001bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001c\u001a\u00020\u001dX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u001e\u001a\u0004\u0018\u00010\u001fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010 \u001a\u000e\u0012\u0004\u0012\u00020\u000b\u0012\u0004\u0012\u00020\u00150\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R&\u0010!\u001a\u001a\u0012\u0004\u0012\u00020\u000b\u0012\u0010\u0012\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\"0\u00110\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R,\u0010#\u001a \u0012\u0004\u0012\u00020\u000b\u0012\u0016\u0012\u0014\u0012\u0004\u0012\u00020%\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020&0$0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006~"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFragment;", "Lcom/lumiyaviewer/lumiya/ui/common/FragmentWithTitle;", "Lcom/lumiyaviewer/lumiya/ui/common/ReloadableFragment;", "()V", "adapter", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFolderAdapter;", "agentCircuit", "Lcom/lumiyaviewer/lumiya/react/SubscriptionData;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/SLAgentCircuit;", "clipboardEntry", "Lcom/lumiyaviewer/lumiya/react/SubscriptionSingleKey;", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/InventoryManager$InventoryClipboardEntry;", "entryList", "Lcom/lumiyaviewer/lumiya/orm/InventoryQuery;", "Lcom/lumiyaviewer/lumiya/orm/InventoryEntryList;", "folderActionMenuItems", "Lcom/google/common/collect/ImmutableMap;", "", "Landroid/view/MenuItem;", "folderLoading", "", "inventoryFragmentHelper", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFragmentHelper;", "itemClickListener", "Landroid/widget/AdapterView$OnItemClickListener;", "loadableMonitor", "Lcom/lumiyaviewer/lumiya/ui/common/loadmon/LoadableMonitor;", "saveAsClickListener", "Landroid/view/View$OnClickListener;", "saveInfo", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventorySaveInfo;", "searchRunning", "wornAttachments", "", "wornWearables", "Lcom/google/common/collect/Table;", "Lcom/lumiyaviewer/lumiya/slproto/assets/SLWearableType;", "Lcom/lumiyaviewer/lumiya/slproto/assets/SLWearable;", "applyPickImage", "", "sLInventoryEntry", "Lcom/lumiyaviewer/lumiya/slproto/inventory/SLInventoryEntry;", "pickInfoReply", "Lcom/lumiyaviewer/lumiya/slproto/messages/PickInfoReply;", "applyProfilePic", "z", "avatarPropertiesReply", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarPropertiesReply;", "folderActionsVisible", "forTransferToUUID", "getFilterAssetType", "Lcom/lumiyaviewer/lumiya/slproto/inventory/SLAssetType;", "getInventoryQuery", "getSelectAction", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryActivity$SelectAction;", "getUserManager", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;", "isForSelectItem", InventoryFragment.IS_MASTER_FRAGMENT, "isSplitScreen", "navigateToFolder", "uuid", "onActivityCreated", "bundle", "Landroid/os/Bundle;", "onActivityResult", "i", "i2", "intent", "Landroid/content/Intent;", "onAgentCircuit", "sLAgentCircuit", "onClipboardEntry", "inventoryClipboardEntry", "onCreate", "onCreateOptionsMenu", "menu", "Landroid/view/Menu;", "menuInflater", "Landroid/view/MenuInflater;", "onCreateView", "Landroid/view/View;", "layoutInflater", "Landroid/view/LayoutInflater;", "viewGroup", "Landroid/view/ViewGroup;", "onInventoryEntryList", "inventoryEntryList", "onInventorySortOrderChanged", "inventorySortOrderChangedEvent", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventorySortOrderChangedEvent;", "onItemClicked", "adapterView", "Landroid/widget/AdapterView;", "view", "j", "", "onLoadingStatusChanged", "bool", "onOptionsItemSelected", "menuItem", "onPrepareOptionsMenu", "onSaveAsClicked", "onStart", "onStop", "onWornAttachmentsChanged", "immutableMap", "onWornWearablesChanged", "table", "performSelectAction", "selectAction", "selectPictureForUpload", "setFragmentArgs", "setSearchString", "str", "shareItem", "showInventoryList", "inventoryQuery", "updateFolderActionItems", "updateLoadingStatus", "uploadImage", "bitmap", "Landroid/graphics/Bitmap;", "uuid2", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class InventoryFragment extends FragmentWithTitle implements ReloadableFragment {
+    private static final String FOLDER_ID_KEY = "folderID";
+    public static final String IS_MASTER_FRAGMENT = "isMasterFragment";
+    private static final String IS_SEARCHING_KEY = "isSearching";
+    private static final String SEARCH_STRING_KEY = "searchString";
+    private InventoryFolderAdapter adapter;
+    private final SubscriptionData<UUID, SLAgentCircuit> agentCircuit;
+    private final SubscriptionData<SubscriptionSingleKey, InventoryManager.InventoryClipboardEntry> clipboardEntry;
+    private final SubscriptionData<InventoryQuery, InventoryEntryList> entryList;
+    private ImmutableMap<Integer, MenuItem> folderActionMenuItems;
+    private final SubscriptionData<UUID, Boolean> folderLoading;
+    private final InventoryFragmentHelper inventoryFragmentHelper = new InventoryFragmentHelper(this);
+    private final AdapterView.OnItemClickListener itemClickListener;
+    private final LoadableMonitor loadableMonitor;
+    private final View.OnClickListener saveAsClickListener;
+    private InventorySaveInfo saveInfo;
+    private final SubscriptionData<SubscriptionSingleKey, Boolean> searchRunning;
+    private final SubscriptionData<SubscriptionSingleKey, ImmutableMap<UUID, String>> wornAttachments;
+    private final SubscriptionData<SubscriptionSingleKey, Table<SLWearableType, UUID, SLWearable>> wornWearables;
+
+    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
+    public static final Companion INSTANCE = new Companion(null);
+    public static final String SELECTED_INVENTORY_ENTRY = "selectedInventoryEntry";
+    private static final int[] folderActionIds = {R.id.inventory_go_up_item, R.id.inventory_create_item, R.id.inventory_folder_create_item, R.id.inventory_folder_create_landmark, R.id.inventory_folder_create_notecard, R.id.inventory_folder_upload_picture, R.id.inventory_folder_delete_item, R.id.inventory_folder_rename_item, R.id.inventory_folder_share_item, R.id.inventory_folder_cut_item, R.id.inventory_folder_copy_item, R.id.inventory_folder_paste_item, R.id.inventory_folder_paste_as_link_item};
+
+    /* JADX INFO: compiled from: InventoryFragment.kt */
+    @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
+    public /* synthetic */ class WhenMappings {
+        public static final /* synthetic */ int[] $EnumSwitchMapping$0;
+
+        static {
+            int[] iArr = new int[InventoryActivity.SelectAction.values().length];
+            try {
+                iArr[InventoryActivity.SelectAction.applyFirstLife.ordinal()] = 1;
+            } catch (NoSuchFieldError e) {
+            }
+            try {
+                iArr[InventoryActivity.SelectAction.applyUserProfile.ordinal()] = 2;
+            } catch (NoSuchFieldError e2) {
+            }
+            try {
+                iArr[InventoryActivity.SelectAction.applyPickImage.ordinal()] = 3;
+            } catch (NoSuchFieldError e3) {
+            }
+            $EnumSwitchMapping$0 = iArr;
+        }
+    }
+
+    @JvmStatic
+    public static final Bundle makeDetailsArguments(Bundle bundle) {
+        return INSTANCE.makeDetailsArguments(bundle);
+    }
+
+    @JvmStatic
+    public static Bundle makeSelection(UUID uuid, String str) {
+        return INSTANCE.makeSelection(uuid, str);
+    }
+
+    @JvmStatic
+    public static final Fragment newInstance(Bundle bundle, boolean z) {
+        return INSTANCE.newInstance(bundle, z);
+    }
+
+    public InventoryFragment() {
+        ImmutableMap<Integer, MenuItem> immutableMapOf = ImmutableMap.of();
+        Intrinsics.checkNotNullExpressionValue(immutableMapOf, "of(...)");
+        this.folderActionMenuItems = immutableMapOf;
+        this.entryList = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda14
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.entryList$lambda$0(InventoryFragment.this, (InventoryEntryList) obj);
+            }
+        }, null, 4, null);
+        this.clipboardEntry = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda15
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.clipboardEntry$lambda$1(InventoryFragment.this, (InventoryManager.InventoryClipboardEntry) obj);
+            }
+        }, null, 4, null);
+        this.agentCircuit = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda16
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.agentCircuit$lambda$2(InventoryFragment.this, (SLAgentCircuit) obj);
+            }
+        }, null, 4, null);
+        this.folderLoading = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda17
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.folderLoading$lambda$3(InventoryFragment.this, ((Boolean) obj).booleanValue());
+            }
+        }, null, 4, null);
+        this.searchRunning = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda1
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.searchRunning$lambda$4(InventoryFragment.this, ((Boolean) obj).booleanValue());
+            }
+        }, null, 4, null);
+        this.wornAttachments = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda2
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.wornAttachments$lambda$5(InventoryFragment.this, (ImmutableMap) obj);
+            }
+        }, null, 4, null);
+        this.wornWearables = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda3
+            @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
+            public final void onData(Object obj) {
+                InventoryFragment.wornWearables$lambda$6(InventoryFragment.this, (Table) obj);
+            }
+        }, null, 4, null);
+        this.loadableMonitor = new LoadableMonitor(this.entryList);
+        this.itemClickListener = new AdapterView.OnItemClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda4
+            @Override // android.widget.AdapterView.OnItemClickListener
+            public final void onItemClick(AdapterView adapterView, View view, int i, long j) {
+                InventoryFragment.itemClickListener$lambda$7(InventoryFragment.this, adapterView, view, i, j);
+            }
+        };
+        this.saveAsClickListener = new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda5
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                InventoryFragment.saveAsClickListener$lambda$8(InventoryFragment.this, view);
+            }
+        };
+    }
+
+    /* JADX INFO: compiled from: InventoryFragment.kt */
+    @Metadata(d1 = {"\u00006\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0002\b\u0005\n\u0002\u0010\u0015\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J\u0010\u0010\u000b\u001a\u00020\f2\u0006\u0010\r\u001a\u00020\fH\u0007J\u001c\u0010\u000e\u001a\u00020\f2\b\u0010\u000f\u001a\u0004\u0018\u00010\u00102\b\u0010\u0011\u001a\u0004\u0018\u00010\u0004H\u0007J\u001a\u0010\u0012\u001a\u00020\u00132\b\u0010\r\u001a\u0004\u0018\u00010\f2\u0006\u0010\u0014\u001a\u00020\u0015H\u0007R\u000e\u0010\u0003\u001a\u00020\u0004X\u0082T¢\u0006\u0002\n\u0000R\u000e\u0010\u0005\u001a\u00020\u0004X\u0082T¢\u0006\u0002\n\u0000R\u000e\u0010\u0006\u001a\u00020\u0004X\u0082T¢\u0006\u0002\n\u0000R\u000e\u0010\u0007\u001a\u00020\u0004X\u0082T¢\u0006\u0002\n\u0000R\u0010\u0010\b\u001a\u00020\u00048\u0006X\u0087D¢\u0006\u0002\n\u0000R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0016"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFragment$Companion;", "", "()V", "FOLDER_ID_KEY", "", "IS_MASTER_FRAGMENT", "IS_SEARCHING_KEY", "SEARCH_STRING_KEY", "SELECTED_INVENTORY_ENTRY", "folderActionIds", "", "makeDetailsArguments", "Landroid/os/Bundle;", "bundle", "makeSelection", "uuid", "Ljava/util/UUID;", "str", "newInstance", "Landroidx/fragment/app/Fragment;", "z", "", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public static final class Companion {
+        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
+            this();
+        }
+
+        private Companion() {
+        }
+
+        @JvmStatic
+        public final Bundle makeDetailsArguments(Bundle bundle) {
+            Intrinsics.checkNotNullParameter(bundle, "bundle");
+            Bundle bundle2 = new Bundle();
+            bundle2.putString(InventoryFragment.FOLDER_ID_KEY, bundle.getString(InventoryFragment.FOLDER_ID_KEY));
+            bundle2.putString(InventoryFragment.SEARCH_STRING_KEY, bundle.getString(InventoryFragment.SEARCH_STRING_KEY));
+            bundle2.putBoolean(InventoryFragment.IS_SEARCHING_KEY, bundle.getBoolean(InventoryFragment.IS_SEARCHING_KEY));
+            return bundle2;
+        }
+
+        @JvmStatic
+        public final Bundle makeSelection(UUID uuid, String str) {
+            Bundle bundle = new Bundle();
+            if (uuid != null) {
+                bundle.putString(InventoryFragment.FOLDER_ID_KEY, uuid.toString());
+            }
+            bundle.putBoolean(InventoryFragment.IS_SEARCHING_KEY, str != null);
+            bundle.putString(InventoryFragment.SEARCH_STRING_KEY, str);
+            return bundle;
+        }
+
+        @JvmStatic
+        public final Fragment newInstance(Bundle bundle, boolean z) {
+            InventoryFragment inventoryFragment = new InventoryFragment();
+            Bundle bundle2 = new Bundle();
+            if (bundle != null) {
+                bundle2.putAll(bundle);
+            }
+            bundle2.putBoolean(InventoryFragment.IS_MASTER_FRAGMENT, z);
+            inventoryFragment.setArguments(bundle2);
+            return inventoryFragment;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void entryList$lambda$0(InventoryFragment this$0, InventoryEntryList inventoryEntryList) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(inventoryEntryList, "inventoryEntryList");
+        this$0.onInventoryEntryList(inventoryEntryList);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void clipboardEntry$lambda$1(InventoryFragment this$0, InventoryManager.InventoryClipboardEntry clipboardEntry) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(clipboardEntry, "clipboardEntry");
+        this$0.onClipboardEntry(clipboardEntry);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void agentCircuit$lambda$2(InventoryFragment this$0, SLAgentCircuit sLAgentCircuit) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(sLAgentCircuit, "sLAgentCircuit");
+        this$0.onAgentCircuit(sLAgentCircuit);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void folderLoading$lambda$3(InventoryFragment this$0, boolean bool) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onLoadingStatusChanged(bool);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void searchRunning$lambda$4(InventoryFragment this$0, boolean bool) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onLoadingStatusChanged(bool);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void wornAttachments$lambda$5(InventoryFragment this$0, ImmutableMap immutableMap) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(immutableMap, "immutableMap");
+        this$0.onWornAttachmentsChanged(immutableMap);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void wornWearables$lambda$6(InventoryFragment this$0, Table table) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(table, "table");
+        this$0.onWornWearablesChanged(table);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void itemClickListener$lambda$7(InventoryFragment this$0, AdapterView adapterView, View view, int i, long j) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNull(adapterView);
+        Intrinsics.checkNotNull(view);
+        this$0.onItemClicked(adapterView, view, i, j);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void saveAsClickListener$lambda$8(InventoryFragment this$0, View view) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNull(view);
+        this$0.onSaveAsClicked(view);
+    }
+
+    private final void applyPickImage(SLInventoryEntry sLInventoryEntry, PickInfoReply pickInfoReply) {
+        SLAgentCircuit data = this.agentCircuit.getData();
+        if (data == null || pickInfoReply == null) {
+            return;
+        }
+        SLModules modules = data.getModules();
+        Intrinsics.checkNotNull(modules);
+        SLUserProfiles userProfiles = modules.getUserProfiles();
+        UUID uuid = pickInfoReply.Data_Field.PickID;
+        Intrinsics.checkNotNull(uuid);
+        UUID uuid2 = pickInfoReply.Data_Field.CreatorID;
+        Intrinsics.checkNotNull(uuid2);
+        UUID uuid3 = pickInfoReply.Data_Field.ParcelID;
+        Intrinsics.checkNotNull(uuid3);
+        String strStringFromVariableOEM = SLMessage.INSTANCE.stringFromVariableOEM(pickInfoReply.Data_Field.Name);
+        String strStringFromVariableUTF = SLMessage.INSTANCE.stringFromVariableUTF(pickInfoReply.Data_Field.Desc);
+        UUID uuid4 = sLInventoryEntry.assetUUID;
+        Intrinsics.checkNotNull(uuid4);
+        LLVector3d lLVector3d = pickInfoReply.Data_Field.PosGlobal;
+        Intrinsics.checkNotNull(lLVector3d);
+        userProfiles.UpdatePickInfo(uuid, uuid2, uuid3, strStringFromVariableOEM, strStringFromVariableUTF, uuid4, lLVector3d, pickInfoReply.Data_Field.SortOrder, pickInfoReply.Data_Field.Enabled);
+        FragmentActivity activity = getActivity();
+        if (activity != null) {
+            activity.finish();
+        }
+    }
+
+    private final void applyProfilePic(SLInventoryEntry sLInventoryEntry, boolean z, AvatarPropertiesReply avatarPropertiesReply) {
+        SLAgentCircuit data = this.agentCircuit.getData();
+        if (data != null && avatarPropertiesReply != null) {
+            UUID uuid = avatarPropertiesReply.PropertiesData_Field.ImageID;
+            UUID uuid2 = avatarPropertiesReply.PropertiesData_Field.FLImageID;
+            if (z) {
+                uuid2 = sLInventoryEntry.assetUUID;
+            } else {
+                uuid = sLInventoryEntry.assetUUID;
+            }
+            SLModules modules = data.getModules();
+            Intrinsics.checkNotNull(modules);
+            SLUserProfiles userProfiles = modules.getUserProfiles();
+            Intrinsics.checkNotNull(uuid);
+            Intrinsics.checkNotNull(uuid2);
+            userProfiles.UpdateAvatarProperties(uuid, uuid2, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText), SLMessage.INSTANCE.stringFromVariableOEM(avatarPropertiesReply.PropertiesData_Field.FLAboutText), (avatarPropertiesReply.PropertiesData_Field.Flags & 1) != 0, (avatarPropertiesReply.PropertiesData_Field.Flags & 2) != 0, SLMessage.INSTANCE.stringFromVariableOEM(avatarPropertiesReply.PropertiesData_Field.ProfileURL));
+        }
+        FragmentActivity activity = getActivity();
+        if (activity != null) {
+            activity.finish();
+        }
+    }
+
+    private final boolean folderActionsVisible() {
+        if (isMasterFragment()) {
+            return !isSplitScreen();
+        }
+        return true;
+    }
+
+    private final UUID forTransferToUUID() {
+        Intent intent;
+        String stringExtra;
+        FragmentActivity activity = getActivity();
+        if (activity == null || (intent = activity.getIntent()) == null || (stringExtra = intent.getStringExtra("transferToID")) == null) {
+            return null;
+        }
+        return UUIDPool.INSTANCE.getUUID(stringExtra);
+    }
+
+    private final SLAssetType getFilterAssetType() {
+        Intent intent;
+        SLAssetType byType;
+        FragmentActivity activity = getActivity();
+        if (activity == null || (intent = activity.getIntent()) == null || (byType = SLAssetType.INSTANCE.getByType(intent.getIntExtra("selectActionAssetType", SLAssetType.AT_UNKNOWN.getTypeCode()))) == SLAssetType.AT_UNKNOWN) {
+            return null;
+        }
+        return byType;
+    }
+
+    private final InventoryQuery getInventoryQuery() {
+        Bundle arguments = getArguments();
+        Intrinsics.checkNotNull(arguments);
+        UUID uuid = UUIDPool.INSTANCE.getUUID(arguments.getString(FOLDER_ID_KEY));
+        String string = arguments.getBoolean(IS_SEARCHING_KEY) ? arguments.getString(SEARCH_STRING_KEY) : null;
+        if (string != null) {
+            string = StringsKt.trim((CharSequence) string).toString();
+        }
+        String emptyToNull = Strings.emptyToNull(string);
+        return InventoryQuery.INSTANCE.create(emptyToNull != null ? null : uuid, emptyToNull, isMasterFragment() || !isSplitScreen(), (isMasterFragment() && isSplitScreen()) ? false : true, InventoryFragmentHelper.INSTANCE.getSortOrder(requireContext()) == 0, getFilterAssetType());
+    }
+
+    private final InventoryActivity.SelectAction getSelectAction() {
+        Intent intent;
+        String stringExtra;
+        FragmentActivity activity = getActivity();
+        if (activity == null || (intent = activity.getIntent()) == null || (stringExtra = intent.getStringExtra("selectAction")) == null) {
+            return null;
+        }
+        try {
+            return InventoryActivity.SelectAction.valueOf(stringExtra);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private final UserManager getUserManager() {
+        FragmentActivity activity = getActivity();
+        if (activity != null) {
+            return ActivityUtils.getUserManager(activity.getIntent());
+        }
+        return null;
+    }
+
+    private final boolean isForSelectItem() {
+        Intent intent;
+        FragmentActivity activity = getActivity();
+        if (activity == null || (intent = activity.getIntent()) == null) {
+            return false;
+        }
+        return intent.getBooleanExtra("forSelectItem", false);
+    }
+
+    private final boolean isMasterFragment() {
+        Bundle arguments = getArguments();
+        if (arguments == null || !arguments.containsKey(IS_MASTER_FRAGMENT)) {
+            return false;
+        }
+        return arguments.getBoolean(IS_MASTER_FRAGMENT);
+    }
+
+    private final boolean isSplitScreen() {
+        FragmentActivity activity = getActivity();
+        if (activity instanceof MasterDetailsActivity) {
+            return ((MasterDetailsActivity) activity).getIsSplitScreen();
+        }
+        return false;
+    }
+
+    private final void navigateToFolder(UUID uuid) {
+        Bundle arguments = getArguments();
+        Intrinsics.checkNotNull(arguments);
+        arguments.putString(FOLDER_ID_KEY, uuid.toString());
+        arguments.putBoolean(IS_SEARCHING_KEY, false);
+        showInventoryList(getInventoryQuery());
+        FragmentActivity activity = getActivity();
+        if (activity instanceof InventoryActivity) {
+            ((InventoryActivity) activity).clearSearchMode$app_debug();
+        }
+    }
+
+    public final void onAgentCircuit(SLAgentCircuit sLAgentCircuit) {
+        Intrinsics.checkNotNullParameter(sLAgentCircuit, "sLAgentCircuit");
+        updateFolderActionItems();
+    }
+
+    public final void onClipboardEntry(InventoryManager.InventoryClipboardEntry inventoryClipboardEntry) {
+        Intrinsics.checkNotNullParameter(inventoryClipboardEntry, "inventoryClipboardEntry");
+        updateFolderActionItems();
+    }
+
+    public final void onInventoryEntryList(InventoryEntryList inventoryEntryList) {
+        Intrinsics.checkNotNullParameter(inventoryEntryList, "inventoryEntryList");
+        Debug.Printf("InventoryFragment (%s): onInventoryEntryList: %d entries", this, Integer.valueOf(inventoryEntryList.size()));
+        if (isForSelectItem()) {
+            InventoryActivity.SelectAction selectAction = getSelectAction();
+            if (selectAction != null) {
+                setTitle(inventoryEntryList.getTitle(), getString(selectAction.getSubtitleResourceId()));
+            } else {
+                setTitle(inventoryEntryList.getTitle(), getString(forTransferToUUID() != null ? R.string.select_item_to_share_title : R.string.select_item_for_attachment_title));
+            }
+        } else {
+            setTitle(inventoryEntryList.getTitle(), null);
+        }
+        if (this.adapter != null) {
+            InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
+            Intrinsics.checkNotNull(inventoryFolderAdapter);
+            inventoryFolderAdapter.setData(inventoryEntryList);
+        }
+        updateLoadingStatus();
+        updateFolderActionItems();
+    }
+
+    public final void onLoadingStatusChanged(boolean bool) {
+        updateLoadingStatus();
+    }
+
+    public final void onWornAttachmentsChanged(ImmutableMap<UUID, String> immutableMap) {
+        Intrinsics.checkNotNullParameter(immutableMap, "immutableMap");
+        if (this.adapter != null) {
+            InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
+            Intrinsics.checkNotNull(inventoryFolderAdapter);
+            inventoryFolderAdapter.setWornAttachments(immutableMap);
+        }
+    }
+
+    public final void onWornWearablesChanged(Table<SLWearableType, UUID, SLWearable> table) {
+        Intrinsics.checkNotNullParameter(table, "table");
+        if (this.adapter != null) {
+            InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
+            Intrinsics.checkNotNull(inventoryFolderAdapter);
+            inventoryFolderAdapter.setWornWearables(table);
+        }
+    }
+
+    private final void performSelectAction(SLInventoryEntry sLInventoryEntry, InventoryActivity.SelectAction selectAction) {
+        Intent intent;
+        Bundle bundle = null;
+        FragmentActivity activity = getActivity();
+        if (activity != null && (intent = activity.getIntent()) != null) {
+            bundle = intent.getBundleExtra("selectActionParams");
+            Debug.Printf("InventoryAction: actionParams %s, has params %b", bundle, Boolean.valueOf(intent.hasExtra("selectActionParams")));
+        }
+        Bundle params = bundle == null ? new Bundle() : bundle;
+        switch (WhenMappings.$EnumSwitchMapping$0[selectAction.ordinal()]) {
+            case 1:
+            case 2:
+                applyProfilePic(sLInventoryEntry, selectAction == InventoryActivity.SelectAction.applyFirstLife, (AvatarPropertiesReply) params.getParcelable("oldProfileData"));
+                break;
+            case 3:
+                applyPickImage(sLInventoryEntry, (PickInfoReply) params.getParcelable("oldPickData"));
+                break;
+        }
+    }
+
+    private final void selectPictureForUpload() {
+        Intent intent = new Intent();
+        intent.setType("image/*");
+        intent.setAction("android.intent.action.GET_CONTENT");
+        startActivityForResult(Intent.createChooser(intent, "Select Picture"), 10);
+    }
+
+    private final void shareItem(final SLInventoryEntry sLInventoryEntry, final UUID uuid) {
+        Intent intent;
+        String str = null;
+        if ((sLInventoryEntry.baseMask & sLInventoryEntry.ownerMask & 8192) == 0) {
+            new AlertDialog.Builder(getContext()).setMessage(getString(R.string.item_is_no_transfer)).setCancelable(true).setNegativeButton("Dismiss", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda6
+                @Override // android.content.DialogInterface.OnClickListener
+                public final void onClick(DialogInterface dialogInterface, int i) {
+                    dialogInterface.cancel();
+                }
+            }).create().show();
+            return;
+        }
+        final FragmentActivity activity = getActivity();
+        if (activity != null && (intent = activity.getIntent()) != null) {
+            str = intent.getStringExtra("transferToName");
+        }
+        Object[] objArr = {sLInventoryEntry.name, str == null ? getString(R.string.name_loading_title) : str};
+        String string = getString(R.string.share_inv_item_title, Arrays.copyOf(objArr, objArr.length));
+        Intrinsics.checkNotNullExpressionValue(string, "getString(...)");
+        if ((sLInventoryEntry.baseMask & sLInventoryEntry.ownerMask & 32768) == 0) {
+            string = string + '\n' + getString(R.string.no_copy_item_transfer_confirm);
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
+        builder.setMessage(string).setCancelable(true).setPositiveButton("Yes", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda7
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                InventoryFragment.shareItem$lambda$10(InventoryFragment.this, uuid, sLInventoryEntry, activity, dialogInterface, i);
+            }
+        }).setNegativeButton("No", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda8
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                dialogInterface.cancel();
+            }
+        });
+        builder.create().show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void shareItem$lambda$10(InventoryFragment this$0, UUID uuid, SLInventoryEntry sLInventoryEntry, FragmentActivity $activity, DialogInterface dialogInterface, int i) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        Intrinsics.checkNotNullParameter(uuid, "$uuid");
+        Intrinsics.checkNotNullParameter(sLInventoryEntry, "$sLInventoryEntry");
+        dialogInterface.dismiss();
+        SLAgentCircuit data = this$0.agentCircuit.getData();
+        if (data != null) {
+            data.OfferInventoryItem(uuid, sLInventoryEntry);
+            if ($activity != null) {
+                $activity.finish();
+            }
+        }
+    }
+
+    private final void showInventoryList(InventoryQuery inventoryQuery) {
+        Debug.Printf("InventoryFragment (%s): showInventoryList '%s'", this, inventoryQuery);
+        this.entryList.unsubscribe();
+        this.agentCircuit.unsubscribe();
+        this.clipboardEntry.unsubscribe();
+        this.folderLoading.unsubscribe();
+        UserManager userManager = getUserManager();
+        if (inventoryQuery == null || userManager == null) {
+            this.searchRunning.unsubscribe();
+            this.wornAttachments.unsubscribe();
+            this.wornWearables.unsubscribe();
+            InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
+            if (inventoryFolderAdapter != null) {
+                inventoryFolderAdapter.setDatabase(null);
+            }
+        } else {
+            this.wornAttachments.subscribe(userManager.getWornAttachmentsPool(), SubscriptionSingleKey.Value);
+            this.wornWearables.subscribe(userManager.getWornWearablesPool(), SubscriptionSingleKey.Value);
+            this.agentCircuit.subscribe(UserManager.INSTANCE.agentCircuits(), userManager.getUserID());
+            UUID folderId = inventoryQuery.getFolderId();
+            if (folderId != null) {
+                this.folderLoading.subscribe(userManager.getInventoryManager().getFolderLoading(), folderId);
+            }
+            this.searchRunning.subscribe(userManager.getInventoryManager().getSearchRunning(), SubscriptionSingleKey.Value);
+            this.clipboardEntry.subscribe(userManager.getInventoryManager().getClipboard(), SubscriptionSingleKey.Value);
+            this.entryList.subscribe(userManager.getInventoryManager().getInventoryEntries(), inventoryQuery);
+            if (isMasterFragment() && isSplitScreen()) {
+                FragmentActivity activity = getActivity();
+                if (activity instanceof MasterDetailsActivity) {
+                    Companion companion = INSTANCE;
+                    Bundle arguments = getArguments();
+                    Intrinsics.checkNotNull(arguments);
+                    ((MasterDetailsActivity) activity).setCurrentDetailsArguments(InventoryFragment.class, companion.makeDetailsArguments(arguments));
+                }
+            }
+            if (this.adapter != null) {
+                InventoryFolderAdapter inventoryFolderAdapter2 = this.adapter;
+                Intrinsics.checkNotNull(inventoryFolderAdapter2);
+                inventoryFolderAdapter2.setDatabase(userManager.getInventoryManager().getDatabase());
+            }
+        }
+        updateLoadingStatus();
+    }
+
+    private final void updateFolderActionItems() {
+        boolean isCopyable;
+        boolean z;
+        boolean z2;
+        boolean z3;
+        boolean z4;
+        if (this.folderActionMenuItems.isEmpty()) {
+            return;
+        }
+        InventoryEntryList data = this.entryList.getData();
+        SLInventoryEntry folder = data != null ? data.getFolderField() : null;
+        if (!folderActionsVisible() || folder == null) {
+            UnmodifiableIterator it = ((ImmutableCollection) this.folderActionMenuItems.values()).iterator();
+            Intrinsics.checkNotNullExpressionValue(it, "iterator(...)");
+            while (it.hasNext()) {
+                ((MenuItem) it.next()).setVisible(false);
+            }
+            return;
+        }
+        InventoryManager.InventoryClipboardEntry data2 = this.clipboardEntry.getData();
+        boolean hasData = this.agentCircuit.hasData();
+        boolean equal = folder.parentUUID != null ? Objects.equal(folder.parentUUID, UUIDPool.ZeroUUID) : true;
+        boolean z5 = folder.typeDefault >= 0;
+        if (data2 != null) {
+            isCopyable = !data2.isCut ? data2.inventoryEntry.isCopyable() : true;
+        } else {
+            isCopyable = false;
+        }
+        boolean z6 = data2 != null;
+        UnmodifiableIterator it2 = ((ImmutableSet) this.folderActionMenuItems.entrySet()).iterator();
+        while (it2.hasNext()) {
+            Map.Entry entry = (Map.Entry) it2.next();
+            Integer num = (Integer) entry.getKey();
+            if (num != null && num.intValue() == R.id.inventory_go_up_item) {
+                ((MenuItem) entry.getValue()).setVisible(!equal);
+            } else {
+                if (num != null && num.intValue() == R.id.inventory_create_item) {
+                    z = true;
+                } else {
+                    z = num != null && num.intValue() == R.id.inventory_folder_create_item;
+                }
+                if (z) {
+                    z2 = true;
+                } else {
+                    z2 = num != null && num.intValue() == R.id.inventory_folder_create_landmark;
+                }
+                if (z2) {
+                    z3 = true;
+                } else {
+                    z3 = num != null && num.intValue() == R.id.inventory_folder_create_notecard;
+                }
+                if (z3) {
+                    z4 = true;
+                } else {
+                    z4 = num != null && num.intValue() == R.id.inventory_folder_upload_picture;
+                }
+                if (z4) {
+                    ((MenuItem) entry.getValue()).setVisible(hasData);
+                } else if (num != null && num.intValue() == R.id.inventory_folder_paste_item) {
+                    ((MenuItem) entry.getValue()).setVisible(isCopyable ? hasData : false);
+                } else if (num != null && num.intValue() == R.id.inventory_folder_paste_as_link_item) {
+                    ((MenuItem) entry.getValue()).setVisible(z6 ? hasData : false);
+                } else {
+                    ((MenuItem) entry.getValue()).setVisible((equal || !(z5 ^ true)) ? false : hasData);
+                }
+            }
+        }
+    }
+
+    private final void updateLoadingStatus() {
+        boolean z2;
+        String string;
+        Context ctx = getContext();
+        if (ctx != null) {
+            Bundle arguments = getArguments();
+            Intrinsics.checkNotNull(arguments);
+            boolean z3 = arguments.getBoolean(IS_SEARCHING_KEY);
+            boolean z = false;
+            if (this.folderLoading.isSubscribed()) {
+                Boolean data = this.folderLoading.getData();
+                z = data != null ? data.booleanValue() : false;
+            }
+            if (z3) {
+                Boolean data2 = this.searchRunning.getData();
+                z2 = (data2 != null ? data2.booleanValue() : false) | z;
+            } else {
+                z2 = z;
+            }
+            InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
+            boolean isEmpty = inventoryFolderAdapter != null ? inventoryFolderAdapter.isEmpty() : true;
+            this.loadableMonitor.setExtraLoading(isEmpty ? z2 : false);
+            this.loadableMonitor.setButteryProgressBar(isEmpty ? false : z2);
+            LoadableMonitor loadableMonitor = this.loadableMonitor;
+            if (z3) {
+                if (isSplitScreen()) {
+                    string = ctx.getString(isMasterFragment() ? R.string.no_inventory_folders_found : R.string.no_inventory_items_found);
+                } else {
+                    string = ctx.getString(R.string.no_inventory_entries_found);
+                }
+            } else if (isSplitScreen()) {
+                string = ctx.getString(isMasterFragment() ? R.string.no_inventory_subfolders : R.string.no_inventory_subitems);
+            } else {
+                string = ctx.getString(R.string.no_inventory_subentries);
+            }
+            loadableMonitor.setEmptyMessage(isEmpty, string);
+        }
+    }
+
+    private final void uploadImage(String str, Bitmap bitmap, UUID uuid, UUID uuid2) {
+        String strNullToEmpty = Strings.nullToEmpty(str);
+        Intrinsics.checkNotNullExpressionValue(strNullToEmpty, "nullToEmpty(...)");
+        String trim = StringsKt.trim((CharSequence) strNullToEmpty).toString();
+        int indexOf = KtTextDefaults.indexOf$default((CharSequence) trim, '.', 0, false, 6, (Object) null);
+        if (indexOf != -1) {
+            String strSubstring = trim.substring(0, indexOf);
+            Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
+            trim = StringsKt.trim((CharSequence) strSubstring).toString();
+        }
+        StringBuilder sb = new StringBuilder();
+        boolean z = false;
+        int length = trim.length();
+        for (int i = 0; i < length; i++) {
+            char charAt = trim.charAt(i);
+            if (KtTextDefaults.indexOf$default((CharSequence) "0123456789ABCDEFGHIJKLMNOPQRSTUWXYZabcdefghijklmnopqrstuwxyz ", charAt, 0, false, 6, (Object) null) != -1) {
+                sb.append(charAt);
+                z = false;
+            } else {
+                if (!z) {
+                    sb.append('_');
+                }
+                z = true;
+            }
+        }
+        String string = sb.toString();
+        Intrinsics.checkNotNullExpressionValue(string, "toString(...)");
+        String trim2 = StringsKt.trim((CharSequence) string).toString();
+        if (Intrinsics.areEqual(trim2, "") || Intrinsics.areEqual(trim2, "_")) {
+            trim2 = "Picture";
+        }
+        Debug.Printf("Upload: uploading name '%s' bitmap %d x %d", trim2, Integer.valueOf(bitmap.getWidth()), Integer.valueOf(bitmap.getHeight()));
+        Context contextRequireContext = requireContext();
+        Intrinsics.checkNotNullExpressionValue(contextRequireContext, "requireContext(...)");
+        Intrinsics.checkNotNull(uuid);
+        UploadImageAsyncTask uploadImageAsyncTask = new UploadImageAsyncTask(contextRequireContext, uuid);
+        Intrinsics.checkNotNull(uuid2);
+        uploadImageAsyncTask.execute(new UploadImageParams(trim2, bitmap, uuid, uuid2));
+    }
+
+    private final void onItemClicked(AdapterView<?> adapterView, View view, int i, long j) {
+        SLInventoryEntry item;
+        InventoryFolderAdapter currentAdapter = this.adapter;
+        if (currentAdapter == null || (item = currentAdapter.getItem(i)) == null) {
+            return;
+        }
+        Debug.Printf("Inventory: Item click: item isFolder %b invType %d typeDefault %d assetType %d", Boolean.valueOf(item.isFolder), Integer.valueOf(item.invType), Integer.valueOf(item.typeDefault), Integer.valueOf(item.assetType));
+        UUID uuid = null;
+        if (item.isFolder && item.uuid != null) {
+            uuid = item.uuid;
+        } else if (item.isLink() && item.invType == 8) {
+            uuid = item.assetUUID;
+        }
+        if (uuid != null) {
+            navigateToFolder(uuid);
+            return;
+        }
+        if (!isForSelectItem()) {
+            FragmentActivity activity = getActivity();
+            if (activity instanceof InventoryActivity) {
+                ((InventoryActivity) activity).clearSearchMode$app_debug();
+            }
+            UserManager userManager = getUserManager();
+            if (userManager != null) {
+                DetailsActivity.Companion companion = DetailsActivity.INSTANCE;
+                Intrinsics.checkNotNull(activity);
+                companion.showEmbeddedDetails(activity, AssetInfoFragment.class, AssetInfoFragment.INSTANCE.makeSelection(userManager.getUserID(), item.uuid));
+                return;
+            }
+            return;
+        }
+        InventoryActivity.SelectAction selectAction = getSelectAction();
+        if (selectAction != null) {
+            performSelectAction(item, selectAction);
+            return;
+        }
+        UUID forTransferToUUID = forTransferToUUID();
+        if (forTransferToUUID != null) {
+            shareItem(item, forTransferToUUID);
+            return;
+        }
+        FragmentActivity activity2 = getActivity();
+        if (activity2 != null) {
+            Intent intent = new Intent();
+            intent.putExtra(SELECTED_INVENTORY_ENTRY, item);
+            activity2.setResult(-1, intent);
+            activity2.finish();
+        }
+    }
+
+    private final void onSaveAsClicked(View view) {
+        InventorySaveInfo currentSaveInfo = this.saveInfo;
+        if (currentSaveInfo == null) {
+            return;
+        }
+        if (currentSaveInfo.saveType == InventorySaveInfo.InventorySaveType.NotecardItem) {
+            SLAgentCircuit data = this.agentCircuit.getData();
+            UUIDPool.Companion companion = UUIDPool.INSTANCE;
+            Bundle arguments = getArguments();
+            Intrinsics.checkNotNull(arguments);
+            UUID uuid = companion.getUUID(arguments.getString(FOLDER_ID_KEY));
+            if (data == null || uuid == null) {
+                return;
+            }
+            final ProgressDialog show = ProgressDialog.show(getContext(), null, getString(R.string.notecard_saving_contents), true, true);
+            SLModules modules = data.getModules();
+            Intrinsics.checkNotNull(modules);
+            SLInventory inventory = modules.getInventory();
+            UUID uuid2 = currentSaveInfo.notecardUUID;
+            Intrinsics.checkNotNull(uuid2);
+            UUID uuid3 = currentSaveInfo.saveItemUUID;
+            Intrinsics.checkNotNull(uuid3);
+            inventory.CopyInventoryFromNotecard(uuid2, uuid3, uuid, new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda13
+                @Override // java.lang.Runnable
+                public final void run() {
+                    InventoryFragment.onSaveAsClicked$lambda$13(show, InventoryFragment.this);
+                }
+            });
+            return;
+        }
+        if (currentSaveInfo.saveType == InventorySaveInfo.InventorySaveType.InventoryOffer) {
+            SLAgentCircuit data2 = this.agentCircuit.getData();
+            UUIDPool.Companion companion2 = UUIDPool.INSTANCE;
+            Bundle arguments2 = getArguments();
+            Intrinsics.checkNotNull(arguments2);
+            UUID uuid4 = companion2.getUUID(arguments2.getString(FOLDER_ID_KEY));
+            UserManager userManager = getUserManager();
+            if (data2 == null || uuid4 == null || userManager == null) {
+                return;
+            }
+            ChatMessage chatMessage = userManager.getChatterList().getActiveChattersManager().getChatMessage(currentSaveInfo.inventoryOfferMessageId);
+            if (chatMessage != null) {
+                SLChatEvent loadFromDatabaseObject = SLChatEvent.INSTANCE.loadFromDatabaseObject(chatMessage, userManager.getUserID());
+                if (loadFromDatabaseObject instanceof SLChatInventoryItemOfferedEvent) {
+                    Context contextRequireContext = requireContext();
+                    Intrinsics.checkNotNullExpressionValue(contextRequireContext, "requireContext(...)");
+                    ((SLChatInventoryItemOfferedEvent) loadFromDatabaseObject).onOfferAccepted(contextRequireContext, userManager, uuid4);
+                }
+            }
+            FragmentActivity activity = getActivity();
+            if (activity != null) {
+                activity.finish();
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onSaveAsClicked$lambda$13(final ProgressDialog $show, final InventoryFragment this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        UIThreadExecutor.INSTANCE.getInstance().execute(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda12
+            @Override // java.lang.Runnable
+            public final void run() {
+                InventoryFragment.onSaveAsClicked$lambda$13$lambda$12($show, this$0);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onSaveAsClicked$lambda$13$lambda$12(ProgressDialog $show, InventoryFragment this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        if ($show.isShowing()) {
+            $show.dismiss();
+            FragmentActivity activity = this$0.getActivity();
+            if (activity != null) {
+                activity.finish();
+            }
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onActivityCreated(Bundle bundle) {
+        Intent intent;
+        super.onActivityCreated(bundle);
+        FragmentActivity activity = getActivity();
+        if (activity != null && (intent = activity.getIntent()) != null) {
+            this.saveInfo = (InventorySaveInfo) intent.getParcelableExtra("forSaveInfo");
+        }
+        View view = getView();
+        if (view != null) {
+            if (this.saveInfo == null || !folderActionsVisible()) {
+                view.findViewById(R.id.save_as_layout).setVisibility(8);
+                return;
+            }
+            view.findViewById(R.id.save_as_layout).setVisibility(0);
+            View viewFindViewById = view.findViewById(R.id.save_as_message);
+            Intrinsics.checkNotNull(viewFindViewById, "null cannot be cast to non-null type android.widget.TextView");
+            InventorySaveInfo inventorySaveInfo = this.saveInfo;
+            Intrinsics.checkNotNull(inventorySaveInfo);
+            ((TextView) viewFindViewById).setText(getString(R.string.inventory_save_format, inventorySaveInfo.saveItemName));
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onActivityResult(int i, int i2, Intent intent) {
+        Uri data;
+        super.onActivityResult(i, i2, intent);
+        if (i != 10 || i2 != -1 || intent == null || (data = intent.getData()) == null) {
+            return;
+        }
+        try {
+            final String lastPathSegment = data.getLastPathSegment();
+            Context context = getContext();
+            Intrinsics.checkNotNull(context);
+            final Bitmap bitmap = MediaStore.Images.Media.getBitmap(context.getContentResolver(), data);
+            final UserManager userManager = getUserManager();
+            SLAgentCircuit activeAgentCircuit = userManager != null ? userManager.getActiveAgentCircuit() : null;
+            UUIDPool.Companion companion = UUIDPool.INSTANCE;
+            Bundle arguments = getArguments();
+            Intrinsics.checkNotNull(arguments);
+            final UUID uuid = companion.getUUID(arguments.getString(FOLDER_ID_KEY));
+            if (activeAgentCircuit != null) {
+                SLModules modules = activeAgentCircuit.getModules();
+                Intrinsics.checkNotNull(modules);
+                int uploadCost = modules.getFinancialInfo().getUploadCost();
+                if (uploadCost == 0) {
+                    Intrinsics.checkNotNull(bitmap);
+                    Intrinsics.checkNotNull(userManager);
+                    uploadImage(lastPathSegment, bitmap, userManager.getUserID(), uuid);
+                } else {
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
+                    builder.setMessage(getString(R.string.upload_confirm_question, Integer.valueOf(uploadCost))).setCancelable(true).setPositiveButton("Yes", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda0
+                        @Override // android.content.DialogInterface.OnClickListener
+                        public final void onClick(DialogInterface dialogInterface, int i3) {
+                            InventoryFragment.onActivityResult$lambda$14(InventoryFragment.this, lastPathSegment, bitmap, userManager, uuid, dialogInterface, i3);
+                        }
+                    }).setNegativeButton("No", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda9
+                        @Override // android.content.DialogInterface.OnClickListener
+                        public final void onClick(DialogInterface dialogInterface, int i3) {
+                            dialogInterface.cancel();
+                        }
+                    });
+                    builder.create().show();
+                }
+            }
+        } catch (IOException e) {
+            Debug.Warning(e);
+            new AlertDialog.Builder(getContext()).setMessage(getString(R.string.failed_to_open_picture)).setCancelable(true).setNegativeButton("Dismiss", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda10
+                @Override // android.content.DialogInterface.OnClickListener
+                public final void onClick(DialogInterface dialogInterface, int i3) {
+                    dialogInterface.cancel();
+                }
+            }).create().show();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onActivityResult$lambda$14(InventoryFragment this$0, String $lastPathSegment, Bitmap $bitmap, UserManager $userManager, UUID $uuid, DialogInterface dialogInterface, int i3) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        dialogInterface.dismiss();
+        Intrinsics.checkNotNull($bitmap);
+        Intrinsics.checkNotNull($userManager);
+        this$0.uploadImage($lastPathSegment, $bitmap, $userManager.getUserID(), $uuid);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.FragmentWithTitle, androidx.fragment.app.Fragment
+    public void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        setHasOptionsMenu(true);
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onCreateOptionsMenu(Menu menu, MenuInflater menuInflater) {
+        Intrinsics.checkNotNullParameter(menu, "menu");
+        Intrinsics.checkNotNullParameter(menuInflater, "menuInflater");
+        super.onCreateOptionsMenu(menu, menuInflater);
+        if (folderActionsVisible()) {
+            menuInflater.inflate(R.menu.inventory_fragment_menu, menu);
+            ImmutableMap.Builder builder = new ImmutableMap.Builder();
+            for (int i : folderActionIds) {
+                builder.put(Integer.valueOf(i), menu.findItem(i));
+            }
+            ImmutableMap<Integer, MenuItem> immutableMapBuild = builder.build();
+            Intrinsics.checkNotNullExpressionValue(immutableMapBuild, "build(...)");
+            this.folderActionMenuItems = immutableMapBuild;
+            updateFolderActionItems();
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public View onCreateView(LayoutInflater layoutInflater, ViewGroup viewGroup, Bundle bundle) {
+        Intrinsics.checkNotNullParameter(layoutInflater, "layoutInflater");
+        Debug.Printf("InventoryFragment: onCreateView", new Object[0]);
+        View inflate = layoutInflater.inflate(R.layout.inventory_folder, viewGroup, false);
+        LoadableMonitor loadableMonitor = this.loadableMonitor;
+        View viewFindViewById = inflate.findViewById(R.id.loading_layout);
+        Intrinsics.checkNotNull(viewFindViewById, "null cannot be cast to non-null type com.lumiyaviewer.lumiya.ui.common.LoadingLayout");
+        loadableMonitor.setLoadingLayout((LoadingLayout) viewFindViewById, getString(R.string.no_folder_selected), getString(R.string.inventory_folder_fail));
+        InventoryFolderAdapter newAdapter = new InventoryFolderAdapter(layoutInflater, false);
+        this.adapter = newAdapter;
+        View viewFindViewById2 = inflate.findViewById(R.id.item_list);
+        Intrinsics.checkNotNull(viewFindViewById2, "null cannot be cast to non-null type android.widget.ListView");
+        ((ListView) viewFindViewById2).setAdapter((ListAdapter) newAdapter);
+        View viewFindViewById3 = inflate.findViewById(R.id.item_list);
+        Intrinsics.checkNotNull(viewFindViewById3, "null cannot be cast to non-null type android.widget.ListView");
+        ((ListView) viewFindViewById3).setOnItemClickListener(this.itemClickListener);
+        inflate.findViewById(R.id.save_as_button).setOnClickListener(this.saveAsClickListener);
+        return inflate;
+    }
+
+    @EventHandler
+    public final void onInventorySortOrderChanged(InventorySortOrderChangedEvent inventorySortOrderChangedEvent) {
+        Intrinsics.checkNotNullParameter(inventorySortOrderChangedEvent, "inventorySortOrderChangedEvent");
+        if (getFragmentStarted()) {
+            showInventoryList(getInventoryQuery());
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public boolean onOptionsItemSelected(MenuItem menuItem) {
+        final SLInventoryEntry folder;
+        Intrinsics.checkNotNullParameter(menuItem, "menuItem");
+        UserManager userManager = getUserManager();
+        InventoryEntryList data = this.entryList.getData();
+        if (data != null && userManager != null && (folder = data.getFolderField()) != null) {
+            SLAgentCircuit data2 = this.agentCircuit.getData();
+            switch (menuItem.getItemId()) {
+                case R.id.inventory_folder_copy_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_copy_item */:
+                    userManager.getInventoryManager().copyToClipboard(new InventoryManager.InventoryClipboardEntry(false, folder));
+                    Toast.makeText(getContext(), R.string.copied_to_clipboard, 1).show();
+                    return true;
+                case R.id.inventory_folder_create_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_create_item */:
+                    this.inventoryFragmentHelper.CreateNewFolder$app_debug(folder);
+                    return true;
+                case R.id.inventory_folder_create_landmark /* com.lumiyaviewer.lumiya.R.id.inventory_folder_create_landmark */:
+                    this.inventoryFragmentHelper.CreateNewLandmark$app_debug(folder);
+                    return true;
+                case R.id.inventory_folder_create_notecard /* com.lumiyaviewer.lumiya.R.id.inventory_folder_create_notecard */:
+                    FragmentActivity activity = getActivity();
+                    Intrinsics.checkNotNull(activity);
+                    NotecardEditActivity.Companion companion = NotecardEditActivity.INSTANCE;
+                    Context contextRequireContext = requireContext();
+                    Intrinsics.checkNotNullExpressionValue(contextRequireContext, "requireContext(...)");
+                    activity.startActivity(companion.createIntent(contextRequireContext, userManager.getUserID(), folder.uuid, null, false, null, 0));
+                    return true;
+                case R.id.inventory_folder_cut_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_cut_item */:
+                    userManager.getInventoryManager().copyToClipboard(new InventoryManager.InventoryClipboardEntry(true, folder));
+                    Toast.makeText(getContext(), R.string.copied_to_clipboard, 1).show();
+                    return true;
+                case R.id.inventory_folder_delete_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_delete_item */:
+                    this.inventoryFragmentHelper.DeleteInventoryEntry$app_debug(folder, new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryFragment$$ExternalSyntheticLambda11
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            InventoryFragment.onOptionsItemSelected$lambda$17(folder, InventoryFragment.this);
+                        }
+                    });
+                    return true;
+                case R.id.inventory_folder_paste_as_link_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_paste_as_link_item */:
+                    InventoryManager.InventoryClipboardEntry data4 = this.clipboardEntry.getData();
+                    if (data4 != null && data2 != null) {
+                        SLModules modules = data2.getModules();
+                        Intrinsics.checkNotNull(modules);
+                        SLInventory inventory = modules.getInventory();
+                        UUID uuid = data4.inventoryEntry.uuid;
+                        Intrinsics.checkNotNull(uuid);
+                        inventory.LinkInventoryItem(folder, uuid, data4.inventoryEntry.isFolder ? SLInventoryType.IT_CATEGORY.getTypeCode() : data4.inventoryEntry.invType, (data4.inventoryEntry.isFolder ? SLAssetType.AT_LINK_FOLDER : SLAssetType.AT_LINK).getTypeCode(), data4.inventoryEntry.name, data4.inventoryEntry.description);
+                    }
+                    return true;
+                case R.id.inventory_folder_paste_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_paste_item */:
+                    InventoryManager.InventoryClipboardEntry data3 = this.clipboardEntry.getData();
+                    if (data3 != null && data2 != null) {
+                        if (data3.isCut) {
+                            SLModules modules2 = data2.getModules();
+                            Intrinsics.checkNotNull(modules2);
+                            modules2.getInventory().MoveInventoryItem(data3.inventoryEntry, folder);
+                            userManager.getInventoryManager().copyToClipboard(null);
+                        } else {
+                            SLModules modules3 = data2.getModules();
+                            Intrinsics.checkNotNull(modules3);
+                            modules3.getInventory().CopyInventoryItem(data3.inventoryEntry, folder);
+                        }
+                    }
+                    return true;
+                case R.id.inventory_folder_rename_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_rename_item */:
+                    this.inventoryFragmentHelper.RenameInventoryEntry$app_debug(folder);
+                    return true;
+                case R.id.inventory_folder_share_item /* com.lumiyaviewer.lumiya.R.id.inventory_folder_share_item */:
+                    this.inventoryFragmentHelper.ShareInventoryEntry$app_debug(folder);
+                    return true;
+                case R.id.inventory_folder_upload_picture /* com.lumiyaviewer.lumiya.R.id.inventory_folder_upload_picture */:
+                    selectPictureForUpload();
+                    return true;
+                case R.id.inventory_go_up_item /* com.lumiyaviewer.lumiya.R.id.inventory_go_up_item */:
+                    if (folder.parentUUID != null && !Objects.equal(folder.parentUUID, UUIDPool.ZeroUUID)) {
+                        Debug.Printf("InventoryFragment: navigate up to %s (current is %s)", folder.parentUUID, folder.uuid);
+                        UUID uuid2 = folder.parentUUID;
+                        Intrinsics.checkNotNull(uuid2);
+                        navigateToFolder(uuid2);
+                    }
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void onOptionsItemSelected$lambda$17(SLInventoryEntry $folder, InventoryFragment this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        if ($folder.parentUUID != null && !Objects.equal($folder.parentUUID, UUIDPool.ZeroUUID)) {
+            UUID uuid = $folder.parentUUID;
+            Intrinsics.checkNotNull(uuid);
+            this$0.navigateToFolder(uuid);
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onPrepareOptionsMenu(Menu menu) {
+        Intrinsics.checkNotNullParameter(menu, "menu");
+        super.onPrepareOptionsMenu(menu);
+        updateFolderActionItems();
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.FragmentWithTitle, com.lumiyaviewer.lumiya.ui.common.StateAwareFragment, androidx.fragment.app.Fragment
+    public void onStart() {
+        super.onStart();
+        EventBus.INSTANCE.getInstance().subscribe(this);
+        showInventoryList(getInventoryQuery());
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.StateAwareFragment, androidx.fragment.app.Fragment
+    public void onStop() {
+        showInventoryList(null);
+        EventBus.INSTANCE.getInstance().unsubscribe(this);
+        super.onStop();
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.ReloadableFragment
+    public void setFragmentArgs(Intent intent, Bundle bundle) {
+        Debug.Printf("InventoryFragment: setFragmentArgs '%s'", bundle);
+        if (bundle != null) {
+            Bundle arguments = getArguments();
+            Intrinsics.checkNotNull(arguments);
+            arguments.putAll(bundle);
+        }
+        if (getFragmentStarted()) {
+            showInventoryList(getInventoryQuery());
+        }
+    }
+
+    public final void setSearchString(String str) {
+        Bundle arguments = getArguments();
+        Intrinsics.checkNotNull(arguments);
+        arguments.putBoolean(IS_SEARCHING_KEY, str != null);
+        arguments.putString(SEARCH_STRING_KEY, str);
+        if (getFragmentStarted()) {
+            showInventoryList(getInventoryQuery());
+        }
+    }
+}

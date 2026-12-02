@@ -1,0 +1,526 @@
+package com.lumiyaviewer.lumiya.slproto;
+
+import com.google.common.base.Strings;
+import com.google.common.collect.ImmutableList;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
+import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarAppearance;
+import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
+import com.lumiyaviewer.lumiya.slproto.objects.SLAvatarObjectDisplayInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectDisplayInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectFilterInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLPrimObjectDisplayInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLPrimObjectDisplayInfoWithChildren;
+import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
+import com.lumiyaviewer.lumiya.slproto.types.ImmutableVector;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.slproto.users.MultipleChatterNameRetriever;
+import com.lumiyaviewer.lumiya.slproto.users.manager.ObjectsManager;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import com.lumiyaviewer.lumiya.utils.LinkedTreeNode;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.ConcurrentModificationException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedList;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: SLParcelInfo.kt */
+/* JADX INFO: loaded from: classes20.dex */
+@Metadata(d1 = {"\u0000Ä\u0001\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010%\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0007\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0010\u000b\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u001c\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010#\n\u0002\b\b\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000e\n\u0002\b\u0006\n\u0002\u0010\u0014\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0011\b\u0016\u0018\u00002\u00020\u0001B\u0005¢\u0006\u0002\u0010\u0002J\u001f\u0010\u001e\u001a\u00020\u001f2\u0006\u0010 \u001a\u00020!2\b\u0010\"\u001a\u0004\u0018\u00010#H\u0000¢\u0006\u0002\b$J\u0015\u0010%\u001a\u00020\u001f2\u0006\u0010&\u001a\u00020'H\u0000¢\u0006\u0002\b(J`\u0010)\u001a\u0016\u0012\u0004\u0012\u00020\u000e\u0018\u00010*j\n\u0012\u0004\u0012\u00020\u000e\u0018\u0001`+2\f\u0010,\u001a\b\u0012\u0004\u0012\u00020\t0-2\u0006\u0010.\u001a\u00020/2\u0006\u00100\u001a\u0002012\u0006\u00102\u001a\u00020\u00172\u0006\u00103\u001a\u0002042\f\u00105\u001a\b\u0012\u0004\u0012\u00020\b062\u0006\u00107\u001a\u00020\u0017H\u0002J\u0015\u00108\u001a\u00020\u00172\u0006\u00109\u001a\u00020\tH\u0000¢\u0006\u0002\b:J\b\u0010;\u001a\u0004\u0018\u00010\u0004J\u0010\u0010<\u001a\u0004\u0018\u00010\t2\u0006\u0010=\u001a\u00020\bJ\u001e\u0010>\u001a\u00020?2\u0006\u00100\u001a\u0002012\u0006\u0010.\u001a\u00020/2\u0006\u00103\u001a\u000204J(\u0010@\u001a\u0004\u0018\u00010A2\u0006\u00109\u001a\u00020\t2\u0006\u00103\u001a\u0002042\f\u00105\u001a\b\u0012\u0004\u0012\u00020\b06H\u0002J\u0010\u0010B\u001a\u0004\u0018\u00010\t2\u0006\u0010C\u001a\u00020\u0012J\u0010\u0010D\u001a\u00020\u00122\b\u0010=\u001a\u0004\u0018\u00010\bJ\u0010\u0010E\u001a\u0004\u0018\u00010\b2\u0006\u0010C\u001a\u00020\u0012J\u0016\u0010F\u001a\u00020\u00172\u0006\u0010G\u001a\u00020H2\u0006\u00102\u001a\u00020\u0017J\u001c\u0010I\u001a\b\u0012\u0004\u0012\u00020\t0J2\u0006\u0010K\u001a\u00020L2\u0006\u0010=\u001a\u00020\bJ\u0006\u0010M\u001a\u00020\u001fJ\u0016\u0010N\u001a\u00020\u00172\u0006\u0010=\u001a\u00020\b2\u0006\u0010O\u001a\u00020\bJ\u001d\u0010P\u001a\u00020\u00172\u0006\u0010Q\u001a\u00020L2\u0006\u0010R\u001a\u00020\u0012H\u0000¢\u0006\u0002\bSJ\u0010\u0010T\u001a\u00020\u001f2\b\u0010\u001b\u001a\u0004\u0018\u00010\u001cJ\u0010\u0010U\u001a\u00020\u001f2\b\u0010V\u001a\u0004\u0018\u00010\u0004J\u000e\u0010W\u001a\u00020\u001f2\u0006\u0010X\u001a\u00020\u000bJ\u0015\u0010Y\u001a\u00020\u001f2\u0006\u0010X\u001a\u00020\u000bH\u0000¢\u0006\u0002\bZJ\u001d\u0010[\u001a\u00020\u00172\u0006\u0010C\u001a\u00020\u00122\u0006\u00109\u001a\u00020\tH\u0000¢\u0006\u0002\b\\R\u0010\u0010\u0003\u001a\u0004\u0018\u00010\u0004X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0005\u001a\u00020\u0001X\u0082\u0004¢\u0006\u0002\n\u0000R\u001c\u0010\u0006\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\t0\u00078\u0006X\u0087\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\n\u001a\u00020\u000bX\u0082\u000e¢\u0006\u0002\n\u0000R\u001e\u0010\f\u001a\u0012\u0012\u0004\u0012\u00020\u000e0\rj\b\u0012\u0004\u0012\u00020\u000e`\u000fX\u0082\u0004¢\u0006\u0002\n\u0000R\u001c\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\t0\u00078\u0006X\u0087\u0004¢\u0006\u0002\n\u0000R \u0010\u0011\u001a\u0014\u0012\u0004\u0012\u00020\u0012\u0012\n\u0012\b\u0012\u0004\u0012\u00020\t0\u00130\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\u0014\u001a\u000e\u0012\u0004\u0012\u00020\u0012\u0012\u0004\u0012\u00020\t0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0015\u001a\u00020\u000bX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\u0017X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0018\u001a\u00020\u0001X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u0019\u001a\u00020\u001a8\u0006X\u0087\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u001b\u001a\u0004\u0018\u00010\u001cX\u0082\u000e¢\u0006\u0002\n\u0000R\u001c\u0010\u001d\u001a\u000e\u0012\u0004\u0012\u00020\u0012\u0012\u0004\u0012\u00020\b0\u00078\u0006X\u0087\u0004¢\u0006\u0002\n\u0000¨\u0006]"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/SLParcelInfo;", "", "()V", "agentAvatar", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectAvatarInfo;", "agentAvatarLock", "allObjectsNearby", "", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "drawDistance", "", "objectDisplayInfoComparator", "Ljava/util/Comparator;", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectDisplayInfo;", "Lkotlin/Comparator;", "objectNamesQueue", "orphanObjects", "", "Ljava/util/LinkedList;", "rootObjects", "simSunHour", "simSunHourDirty", "", "simSunHourLock", "terrainData", "Lcom/lumiyaviewer/lumiya/slproto/terrain/TerrainData;", "userManager", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;", "uuidsNearby", "ApplyAvatarAnimation", "", "avatarAnimation", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarAnimation;", "sLAvatarControl", "Lcom/lumiyaviewer/lumiya/slproto/modules/SLAvatarControl;", "ApplyAvatarAnimation$app_debug", "ApplyAvatarAppearance", "avatarAppearance", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarAppearance;", "ApplyAvatarAppearance$app_debug", "addDisplayObjects", "Ljava/util/ArrayList;", "Lkotlin/collections/ArrayList;", "iterable", "", "sLObjectFilterInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectFilterInfo;", "immutableVector", "Lcom/lumiyaviewer/lumiya/slproto/types/ImmutableVector;", "z", "multipleChatterNameRetriever", "Lcom/lumiyaviewer/lumiya/slproto/users/MultipleChatterNameRetriever;", "set", "", "z2", "addObject", "sLObjectInfo", "addObject$app_debug", "getAgentAvatar", "getAvatarObject", "uuid", "getDisplayObjects", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/ObjectsManager$ObjectDisplayList;", "getKnownName", "", "getObjectInfo", "i", "getObjectLocalID", "getObjectUUID", "getSunHour", "fArr", "", "getUserTouchableObjects", "Lcom/google/common/collect/ImmutableList;", "sLAgentCircuit", "Lcom/lumiyaviewer/lumiya/slproto/SLAgentCircuit;", "initSpatialIndex", "isParentOrSame", "uuid2", "killObject", "agentCircuit", "localID", "killObject$app_debug", "reset", "setAgentAvatar", "sLObjectAvatarInfo", "setDrawDistance", "f", "setSunHour", "setSunHour$app_debug", "updateObjectParent", "updateObjectParent$app_debug", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class SLParcelInfo {
+    private SLObjectAvatarInfo agentAvatar;
+    private float drawDistance;
+    private final Comparator<SLObjectDisplayInfo> objectDisplayInfoComparator;
+    public final Map<UUID, SLObjectInfo> objectNamesQueue;
+    private volatile UserManager userManager;
+    public final TerrainData terrainData = new TerrainData();
+    private final Object agentAvatarLock = new Object();
+    private final Object simSunHourLock = new Object();
+    private float simSunHour = 0.5f;
+    private boolean simSunHourDirty = true;
+    public final Map<Integer, UUID> uuidsNearby = new HashMap();
+    public final Map<UUID, SLObjectInfo> allObjectsNearby = new ConcurrentHashMap(1024, 0.75f, 1);
+    private final Map<Integer, SLObjectInfo> rootObjects = new ConcurrentHashMap(128, 0.75f, 1);
+    private final Map<Integer, LinkedList<SLObjectInfo>> orphanObjects = new HashMap();
+
+    public SLParcelInfo() {
+        Map<UUID, SLObjectInfo> mapSynchronizedMap = Collections.synchronizedMap(new LinkedHashMap());
+        Intrinsics.checkNotNullExpressionValue(mapSynchronizedMap, "synchronizedMap(...)");
+        this.objectNamesQueue = mapSynchronizedMap;
+        this.objectDisplayInfoComparator = new Comparator() { // from class: com.lumiyaviewer.lumiya.slproto.SLParcelInfo$$ExternalSyntheticLambda0
+            @Override // java.util.Comparator
+            public final int compare(Object obj, Object obj2) {
+                return SLParcelInfo.objectDisplayInfoComparator$lambda$0((SLObjectDisplayInfo) obj, (SLObjectDisplayInfo) obj2);
+            }
+        };
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final int objectDisplayInfoComparator$lambda$0(SLObjectDisplayInfo obj, SLObjectDisplayInfo obj2) {
+        return Float.compare(obj.distance, obj2.distance);
+    }
+
+    /* JADX WARN: Code duplicated, block: B:33:0x009a  */
+    private final ArrayList<SLObjectDisplayInfo> addDisplayObjects(Iterable<? extends SLObjectInfo> iterable, SLObjectFilterInfo sLObjectFilterInfo, ImmutableVector immutableVector, boolean z, MultipleChatterNameRetriever multipleChatterNameRetriever, Set<UUID> set, boolean z2) {
+        ArrayList<SLObjectDisplayInfo> arrayListAddDisplayObjects;
+        boolean z3;
+        ArrayList<SLObjectDisplayInfo> arrayList;
+        SLObjectDisplayInfo sLPrimObjectDisplayInfo;
+        SLObjectFilterInfo sLObjectFilterInfo2 = sLObjectFilterInfo;
+        ArrayList<SLObjectDisplayInfo> arrayList2 = null;
+        for (SLObjectInfo next : iterable) {
+            LinkedTreeNode<SLObjectInfo> treeNode = next.getTreeNode();
+            if (treeNode.hasChildren()) {
+                arrayListAddDisplayObjects = addDisplayObjects(treeNode, sLObjectFilterInfo, immutableVector, false, multipleChatterNameRetriever, set, !next.isAvatar() ? z2 : true);
+            } else {
+                arrayListAddDisplayObjects = null;
+            }
+            LLVector3 absolutePosition = next.getAbsolutePosition();
+            float distanceTo = immutableVector.distanceTo(absolutePosition.getX(), absolutePosition.getY(), absolutePosition.getZ());
+            boolean z4 = (arrayListAddDisplayObjects == null || arrayListAddDisplayObjects.isEmpty()) ? false : true;
+            boolean objectMatches = sLObjectFilterInfo2.objectMatches(next, distanceTo, z2);
+            if (z4 || objectMatches) {
+                String knownName = getKnownName(next, multipleChatterNameRetriever, set);
+                boolean nameMatches = sLObjectFilterInfo2.nameMatches(knownName);
+                if (z4 || nameMatches) {
+                    z3 = z4 && !(objectMatches && nameMatches);
+                    if (arrayList2 == null) {
+                        arrayList2 = new ArrayList<>();
+                    }
+                    ArrayList<SLObjectDisplayInfo> arrayList3 = arrayList2;
+                    if (!z) {
+                        if (!next.isAvatar()) {
+                            arrayList = arrayList3;
+                            sLPrimObjectDisplayInfo = new SLPrimObjectDisplayInfo(next, distanceTo);
+                        } else {
+                            ImmutableList immutableListOf = ImmutableList.of();
+                            Intrinsics.checkNotNullExpressionValue(immutableListOf, "of(...)");
+                            arrayList = arrayList3;
+                            sLPrimObjectDisplayInfo = new SLAvatarObjectDisplayInfo(knownName, next, distanceTo, immutableListOf, z3);
+                        }
+                        arrayList.add(sLPrimObjectDisplayInfo);
+                        if (arrayListAddDisplayObjects != null) {
+                            arrayList.addAll(arrayListAddDisplayObjects);
+                        }
+                    } else if (next.isAvatar()) {
+                        ImmutableList immutableListCopyOf = arrayListAddDisplayObjects != null ? ImmutableList.copyOf((Collection) arrayListAddDisplayObjects) : ImmutableList.of();
+                        Intrinsics.checkNotNull(immutableListCopyOf);
+                        arrayList3.add(new SLAvatarObjectDisplayInfo(knownName, next, distanceTo, immutableListCopyOf, z3));
+                    } else if (arrayListAddDisplayObjects == null || arrayListAddDisplayObjects.isEmpty()) {
+                        arrayList3.add(new SLPrimObjectDisplayInfo(next, distanceTo));
+                    } else {
+                        ImmutableList immutableListCopyOf2 = ImmutableList.copyOf((Collection) arrayListAddDisplayObjects);
+                        Intrinsics.checkNotNullExpressionValue(immutableListCopyOf2, "copyOf(...)");
+                        arrayList3.add(new SLPrimObjectDisplayInfoWithChildren(next, distanceTo, immutableListCopyOf2, z3));
+                    }
+                    sLObjectFilterInfo2 = sLObjectFilterInfo;
+                }
+            }
+        }
+        return arrayList2;
+    }
+
+    private final String getKnownName(SLObjectInfo sLObjectInfo, MultipleChatterNameRetriever multipleChatterNameRetriever, Set<UUID> set) {
+        if (sLObjectInfo.isAvatar()) {
+            UUID id = sLObjectInfo.getId();
+            set.add(id);
+            return multipleChatterNameRetriever.addChatter(id);
+        }
+        if (!sLObjectInfo.getNameKnown() && !this.objectNamesQueue.containsKey(sLObjectInfo.getId())) {
+            this.objectNamesQueue.put(sLObjectInfo.getId(), sLObjectInfo);
+        }
+        if (sLObjectInfo.getNameKnown()) {
+            return Strings.nullToEmpty(sLObjectInfo.name);
+        }
+        return null;
+    }
+
+    public final synchronized void ApplyAvatarAnimation$app_debug(AvatarAnimation avatarAnimation, SLAvatarControl sLAvatarControl) {
+        Intrinsics.checkNotNullParameter(avatarAnimation, "avatarAnimation");
+        SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(avatarAnimation.Sender_Field.ID);
+        if (sLObjectInfo instanceof SLObjectAvatarInfo) {
+            ((SLObjectAvatarInfo) sLObjectInfo).ApplyAvatarAnimation(avatarAnimation);
+            if (((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField() && sLAvatarControl != null) {
+                sLAvatarControl.ApplyAvatarAnimation((SLObjectAvatarInfo) sLObjectInfo, avatarAnimation);
+            }
+        }
+    }
+
+    public final synchronized void ApplyAvatarAppearance$app_debug(AvatarAppearance avatarAppearance) {
+        Intrinsics.checkNotNullParameter(avatarAppearance, "avatarAppearance");
+        SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(avatarAppearance.Sender_Field.ID);
+        if (sLObjectInfo instanceof SLObjectAvatarInfo) {
+            ((SLObjectAvatarInfo) sLObjectInfo).ApplyAvatarAppearance(avatarAppearance);
+        }
+    }
+
+    public final synchronized boolean addObject$app_debug(SLObjectInfo sLObjectInfo) {
+        Intrinsics.checkNotNullParameter(sLObjectInfo, "sLObjectInfo");
+        if (!this.uuidsNearby.containsKey(Integer.valueOf(sLObjectInfo.getLocalID())) && !this.allObjectsNearby.containsKey(sLObjectInfo.getId())) {
+            this.uuidsNearby.put(Integer.valueOf(sLObjectInfo.getLocalID()), sLObjectInfo.getId());
+            this.allObjectsNearby.put(sLObjectInfo.getId(), sLObjectInfo);
+            if (sLObjectInfo.getParentID() != 0) {
+                UUID uuid = this.uuidsNearby.get(Integer.valueOf(sLObjectInfo.getParentID()));
+                SLObjectInfo sLObjectInfo2 = uuid != null ? this.allObjectsNearby.get(uuid) : null;
+                if (sLObjectInfo2 != null) {
+                    sLObjectInfo.setHierLevel(sLObjectInfo2.getHierLevel() + 1);
+                    sLObjectInfo.setIsAttachmentAll(!sLObjectInfo2.isAvatar() ? sLObjectInfo2.getIsAttachment() : true);
+                    sLObjectInfo2.addChild(sLObjectInfo);
+                } else {
+                    LinkedList<SLObjectInfo> linkedList = this.orphanObjects.get(Integer.valueOf(sLObjectInfo.getParentID()));
+                    if (linkedList == null) {
+                        linkedList = new LinkedList<>();
+                        this.orphanObjects.put(Integer.valueOf(sLObjectInfo.getParentID()), linkedList);
+                    }
+                    linkedList.add(sLObjectInfo);
+                }
+            } else {
+                this.rootObjects.put(Integer.valueOf(sLObjectInfo.getLocalID()), sLObjectInfo);
+            }
+            LinkedList<SLObjectInfo> linkedListRemove = this.orphanObjects.remove(Integer.valueOf(sLObjectInfo.getLocalID()));
+            if (linkedListRemove != null) {
+                for (SLObjectInfo sLObjectInfo3 : linkedListRemove) {
+                    sLObjectInfo3.setHierLevel(sLObjectInfo.getHierLevel() + 1);
+                    sLObjectInfo3.setIsAttachmentAll(!sLObjectInfo.getIsAttachment() ? sLObjectInfo.getIsAttachment() : true);
+                    Intrinsics.checkNotNull(sLObjectInfo3);
+                    sLObjectInfo.addChild(sLObjectInfo3);
+                }
+            }
+            sLObjectInfo.updateSpatialIndex(false);
+            return true;
+        }
+        return false;
+    }
+
+    public final SLObjectAvatarInfo getAgentAvatar() {
+        SLObjectAvatarInfo sLObjectAvatarInfo;
+        synchronized (this.agentAvatarLock) {
+            sLObjectAvatarInfo = this.agentAvatar;
+        }
+        return sLObjectAvatarInfo;
+    }
+
+    public final synchronized SLObjectInfo getAvatarObject(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        return this.allObjectsNearby.get(uuid);
+    }
+
+    public final ObjectsManager.ObjectDisplayList getDisplayObjects(ImmutableVector immutableVector, SLObjectFilterInfo sLObjectFilterInfo, MultipleChatterNameRetriever multipleChatterNameRetriever) {
+        ArrayList<SLObjectDisplayInfo> arrayListAddDisplayObjects;
+        int size;
+        Intrinsics.checkNotNullParameter(immutableVector, "immutableVector");
+        Intrinsics.checkNotNullParameter(sLObjectFilterInfo, "sLObjectFilterInfo");
+        Intrinsics.checkNotNullParameter(multipleChatterNameRetriever, "multipleChatterNameRetriever");
+        HashSet hashSet = new HashSet();
+        synchronized (this) {
+            arrayListAddDisplayObjects = addDisplayObjects(this.rootObjects.values(), sLObjectFilterInfo, immutableVector, true, multipleChatterNameRetriever, hashSet, false);
+            size = this.objectNamesQueue.size();
+            Unit unit = Unit.INSTANCE;
+        }
+        multipleChatterNameRetriever.retainChatters(hashSet);
+        Debug.Printf("getDisplayObjects: objectList is %s, load queue %d", arrayListAddDisplayObjects != null ? Integer.toString(arrayListAddDisplayObjects.size()) : "null", Integer.valueOf(size));
+        if (arrayListAddDisplayObjects == null) {
+            ImmutableList immutableListOf = ImmutableList.of();
+            Intrinsics.checkNotNullExpressionValue(immutableListOf, "of(...)");
+            return new ObjectsManager.ObjectDisplayList(immutableListOf, size != 0);
+        }
+        Collections.sort(arrayListAddDisplayObjects, this.objectDisplayInfoComparator);
+        ImmutableList immutableListCopyOf = ImmutableList.copyOf((Collection) arrayListAddDisplayObjects);
+        Intrinsics.checkNotNullExpressionValue(immutableListCopyOf, "copyOf(...)");
+        return new ObjectsManager.ObjectDisplayList(immutableListCopyOf, size != 0);
+    }
+
+    public final synchronized SLObjectInfo getObjectInfo(int i) {
+        UUID uuid = this.uuidsNearby.get(Integer.valueOf(i));
+        if (uuid == null) {
+            return null;
+        }
+        return this.allObjectsNearby.get(uuid);
+    }
+
+    public final int getObjectLocalID(UUID uuid) {
+        synchronized (this) {
+            if (uuid != null) {
+                SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(uuid);
+                if (sLObjectInfo != null) {
+                    return sLObjectInfo.getLocalID();
+                }
+            }
+            return -1;
+        }
+    }
+
+    public final UUID getObjectUUID(int i) {
+        UUID uuid;
+        synchronized (this) {
+            uuid = this.uuidsNearby.get(Integer.valueOf(i));
+        }
+        return uuid;
+    }
+
+    public final boolean getSunHour(float[] fArr, boolean z) {
+        Intrinsics.checkNotNullParameter(fArr, "fArr");
+        synchronized (this.simSunHourLock) {
+            if (!this.simSunHourDirty && !z) {
+                return false;
+            }
+            fArr[0] = this.simSunHour;
+            this.simSunHourDirty = false;
+            return true;
+        }
+    }
+
+    public final ImmutableList<SLObjectInfo> getUserTouchableObjects(SLAgentCircuit sLAgentCircuit, UUID uuid) {
+        Intrinsics.checkNotNullParameter(sLAgentCircuit, "sLAgentCircuit");
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        ImmutableList.Builder builder = ImmutableList.builder();
+        synchronized (this) {
+            SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(uuid);
+            if (sLObjectInfo != null) {
+                try {
+                    for (SLObjectInfo sLObjectInfo2 : sLObjectInfo.getTreeNode()) {
+                        if (sLObjectInfo2.isTouchable()) {
+                            if (!sLObjectInfo2.getNameKnown()) {
+                                sLAgentCircuit.RequestObjectName(sLObjectInfo2);
+                            }
+                            builder.add(sLObjectInfo2);
+                        }
+                    }
+                } catch (NoSuchElementException e) {
+                    Debug.Warning(e);
+                }
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+        ImmutableList<SLObjectInfo> immutableListBuild = builder.build();
+        Intrinsics.checkNotNullExpressionValue(immutableListBuild, "build(...)");
+        return immutableListBuild;
+    }
+
+    public final synchronized void initSpatialIndex() {
+        try {
+            for (SLObjectInfo obj : this.rootObjects.values()) {
+                obj.updateSpatialIndex(true);
+            }
+        } catch (ConcurrentModificationException e) {
+            Debug.Warning(e);
+        }
+    }
+
+    public final synchronized boolean isParentOrSame(UUID uuid, UUID uuid2) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(uuid2, "uuid2");
+        if (Intrinsics.areEqual(uuid2, uuid)) {
+            return true;
+        }
+        SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(uuid2);
+        if (sLObjectInfo != null) {
+            for (SLObjectInfo parentObject = sLObjectInfo.getParentObject(); parentObject != null; parentObject = parentObject.getParentObject()) {
+                if (Intrinsics.areEqual(parentObject.getId(), uuid)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /* JADX WARN: Code duplicated, block: B:57:0x0116  */
+    public final boolean killObject$app_debug(SLAgentCircuit agentCircuit, int localID) {
+        boolean result;
+        Intrinsics.checkNotNullParameter(agentCircuit, "agentCircuit");
+        boolean myAvatarDetached = false;
+        synchronized (this) {
+            UUID uuid = this.uuidsNearby.remove(Integer.valueOf(localID));
+            SLObjectInfo obj = null;
+            if (uuid != null) {
+                this.objectNamesQueue.remove(uuid);
+                obj = this.allObjectsNearby.remove(uuid);
+            }
+            if (obj != null) {
+                obj.setDead(true);
+                if (obj.getParentID() == 0) {
+                    this.rootObjects.remove(Integer.valueOf(localID));
+                } else {
+                    UUID parentUUID = this.uuidsNearby.get(Integer.valueOf(obj.getParentID()));
+                    SLObjectInfo parent = parentUUID != null ? this.allObjectsNearby.get(parentUUID) : null;
+                    if (parent != null) {
+                        parent.removeChild(obj);
+                        if ((parent instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) parent).getIsMyAvatarField()) {
+                            agentCircuit.processMyAttachmentUpdate(parent);
+                        }
+                    } else {
+                        LinkedList<SLObjectInfo> linkedList = this.orphanObjects.get(Integer.valueOf(obj.getParentID()));
+                        if (linkedList != null) {
+                            linkedList.remove(obj);
+                            if (linkedList.isEmpty()) {
+                                this.orphanObjects.remove(Integer.valueOf(obj.getParentID()));
+                            }
+                        }
+                    }
+                }
+                LinkedList<SLObjectInfo> avatarChildren = null;
+                boolean detached = false;
+                try {
+                    for (SLObjectInfo child : obj.getTreeNode()) {
+                        if (child.isAvatar()) {
+                            if (avatarChildren == null) {
+                                avatarChildren = new LinkedList();
+                            }
+                            avatarChildren.add(child);
+                        } else {
+                            killObject$app_debug(agentCircuit, child.getLocalID());
+                        }
+                    }
+                    if (avatarChildren != null) {
+                        try {
+                            for (SLObjectInfo child2 : avatarChildren) {
+                                Intrinsics.checkNotNull(child2);
+                                obj.removeChild(child2);
+                                child2.setParentID(0);
+                                if ((child2 instanceof SLObjectAvatarInfo) && ((SLObjectAvatarInfo) child2).getIsMyAvatarField()) {
+                                    detached = true;
+                                }
+                                this.rootObjects.put(Integer.valueOf(child2.getLocalID()), child2);
+                            }
+                        } catch (NoSuchElementException e) {
+                            Debug.Warning(e);
+                        }
+                    }
+                } catch (NoSuchElementException e2) {
+                    Debug.Warning(e2);
+                    detached = false;
+                }
+                myAvatarDetached = detached;
+                obj.removeFromSpatialIndex();
+                result = uuid != null;
+                Unit unit = Unit.INSTANCE;
+            } else {
+                result = uuid != null;
+                Unit unit2 = Unit.INSTANCE;
+            }
+        }
+        UserManager manager = this.userManager;
+        if (manager != null) {
+            manager.getObjectsManager().requestObjectProfileUpdate(localID);
+            if (myAvatarDetached) {
+                manager.getObjectsManager().myAvatarState().requestUpdate(SubscriptionSingleKey.Value);
+            }
+        }
+        return result;
+    }
+
+    public final synchronized void reset(UserManager userManager) {
+        if (userManager != this.userManager) {
+            if (this.userManager != null) {
+                UserManager userManager2 = this.userManager;
+                Intrinsics.checkNotNull(userManager2);
+                userManager2.getObjectsManager().clearParcelInfo(this);
+            }
+            this.userManager = userManager;
+            if (this.userManager != null) {
+                UserManager userManager3 = this.userManager;
+                Intrinsics.checkNotNull(userManager3);
+                userManager3.getObjectsManager().setParcelInfo(this);
+            }
+        }
+        this.uuidsNearby.clear();
+        for (SLObjectInfo sLObjectInfo : this.allObjectsNearby.values()) {
+            DrawListObjectEntry existingDrawListEntry = sLObjectInfo.getExistingDrawListEntry();
+            if (existingDrawListEntry != null) {
+                existingDrawListEntry.requestEntryRemoval();
+            }
+            sLObjectInfo.clearDrawListEntry();
+        }
+        this.allObjectsNearby.clear();
+        this.rootObjects.clear();
+        this.orphanObjects.clear();
+        this.objectNamesQueue.clear();
+        this.terrainData.reset();
+        this.simSunHour = 0.5f;
+        this.simSunHourDirty = false;
+    }
+
+    public final void setAgentAvatar(SLObjectAvatarInfo sLObjectAvatarInfo) {
+        synchronized (this.agentAvatarLock) {
+            this.agentAvatar = sLObjectAvatarInfo;
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void setDrawDistance(float f) {
+        synchronized (this) {
+            if (!(this.drawDistance == f)) {
+                this.drawDistance = f;
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void setSunHour$app_debug(float f) {
+        Debug.Printf("Windlight: Simulator sun hour set to %f", Float.valueOf(f));
+        synchronized (this.simSunHourLock) {
+            this.simSunHour = f;
+            this.simSunHourDirty = true;
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final synchronized boolean updateObjectParent$app_debug(int i, SLObjectInfo sLObjectInfo) {
+        Intrinsics.checkNotNullParameter(sLObjectInfo, "sLObjectInfo");
+        if (i == sLObjectInfo.getParentID()) {
+            return false;
+        }
+        if (i != 0) {
+            UUID uuid = this.uuidsNearby.get(Integer.valueOf(i));
+            SLObjectInfo sLObjectInfo2 = uuid != null ? this.allObjectsNearby.get(uuid) : null;
+            if (sLObjectInfo2 != null) {
+                sLObjectInfo2.removeChild(sLObjectInfo);
+                sLObjectInfo2.updateSpatialIndex(false);
+            }
+            LinkedList<SLObjectInfo> linkedList = this.orphanObjects.get(Integer.valueOf(i));
+            if (linkedList != null) {
+                linkedList.remove(sLObjectInfo);
+            }
+        } else {
+            this.rootObjects.remove(Integer.valueOf(sLObjectInfo.getLocalID()));
+        }
+        if (sLObjectInfo.getParentID() != 0) {
+            UUID uuid2 = this.uuidsNearby.get(Integer.valueOf(sLObjectInfo.getParentID()));
+            SLObjectInfo sLObjectInfo3 = uuid2 != null ? this.allObjectsNearby.get(uuid2) : null;
+            if (sLObjectInfo3 != null) {
+                sLObjectInfo.setHierLevel(sLObjectInfo3.getHierLevel() + 1);
+                sLObjectInfo.setIsAttachmentAll(!sLObjectInfo3.isAvatar() ? sLObjectInfo3.getIsAttachment() : true);
+                sLObjectInfo3.addChild(sLObjectInfo);
+            } else {
+                LinkedList<SLObjectInfo> linkedList2 = this.orphanObjects.get(Integer.valueOf(sLObjectInfo.getParentID()));
+                if (linkedList2 == null) {
+                    linkedList2 = new LinkedList<>();
+                    this.orphanObjects.put(Integer.valueOf(sLObjectInfo.getParentID()), linkedList2);
+                }
+                linkedList2.add(sLObjectInfo);
+            }
+        } else {
+            sLObjectInfo.setHierLevel(0);
+            sLObjectInfo.setIsAttachmentAll(false);
+            this.rootObjects.put(Integer.valueOf(sLObjectInfo.getLocalID()), sLObjectInfo);
+        }
+        sLObjectInfo.updateSpatialIndex(false);
+        return true;
+    }
+}

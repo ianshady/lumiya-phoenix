@@ -1,0 +1,75 @@
+package de.greenrobot.dao.query;
+
+import android.database.Cursor;
+import de.greenrobot.dao.AbstractDao;
+import java.util.Date;
+
+/* JADX INFO: loaded from: classes22.dex */
+public class CursorQuery<T> extends AbstractQueryWithLimit<T> {
+    private final QueryData<T> queryData;
+
+    @Override // de.greenrobot.dao.query.AbstractQueryWithLimit
+    public /* bridge */ /* synthetic */ void setLimit(int x0) {
+        super.setLimit(x0);
+    }
+
+    @Override // de.greenrobot.dao.query.AbstractQueryWithLimit
+    public /* bridge */ /* synthetic */ void setOffset(int x0) {
+        super.setOffset(x0);
+    }
+
+    @Override // de.greenrobot.dao.query.AbstractQueryWithLimit
+    public /* bridge */ /* synthetic */ void setParameter(int x0, Boolean x1) {
+        super.setParameter(x0, x1);
+    }
+
+    @Override // de.greenrobot.dao.query.AbstractQueryWithLimit, de.greenrobot.dao.query.AbstractQuery
+    public /* bridge */ /* synthetic */ void setParameter(int x0, Object x1) {
+        super.setParameter(x0, x1);
+    }
+
+    @Override // de.greenrobot.dao.query.AbstractQueryWithLimit
+    public /* bridge */ /* synthetic */ void setParameter(int x0, Date x1) {
+        super.setParameter(x0, x1);
+    }
+
+    private static final class QueryData<T2> extends AbstractQueryData<T2, CursorQuery<T2>> {
+        private final int limitPosition;
+        private final int offsetPosition;
+
+        QueryData(AbstractDao dao, String sql, String[] initialValues, int limitPosition, int offsetPosition) {
+            super(dao, sql, initialValues);
+            this.limitPosition = limitPosition;
+            this.offsetPosition = offsetPosition;
+        }
+
+        /* JADX INFO: Access modifiers changed from: protected */
+        @Override // de.greenrobot.dao.query.AbstractQueryData
+        public CursorQuery<T2> createQuery() {
+            return new CursorQuery<>(this, this.dao, this.sql, (String[]) this.initialValues.clone(), this.limitPosition, this.offsetPosition);
+        }
+    }
+
+    public static <T2> CursorQuery<T2> internalCreate(AbstractDao<T2, ?> dao, String sql, Object[] initialValues) {
+        return create(dao, sql, initialValues, -1, -1);
+    }
+
+    static <T2> CursorQuery<T2> create(AbstractDao<T2, ?> dao, String sql, Object[] initialValues, int limitPosition, int offsetPosition) {
+        QueryData<T2> queryData = new QueryData<>(dao, sql, toStringArray(initialValues), limitPosition, offsetPosition);
+        return queryData.forCurrentThread();
+    }
+
+    private CursorQuery(QueryData<T> queryData, AbstractDao<T, ?> dao, String sql, String[] initialValues, int limitPosition, int offsetPosition) {
+        super(dao, sql, initialValues, limitPosition, offsetPosition);
+        this.queryData = queryData;
+    }
+
+    public CursorQuery forCurrentThread() {
+        return this.queryData.forCurrentThread(this);
+    }
+
+    public Cursor query() {
+        checkThread();
+        return this.dao.getDatabase().rawQuery(this.sql, this.parameters);
+    }
+}

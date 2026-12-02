@@ -1,0 +1,8 @@
+package org.webrtc;
+
+/* JADX INFO: loaded from: classes22.dex */
+public interface RefCounted {
+    void release();
+
+    void retain();
+}

@@ -1,0 +1,76 @@
+package com.lumiyaviewer.lumiya.render.avatar;
+
+import android.opengl.Matrix;
+import com.google.common.base.Objects;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.render.DrawableStore;
+import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
+import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
+import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
+import java.util.UUID;
+import kotlin.Metadata;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: DrawableAvatarStub.kt */
+/* JADX INFO: loaded from: classes21.dex */
+@Metadata(d1 = {"\u0000D\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000e\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0014\n\u0002\b\u0003\b\u0016\u0018\u00002\u00020\u0001B\u001d\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00020\u0007¢\u0006\u0002\u0010\bJ\u0010\u0010\u000f\u001a\u00020\u00102\u0006\u0010\u0011\u001a\u00020\u0012H\u0016J\u0012\u0010\u0013\u001a\u0004\u0018\u00010\u00142\u0006\u0010\u0011\u001a\u00020\u0012H\u0016J\u0010\u0010\u0015\u001a\u00020\u00102\u0006\u0010\t\u001a\u00020\nH\u0016J\u0012\u0010\u0016\u001a\u00020\u00102\b\u0010\r\u001a\u0004\u0018\u00010\u000eH\u0002R\u0010\u0010\u0006\u001a\u00020\u00078\u0000X\u0081\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000R\u0014\u0010\u000b\u001a\u0004\u0018\u00010\f8\u0004@\u0004X\u0085\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u0002\u001a\u00020\u00038\u0004X\u0085\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\r\u001a\u0004\u0018\u00010\u000eX\u0082\u000e¢\u0006\u0002\n\u0000¨\u0006\u0017"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatarStub;", "Lcom/lumiyaviewer/lumiya/slproto/users/ChatterNameRetriever$OnChatterNameUpdated;", "drawableStore", "Lcom/lumiyaviewer/lumiya/render/DrawableStore;", "uuid", "Ljava/util/UUID;", "avatarObject", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectAvatarInfo;", "(Lcom/lumiyaviewer/lumiya/render/DrawableStore;Ljava/util/UUID;Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectAvatarInfo;)V", "chatterNameRetriever", "Lcom/lumiyaviewer/lumiya/slproto/users/ChatterNameRetriever;", "drawableNameTag", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableHoverText;", "nameTag", "", "DrawNameTag", "", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "getWorldMatrix", "", "onChatterNameUpdated", "setNameTag", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpdated {
+    public final SLObjectAvatarInfo avatarObject;
+    private final ChatterNameRetriever chatterNameRetriever;
+    protected volatile DrawableHoverText drawableNameTag;
+    protected final DrawableStore drawableStore;
+    private volatile String nameTag;
+
+    public DrawableAvatarStub(DrawableStore drawableStore, UUID uuid, SLObjectAvatarInfo avatarObject) {
+        Intrinsics.checkNotNullParameter(drawableStore, "drawableStore");
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(avatarObject, "avatarObject");
+        this.drawableStore = drawableStore;
+        this.avatarObject = avatarObject;
+        this.chatterNameRetriever = new ChatterNameRetriever(ChatterID.INSTANCE.getUserChatterID(uuid, this.avatarObject.getId()), this, null, false, 8, null);
+    }
+
+    private final void setNameTag(String nameTag) {
+        if (Objects.equal(this.nameTag, nameTag)) {
+            return;
+        }
+        this.nameTag = nameTag;
+        Debug.Printf("DrawableAvatar: setting: nameTag = %s", nameTag == null ? "null" : nameTag);
+        if (nameTag != null) {
+            this.drawableNameTag = new DrawableHoverText(this.drawableStore.textTextureCache, nameTag, Integer.MIN_VALUE);
+        }
+    }
+
+    public void DrawNameTag(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        DrawableHoverText drawableHoverText = this.drawableNameTag;
+        float[] worldMatrix = getWorldMatrix(renderContext);
+        if (drawableHoverText == null || worldMatrix == null) {
+            return;
+        }
+        drawableHoverText.DrawAtWorld(renderContext, worldMatrix[12], worldMatrix[13], worldMatrix[14] + 0.75f, 0.5f, renderContext.projectionMatrix, false, 0);
+    }
+
+    public float[] getWorldMatrix(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (!this.avatarObject.getIsMyAvatarField() || this.avatarObject.getParentID() != 0) {
+            return this.avatarObject.getWorldMatrix();
+        }
+        float[] matrix = new float[32];
+        LLQuaternion rotation = this.avatarObject.getRotation();
+        if (rotation != null) {
+            Matrix.setIdentityM(matrix, 16);
+            Matrix.translateM(matrix, 16, renderContext.myAviPosition.getX(), renderContext.myAviPosition.getY(), renderContext.myAviPosition.getZ());
+            Matrix.multiplyMM(matrix, 0, matrix, 16, rotation.getInverseMatrix(), 0);
+        }
+        return matrix;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever.OnChatterNameUpdated
+    public void onChatterNameUpdated(ChatterNameRetriever chatterNameRetriever) {
+        Intrinsics.checkNotNullParameter(chatterNameRetriever, "chatterNameRetriever");
+        setNameTag(chatterNameRetriever.getResolvedNameDirect());
+    }
+}

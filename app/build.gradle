@@ -1,0 +1,89 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    // AGP generates com.lumiyaviewer.lumiya.phoenix.R and BuildConfig in this package.
+    // The older com.lumiyaviewer.lumiya.R / BuildConfig / databinding classes are kept
+    // as recovered plain sources (see README-RECOVERY.md) because code imports them.
+    namespace 'com.lumiyaviewer.lumiya.phoenix'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.lumiyaviewer.lumiya.phoenix"
+        minSdk 26
+        targetSdk 34
+        versionCode 66
+        versionName "3.4.2"
+        multiDexEnabled true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        // Binding classes were recovered as sources in com.lumiyaviewer.lumiya.databinding;
+        // do NOT let AGP regenerate them into the namespace package.
+        viewBinding false
+        dataBinding false
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/*.version', 'META-INF/services/**']
+        }
+    }
+}
+
+dependencies {
+    // Kotlin runtime — the app was Kotlin (metadata 1.9.0); JADX rendered it as Java,
+    // but the classes still reference kotlin.* and kotlinx.coroutines at runtime.
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0'
+
+    // AndroidX — versions recovered exactly from META-INF/*.version in the APK
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity-ktx:1.8.1'
+    implementation 'androidx.fragment:fragment-ktx:1.8.5'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-livedata-core-ktx:2.8.7'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.0'
+    implementation 'androidx.preference:preference:1.2.1'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.cardview:cardview:1.0.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.viewpager2:viewpager2:1.1.0-beta02'
+    implementation 'androidx.exifinterface:exifinterface:1.3.7'
+    implementation 'androidx.room:room-runtime:2.6.1'
+    // The recovered databinding classes extend androidx.viewbinding.ViewBinding;
+    // viewBinding generation is off (above), so the runtime artifact is explicit.
+    implementation 'androidx.databinding:viewbinding:8.7.3'
+
+    // Third-party — versions identified from the decompiled code where possible
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0' // okhttp/4.12.0 user-agent in code
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.google.guava:guava:33.2.1-android'
+    implementation 'com.github.chrisbanes:PhotoView:2.3.0'
+
+    // NOT available as matching Maven artifacts — decompiled sources are in
+    // ../bundled-library-sources/ and need to be wired in as modules (see README-RECOVERY.md):
+    //   * Google VR SDK (com.google.vr, com.google.vrtoolkit.cardboard) — native/Cardboard code
+    //   * WebRTC (org.webrtc) — pairs with the bundled libjingle_peerconnection_so.so in jniLibs
+    // greenDAO runtime (de.greenrobot.dao) IS compiled: its recovered sources are in
+    // src/main/java/de/greenrobot/ because the exact 2.x runtime the DAO classes were
+    // generated against is not reliably published anymore.
+}

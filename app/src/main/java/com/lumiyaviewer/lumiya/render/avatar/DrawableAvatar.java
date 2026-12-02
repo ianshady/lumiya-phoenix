@@ -1,0 +1,825 @@
+package com.lumiyaviewer.lumiya.render.avatar;
+
+import android.opengl.GLES11;
+import android.opengl.GLES20;
+import android.opengl.Matrix;
+import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.Multimap;
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.render.DrawableObject;
+import com.lumiyaviewer.lumiya.render.DrawableStore;
+import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
+import com.lumiyaviewer.lumiya.render.picking.CollisionBox;
+import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
+import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
+import com.lumiyaviewer.lumiya.render.picking.IntersectPickable;
+import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
+import com.lumiyaviewer.lumiya.render.shaders.AvatarProgram;
+import com.lumiyaviewer.lumiya.render.spatial.DrawEntryList;
+import com.lumiyaviewer.lumiya.render.spatial.DrawListEntry;
+import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
+import com.lumiyaviewer.lumiya.render.spatial.DrawListPrimEntry;
+import com.lumiyaviewer.lumiya.render.spatial.FrustrumPlanes;
+import com.lumiyaviewer.lumiya.res.executors.PrimComputeExecutor;
+import com.lumiyaviewer.lumiya.slproto.avatar.AvatarTextureFaceIndex;
+import com.lumiyaviewer.lumiya.slproto.avatar.BakesOnMesh;
+import com.lumiyaviewer.lumiya.slproto.avatar.MeshIndex;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLBaseAvatar;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLPolyMesh;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBone;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
+import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.AvatarBakes;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.utils.IdentityMatrix;
+import com.lumiyaviewer.lumiya.utils.LinkedTreeNode;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.collections.SetsKt;
+import kotlin.jvm.internal.ArrayIteratorKt;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: DrawableAvatar.kt */
+/* JADX INFO: loaded from: classes21.dex */
+@Metadata(d1 = {"\u0000ª\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010$\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010%\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010#\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\"\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0010\t\n\u0000\n\u0002\u0010\b\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0014\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0007\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0010\n\u0002\u0010\u001e\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0002\b\u0005\u0018\u00002\u00020\u00012\u00020\u00022\u00020\u0003B=\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00020\u0007\u0012\u0006\u0010\b\u001a\u00020\t\u0012\b\u0010\n\u001a\u0004\u0018\u00010\u0007\u0012\u0014\u0010\u000b\u001a\u0010\u0012\u0004\u0012\u00020\u0007\u0012\u0004\u0012\u00020\r\u0018\u00010\f¢\u0006\u0002\u0010\u000eJ\u000e\u0010T\u001a\u00020U2\u0006\u0010\u0006\u001a\u00020\u0007J\u000e\u0010V\u001a\u00020U2\u0006\u0010W\u001a\u00020\rJ\u000e\u0010X\u001a\u00020U2\u0006\u0010Y\u001a\u00020ZJ\u0010\u0010[\u001a\u00020U2\u0006\u0010Y\u001a\u00020ZH\u0016J\u000e\u0010\\\u001a\u00020\u00172\u0006\u0010\u0006\u001a\u00020\u0007J*\u0010]\u001a\u0004\u0018\u00010^2\u0006\u0010Y\u001a\u00020Z2\u0006\u0010_\u001a\u00020A2\u0006\u0010`\u001a\u00020A2\u0006\u0010a\u001a\u00020AH\u0016J\u0006\u0010b\u001a\u00020UJ8\u0010c\u001a\u00020U2\u0006\u0010Y\u001a\u00020Z2\b\u0010d\u001a\u0004\u0018\u00010e2\u0006\u0010f\u001a\u00020A2\u0006\u0010g\u001a\u00020A2\u0006\u0010h\u001a\u00020A2\u0006\u0010i\u001a\u00020\u0017J\u000e\u0010j\u001a\u00020U2\u0006\u0010k\u001a\u00020:J\u000e\u0010l\u001a\u00020U2\u0006\u0010m\u001a\u00020nJ\u0010\u0010o\u001a\u00020\u00172\u0006\u0010p\u001a\u00020OH\u0002J$\u0010q\u001a\u00020U2\f\u0010r\u001a\b\u0012\u0004\u0012\u00020t0s2\f\u0010u\u001a\b\u0012\u0004\u0012\u00020v0\u001eH\u0002J\b\u0010w\u001a\u00020UH\u0002J\u0010\u0010x\u001a\u00020U2\u0006\u0010Y\u001a\u00020ZH\u0002J\u0016\u0010y\u001a\u00020U2\u0006\u0010Y\u001a\u00020Z2\u0006\u0010z\u001a\u00020=J\b\u0010{\u001a\u00020HH\u0002J\u0018\u0010|\u001a\u00020U2\u0006\u0010Y\u001a\u00020Z2\u0006\u0010}\u001a\u00020=H\u0002J\u0010\u0010~\u001a\u00020U2\u0006\u0010\u007f\u001a\u00020\u001fH\u0016J\u0010\u0010\u0080\u0001\u001a\u00020U2\u0007\u0010\u0081\u0001\u001a\u00020EJ\t\u0010\u0082\u0001\u001a\u00020UH\u0002J\t\u0010\u0083\u0001\u001a\u00020UH\u0002J\t\u0010\u0084\u0001\u001a\u00020UH\u0002J \u0010\u0085\u0001\u001a\u0002082\u000e\u0010\u0086\u0001\u001a\t\u0012\u0004\u0012\u00020\r0\u0087\u00012\u0007\u0010\u0088\u0001\u001a\u00020\u0017J\u0010\u0010\u0089\u0001\u001a\u00020U2\u0007\u0010\u008a\u0001\u001a\u000208J1\u0010\u008b\u0001\u001a\u00020U2\u0007\u0010\u008c\u0001\u001a\u00020t2\u0014\u0010\u008d\u0001\u001a\u000f\u0012\u0004\u0012\u000208\u0012\u0004\u0012\u00020E0\u008e\u00012\u0007\u0010\u008f\u0001\u001a\u000208H\u0002J\u0007\u0010\u0090\u0001\u001a\u00020UJ\t\u0010\u0091\u0001\u001a\u00020UH\u0002J\u0007\u0010\u0092\u0001\u001a\u00020UR\u000e\u0010\u000f\u001a\u00020\u0010X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0011\u001a\u00020\u0012X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\u0013\u001a\u000e\u0012\u0004\u0012\u00020\u0007\u0012\u0004\u0012\u00020\u00150\u0014X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\u0017X\u0082\u000e¢\u0006\u0002\n\u0000R\"\u0010\u001a\u001a\u0004\u0018\u00010\u00192\b\u0010\u0018\u001a\u0004\u0018\u00010\u0019@BX\u0086\u000e¢\u0006\b\n\u0000\u001a\u0004\b\u001b\u0010\u001cR\u0010\u0010\n\u001a\u0004\u0018\u00010\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u0014\u0010\u001d\u001a\b\u0012\u0004\u0012\u00020\u001f0\u001eX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010 \u001a\u00020\u0010X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010!\u001a\u00020\"X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010#\u001a\u00020$X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010%\u001a\u00020&X\u0082\u0004¢\u0006\u0002\n\u0000R\"\u0010(\u001a\u0004\u0018\u00010'2\b\u0010\u0018\u001a\u0004\u0018\u00010'@BX\u0086\u000e¢\u0006\b\n\u0000\u001a\u0004\b)\u0010*R\u0010\u0010+\u001a\u0004\u0018\u00010,X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010-\u001a\b\u0012\u0004\u0012\u00020/0.X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u00100\u001a\u00020\u0017X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b0\u00101\"\u0004\b2\u00103R\u000e\u00104\u001a\u00020\u0017X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00105\u001a\u000206X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u00107\u001a\u000208X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u00109\u001a\u0004\u0018\u00010:X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010;\u001a\u000206X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010<\u001a\u00020=X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010>\u001a\u000e\u0012\u0004\u0012\u00020/\u0012\u0004\u0012\u00020?0\fX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010@\u001a\u00020AX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010B\u001a\u00020AX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010C\u001a\u00020AX\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010D\u001a\b\u0012\u0004\u0012\u00020E0\u001eX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010F\u001a\u00020\"X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010G\u001a\u0004\u0018\u00010HX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010I\u001a\u0004\u0018\u00010:X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010J\u001a\u00020KX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010L\u001a\u00020MX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010N\u001a\u0004\u0018\u00010OX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010P\u001a\u00020KX\u0082\u0004¢\u0006\u0002\n\u0000R\u0016\u0010Q\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010O0RX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010S\u001a\u00020\u0017X\u0082\u000e¢\u0006\u0002\n\u0000¨\u0006\u0093\u0001"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatar;", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatarStub;", "Lcom/lumiyaviewer/lumiya/render/picking/IntersectPickable;", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawEntryList$EntryRemovalListener;", "drawableStore", "Lcom/lumiyaviewer/lumiya/render/DrawableStore;", "uuid", "Ljava/util/UUID;", "objectAvatarInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectAvatarInfo;", "avatarUUID", "initialAnimations", "", "Lcom/lumiyaviewer/lumiya/render/avatar/AnimationSequenceInfo;", "(Lcom/lumiyaviewer/lumiya/render/DrawableStore;Ljava/util/UUID;Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectAvatarInfo;Ljava/util/UUID;Ljava/util/Map;)V", "animationLock", "", "animationSkeletonData", "Lcom/lumiyaviewer/lumiya/render/avatar/AnimationSkeletonData;", "animations", "", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarAnimationState;", "animationsInitialized", "", "<set-?>", "Lcom/lumiyaviewer/lumiya/slproto/prims/AvatarBakes;", "avatarBakes", "getAvatarBakes", "()Lcom/lumiyaviewer/lumiya/slproto/prims/AvatarBakes;", "deadAttachmentsList", "", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListEntry;", "deadAttachmentsLock", "displayedHUDid", "Ljava/util/concurrent/atomic/AtomicInteger;", "drawableAttachmentList", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAttachments;", "drawableAttachments", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawEntryList;", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableHUD;", "drawableHUD", "getDrawableHUD", "()Lcom/lumiyaviewer/lumiya/render/avatar/DrawableHUD;", "headPosition", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "hiddenParts", "", "Lcom/lumiyaviewer/lumiya/slproto/avatar/MeshIndex;", "isFocalAvatar", "()Z", "setFocalAvatar", "(Z)V", "jointMatrixUpdated", "lastAnimationUpdateTimeMs", "", "lastBuiltRiggedVersion", "", "lastBuiltShapeParams", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarShapeParams;", "lastWatchdogMs", "localAviWorldMatrix", "", "parts", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatarPart;", "pelvisTranslateX", "", "pelvisTranslateY", "pelvisTranslateZ", "riggedMeshes", "Lcom/lumiyaviewer/lumiya/render/DrawableObject;", "riggedMeshesVersion", "runningAnimations", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarAnimationList;", "shapeParams", "shapeParamsUpdate", "Ljava/lang/Runnable;", "shapeUpdatePending", "Ljava/util/concurrent/atomic/AtomicBoolean;", "skeleton", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarSkeleton;", "updateAttachmentsRunnable", "updatedSkeleton", "Ljava/util/concurrent/atomic/AtomicReference;", "wasOffscreen", "AnimationRemove", "", "AnimationUpdate", "animationSequenceInfo", "Draw", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "DrawNameTag", "IsAnimationStopped", "PickObject", "Lcom/lumiyaviewer/lumiya/render/picking/ObjectIntersectInfo;", "x", "y", "minDepth", "RunAnimations", "RunAnimationsThrottled", "frustrumPlanes", "Lcom/lumiyaviewer/lumiya/render/spatial/FrustrumPlanes;", "cameraX", "cameraY", "cameraZ", "isFocal", "UpdateShapeParams", "avatarShapeParams", "UpdateTextures", "avatarTextures", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarTextures;", "animate", "avatarSkeleton", "collectUsedBakedFaces", "node", "Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "out", "Lcom/lumiyaviewer/lumiya/slproto/avatar/AvatarTextureFaceIndex;", "doShapeParamsUpdate", "drawParts", "getBoundingBox", "outBox", "getRunningAnimations", "glPrepare", "jointMatrix", "onEntryRemovalRequested", "drawListEntry", "onRiggedMeshReady", "drawableObject", "processUpdateAttachments", "refreshPartVisibility", "requestShapeParamsUpdate", "resyncAnimations", "infos", "", "forceRetry", "setDisplayedHUDid", "id", "updateAttachmentParts", "objectInfo", "multimap", "Lcom/google/common/collect/Multimap;", "attachmentPoint", "updateAttachments", "updateRiggedMeshes", "updateRunningAnimations", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class DrawableAvatar extends DrawableAvatarStub implements IntersectPickable, DrawEntryList.EntryRemovalListener {
+    private final Object animationLock;
+    private final AnimationSkeletonData animationSkeletonData;
+    private final Map<UUID, AvatarAnimationState> animations;
+    private volatile boolean animationsInitialized;
+    private volatile AvatarBakes avatarBakes;
+    private final UUID avatarUUID;
+    private final Set<DrawListEntry> deadAttachmentsList;
+    private final Object deadAttachmentsLock;
+    private final AtomicInteger displayedHUDid;
+    private volatile DrawableAttachments drawableAttachmentList;
+    private final DrawEntryList drawableAttachments;
+    private volatile DrawableHUD drawableHUD;
+    private LLVector3 headPosition;
+    private volatile Set<? extends MeshIndex> hiddenParts;
+    private volatile boolean isFocalAvatar;
+    private boolean jointMatrixUpdated;
+    private long lastAnimationUpdateTimeMs;
+    private int lastBuiltRiggedVersion;
+    private AvatarShapeParams lastBuiltShapeParams;
+    private long lastWatchdogMs;
+    private final float[] localAviWorldMatrix;
+    private final Map<MeshIndex, DrawableAvatarPart> parts;
+    private float pelvisTranslateX;
+    private float pelvisTranslateY;
+    private float pelvisTranslateZ;
+    private final Set<DrawableObject> riggedMeshes;
+    private final AtomicInteger riggedMeshesVersion;
+    private volatile AvatarAnimationList runningAnimations;
+    private volatile AvatarShapeParams shapeParams;
+    private final Runnable shapeParamsUpdate;
+    private final AtomicBoolean shapeUpdatePending;
+    private volatile AvatarSkeleton skeleton;
+    private final Runnable updateAttachmentsRunnable;
+    private final AtomicReference<AvatarSkeleton> updatedSkeleton;
+    private boolean wasOffscreen;
+
+    /* JADX INFO: compiled from: DrawableAvatar.kt */
+    @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
+    public /* synthetic */ class WhenMappings {
+        public static final /* synthetic */ int[] $EnumSwitchMapping$0;
+
+        static {
+            int[] iArr = new int[MeshIndex.values().length];
+            try {
+                iArr[MeshIndex.MESH_ID_EYEBALL_LEFT.ordinal()] = 1;
+            } catch (NoSuchFieldError e) {
+            }
+            try {
+                iArr[MeshIndex.MESH_ID_EYEBALL_RIGHT.ordinal()] = 2;
+            } catch (NoSuchFieldError e2) {
+            }
+            $EnumSwitchMapping$0 = iArr;
+        }
+    }
+
+    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+    public DrawableAvatar(DrawableStore drawableStore, UUID uuid, SLObjectAvatarInfo objectAvatarInfo, UUID avatarUUID, Map<UUID, AnimationSequenceInfo> map) {
+        super(drawableStore, uuid, objectAvatarInfo);
+        Intrinsics.checkNotNullParameter(drawableStore, "drawableStore");
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        Intrinsics.checkNotNullParameter(objectAvatarInfo, "objectAvatarInfo");
+        this.avatarUUID = avatarUUID;
+        this.wasOffscreen = true;
+        this.animationLock = new Object();
+        this.hiddenParts = SetsKt.emptySet();
+        this.animationSkeletonData = new AnimationSkeletonData();
+        this.animations = new HashMap();
+        Set<DrawListEntry> setNewSetFromMap = Collections.newSetFromMap(new IdentityHashMap());
+        Intrinsics.checkNotNullExpressionValue(setNewSetFromMap, "newSetFromMap(...)");
+        this.deadAttachmentsList = setNewSetFromMap;
+        this.deadAttachmentsLock = new Object();
+        this.displayedHUDid = new AtomicInteger();
+        this.drawableAttachmentList = new DrawableAttachments();
+        this.drawableAttachments = new DrawEntryList(this);
+        this.localAviWorldMatrix = new float[16];
+        Set<DrawableObject> setNewSetFromMap2 = Collections.newSetFromMap(new ConcurrentHashMap());
+        Intrinsics.checkNotNullExpressionValue(setNewSetFromMap2, "newSetFromMap(...)");
+        this.riggedMeshes = setNewSetFromMap2;
+        this.shapeParamsUpdate = new Runnable() { // from class: com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                DrawableAvatar.shapeParamsUpdate$lambda$0(DrawableAvatar.this);
+            }
+        };
+        this.shapeUpdatePending = new AtomicBoolean(false);
+        this.riggedMeshesVersion = new AtomicInteger(0);
+        this.lastBuiltRiggedVersion = -1;
+        this.updateAttachmentsRunnable = new Runnable() { // from class: com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                DrawableAvatar.updateAttachmentsRunnable$lambda$1(DrawableAvatar.this);
+            }
+        };
+        this.updatedSkeleton = new AtomicReference<>(null);
+        SLBaseAvatar baseAvatar = SLBaseAvatar.INSTANCE.getInstance();
+        EnumMap partsMap = new EnumMap(MeshIndex.class);
+        for (MeshIndex meshIndex : MeshIndex.VALUES) {
+            SLBaseAvatar.MeshEntry entry = baseAvatar.getMeshEntry(meshIndex);
+            Intrinsics.checkNotNull(entry);
+            UUID uuid2 = this.avatarUUID;
+            Intrinsics.checkNotNull(uuid2);
+            AvatarTextureFaceIndex avatarTextureFaceIndex = entry.textureFaceIndex;
+            SLPolyMesh sLPolyMesh = entry.polyMesh;
+            Intrinsics.checkNotNull(sLPolyMesh);
+            partsMap.put(meshIndex, new DrawableAvatarPart(uuid2, avatarTextureFaceIndex, sLPolyMesh, drawableStore.hasGL20));
+        }
+        this.parts = partsMap;
+        synchronized (this.animationLock) {
+            if (map != null) {
+                for (AnimationSequenceInfo seqInfo : map.values()) {
+                    this.animations.put(seqInfo.animationID, new AvatarAnimationState(seqInfo, this));
+                }
+            }
+            this.animationsInitialized = true;
+            updateRunningAnimations();
+            Unit unit = Unit.INSTANCE;
+        }
+        updateAttachments();
+    }
+
+    /* JADX INFO: renamed from: isFocalAvatar, reason: from getter */
+    public final boolean getIsFocalAvatar() {
+        return this.isFocalAvatar;
+    }
+
+    public final void setFocalAvatar(boolean z) {
+        this.isFocalAvatar = z;
+    }
+
+    public final AvatarBakes getAvatarBakes() {
+        return this.avatarBakes;
+    }
+
+    public final DrawableHUD getDrawableHUD() {
+        return this.drawableHUD;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void shapeParamsUpdate$lambda$0(DrawableAvatar this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.shapeUpdatePending.set(false);
+        this$0.doShapeParamsUpdate();
+    }
+
+    private final void requestShapeParamsUpdate() {
+        if (this.shapeUpdatePending.compareAndSet(false, true)) {
+            PrimComputeExecutor.INSTANCE.getInstance().execute(this.shapeParamsUpdate);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void updateAttachmentsRunnable$lambda$1(DrawableAvatar this$0) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.processUpdateAttachments();
+    }
+
+    private final void drawParts(RenderContext renderContext) {
+        float pelvisToFoot;
+        AvatarSkeleton avatarSkeleton = this.skeleton;
+        if (avatarSkeleton == null) {
+            return;
+        }
+        if (this.avatarObject.getParentID() == 0) {
+            pelvisToFoot = ((-avatarSkeleton.getBodySize()) / 2.0f) + avatarSkeleton.getPelvisToFoot() + avatarSkeleton.getPelvisOffset();
+        } else {
+            pelvisToFoot = 0.0f;
+        }
+        SLSkeletonBone rootBone = avatarSkeleton.getRootBone();
+        Intrinsics.checkNotNull(rootBone);
+        this.pelvisTranslateX = -rootBone.getPositionX();
+        SLSkeletonBone rootBone2 = avatarSkeleton.getRootBone();
+        Intrinsics.checkNotNull(rootBone2);
+        this.pelvisTranslateY = -rootBone2.getPositionY();
+        SLSkeletonBone rootBone3 = avatarSkeleton.getRootBone();
+        Intrinsics.checkNotNull(rootBone3);
+        this.pelvisTranslateZ = (-rootBone3.getPositionZ()) + pelvisToFoot;
+        renderContext.glObjWorldTranslatef(this.pelvisTranslateX, this.pelvisTranslateY, this.pelvisTranslateZ);
+        renderContext.objWorldMatrix.getMatrix(this.localAviWorldMatrix, 0);
+        glPrepare(renderContext, avatarSkeleton.getJointMatrix());
+        MeshIndex[] meshIndexArr = MeshIndex.VALUES;
+        int length = meshIndexArr.length;
+        int i = 0;
+        while (true) {
+            SLSkeletonBone bone = null;
+            if (i < length) {
+                MeshIndex meshIndex = meshIndexArr[i];
+                if (!this.hiddenParts.contains(meshIndex)) {
+                    DrawableAvatarPart drawableAvatarPart = this.parts.get(meshIndex);
+                    Intrinsics.checkNotNull(drawableAvatarPart);
+                    DrawableAvatarPart part = drawableAvatarPart;
+                    switch (WhenMappings.$EnumSwitchMapping$0[meshIndex.ordinal()]) {
+                        case 1:
+                            bone = avatarSkeleton.getBones().get(SLSkeletonBoneID.mEyeLeft);
+                            break;
+                        case 2:
+                            bone = avatarSkeleton.getBones().get(SLSkeletonBoneID.mEyeRight);
+                            break;
+                    }
+                    if (bone != null) {
+                        renderContext.glObjWorldPushAndMultMatrixf(bone.getGlobalMatrix(), 0);
+                    }
+                    part.GLDraw(renderContext, avatarSkeleton.getJointMatrix(), this.jointMatrixUpdated);
+                    if (bone != null) {
+                        renderContext.glObjWorldPopMatrix();
+                    }
+                }
+                i++;
+            } else {
+                SLSkeletonBone headBone = avatarSkeleton.getBones().get(SLSkeletonBoneID.mHead);
+                if (headBone != null) {
+                    renderContext.glObjWorldPushAndMultMatrixf(headBone.getGlobalMatrix(), 0);
+                    float[] matrixData = renderContext.objWorldMatrix.getMMatrix();
+                    int offset = renderContext.objWorldMatrix.getMTop();
+                    float x = matrixData[offset + 12];
+                    float y = matrixData[offset + 13];
+                    float z = matrixData[offset + 14];
+                    if (this.headPosition == null) {
+                        this.headPosition = new LLVector3();
+                    }
+                    LLVector3 lLVector3 = this.headPosition;
+                    Intrinsics.checkNotNull(lLVector3);
+                    lLVector3.set(x, y, z);
+                    renderContext.glObjWorldPopMatrix();
+                }
+                renderContext.setCurPrimProgram(null);
+                if (this.drawableAttachmentList.Draw(renderContext, avatarSkeleton, this.jointMatrixUpdated)) {
+                    this.drawableAttachmentList = new DrawableAttachments(this.drawableAttachmentList);
+                }
+                this.jointMatrixUpdated = false;
+                return;
+            }
+        }
+    }
+
+    private final void glPrepare(RenderContext renderContext, float[] jointMatrix) {
+        if (!renderContext.getHasGL20()) {
+            GLES11.glMatrixMode(LegacyGlesBackend.GL_TEXTURE);
+            GLES11.glLoadMatrixf(IdentityMatrix.INSTANCE.getMatrix(), 0);
+            GLES11.glMatrixMode(LegacyGlesBackend.GL_MODELVIEW);
+            return;
+        }
+        AvatarProgram avatarProgram = renderContext.getAvatarProgram();
+        Intrinsics.checkNotNull(avatarProgram);
+        GLES20.glUseProgram(avatarProgram.getHandle());
+        GLES20.glUniform1i(renderContext.getAvatarProgram().sTexture, 0);
+        GLES20.glUniform4f(renderContext.getAvatarProgram().uObjCoordScale, 1.0f, 1.0f, 1.0f, 1.0f);
+        renderContext.glModelApplyMatrix(renderContext.getAvatarProgram().uMVPMatrix);
+        renderContext.getAvatarProgram().SetupLighting(renderContext, renderContext.getWindlightPreset());
+        GLES20.glUniformMatrix4fv(renderContext.getAvatarProgram().uJointMatrix, 133, false, jointMatrix, 0);
+    }
+
+    private final boolean animate(AvatarSkeleton avatarSkeleton) {
+        boolean needForce = avatarSkeleton.needForceAnimate();
+        AvatarAnimationList animList = this.runningAnimations;
+        if (animList == null) {
+            return false;
+        }
+        boolean timingsChanged = animList.needAnimate(System.currentTimeMillis());
+        if (!timingsChanged && !needForce && !this.avatarObject.getIsMyAvatarField()) {
+            return false;
+        }
+        this.animationSkeletonData.animate(avatarSkeleton, animList);
+        return true;
+    }
+
+    private final AvatarAnimationList getRunningAnimations() {
+        AvatarAnimationList avatarAnimationList;
+        synchronized (this.animationLock) {
+            avatarAnimationList = new AvatarAnimationList(this.animations.values());
+        }
+        return avatarAnimationList;
+    }
+
+    private final void refreshPartVisibility() {
+        EnumSet used = EnumSet.noneOf(AvatarTextureFaceIndex.class);
+        for (LinkedTreeNode<SLObjectInfo> firstChild = this.avatarObject.getTreeNode().getFirstChild(); firstChild != null; firstChild = firstChild.getNextChild()) {
+            Intrinsics.checkNotNull(used);
+            collectUsedBakedFaces(firstChild, used);
+        }
+        BakesOnMesh bakesOnMesh = BakesOnMesh.INSTANCE;
+        Intrinsics.checkNotNull(used);
+        this.hiddenParts = bakesOnMesh.hiddenMeshParts(used);
+    }
+
+    private final void collectUsedBakedFaces(LinkedTreeNode<SLObjectInfo> node, Set<AvatarTextureFaceIndex> out) {
+        SLObjectInfo dataObject = node.getDataObject();
+        PrimDrawParams params = dataObject != null ? dataObject.getPrimDrawParams() : null;
+        if (params != null) {
+            out.addAll(params.usedBakedFaces());
+        }
+        for (LinkedTreeNode<SLObjectInfo> firstChild = node.getFirstChild(); firstChild != null; firstChild = firstChild.getNextChild()) {
+            collectUsedBakedFaces(firstChild, out);
+        }
+    }
+
+    private final void processUpdateAttachments() {
+        Object[] array;
+        DrawableObject drawable;
+        SLAttachmentPoint point;
+        ArrayListMultimap<Integer, DrawableObject> attachmentsByPoint = ArrayListMultimap.create();
+        Intrinsics.checkNotNullExpressionValue(attachmentsByPoint, "create(...)");
+        Set liveRiggedMeshes = Collections.newSetFromMap(new IdentityHashMap());
+        Intrinsics.checkNotNullExpressionValue(liveRiggedMeshes, "newSetFromMap(...)");
+        int displayedHUD = this.displayedHUDid.get();
+        DrawableHUD hud = null;
+        LinkedTreeNode<SLObjectInfo> firstChild = this.avatarObject.getTreeNode().getFirstChild();
+        while (true) {
+            boolean z = false;
+            if (firstChild == null) {
+                break;
+            }
+            SLObjectInfo attachment = firstChild.getDataObject();
+            if (!attachment.getIsDead()) {
+                int attachmentPoint = attachment.getAttachmentID();
+                if (attachmentPoint >= 0 && attachmentPoint < 56) {
+                    z = true;
+                }
+                if (z && (point = SLAttachmentPoint.attachmentPoints[attachmentPoint]) != null) {
+                    if (!point.getIsHUD()) {
+                        updateAttachmentParts(attachment, attachmentsByPoint, attachmentPoint);
+                    } else if (displayedHUD == attachment.getLocalID()) {
+                        hud = new DrawableHUD(point, this.drawableAttachments, attachment, this.drawableStore, this);
+                    }
+                }
+            }
+            firstChild = firstChild.getNextChild();
+        }
+        synchronized (this.deadAttachmentsLock) {
+            if (this.deadAttachmentsList.isEmpty()) {
+                array = null;
+            } else {
+                Collection $this$toTypedArray$iv = this.deadAttachmentsList;
+                array = $this$toTypedArray$iv.toArray(new DrawListEntry[0]);
+                this.deadAttachmentsList.clear();
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+        boolean riggedMeshesChanged = false;
+        for (DrawableObject drawable2 : attachmentsByPoint.values()) {
+            if (drawable2.isRiggedMesh()) {
+                Set<DrawableObject> set = this.riggedMeshes;
+                Intrinsics.checkNotNull(drawable2);
+                if (set.add(drawable2)) {
+                    riggedMeshesChanged = true;
+                }
+                liveRiggedMeshes.add(drawable2);
+            }
+        }
+        if (array != null) {
+            Iterator it = ArrayIteratorKt.iterator(array);
+            while (it.hasNext()) {
+                DrawListEntry dead = (DrawListEntry) it.next();
+                this.drawableAttachments.removeEntry(dead);
+                if ((dead instanceof DrawListPrimEntry) && (drawable = ((DrawListPrimEntry) dead).getDrawableObject()) != null) {
+                    liveRiggedMeshes.remove(drawable);
+                    if (this.riggedMeshes.remove(drawable)) {
+                        riggedMeshesChanged = true;
+                    }
+                }
+            }
+        }
+        for (DrawableObject drawable3 : this.riggedMeshes) {
+            if (!liveRiggedMeshes.contains(drawable3)) {
+                this.riggedMeshes.remove(drawable3);
+                riggedMeshesChanged = true;
+            }
+        }
+        this.drawableHUD = hud;
+        this.drawableAttachmentList = new DrawableAttachments(attachmentsByPoint);
+        if (riggedMeshesChanged) {
+            this.riggedMeshesVersion.incrementAndGet();
+            updateRiggedMeshes();
+        }
+        refreshPartVisibility();
+    }
+
+    private final void updateAttachmentParts(SLObjectInfo objectInfo, Multimap<Integer, DrawableObject> multimap, int attachmentPoint) {
+        DrawListObjectEntry drawListEntry = objectInfo.getDrawListEntry();
+        DrawEntryList drawEntryList = this.drawableAttachments;
+        Intrinsics.checkNotNull(drawListEntry);
+        drawEntryList.addEntry(drawListEntry);
+        if (drawListEntry instanceof DrawListPrimEntry) {
+            multimap.put(Integer.valueOf(attachmentPoint), ((DrawListPrimEntry) drawListEntry).getDrawableAttachment(this.drawableStore, this));
+        }
+        for (LinkedTreeNode<SLObjectInfo> firstChild = objectInfo.getTreeNode().getFirstChild(); firstChild != null; firstChild = firstChild.getNextChild()) {
+            SLObjectInfo dataObject = firstChild.getDataObject();
+            if (dataObject != null) {
+                updateAttachmentParts(dataObject, multimap, attachmentPoint);
+            }
+        }
+    }
+
+    private final void updateRiggedMeshes() {
+        requestShapeParamsUpdate();
+    }
+
+    public final void AnimationRemove(UUID uuid) {
+        boolean removed;
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        synchronized (this.animationLock) {
+            removed = this.animations.remove(uuid) != null;
+            Unit unit = Unit.INSTANCE;
+        }
+        if (removed) {
+            updateRunningAnimations();
+        }
+    }
+
+    public final void AnimationUpdate(AnimationSequenceInfo animationSequenceInfo) {
+        Intrinsics.checkNotNullParameter(animationSequenceInfo, "animationSequenceInfo");
+        UUID uuid = animationSequenceInfo.animationID;
+        synchronized (this.animationLock) {
+            AvatarAnimationState existing = this.animations.get(uuid);
+            if (existing == null) {
+                this.animations.put(uuid, new AvatarAnimationState(animationSequenceInfo, this));
+            } else {
+                existing.updateSequenceInfo$app_debug(animationSequenceInfo);
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+        updateRunningAnimations();
+    }
+
+    public final int resyncAnimations(Collection<AnimationSequenceInfo> infos, boolean forceRetry) {
+        Intrinsics.checkNotNullParameter(infos, "infos");
+        int repairs = 0;
+        long now = System.currentTimeMillis();
+        synchronized (this.animationLock) {
+            HashMap<UUID, AnimationSequenceInfo> wanted = new HashMap<>(infos.size());
+            for (AnimationSequenceInfo info : infos) {
+                wanted.put(info.animationID, info);
+            }
+            Iterator<Map.Entry<UUID, AvatarAnimationState>> it = this.animations.entrySet().iterator();
+            while (it.hasNext()) {
+                if (!wanted.containsKey(it.next().getKey())) {
+                    it.remove();
+                    repairs++;
+                }
+            }
+            for (Map.Entry entry : wanted.entrySet()) {
+                UUID uuid = (UUID) entry.getKey();
+                AnimationSequenceInfo info2 = (AnimationSequenceInfo) entry.getValue();
+                AvatarAnimationState existing = this.animations.get(uuid);
+                if (existing == null) {
+                    this.animations.put(uuid, new AvatarAnimationState(info2, this));
+                    repairs++;
+                } else {
+                    if (existing.getSequenceInfo() != info2) {
+                        existing.updateSequenceInfo$app_debug(info2);
+                        repairs++;
+                    }
+                    if (existing.ensureAnimationData$app_debug(now, forceRetry)) {
+                        repairs++;
+                    }
+                }
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+        updateRunningAnimations();
+        return repairs;
+    }
+
+    public final void Draw(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        float[] worldMatrix = getWorldMatrix(renderContext);
+        if (worldMatrix == null) {
+            return;
+        }
+        try {
+            renderContext.glObjWorldPushAndMultMatrixf(worldMatrix, 0);
+            drawParts(renderContext);
+            renderContext.glObjWorldPopMatrix();
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub
+    public void DrawNameTag(RenderContext renderContext) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        DrawableHoverText hoverText = this.drawableNameTag;
+        if (hoverText == null) {
+            return;
+        }
+        LLVector3 hp = this.headPosition;
+        if (hp != null) {
+            hoverText.DrawAtWorld(renderContext, hp.getX(), hp.getY(), hp.getZ(), 0.5f, renderContext.projectionMatrix, false, 0);
+        } else {
+            super.DrawNameTag(renderContext);
+        }
+    }
+
+    public final boolean IsAnimationStopped(UUID uuid) {
+        boolean zHasStopped$app_debug;
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        synchronized (this.animationLock) {
+            AvatarAnimationState state = this.animations.get(uuid);
+            zHasStopped$app_debug = state != null ? state.hasStopped$app_debug() : false;
+        }
+        return zHasStopped$app_debug;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.picking.IntersectPickable
+    public ObjectIntersectInfo PickObject(RenderContext renderContext, float x, float y, float minDepth) {
+        AvatarSkeleton avatarSkeleton;
+        float[] floats2;
+        float[] floats;
+        int[] viewportRect;
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        float[] worldMatrix = getWorldMatrix(renderContext);
+        if (worldMatrix == null || (avatarSkeleton = this.skeleton) == null) {
+            return null;
+        }
+        int[] viewportRect2 = renderContext.viewportRect;
+        float[] floats3 = new float[32];
+        float[] floats4 = new float[6];
+        float adjustedY = viewportRect2[3] - y;
+        boolean z = false;
+        renderContext.glObjWorldPushAndMultMatrixf(worldMatrix, 0);
+        renderContext.glObjWorldTranslatef(this.pelvisTranslateX, this.pelvisTranslateY, this.pelvisTranslateZ);
+        ObjectIntersectInfo result = null;
+        for (SLSkeletonBone bone : avatarSkeleton.getBones().values()) {
+            if (!bone.getBoneID().getIsJoint()) {
+                renderContext.glObjWorldPushAndMultMatrixf(avatarSkeleton.getJointWorldMatrix(), bone.getBoneID().ordinal() * 16);
+                if (renderContext.getHasGL20()) {
+                    Matrix.scaleM(floats3, 0, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), 1.0f, 1.0f, 1.0f);
+                    floats2 = floats4;
+                    floats = floats3;
+                    viewportRect = viewportRect2;
+                    RenderContext.INSTANCE.gluUnProject(x, adjustedY, 0.0f, floats3, 0, renderContext.modelViewMatrix.getMMatrix(), renderContext.modelViewMatrix.getMTop(), viewportRect2, 0, floats2, 0);
+                    RenderContext.INSTANCE.gluUnProject(x, adjustedY, 1.0f, floats, 0, renderContext.modelViewMatrix.getMMatrix(), renderContext.modelViewMatrix.getMTop(), viewportRect, 0, floats2, 3);
+                } else {
+                    floats2 = floats4;
+                    floats = floats3;
+                    viewportRect = viewportRect2;
+                    Matrix.scaleM(floats, 16, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), 1.0f, 1.0f, 1.0f);
+                    Matrix.multiplyMM(floats, 0, renderContext.modelViewMatrix.getMMatrix(), renderContext.modelViewMatrix.getMTop(), floats, 16);
+                    RenderContext.INSTANCE.gluUnProject(x, adjustedY, 0.0f, floats, 0, renderContext.projectionMatrix.getMMatrix(), renderContext.projectionMatrix.getMTop(), viewportRect, 0, floats2, 0);
+                    RenderContext.INSTANCE.gluUnProject(x, adjustedY, 1.0f, floats, 0, renderContext.projectionMatrix.getMMatrix(), renderContext.projectionMatrix.getMTop(), viewportRect, 0, floats2, 3);
+                }
+                renderContext.glObjWorldPopMatrix();
+                LLVector3 origin = new LLVector3(floats2[0], floats2[1], floats2[2]);
+                LLVector3 target = new LLVector3(floats2[3], floats2[4], floats2[5]);
+                LLVector3[] vertices = CollisionBox.INSTANCE.getInstance().vertices;
+                GLRayTrace.RayIntersectInfo rayHit = null;
+                for (int i = 0; i < 12 && (rayHit = GLRayTrace.INSTANCE.intersect_RayTriangle(origin, target, vertices, i * 3)) == null; i++) {
+                }
+                if (rayHit == null) {
+                    floats3 = floats;
+                    z = z;
+                    floats4 = floats2;
+                    viewportRect2 = viewportRect;
+                } else {
+                    float[] floats5 = floats;
+                    float depth = GLRayTrace.INSTANCE.getIntersectionDepth(renderContext, rayHit.intersectPoint, floats5);
+                    if (depth < minDepth) {
+                        floats3 = floats5;
+                        z = z;
+                        floats4 = floats2;
+                        viewportRect2 = viewportRect;
+                    } else {
+                        result = new ObjectIntersectInfo(new IntersectInfo(rayHit.intersectPoint), this.avatarObject, depth);
+                        break;
+                    }
+                }
+            }
+        }
+        renderContext.glObjWorldPopMatrix();
+        return result;
+    }
+
+    public final void getBoundingBox(RenderContext renderContext, float[] outBox) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        Intrinsics.checkNotNullParameter(outBox, "outBox");
+        float[] worldMatrix = getWorldMatrix(renderContext);
+        if (worldMatrix == null) {
+            outBox[0] = 0.0f;
+            outBox[1] = 0.0f;
+            outBox[2] = 0.0f;
+            outBox[3] = 0.0f;
+            outBox[4] = 0.0f;
+            outBox[5] = 0.0f;
+            return;
+        }
+        float wx = worldMatrix[12];
+        float wy = worldMatrix[13];
+        float wz = worldMatrix[14];
+        AvatarSkeleton avatarSkeleton = this.skeleton;
+        float height = avatarSkeleton != null ? avatarSkeleton.getBodySize() : 2.0f;
+        float halfHeight = height / 2.0f;
+        outBox[0] = wx - 1.0f;
+        outBox[1] = wy - 1.0f;
+        outBox[2] = wz - halfHeight;
+        outBox[3] = wx + 1.0f;
+        outBox[4] = wy + 1.0f;
+        outBox[5] = wz + halfHeight;
+    }
+
+    public final void RunAnimationsThrottled(RenderContext renderContext, FrustrumPlanes frustrumPlanes, float cameraX, float cameraY, float cameraZ, boolean isFocal) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        float[] avatarBox = new float[6];
+        getBoundingBox(renderContext, avatarBox);
+        boolean isOffscreen = frustrumPlanes != null && frustrumPlanes.testBoundingBox(avatarBox, null) == -1;
+        boolean isSelf = this.avatarObject.getIsMyAvatarField();
+        if (isOffscreen && !isSelf) {
+            this.wasOffscreen = true;
+            return;
+        }
+        AvatarSkeleton skel = this.skeleton;
+        if (this.wasOffscreen) {
+            this.wasOffscreen = false;
+            if (skel != null) {
+                skel.setForceAnimate();
+            }
+        }
+        float[] worldMatrix = getWorldMatrix(renderContext);
+        float wx = worldMatrix != null ? worldMatrix[12] : 0.0f;
+        float wy = worldMatrix != null ? worldMatrix[13] : 0.0f;
+        float wz = worldMatrix != null ? worldMatrix[14] : 0.0f;
+        float dx = wx - cameraX;
+        float dy = wy - cameraY;
+        float dz = wz - cameraZ;
+        float distSq = (dx * dx) + (dy * dy) + (dz * dz);
+        boolean effectiveFocal = isFocal || this.isFocalAvatar || this.avatarObject.getIsMyAvatarField();
+        long minIntervalMs = (effectiveFocal || distSq <= 400.0f) ? 16L : 66L;
+        long now = System.currentTimeMillis();
+        boolean force = skel != null && skel.isForceAnimate();
+        long elapsed = now - this.lastAnimationUpdateTimeMs;
+        if (!isSelf && !force && elapsed < minIntervalMs) {
+            return;
+        }
+        this.lastAnimationUpdateTimeMs = now;
+        RunAnimations();
+    }
+
+    public final void RunAnimations() {
+        AvatarSkeleton updated = this.updatedSkeleton.getAndSet(null);
+        if (updated != null) {
+            this.skeleton = updated;
+        }
+        AvatarSkeleton skel = this.skeleton;
+        if (skel == null) {
+            return;
+        }
+        if (this.avatarObject.getIsMyAvatarField()) {
+            long watchdogNow = System.currentTimeMillis();
+            if (watchdogNow - this.lastWatchdogMs >= 250) {
+                this.lastWatchdogMs = watchdogNow;
+                synchronized (this.animationLock) {
+                    for (AvatarAnimationState state : this.animations.values()) {
+                        state.watchdogDataRequest$app_debug(watchdogNow);
+                    }
+                    Unit unit = Unit.INSTANCE;
+                }
+            }
+        }
+        AvatarVisualState visualState = this.avatarObject.getAvatarVisualState();
+        if (visualState.getResyncValidationPending()) {
+            visualState.validatePlayingAgainstSignaled();
+        }
+        if (animate(skel)) {
+            skel.UpdateGlobalPositions(this.animationSkeletonData);
+            this.jointMatrixUpdated = true;
+        }
+    }
+
+    public final void UpdateShapeParams(AvatarShapeParams avatarShapeParams) {
+        Intrinsics.checkNotNullParameter(avatarShapeParams, "avatarShapeParams");
+        this.shapeParams = avatarShapeParams;
+        requestShapeParamsUpdate();
+    }
+
+    public final void UpdateTextures(AvatarTextures avatarTextures) {
+        Intrinsics.checkNotNullParameter(avatarTextures, "avatarTextures");
+        for (Map.Entry<MeshIndex, DrawableAvatarPart> entry : this.parts.entrySet()) {
+            entry.getKey();
+            DrawableAvatarPart part = entry.getValue();
+            part.setTexture$app_debug(this.drawableStore.glTextureCache, avatarTextures.getTexture(part.getFaceIndex()));
+        }
+        if (this.avatarUUID != null) {
+            AvatarBakes bakes = avatarTextures.getBakes(this.avatarUUID);
+            if (!Intrinsics.areEqual(bakes, this.avatarBakes)) {
+                this.avatarBakes = bakes;
+                this.drawableAttachmentList.forEachObject(new Consumer() { // from class: com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar$$ExternalSyntheticLambda2
+                    @Override // java.util.function.Consumer
+                    public final void accept(Object obj) {
+                        ((DrawableObject) obj).refreshBakesOnMesh();
+                    }
+                });
+            }
+        }
+        refreshPartVisibility();
+    }
+
+    private final void doShapeParamsUpdate() {
+        AvatarShapeParams params = this.shapeParams;
+        if (params == null) {
+            return;
+        }
+        int version = this.riggedMeshesVersion.get();
+        if (Intrinsics.areEqual(params, this.lastBuiltShapeParams) && version == this.lastBuiltRiggedVersion) {
+            return;
+        }
+        Debug.Printf("Avatar: shapeParamsUpdate: %d rigged meshes", Integer.valueOf(this.riggedMeshes.size()));
+        MeshJointTranslations meshJointTranslations = new MeshJointTranslations();
+        boolean hasExtended = false;
+        for (DrawableObject drawable : this.riggedMeshes) {
+            drawable.ApplyJointTranslations(meshJointTranslations);
+            hasExtended |= drawable.hasExtendedBones();
+        }
+        AvatarSkeleton newSkeleton = new AvatarSkeleton(params, meshJointTranslations, hasExtended);
+        this.updatedSkeleton.set(newSkeleton);
+        this.lastBuiltShapeParams = params;
+        this.lastBuiltRiggedVersion = version;
+        for (Map.Entry<MeshIndex, DrawableAvatarPart> entry : this.parts.entrySet()) {
+            MeshIndex meshIndex = entry.getKey();
+            DrawableAvatarPart part = entry.getValue();
+            float[] morphParams$app_debug = newSkeleton.getMorphParams$app_debug(meshIndex);
+            Intrinsics.checkNotNull(morphParams$app_debug);
+            part.setPartMorphParams$app_debug(morphParams$app_debug);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.render.spatial.DrawEntryList.EntryRemovalListener
+    public void onEntryRemovalRequested(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        synchronized (this.deadAttachmentsLock) {
+            this.deadAttachmentsList.add(drawListEntry);
+        }
+        updateAttachments();
+    }
+
+    public final void onRiggedMeshReady(DrawableObject drawableObject) {
+        Intrinsics.checkNotNullParameter(drawableObject, "drawableObject");
+        if (this.riggedMeshes.add(drawableObject)) {
+            this.riggedMeshesVersion.incrementAndGet();
+            updateRiggedMeshes();
+        }
+    }
+
+    public final void setDisplayedHUDid(int id) {
+        if (this.displayedHUDid.getAndSet(id) != id) {
+            updateAttachments();
+        }
+    }
+
+    public final void updateAttachments() {
+        PrimComputeExecutor.INSTANCE.getInstance().execute(this.updateAttachmentsRunnable);
+    }
+
+    public final void updateRunningAnimations() {
+        if (this.animationsInitialized) {
+            this.runningAnimations = getRunningAnimations();
+            AvatarSkeleton avatarSkeleton = this.skeleton;
+            if (avatarSkeleton != null) {
+                avatarSkeleton.setForceAnimate();
+            }
+        }
+    }
+}

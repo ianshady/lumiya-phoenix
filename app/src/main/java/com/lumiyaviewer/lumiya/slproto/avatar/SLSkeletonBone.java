@@ -1,0 +1,213 @@
+package com.lumiyaviewer.lumiya.slproto.avatar;
+
+import android.opengl.Matrix;
+import androidx.constraintlayout.core.motion.utils.TypedValues;
+import com.lumiyaviewer.lumiya.render.avatar.AnimationSkeletonData;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import java.util.Iterator;
+import kotlin.Metadata;
+import kotlin.jvm.internal.ArrayIteratorKt;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: SLSkeletonBone.kt */
+/* JADX INFO: loaded from: classes20.dex */
+@Metadata(d1 = {"\u0000H\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0011\n\u0002\b\u0006\n\u0002\u0010\b\n\u0002\b\u0004\n\u0002\u0010\u0007\n\u0002\b\u0003\n\u0002\u0010\u0014\n\u0002\b\u0006\n\u0002\u0010\u0002\n\u0002\b\u0012\n\u0002\u0018\u0002\n\u0002\b\u0003\b\u0016\u0018\u00002\u00020\u0001B=\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00020\u0005\u0012\u000e\u0010\u0007\u001a\n\u0012\u0004\u0012\u00020\u0000\u0018\u00010\b\u0012\u000e\u0010\t\u001a\n\u0012\u0004\u0012\u00020\u0000\u0018\u00010\b¢\u0006\u0002\u0010\nJ\u0016\u0010\u001e\u001a\u00020\u001f2\u0006\u0010 \u001a\u00020\u00052\u0006\u0010!\u001a\u00020\u0005J\u0016\u0010\"\u001a\u00020\u001f2\u0006\u0010 \u001a\u00020\u00052\u0006\u0010!\u001a\u00020\u0005J\u0006\u0010#\u001a\u00020\u0005J\u0006\u0010$\u001a\u00020\u0018J\u0006\u0010%\u001a\u00020\u0014J\u0006\u0010&\u001a\u00020\u0014J\u0006\u0010'\u001a\u00020\u0014J\u0006\u0010(\u001a\u00020\u0014J\u0006\u0010)\u001a\u00020\u0014J\u0006\u0010*\u001a\u00020\u0014J#\u0010+\u001a\u00020\u000f2\u000e\u0010\u0007\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010\u00000\b2\u0006\u0010,\u001a\u00020\u000f¢\u0006\u0002\u0010-J\u000e\u0010.\u001a\u00020\u001f2\u0006\u0010/\u001a\u00020\u0005J\u001e\u00100\u001a\u00020\u001f2\u0006\u00101\u001a\u0002022\u0006\u00103\u001a\u00020\u00182\u0006\u00104\u001a\u00020\u0018R\u000e\u0010\u000b\u001a\u00020\u0005X\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\u0002\u001a\u00020\u0003¢\u0006\b\n\u0000\u001a\u0004\b\f\u0010\rR\u000e\u0010\u000e\u001a\u00020\u000fX\u0082\u0004¢\u0006\u0002\n\u0000R\u0018\u0010\u0010\u001a\n\u0012\u0004\u0012\u00020\u0000\u0018\u00010\bX\u0082\u0004¢\u0006\u0004\n\u0002\u0010\u0011R\u0018\u0010\t\u001a\n\u0012\u0004\u0012\u00020\u0000\u0018\u00010\bX\u0082\u0004¢\u0006\u0004\n\u0002\u0010\u0011R\u000e\u0010\u0012\u001a\u00020\u0005X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0013\u001a\u00020\u0014X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0015\u001a\u00020\u0014X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\u0014X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0017\u001a\u00020\u0018X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0019\u001a\u00020\u0005X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u001a\u001a\u0004\u0018\u00010\u0000X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u001b\u001a\u00020\u0005X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001c\u001a\u00020\u0018X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001d\u001a\u00020\u0005X\u0082\u0004¢\u0006\u0002\n\u0000¨\u00065"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBone;", "", "boneID", "Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBoneID;", "vector34", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "vector35", "skeletonBones", "", "collisionVolumes", "(Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBoneID;Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;[Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBone;[Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBone;)V", "basePosition", "getBoneID", "()Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBoneID;", "boneIndex", "", "childBones", "[Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBone;", "defaultBasePosition", "globalBaseX", "", "globalBaseY", "globalBaseZ", "globalMatrix", "", TypedValues.CycleType.S_WAVE_OFFSET, "parent", "scale", "tempMatrix", "usePosition", "deform", "", "vector3", "vector33", "deformHierarchy", "getBasePosition", "getGlobalMatrix", "getPositionX", "getPositionY", "getPositionZ", "getScaleX", "getScaleY", "getScaleZ", "prepareSkeleton", "i", "([Lcom/lumiyaviewer/lumiya/slproto/avatar/SLSkeletonBone;I)I", "setPositionOverride", "positionOverride", "updateGlobalPos", "animationSkeletonData", "Lcom/lumiyaviewer/lumiya/render/avatar/AnimationSkeletonData;", "floats", "floats2", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class SLSkeletonBone {
+    private final LLVector3 basePosition;
+    private final SLSkeletonBoneID boneID;
+    private final int boneIndex;
+    private final SLSkeletonBone[] childBones;
+    private final SLSkeletonBone[] collisionVolumes;
+    private final LLVector3 defaultBasePosition;
+    private float globalBaseX;
+    private float globalBaseY;
+    private float globalBaseZ;
+    private final float[] globalMatrix;
+    private final LLVector3 offset;
+    private SLSkeletonBone parent;
+    private final LLVector3 scale;
+    private final float[] tempMatrix;
+    private final LLVector3 usePosition;
+
+    public SLSkeletonBone(SLSkeletonBoneID boneID, LLVector3 vector34, LLVector3 vector35, SLSkeletonBone[] skeletonBones, SLSkeletonBone[] collisionVolumes) {
+        Intrinsics.checkNotNullParameter(boneID, "boneID");
+        Intrinsics.checkNotNullParameter(vector34, "vector34");
+        Intrinsics.checkNotNullParameter(vector35, "vector35");
+        this.boneID = boneID;
+        this.boneIndex = this.boneID.ordinal();
+        this.childBones = skeletonBones;
+        this.collisionVolumes = collisionVolumes;
+        this.offset = new LLVector3();
+        this.scale = new LLVector3(1.0f, 1.0f, 1.0f);
+        this.globalMatrix = new float[16];
+        this.tempMatrix = new float[16];
+        this.basePosition = new LLVector3(vector35);
+        LLVector3 vector3 = new LLVector3(vector34);
+        this.defaultBasePosition = new LLVector3(this.basePosition);
+        this.usePosition = this.boneID.getIsJoint() ? this.basePosition : vector3;
+        this.parent = null;
+        this.globalBaseX = 0.0f;
+        this.globalBaseY = 0.0f;
+        this.globalBaseZ = 0.0f;
+        if (skeletonBones != null) {
+            Iterator it = ArrayIteratorKt.iterator(skeletonBones);
+            while (it.hasNext()) {
+                SLSkeletonBone skeletonBone = (SLSkeletonBone) it.next();
+                skeletonBone.parent = this;
+            }
+        }
+        if (collisionVolumes == null) {
+            return;
+        }
+        Iterator it2 = ArrayIteratorKt.iterator(collisionVolumes);
+        while (it2.hasNext()) {
+            SLSkeletonBone skeletonBone2 = (SLSkeletonBone) it2.next();
+            skeletonBone2.parent = this;
+        }
+    }
+
+    public final SLSkeletonBoneID getBoneID() {
+        return this.boneID;
+    }
+
+    public final void deform(LLVector3 vector3, LLVector3 vector33) {
+        Intrinsics.checkNotNullParameter(vector3, "vector3");
+        Intrinsics.checkNotNullParameter(vector33, "vector33");
+        this.offset.add(vector3);
+        this.scale.mul(vector33);
+    }
+
+    public final void deformHierarchy(LLVector3 vector3, LLVector3 vector33) {
+        Intrinsics.checkNotNullParameter(vector3, "vector3");
+        Intrinsics.checkNotNullParameter(vector33, "vector33");
+        this.offset.add(vector3);
+        this.scale.mul(vector33);
+        if (this.collisionVolumes != null) {
+            Iterator it = ArrayIteratorKt.iterator(this.collisionVolumes);
+            while (it.hasNext()) {
+                SLSkeletonBone skeletonBone = (SLSkeletonBone) it.next();
+                skeletonBone.deform(vector3, vector33);
+            }
+        }
+    }
+
+    public final LLVector3 getBasePosition() {
+        return this.basePosition;
+    }
+
+    public final float[] getGlobalMatrix() {
+        return this.globalMatrix;
+    }
+
+    public final float getPositionX() {
+        return this.basePosition.getX() + this.offset.getX();
+    }
+
+    public final float getPositionY() {
+        return this.basePosition.getY() + this.offset.getY();
+    }
+
+    public final float getPositionZ() {
+        return this.basePosition.getZ() + this.offset.getZ();
+    }
+
+    public final float getScaleX() {
+        return this.scale.getX();
+    }
+
+    public final float getScaleY() {
+        return this.scale.getY();
+    }
+
+    public final float getScaleZ() {
+        return this.scale.getZ();
+    }
+
+    public final int prepareSkeleton(SLSkeletonBone[] skeletonBones, int i) {
+        Intrinsics.checkNotNullParameter(skeletonBones, "skeletonBones");
+        int i2 = 0;
+        int i3 = i + 1;
+        skeletonBones[i] = this;
+        SLSkeletonBone parent = this.parent;
+        if (parent == null) {
+            this.globalBaseX = this.defaultBasePosition.getX();
+            this.globalBaseY = this.defaultBasePosition.getY();
+            this.globalBaseZ = this.defaultBasePosition.getZ();
+        } else {
+            this.globalBaseX = parent.globalBaseX + this.defaultBasePosition.getX();
+            this.globalBaseY = parent.globalBaseY + this.defaultBasePosition.getY();
+            this.globalBaseZ = parent.globalBaseZ + this.defaultBasePosition.getZ();
+        }
+        SLSkeletonBone[] childBones = this.childBones;
+        if (childBones != null) {
+            int length = childBones.length;
+            int i4 = 0;
+            while (i4 < length) {
+                int prepareSkeleton = childBones[i4].prepareSkeleton(skeletonBones, i3);
+                i4++;
+                i3 = prepareSkeleton;
+            }
+        }
+        SLSkeletonBone[] collisionVolumes = this.collisionVolumes;
+        if (collisionVolumes != null) {
+            int length2 = collisionVolumes.length;
+            while (i2 < length2) {
+                int prepareSkeleton2 = collisionVolumes[i2].prepareSkeleton(skeletonBones, i3);
+                i2++;
+                i3 = prepareSkeleton2;
+            }
+        }
+        return i3;
+    }
+
+    public final void setPositionOverride(LLVector3 positionOverride) {
+        Intrinsics.checkNotNullParameter(positionOverride, "positionOverride");
+        this.basePosition.set(positionOverride);
+    }
+
+    public final void updateGlobalPos(AnimationSkeletonData animationSkeletonData, float[] floats, float[] floats2) {
+        float f;
+        float f2;
+        float f3;
+        Intrinsics.checkNotNullParameter(animationSkeletonData, "animationSkeletonData");
+        Intrinsics.checkNotNullParameter(floats, "floats");
+        Intrinsics.checkNotNullParameter(floats2, "floats2");
+        int animatedIndex = this.boneID.getAnimatedIndex();
+        int i2 = animatedIndex * 4;
+        int i3 = animatedIndex * 16;
+        if (animatedIndex >= 0) {
+            float[] animOffsets = animationSkeletonData.getAnimOffsets();
+            float f4 = animOffsets[i2 + 3];
+            if (f4 > 0.0f) {
+                float f5 = animOffsets[i2] * f4;
+                float f6 = animOffsets[i2 + 1] * f4;
+                float f7 = animOffsets[i2 + 2] * f4;
+                f = f7;
+                f2 = f6;
+                f3 = f5;
+            } else {
+                f = 0.0f;
+                f2 = 0.0f;
+                f3 = 0.0f;
+            }
+        } else {
+            f = 0.0f;
+            f2 = 0.0f;
+            f3 = 0.0f;
+        }
+        SLSkeletonBone parent = this.parent;
+        if (parent == null) {
+            Matrix.setIdentityM(this.tempMatrix, 0);
+            Matrix.translateM(this.tempMatrix, 0, this.usePosition.getX() + this.offset.getX() + f3, this.usePosition.getY() + this.offset.getY() + f2, this.usePosition.getZ() + f + this.offset.getZ());
+        } else {
+            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, f3 + (this.usePosition.getX() * parent.scale.getX()) + this.offset.getX(), f2 + (this.usePosition.getY() * parent.scale.getY()) + this.offset.getY(), (this.usePosition.getZ() * parent.scale.getZ()) + this.offset.getZ() + f);
+        }
+        if (animatedIndex < 0) {
+            System.arraycopy(this.tempMatrix, 0, this.globalMatrix, 0, 16);
+        } else {
+            Matrix.multiplyMM(this.globalMatrix, 0, this.tempMatrix, 0, animationSkeletonData.getAnimMatrix(), i3);
+        }
+        Matrix.scaleM(floats2, this.boneIndex * 16, this.globalMatrix, 0, this.scale.getX(), this.scale.getY(), this.scale.getZ());
+        Matrix.translateM(floats, this.boneIndex * 16, floats2, this.boneIndex * 16, -this.globalBaseX, -this.globalBaseY, -this.globalBaseZ);
+    }
+}

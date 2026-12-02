@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView android:id="@id/volume_panel_card_view" android:paddingLeft="0.0dip" android:paddingTop="0.0dip" android:paddingRight="0.0dip" android:paddingBottom="10.0dip" android:clickable="true" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginBottom="10.0dip" app:cardBackgroundColor="?CardViewDetailsBackground" app:cardElevation="10.0dip" app:cardUseCompatPadding="false"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="wrap_content">
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@id/master_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Master" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@id/master_sound_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <SeekBar android:layout_gravity="center_vertical" android:id="@id/master_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
+        </LinearLayout>
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@id/world_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Sounds" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@id/world_sound_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <SeekBar android:layout_gravity="center_vertical" android:id="@id/world_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
+        </LinearLayout>
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@id/ambient_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Ambient" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@id/ambient_sound_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <SeekBar android:layout_gravity="center_vertical" android:id="@id/ambient_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
+        </LinearLayout>
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@id/music_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Music" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@id/music_enabled_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <SeekBar android:layout_gravity="center_vertical" android:id="@id/music_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
+            <Button android:id="@id/music_play_button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Play" style="@style/BorderlessCardButton" />
+            <Button android:id="@id/music_stop_button" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Stop" style="@style/BorderlessCardButton" />
+        </LinearLayout>
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@id/interface_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Interface" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@id/interface_sound_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <TextView android:layout_gravity="center_vertical" android:id="@id/interface_note" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:text="Chat/IM alert sounds, at the phone's notification volume" android:layout_weight="1.0" />
+        </LinearLayout>
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@id/voice_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Voice" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@id/voice_enabled_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <SeekBar android:layout_gravity="center_vertical" android:id="@id/voice_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
+        </LinearLayout>
+        <TextView android:id="@id/voice_note" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:text="Voice slider sets the phone's call volume" />
+    </LinearLayout>
+</androidx.cardview.widget.CardView>

@@ -1,0 +1,352 @@
+package com.lumiyaviewer.lumiya.render.spatial;
+
+import com.lumiyaviewer.lumiya.utils.InlineList;
+import kotlin.Metadata;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: SpatialTreeNode.kt */
+/* JADX INFO: loaded from: classes10.dex */
+@Metadata(d1 = {"\u0000R\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0007\n\u0002\b\u0005\n\u0002\u0010\b\n\u0002\b\u0002\n\u0002\u0010\u0011\n\u0002\b\u0007\n\u0002\u0010\u000b\n\u0002\b\u0007\n\u0002\u0010\u0014\n\u0002\b\b\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u000f\n\u0002\u0018\u0002\n\u0002\b\u0003\b\u0016\u0018\u0000 <2\b\u0012\u0004\u0012\u00020\u00020\u0001:\u0001<B'\b\u0016\u0012\u0006\u0010\u0003\u001a\u00020\u0004\u0012\u0006\u0010\u0005\u001a\u00020\u0006\u0012\u0006\u0010\u0007\u001a\u00020\u0006\u0012\u0006\u0010\b\u001a\u00020\u0006¢\u0006\u0002\u0010\tB\u0017\b\u0016\u0012\u0006\u0010\n\u001a\u00020\u0000\u0012\u0006\u0010\u000b\u001a\u00020\f¢\u0006\u0002\u0010\rJ\u000e\u0010'\u001a\u00020(2\u0006\u0010)\u001a\u00020*J\u0010\u0010+\u001a\u00020(2\u0006\u0010,\u001a\u00020\u0002H\u0016J\u0018\u0010-\u001a\u00020(2\u0006\u0010.\u001a\u00020\u00172\u0006\u0010/\u001a\u00020\u001fH\u0002J\u0015\u00100\u001a\u00020\u00002\u0006\u0010/\u001a\u00020\u001fH\u0000¢\u0006\u0002\b1J\b\u00102\u001a\u00020\u0017H\u0002J\b\u00103\u001a\u00020\fH\u0002J\u0010\u00104\u001a\u00020(2\u0006\u0010,\u001a\u00020\u0002H\u0016J\b\u00105\u001a\u00020(H\u0002J\u0010\u00106\u001a\u00020(2\u0006\u0010,\u001a\u00020\u0002H\u0016J\b\u00107\u001a\u00020(H\u0002J\u001e\u00108\u001a\u00020\f2\u0006\u00109\u001a\u00020:2\u0006\u0010;\u001a\u00020\f2\u0006\u0010/\u001a\u00020\u001fR\u001a\u0010\u000e\u001a\f\u0012\u0006\u0012\u0004\u0018\u00010\u0000\u0018\u00010\u000fX\u0082\u000e¢\u0006\u0004\n\u0002\u0010\u0010R\u001a\u0010\u0011\u001a\u00020\fX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0012\u0010\u0013\"\u0004\b\u0014\u0010\u0015R\u000e\u0010\u000b\u001a\u00020\fX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\u0017X\u0082\u0004¢\u0006\u0002\n\u0000R\u001c\u0010\u0018\u001a\u0004\u0018\u00010\u0000X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0019\u0010\u001a\"\u0004\b\u001b\u0010\u001cR\u0010\u0010\u001d\u001a\u0004\u0018\u00010\u0000X\u0082\u0004¢\u0006\u0002\n\u0000R\u0011\u0010\u001e\u001a\u00020\u001f¢\u0006\b\n\u0000\u001a\u0004\b \u0010!R\u001c\u0010\"\u001a\u0004\u0018\u00010\u0000X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b#\u0010\u001a\"\u0004\b$\u0010\u001cR\u0010\u0010%\u001a\u0004\u0018\u00010\u0000X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0003\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010&\u001a\u00020\fX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006="}, d2 = {"Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;", "Lcom/lumiyaviewer/lumiya/utils/InlineList;", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListEntry;", "spatialTree", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTree;", "f", "", "f2", "f3", "(Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTree;FFF)V", "spatialTreeNode", "indexInParent", "", "(Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;I)V", "children", "", "[Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;", "depthBin", "getDepthBin", "()I", "setDepthBin", "(I)V", "leaf", "", "nextDepth", "getNextDepth", "()Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;", "setNextDepth", "(Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTreeNode;)V", "parent", "position", "", "getPosition", "()[F", "prevDepth", "getPrevDepth", "setPrevDepth", "singleChild", "splitAxis", "addDrawables", "", "drawList", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawList;", "addEntry", "drawListEntry", "enlargeForBoundingBox", "z", "floats", "findNode", "findNode$app_debug", "isEmpty", "longestAxis", "removeEntry", "removeFromParent", "requestEntryRemoval", "shrinkBoundingBox", "walkTree", "frustrumPlanes", "Lcom/lumiyaviewer/lumiya/render/spatial/FrustrumPlanes;", "i", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public class SpatialTreeNode extends InlineList<DrawListEntry> {
+    private static final float MIN_SIZE = 2.0f;
+    private SpatialTreeNode[] children;
+    private int depthBin;
+    private final int indexInParent;
+    private final boolean leaf;
+    private SpatialTreeNode nextDepth;
+    private final SpatialTreeNode parent;
+    private final float[] position;
+    private SpatialTreeNode prevDepth;
+    private SpatialTreeNode singleChild;
+    private final SpatialTree spatialTree;
+    private final int splitAxis;
+
+    public final int getDepthBin() {
+        return this.depthBin;
+    }
+
+    public final void setDepthBin(int i) {
+        this.depthBin = i;
+    }
+
+    public final SpatialTreeNode getNextDepth() {
+        return this.nextDepth;
+    }
+
+    public final void setNextDepth(SpatialTreeNode spatialTreeNode) {
+        this.nextDepth = spatialTreeNode;
+    }
+
+    public final float[] getPosition() {
+        return this.position;
+    }
+
+    public final SpatialTreeNode getPrevDepth() {
+        return this.prevDepth;
+    }
+
+    public final void setPrevDepth(SpatialTreeNode spatialTreeNode) {
+        this.prevDepth = spatialTreeNode;
+    }
+
+    public SpatialTreeNode(SpatialTree spatialTree, float f, float f2, float f3) {
+        Intrinsics.checkNotNullParameter(spatialTree, "spatialTree");
+        this.depthBin = -1;
+        this.spatialTree = spatialTree;
+        this.position = new float[]{0.0f, 0.0f, 0.0f, f, f2, f3, 0.0f, 0.0f, 0.0f, f, f2, f3};
+        this.leaf = false;
+        this.parent = null;
+        this.indexInParent = 0;
+        this.splitAxis = longestAxis();
+    }
+
+    public SpatialTreeNode(SpatialTreeNode spatialTreeNode, int indexInParent) {
+        Intrinsics.checkNotNullParameter(spatialTreeNode, "spatialTreeNode");
+        this.depthBin = -1;
+        this.spatialTree = spatialTreeNode.spatialTree;
+        this.position = new float[12];
+        this.parent = spatialTreeNode;
+        this.indexInParent = indexInParent;
+        boolean z = true;
+        for (int i2 = 0; i2 < 3; i2++) {
+            float f = spatialTreeNode.position[i2 + 6];
+            float f2 = spatialTreeNode.position[i2 + 9] - f;
+            if (i2 == spatialTreeNode.splitAxis) {
+                f2 /= MIN_SIZE;
+                f += (f2 / MIN_SIZE) * indexInParent;
+            }
+            this.position[i2 + 6] = f;
+            this.position[i2 + 9] = f + f2;
+            this.position[i2] = (f2 / MIN_SIZE) + f;
+            this.position[i2 + 3] = (f2 / MIN_SIZE) + f;
+            if (f2 > MIN_SIZE) {
+                z = false;
+            }
+        }
+        this.leaf = z;
+        this.splitAxis = longestAxis();
+    }
+
+    private final void enlargeForBoundingBox(boolean z, float[] floats) {
+        if (this.parent != null) {
+            boolean z2 = false;
+            for (int i = 0; i < 3; i++) {
+                if (z || floats[i] < this.position[i]) {
+                    this.position[i] = floats[i];
+                    z2 = true;
+                }
+                if (z || floats[i + 3] > this.position[i + 3]) {
+                    this.position[i + 3] = floats[i + 3];
+                    z2 = true;
+                }
+            }
+            if (z2) {
+                this.spatialTree.setTreeWalkNeeded();
+                this.parent.enlargeForBoundingBox(false, this.position);
+            }
+        }
+    }
+
+    private final boolean isEmpty() {
+        return getFirst() == null && this.children == null;
+    }
+
+    private final int longestAxis() {
+        int i = 0;
+        float f = 0.0f;
+        int i2 = 0;
+        while (i < 3) {
+            float f2 = this.position[i + 9] - this.position[i + 6];
+            if (f2 > f) {
+                i2 = i;
+            } else {
+                f2 = f;
+            }
+            i++;
+            f = f2;
+        }
+        return i2;
+    }
+
+    private final void removeFromParent() {
+        this.spatialTree.removeEntry(this);
+        if (this.parent == null || this.parent.children == null) {
+            return;
+        }
+        SpatialTreeNode[] spatialTreeNodeArr = this.parent.children;
+        Intrinsics.checkNotNull(spatialTreeNodeArr);
+        spatialTreeNodeArr[this.indexInParent] = null;
+        if (this.parent.singleChild == this) {
+            this.parent.singleChild = null;
+            this.parent.children = null;
+            if (this.parent.isEmpty()) {
+                this.parent.removeFromParent();
+                return;
+            } else {
+                this.parent.shrinkBoundingBox();
+                return;
+            }
+        }
+        SpatialTreeNode spatialTreeNode = null;
+        for (int i = 0; i < 3; i++) {
+            SpatialTreeNode[] spatialTreeNodeArr2 = this.parent.children;
+            Intrinsics.checkNotNull(spatialTreeNodeArr2);
+            if (spatialTreeNodeArr2[i] != null) {
+                if (spatialTreeNode != null) {
+                    spatialTreeNode = null;
+                    break;
+                } else {
+                    SpatialTreeNode[] spatialTreeNodeArr3 = this.parent.children;
+                    Intrinsics.checkNotNull(spatialTreeNodeArr3);
+                    spatialTreeNode = spatialTreeNodeArr3[i];
+                }
+            }
+        }
+        this.parent.singleChild = spatialTreeNode;
+        if (this.parent.getFirst() == null) {
+            this.spatialTree.removeEntry(this.parent);
+        }
+        this.parent.shrinkBoundingBox();
+    }
+
+    private final void shrinkBoundingBox() {
+        if (this.parent != null) {
+            float[] floats = new float[6];
+            DrawListEntry first = getFirst();
+            boolean z3 = false;
+            while (first != null) {
+                for (int i = 0; i < 3; i++) {
+                    floats[i] = z3 ? Math.min(floats[i], first.boundingBox[i]) : first.boundingBox[i];
+                    floats[i + 3] = z3 ? Math.max(floats[i + 3], first.boundingBox[i + 3]) : first.boundingBox[i + 3];
+                }
+                first = first.getNext();
+                z3 = true;
+            }
+            if (this.children != null) {
+                SpatialTreeNode[] spatialTreeNodeArr = this.children;
+                Intrinsics.checkNotNull(spatialTreeNodeArr);
+                for (SpatialTreeNode spatialTreeNode : spatialTreeNodeArr) {
+                    if (spatialTreeNode != null) {
+                        for (int j = 0; j < 3; j++) {
+                            floats[j] = z3 ? Math.min(floats[j], spatialTreeNode.position[j]) : spatialTreeNode.position[j];
+                            floats[j + 3] = z3 ? Math.max(floats[j + 3], spatialTreeNode.position[j + 3]) : spatialTreeNode.position[j + 3];
+                        }
+                        z3 = true;
+                    }
+                }
+            }
+            if (z3) {
+                boolean z2 = true;
+                int i4 = 0;
+                while (true) {
+                    if (i4 >= 6) {
+                        z2 = false;
+                        break;
+                    } else if (!(this.position[i4] == floats[i4])) {
+                        break;
+                    } else {
+                        i4++;
+                    }
+                }
+                if (z2) {
+                    System.arraycopy(floats, 0, this.position, 0, 6);
+                    this.parent.shrinkBoundingBox();
+                    this.spatialTree.setTreeWalkNeeded();
+                }
+            }
+        }
+    }
+
+    public final void addDrawables(DrawList drawList) {
+        Intrinsics.checkNotNullParameter(drawList, "drawList");
+        for (DrawListEntry first = getFirst(); first != null; first = first.getNext()) {
+            first.addToDrawList(drawList);
+        }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.utils.InlineList
+    public void addEntry(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        boolean z = getFirst() == null && this.children == null;
+        boolean z2 = this.singleChild != null;
+        if (drawListEntry.getList() == this) {
+            shrinkBoundingBox();
+            return;
+        }
+        super.addEntry(drawListEntry);
+        enlargeForBoundingBox(z, drawListEntry.boundingBox);
+        if (z || z2) {
+            this.spatialTree.setTreeWalkNeeded();
+        }
+        if (this.depthBin != -1) {
+            this.spatialTree.setDrawListChanged();
+        }
+    }
+
+    public final SpatialTreeNode findNode$app_debug(float[] floats) {
+        Intrinsics.checkNotNullParameter(floats, "floats");
+        if (this.leaf) {
+            return this;
+        }
+        float f2 = Float.POSITIVE_INFINITY;
+        int i3 = -1;
+        for (int i2 = 0; i2 < 3; i2++) {
+            float f3 = (this.position[(this.splitAxis + 6) + 3] - this.position[this.splitAxis + 6]) / MIN_SIZE;
+            float f4 = this.position[this.splitAxis + 6] + ((f3 / MIN_SIZE) * i2);
+            if (floats[this.splitAxis] >= f4 && floats[this.splitAxis + 3] <= f4 + f3) {
+                float f = Math.abs(((f3 / MIN_SIZE) + f4) - ((floats[this.splitAxis] + floats[this.splitAxis + 3]) / MIN_SIZE));
+                if (f < f2) {
+                    f2 = f;
+                    i3 = i2;
+                }
+            }
+        }
+        if (i3 == -1) {
+            return this;
+        }
+        boolean z = false;
+        if (this.children == null) {
+            this.children = new SpatialTreeNode[3];
+            z = true;
+        }
+        SpatialTreeNode[] spatialTreeNodeArr = this.children;
+        Intrinsics.checkNotNull(spatialTreeNodeArr);
+        if (spatialTreeNodeArr[i3] == null) {
+            SpatialTreeNode[] spatialTreeNodeArr2 = this.children;
+            Intrinsics.checkNotNull(spatialTreeNodeArr2);
+            spatialTreeNodeArr2[i3] = new SpatialTreeNode(this, i3);
+            if (z) {
+                SpatialTreeNode[] spatialTreeNodeArr3 = this.children;
+                Intrinsics.checkNotNull(spatialTreeNodeArr3);
+                this.singleChild = spatialTreeNodeArr3[i3];
+            } else {
+                this.singleChild = null;
+            }
+        }
+        SpatialTreeNode[] spatialTreeNodeArr4 = this.children;
+        Intrinsics.checkNotNull(spatialTreeNodeArr4);
+        SpatialTreeNode spatialTreeNode = spatialTreeNodeArr4[i3];
+        Intrinsics.checkNotNull(spatialTreeNode);
+        return spatialTreeNode.findNode$app_debug(floats);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.utils.InlineList
+    public void removeEntry(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        super.removeEntry(drawListEntry);
+        if (this.depthBin != -1) {
+            this.spatialTree.setDrawListChanged();
+        }
+        if (getFirst() == null) {
+            this.spatialTree.removeEntry(this);
+            if (isEmpty()) {
+                removeFromParent();
+                return;
+            }
+        }
+        shrinkBoundingBox();
+    }
+
+    @Override // com.lumiyaviewer.lumiya.utils.InlineList
+    public void requestEntryRemoval(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        this.spatialTree.getSpatialObjectIndex().requestEntryRemoval(drawListEntry);
+    }
+
+    public final int walkTree(FrustrumPlanes frustrumPlanes, int i, float[] floats) {
+        int i2;
+        Intrinsics.checkNotNullParameter(frustrumPlanes, "frustrumPlanes");
+        Intrinsics.checkNotNullParameter(floats, "floats");
+        if (this.singleChild != null && getFirst() == null) {
+            SpatialTreeNode spatialTreeNode = this.singleChild;
+            Intrinsics.checkNotNull(spatialTreeNode);
+            return spatialTreeNode.walkTree(frustrumPlanes, i, floats);
+        }
+        int testResult = i;
+        if (testResult != -1) {
+            testResult = frustrumPlanes.testBoundingBox(this.position, floats);
+        }
+        if (testResult == -1) {
+            this.spatialTree.removeEntry(this);
+            i2 = 0;
+        } else {
+            i2 = 1;
+            if (getFirst() != null) {
+                this.spatialTree.setEntryDepth(this, floats[0]);
+            } else {
+                this.spatialTree.removeEntry(this);
+            }
+        }
+        int count = i2;
+        if (this.children != null) {
+            SpatialTreeNode[] spatialTreeNodeArr = this.children;
+            Intrinsics.checkNotNull(spatialTreeNodeArr);
+            for (SpatialTreeNode spatialTreeNode2 : spatialTreeNodeArr) {
+                if (spatialTreeNode2 != null) {
+                    count += spatialTreeNode2.walkTree(frustrumPlanes, testResult, floats);
+                }
+            }
+        }
+        return count;
+    }
+}

@@ -1,0 +1,331 @@
+package com.lumiyaviewer.lumiya.render.spatial;
+
+import com.lumiyaviewer.lumiya.render.DrawableStore;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.res.collections.WeakQueue;
+import com.lumiyaviewer.lumiya.res.executors.PrimComputeExecutor;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
+import com.lumiyaviewer.lumiya.slproto.terrain.TerrainPatchInfo;
+import java.lang.reflect.Array;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import kotlin.Metadata;
+import kotlin.Unit;
+import kotlin.jvm.internal.Intrinsics;
+import kotlin.jvm.internal.Ref;
+
+/* JADX INFO: compiled from: SpatialObjectIndex.kt */
+/* JADX INFO: loaded from: classes10.dex */
+@Metadata(d1 = {"\u0000\u0094\u0001\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\b\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010#\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0011\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010%\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\t\n\u0002\u0018\u0002\n\u0002\b\u000b\u0018\u0000 C2\u00020\u0001:\u0003CDEB\u0015\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005¢\u0006\u0002\u0010\u0006J\u0006\u0010+\u001a\u00020,J\u0006\u0010-\u001a\u00020,J\u0010\u0010.\u001a\u0004\u0018\u00010/2\u0006\u00100\u001a\u000201J\u000e\u00102\u001a\u00020\u00162\u0006\u00103\u001a\u00020\u0005J\u0006\u00104\u001a\u00020\u0016J\u000e\u00105\u001a\u00020\u00112\u0006\u00106\u001a\u00020\u0019J\u000e\u00107\u001a\u00020\u00112\u0006\u00106\u001a\u00020\u0019J\u0010\u00108\u001a\u00020,2\u0006\u00106\u001a\u00020\u0019H\u0002J\u000e\u00109\u001a\u00020,2\u0006\u0010:\u001a\u00020;J\u000e\u0010<\u001a\u00020,2\u0006\u0010\u0004\u001a\u00020\u0005J\u0016\u0010=\u001a\u00020,2\u0006\u0010\f\u001a\u00020\r2\u0006\u0010\u000e\u001a\u00020\u000fJ\u0006\u0010>\u001a\u00020\u0011J\u000e\u0010?\u001a\u00020,2\u0006\u00106\u001a\u00020\u0019J\u001e\u0010@\u001a\u00020,2\u0006\u00103\u001a\u00020\u00052\u0006\u0010A\u001a\u00020\u00052\u0006\u0010B\u001a\u00020'R\u000e\u0010\u0004\u001a\u00020\u0005X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0007\u001a\u00020\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0012\u0010\t\u001a\u00060\nR\u00020\u0000X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0002\u001a\u00020\u0003X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000b\u001a\u00020\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\f\u001a\u0004\u0018\u00010\rX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u000e\u001a\u0004\u0018\u00010\u000fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0010\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0012\u001a\u00020\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0013\u001a\u00020\u0001X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0014\u001a\u00020\u0001X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0015\u001a\u00020\u0016X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010\u0017\u001a\b\u0012\u0004\u0012\u00020\u00190\u0018X\u0082\u0004¢\u0006\u0002\n\u0000R\u0014\u0010\u001a\u001a\b\u0012\u0004\u0012\u00020\u00190\u0018X\u0082\u0004¢\u0006\u0002\n\u0000R\u0012\u0010\u001b\u001a\u00060\u001cR\u00020\u0000X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001d\u001a\u00020\u001eX\u0082\u0004¢\u0006\u0002\n\u0000R$\u0010\u001f\u001a\u0010\u0012\f\u0012\n\u0012\u0006\u0012\u0004\u0018\u00010!0 0 X\u0082\u0004¢\u0006\n\n\u0002\u0010$\u0012\u0004\b\"\u0010#R\u001a\u0010%\u001a\u000e\u0012\u0004\u0012\u00020\u0005\u0012\u0004\u0012\u00020'0&X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010(\u001a\u00020\u0001X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010)\u001a\u00020*X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006F"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;", "", "drawableStore", "Lcom/lumiyaviewer/lumiya/render/DrawableStore;", "avatarCountLimit", "", "(Lcom/lumiyaviewer/lumiya/render/DrawableStore;I)V", "drawListUpdateRequested", "Ljava/util/concurrent/atomic/AtomicBoolean;", "drawListUpdateTask", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex$DrawListUpdateTask;", "frustrumChanged", "frustrumInfo", "Lcom/lumiyaviewer/lumiya/render/spatial/FrustrumInfo;", "frustrumPlanes", "Lcom/lumiyaviewer/lumiya/render/spatial/FrustrumPlanes;", "indexDisabled", "", "initialUpdateCompleted", "lock", "objectUpdateRemoveLock", "objectsInFrustrum", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawList;", "objectsToRemove", "", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListObjectEntry;", "objectsToUpdate", "objectsUpdateTask", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex$ObjectsUpdateTask;", "spatialTree", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialTree;", "terrain", "", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListTerrainEntry;", "getTerrain$annotations", "()V", "[[Lcom/lumiyaviewer/lumiya/render/spatial/DrawListTerrainEntry;", "terrainDirty", "", "Lcom/lumiyaviewer/lumiya/slproto/terrain/TerrainData;", "terrainLock", "terrainUpdate", "Ljava/lang/Runnable;", "completeInitialUpdate", "", "disableIndex", "getDrawableAvatar", "Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAvatar;", "objectInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "getObjectsInCells", "i", "getObjectsInFrustrum", "handleRemoveObject", "drawListObjectEntry", "handleUpdateObject", "removeObject", "requestEntryRemoval", "drawListEntry", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListEntry;", "setAvatarCountLimit", "setViewport", "updateDrawListIfNeeded", "updateObject", "updateTerrainPatch", "i2", "terrainData", "Companion", "DrawListUpdateTask", "ObjectsUpdateTask", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public final class SpatialObjectIndex {
+    private static final int NUM_DEPTH_BINS = 16;
+    private static final float REGION_SIZE_XY = 256.0f;
+    private static final float REGION_SIZE_Z = 4096.0f;
+    private volatile int avatarCountLimit;
+    private final AtomicBoolean drawListUpdateRequested;
+    private final DrawListUpdateTask drawListUpdateTask;
+    private final DrawableStore drawableStore;
+    private final AtomicBoolean frustrumChanged;
+    private volatile FrustrumInfo frustrumInfo;
+    private volatile FrustrumPlanes frustrumPlanes;
+    private volatile boolean indexDisabled;
+    private volatile boolean initialUpdateCompleted;
+    private final Object lock;
+    private final Object objectUpdateRemoveLock;
+    private volatile DrawList objectsInFrustrum;
+    private final Set<DrawListObjectEntry> objectsToRemove;
+    private final Set<DrawListObjectEntry> objectsToUpdate;
+    private final ObjectsUpdateTask objectsUpdateTask;
+    private final SpatialTree spatialTree;
+    private final DrawListTerrainEntry[][] terrain;
+    private final Map<Integer, TerrainData> terrainDirty;
+    private final Object terrainLock;
+    private final Runnable terrainUpdate;
+
+    private static /* synthetic */ void getTerrain$annotations() {
+    }
+
+    public SpatialObjectIndex(DrawableStore drawableStore, int avatarCountLimit) {
+        Intrinsics.checkNotNullParameter(drawableStore, "drawableStore");
+        this.drawableStore = drawableStore;
+        this.avatarCountLimit = avatarCountLimit;
+        this.frustrumChanged = new AtomicBoolean(false);
+        this.drawListUpdateRequested = new AtomicBoolean(false);
+        this.objectUpdateRemoveLock = new Object();
+        Set<DrawListObjectEntry> setNewSetFromMap = Collections.newSetFromMap(new IdentityHashMap());
+        Intrinsics.checkNotNullExpressionValue(setNewSetFromMap, "newSetFromMap(...)");
+        this.objectsToUpdate = setNewSetFromMap;
+        Set<DrawListObjectEntry> setNewSetFromMap2 = Collections.newSetFromMap(new IdentityHashMap());
+        Intrinsics.checkNotNullExpressionValue(setNewSetFromMap2, "newSetFromMap(...)");
+        this.objectsToRemove = setNewSetFromMap2;
+        this.terrainLock = new Object();
+        Object objNewInstance = Array.newInstance((Class<?>) DrawListTerrainEntry.class, 16, 16);
+        Intrinsics.checkNotNull(objNewInstance, "null cannot be cast to non-null type kotlin.Array<kotlin.Array<com.lumiyaviewer.lumiya.render.spatial.DrawListTerrainEntry?>>");
+        this.terrain = (DrawListTerrainEntry[][]) objNewInstance;
+        this.terrainDirty = new HashMap();
+        this.lock = new Object();
+        this.drawListUpdateTask = new DrawListUpdateTask();
+        this.objectsUpdateTask = new ObjectsUpdateTask();
+        this.terrainUpdate = new Runnable() { // from class: com.lumiyaviewer.lumiya.render.spatial.SpatialObjectIndex$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                SpatialObjectIndex.terrainUpdate$lambda$4(SpatialObjectIndex.this);
+            }
+        };
+        this.spatialTree = new SpatialTree(16, REGION_SIZE_XY, REGION_SIZE_XY, REGION_SIZE_Z, this);
+        this.avatarCountLimit = avatarCountLimit;
+        this.objectsInFrustrum = DrawList.INSTANCE.create(this.drawableStore, null, avatarCountLimit);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Multi-variable type inference failed */
+    public static final void terrainUpdate$lambda$4(SpatialObjectIndex this$0) {
+        Object value;
+        int iIntValue;
+        boolean z;
+        DrawListTerrainEntry drawListTerrainEntry;
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        boolean z2 = false;
+        while (this$0.initialUpdateCompleted && !this$0.indexDisabled) {
+            synchronized (this$0.terrainLock) {
+                Iterator<Map.Entry<Integer, TerrainData>> it = this$0.terrainDirty.entrySet().iterator();
+                if (it.hasNext()) {
+                    Map.Entry<Integer, TerrainData> next = it.next();
+                    iIntValue = next.getKey().intValue();
+                    value = next.getValue();
+                    it.remove();
+                    z = true;
+                } else {
+                    value = null;
+                    iIntValue = -1;
+                    z = false;
+                }
+                Unit unit = Unit.INSTANCE;
+            }
+            if (!z) {
+                break;
+            }
+            if (iIntValue >= 0 && value != null) {
+                int i = iIntValue % 16;
+                int i2 = iIntValue / 16;
+                TerrainPatchInfo patchInfo = ((TerrainData) value).getPatchInfo(i, i2);
+                if (patchInfo != null) {
+                    Ref.ObjectRef objectRef = new Ref.ObjectRef();
+                    synchronized (this$0.terrainLock) {
+                        DrawListTerrainEntry drawListTerrainEntry2 = this$0.terrain[i][i2];
+                        DrawListTerrainEntry t = drawListTerrainEntry2;
+                        if (drawListTerrainEntry2 == null) {
+                            DrawListTerrainEntry drawListTerrainEntry3 = new DrawListTerrainEntry(patchInfo, i, i2);
+                            this$0.terrain[i][i2] = drawListTerrainEntry3;
+                            t = drawListTerrainEntry3;
+                        }
+                        objectRef.element = t;
+                        if (this$0.terrain[i][i2] == objectRef.element) {
+                            ((DrawListTerrainEntry) objectRef.element).updatePatchInfo(patchInfo);
+                        }
+                        Unit unit2 = Unit.INSTANCE;
+                    }
+                    this$0.spatialTree.updateObject((DrawListEntry) objectRef.element);
+                } else {
+                    synchronized (this$0.terrainLock) {
+                        drawListTerrainEntry = this$0.terrain[i][i2];
+                        this$0.terrain[i][i2] = null;
+                        Unit unit3 = Unit.INSTANCE;
+                    }
+                    if (drawListTerrainEntry != null) {
+                        this$0.spatialTree.removeObject(drawListTerrainEntry);
+                    }
+                }
+                z2 = true;
+            }
+        }
+        if (z2) {
+            this$0.drawListUpdateRequested.set(true);
+        }
+    }
+
+    /* JADX INFO: compiled from: SpatialObjectIndex.kt */
+    @Metadata(d1 = {"\u0000\u0016\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0000\b\u0082\u0004\u0018\u00002\u00020\u00012\u00020\u0002B\u0005¢\u0006\u0002\u0010\u0003J\b\u0010\u0004\u001a\u00020\u0005H\u0016¨\u0006\u0006"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex$DrawListUpdateTask;", "Ljava/lang/Runnable;", "Lcom/lumiyaviewer/lumiya/res/collections/WeakQueue$LowPriority;", "(Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;)V", "run", "", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    private final class DrawListUpdateTask implements Runnable, WeakQueue.LowPriority {
+        public DrawListUpdateTask() {
+        }
+
+        @Override // java.lang.Runnable
+        public void run() {
+            if (SpatialObjectIndex.this.initialUpdateCompleted && !SpatialObjectIndex.this.indexDisabled) {
+                if (SpatialObjectIndex.this.frustrumChanged.getAndSet(false) || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
+                    FrustrumPlanes fp = SpatialObjectIndex.this.frustrumPlanes;
+                    FrustrumInfo fi = SpatialObjectIndex.this.frustrumInfo;
+                    if (fp != null && fi != null) {
+                        SpatialObjectIndex.this.spatialTree.walkTree(fp, fi.viewDistance);
+                    }
+                }
+                if (SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
+                    SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
+                }
+            }
+        }
+    }
+
+    /* JADX INFO: compiled from: SpatialObjectIndex.kt */
+    @Metadata(d1 = {"\u0000\u0012\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0000\b\u0082\u0004\u0018\u00002\u00020\u0001B\u0005¢\u0006\u0002\u0010\u0002J\b\u0010\u0003\u001a\u00020\u0004H\u0016¨\u0006\u0005"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex$ObjectsUpdateTask;", "Ljava/lang/Runnable;", "(Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;)V", "run", "", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    private final class ObjectsUpdateTask implements Runnable {
+        public ObjectsUpdateTask() {
+        }
+
+        @Override // java.lang.Runnable
+        public void run() {
+            int i;
+            Object drawListObjectEntryArr;
+            Object drawListObjectEntries;
+            if (SpatialObjectIndex.this.initialUpdateCompleted && !SpatialObjectIndex.this.indexDisabled) {
+                Object obj = SpatialObjectIndex.this.objectUpdateRemoveLock;
+                SpatialObjectIndex spatialObjectIndex = SpatialObjectIndex.this;
+                synchronized (obj) {
+                    Collection $this$toTypedArray$iv = spatialObjectIndex.objectsToUpdate;
+                    drawListObjectEntryArr = $this$toTypedArray$iv.toArray(new DrawListObjectEntry[0]);
+                    Collection $this$toTypedArray$iv2 = spatialObjectIndex.objectsToRemove;
+                    drawListObjectEntries = $this$toTypedArray$iv2.toArray(new DrawListObjectEntry[0]);
+                    spatialObjectIndex.objectsToUpdate.clear();
+                    spatialObjectIndex.objectsToRemove.clear();
+                    Unit unit = Unit.INSTANCE;
+                }
+                boolean z = false;
+                for (DrawListObjectEntry drawListObjectEntry : (DrawListObjectEntry[]) drawListObjectEntryArr) {
+                    z |= !drawListObjectEntry.getObjectInfo().getIsDead() ? SpatialObjectIndex.this.handleUpdateObject(drawListObjectEntry) : SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry);
+                }
+                for (DrawListObjectEntry drawListObjectEntry2 : (DrawListObjectEntry[]) drawListObjectEntries) {
+                    z |= SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry2);
+                }
+                if (z || SpatialObjectIndex.this.spatialTree.getDrawListChanged() || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
+                    SpatialObjectIndex.this.drawListUpdateRequested.set(true);
+                }
+            }
+        }
+    }
+
+    public final DrawList getObjectsInCells(int i) {
+        DrawList create = DrawList.INSTANCE.create(this.drawableStore, this.objectsInFrustrum, i);
+        this.spatialTree.addDrawables(create);
+        create.initRenderPasses();
+        return create;
+    }
+
+    public final boolean handleRemoveObject(DrawListObjectEntry drawListObjectEntry) {
+        Intrinsics.checkNotNullParameter(drawListObjectEntry, "drawListObjectEntry");
+        this.spatialTree.removeObject(drawListObjectEntry);
+        drawListObjectEntry.getObjectInfo().clearDrawListEntry();
+        return false;
+    }
+
+    public final boolean handleUpdateObject(DrawListObjectEntry drawListObjectEntry) {
+        Intrinsics.checkNotNullParameter(drawListObjectEntry, "drawListObjectEntry");
+        drawListObjectEntry.updateBoundingBox();
+        this.spatialTree.updateObject(drawListObjectEntry);
+        return false;
+    }
+
+    private final void removeObject(DrawListObjectEntry drawListObjectEntry) {
+        boolean remove;
+        synchronized (this.objectUpdateRemoveLock) {
+            remove = this.objectsToUpdate.remove(drawListObjectEntry) | this.objectsToRemove.add(drawListObjectEntry);
+            Unit unit = Unit.INSTANCE;
+        }
+        if (remove && this.initialUpdateCompleted && !this.indexDisabled) {
+            PrimComputeExecutor.INSTANCE.getInstance().execute(this.objectsUpdateTask);
+        }
+    }
+
+    public final void completeInitialUpdate() {
+        this.initialUpdateCompleted = true;
+        if (this.indexDisabled) {
+            return;
+        }
+        PrimComputeExecutor.INSTANCE.getInstance().execute(this.objectsUpdateTask);
+        PrimComputeExecutor.INSTANCE.getInstance().execute(this.terrainUpdate);
+        this.drawListUpdateRequested.set(true);
+    }
+
+    public final void disableIndex() {
+        this.indexDisabled = true;
+    }
+
+    public final DrawableAvatar getDrawableAvatar(SLObjectInfo objectInfo) {
+        Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
+        return this.drawableStore.drawableAvatarCache.getIfPresent(objectInfo);
+    }
+
+    public final DrawList getObjectsInFrustrum() {
+        return this.objectsInFrustrum;
+    }
+
+    public final void requestEntryRemoval(DrawListEntry drawListEntry) {
+        Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        if (drawListEntry instanceof DrawListObjectEntry) {
+            removeObject((DrawListObjectEntry) drawListEntry);
+        }
+    }
+
+    public final void setAvatarCountLimit(int avatarCountLimit) {
+        this.avatarCountLimit = avatarCountLimit;
+    }
+
+    public final void setViewport(FrustrumInfo frustrumInfo, FrustrumPlanes frustrumPlanes) {
+        Intrinsics.checkNotNullParameter(frustrumInfo, "frustrumInfo");
+        Intrinsics.checkNotNullParameter(frustrumPlanes, "frustrumPlanes");
+        boolean z = true;
+        synchronized (this.lock) {
+            if (this.frustrumInfo != null && Intrinsics.areEqual(this.frustrumInfo, frustrumInfo)) {
+                z = false;
+            } else {
+                this.frustrumInfo = frustrumInfo;
+            }
+            if (z) {
+                this.frustrumPlanes = frustrumPlanes;
+                this.frustrumChanged.set(true);
+                if (this.initialUpdateCompleted && !this.indexDisabled) {
+                    this.drawListUpdateRequested.set(true);
+                }
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final boolean updateDrawListIfNeeded() {
+        if (!this.drawListUpdateRequested.getAndSet(false)) {
+            return false;
+        }
+        PrimComputeExecutor.INSTANCE.getInstance().execute(this.drawListUpdateTask);
+        return true;
+    }
+
+    public final void updateObject(DrawListObjectEntry drawListObjectEntry) {
+        boolean add;
+        Intrinsics.checkNotNullParameter(drawListObjectEntry, "drawListObjectEntry");
+        synchronized (this.objectUpdateRemoveLock) {
+            add = (!drawListObjectEntry.getObjectInfo().getIsDead() ? this.objectsToUpdate : this.objectsToRemove).add(drawListObjectEntry);
+            Unit unit = Unit.INSTANCE;
+        }
+        if (add && this.initialUpdateCompleted && !this.indexDisabled) {
+            PrimComputeExecutor.INSTANCE.getInstance().execute(this.objectsUpdateTask);
+        }
+    }
+
+    public final void updateTerrainPatch(int i, int i2, TerrainData terrainData) {
+        Intrinsics.checkNotNullParameter(terrainData, "terrainData");
+        synchronized (this.terrainLock) {
+            this.terrainDirty.put(Integer.valueOf((i2 * 16) + i), terrainData);
+            Unit unit = Unit.INSTANCE;
+        }
+        if (this.initialUpdateCompleted && !this.indexDisabled) {
+            PrimComputeExecutor.INSTANCE.getInstance().execute(this.terrainUpdate);
+        }
+    }
+}

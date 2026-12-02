@@ -1,0 +1,556 @@
+# Building the test APK by hand (what was done on 2026-12-01)
+
+The Gradle daemon cannot run in Muse's sandbox, so the test APK
+(`lumiya-phoenix-test.apk`) was produced with a manual pipeline that mirrors
+what AGP does. The scripts live in this `rebuild/` folder; they were run from
+a scratch dir (`/tmp/verify`) with the portable tools in `~/workspace/tools/`
+(JDK 17, Android SDK platform/build-tools 34, R8 8.5.35 standalone jar).
+
+## Pipeline
+
+1. **Dependencies** — `dl.py` downloads every dependency AAR/jar pinned in
+   `app/build.gradle` (Google Maven, Maven Central, JitPack) and extracts
+   `classes.jar`s and `res/` trees.
+2. **Resource merge** — `merge_res.py` merges the app `res/` with all AAR
+   `res/` trees the way AGP's resource merger does: file resources
+   first-wins by priority (app first), values items merged per
+   configuration, `<attr>` and `<declare-styleable>` definitions unioned
+   (this is what reconciles the `Carousel` and `SearchView` styleables that
+   material/appcompat/constraintlayout each extend differently).
+   Config dirs are normalized (`values-sw600dp-v13` ≡ `values-sw600dp`),
+   and attrs defined both standalone and inline in styleables are unified
+   into one standalone definition with bare references in the styleables.
+3. **Recovered styleables** — `recover_styleables.py` re-declares 7 app
+   styleables (`InsetColoringLayout`, `DashedSeparatorView`,
+   `OnlineIndicatorView`, `ButteryProgressBar`, `LoadingLayout`,
+   `PreferenceSubPage`, `RingtonePreference`) whose declarations were lost
+   with the original `attrs.xml`. Their contents were recovered from the
+   decompiled `R.java` styleable arrays. (The original APK's
+   `resources.arsc` contains no styleable entries at all — the original
+   build's resource shrinker stripped them; the arrays in `R` are what the
+   code actually uses.)
+4. **Link** — `aapt2 compile --dir merged-res` + `aapt2 link` with the
+   project manifest (package injected), `--min-sdk-version 26
+   --target-sdk-version 34 --version-code 66 --version-name 3.4.2
+   --output-text-symbols symbols.txt`.
+5. **Real R classes** — `gen_r2.py` regenerates every `R.java` (48 library
+   packages + the app R in both `com.lumiyaviewer.lumiya.phoenix` and
+   `com.lumiyaviewer.lumiya`) from the link's `symbols.txt`, so the IDs
+   compiled into the bytecode match the linked resource table exactly.
+   Library ownership comes from each AAR's `R.txt`. Four material R
+   symbols whose resources no longer exist in the shipped constraintlayout
+   (`attr/animate_relativeTo` and its styleable indices) are emitted as 0 —
+   they belong to Material MotionLayout paths Lumiya never executes.
+6. **Compile** — `compile2.sh`: javac over all 1,918 sources (app +
+   generated R + bundled VR/WebRTC/protobuf-nano sources from
+   `bundled-library-sources/`), classpath = android-34 `android.jar` + the
+   dependency jars. **Result: 0 errors.** The recovered
+   `com/lumiyaviewer/lumiya/R.java` is excluded from the compile — the
+   generated R replaces it (it is kept in the tree for reference).
+7. **Dex** — R8 8.5.35 `D8 --min-api 26` over the compiled classes + all
+   dependency jars → `classes.dex` + `classes2.dex`.
+   Note: `--release` mode crashes R8 with a StackOverflow on the bundled
+   `com.google.vr.internal.controller.NativeCallbacks` class, so the dex
+   was built without `--release` (only difference: debug info retained).
+8. **Assemble + sign** — dex files, `lib/<abi>/*.so` from
+   `app/src/main/jniLibs`, and `assets/` are added to the linked APK,
+   `zipalign -p 4`, then signed with the test keystore
+   `lumiya-rebuild-test.jks` (alias `lumiya-test`, password `lumiya-test`)
+   in the project root.
+
+## Verification performed
+
+- `aapt2 dump badging` on the rebuilt APK matches the original APK exactly:
+  package `com.lumiyaviewer.lumiya.phoenix`, versionCode 66, versionName
+  3.4.2, minSdk 26, targetSdk 34, label "Lumiya Phoenix", launchable
+  activity `com.lumiyaviewer.lumiya.ui.login.LoginActivity`, native code
+  for arm64-v8a / armeabi-v7a / x86 / x86_64.
+- `apksigner verify` passes.
+- Every component class declared in the manifest exists in the dex, with
+  one exception: `com.lumiyaviewer.lumiya.ui.render.VrActivity` — which is
+  also absent from the original APK's dex (a dead manifest entry in the
+  original build too).
+
+## Caveats
+
+- The test APK is signed with a NEW key, so it cannot update-install over
+  the original Phoenix build; install it on a device/emulator without the
+  original, or uninstall the original first.
+- First real Gradle sync should still be done in Android Studio; expect to
+  wire `bundled-library-sources/` as source sets (see README-RECOVERY.md)
+  and to replace the generated-R step with AGP's own.
+
+## Correction (2026-12-01, later): the first test APK crashed on launch
+
+The first signed test APK crashed instantly. Cause: the dependency set
+fetched by `dl.py` did not match the original build's classpath — several
+artifacts were the wrong variant/version and some transitive libraries were
+missing entirely, so classes the app touches at startup were absent from
+the dex (no compile-time check catches this; javac only needs the classes
+the *sources* name). The rebuilt APK fixes the set, verified by diffing
+the rebuilt dex's class list against the original APK's (15,473 vs 15,572
+classes; every remaining difference is a compiler-naming synthetic,
+an annotation-only class, or a test/desugar artifact):
+
+- `androidx.lifecycle:lifecycle-runtime` ships as an anchor AAR with no
+  classes; the real classes (`LifecycleRegistry`, `ReportFragment`, the
+  runtime-ktx helpers) live in `lifecycle-runtime-android`. Missing
+  `LifecycleRegistry` was the immediate crash: every activity instantiates
+  it in its constructor.
+- Kotlin stdlib is **2.0.21**, not 1.9.24 (the original dex contains
+  `kotlin.uuid` and other 2.0-only classes). `app/build.gradle` updated.
+- emoji2 is **1.3.0**, not 1.4.0, and its shaded flatbuffer classes live
+  in the AAR's `libs/repackaged.jar`, which must also go into the dex.
+- `androidx.collection` is the **1.1.0** jar (Java `ArrayMap` impls +
+  collection-ktx 1.1.0), not collection-jvm 1.4.4.
+- Transitives `dl.py` never fetched, now included: concurrent-futures,
+  slidingpanelayout, legacy-support-core-utils, documentfile,
+  customview-poolingcontainer, localbroadcastmanager, interpolator,
+  annotation-experimental, resourceinspection-annotation, print,
+  versionedparcelable, coordinatorlayout, window, checker-qual,
+  error_prone_annotations, j2objc-annotations.
+- `rebuild/setup-deps.sh` reproduces the corrected dependency state
+  (dl.py + the correction layer) under `~/workspace/lumiya-rebuild-work/`;
+  `gen_r3.py` supersedes `gen_r2.py` (ownership also derived from AAR
+  res/), and `rrefs.py`/`rcheck.py` audit that every R field referenced
+  by any bundled jar exists in the generated R classes (result: 0 missing).
+
+## Correction 2 (2026-12-01, later still): raw resource IDs + jar resources
+
+The dependency-fixed APK still crashed on launch. Two more hand-build gaps,
+both now fixed:
+
+1. **Raw resource-ID literals in the decompiled sources.** JADX restored
+   most resource references symbolically, but left the original build's
+   numeric IDs inline in 283 places across 33 files — including the theme
+   pick in `GlobalOptions.updateFromPreferences` (runs from
+   `LumiyaApp.onCreate`). A hand-rolled resource table assigns different
+   IDs, so those literals pointed at wrong resources. `fix_literals.py`
+   resolved every literal against the original APK's resource dump and
+   rewrote it as a symbolic `com.lumiyaviewer.lumiya.R.<type>.<name>`
+   reference (correct under any future AGP build too). One literal in
+   WebRTC's `MediaCodecUtils` is a codec constant, not a resource ID, and
+   was left alone.
+2. **Jar resources were not packaged.** AGP copies every dependency jar's
+   non-class entries into the APK; the manual assembly didn't. Missing
+   were, among 133 files: `META-INF/services/kotlinx.coroutines.internal.
+   MainDispatcherFactory` (without it, the first `Dispatchers.Main` use
+   throws), the `kotlin/*.kotlin_builtins` files, and OkHttp's
+   `publicsuffixes.gz`. `assemble.py` now adds them (signatures and jar
+   manifests excluded, first jar wins on duplicates).
+
+Also verified in passing: the merged manifest in the rebuilt APK is
+component-for-component identical to the original's — no library
+components were lost in the hand build.
+
+## Correction 3 (2026-12-02): styleable index constants — THE launch crash
+
+The third test APK still crashed instantly. Static audits (classes,
+references, resources, manifest, files) all passed, so the launch was
+executed under Robolectric (rig in the rebuild work dir, `robo/`:
+test_config.properties -> base.apk as android_resource_apk, offline
+android-all). It reproduced the crash exactly:
+
+    AppCompatDelegateImpl.createView -> TypedArray.getString
+    ArrayIndexOutOfBoundsException: Index 1946 out of bounds for length 889
+
+Root cause: the generated R classes (gen_r3.py) carried the ORIGINAL
+build's styleable index constants, but the styleable int[] arrays were
+rebuilt by aapt2 in a different order/length. 278 x 7 = 1946 (the bogus
+index, in TypedArray entry units) vs 127 x 7 = 889 (the real
+AppCompatTheme array length). Every obtainStyledAttributes read with an
+index past its array end crashed; AppCompat reads the theme this way at
+the first setContentView, so the app died on launch in every hand build.
+Earlier audits checked that R fields EXIST, never their values.
+
+Fix: `fix_styleable_indices.py` recomputes every styleable index
+constant as the position of the attribute's ID in the rebuilt styleable
+array (symbols.txt order; framework attrs via android.R). 8,095
+constants processed, 4,109 corrected, 0 unresolved. Verified: the
+Robolectric launch test (LumiyaApp.onCreate + LoginActivity
+create/start/resume, full login layout inflation) passes.
+
+Lesson for any future hand build: after generating R, ALWAYS audit
+styleable index values against the arrays, and run the Robolectric
+launch test before shipping a test APK.
+
+## Correction 4 (2026-12-02): login path — two stacked decompiler injuries
+
+Build 4 launched and rendered the login screen on-device, but every login
+failed with the generic "Failed to connect to login server." dialog (any
+exception in `SLAuth.Login` maps to that message in `SLGridConnection`).
+The original build logged in fine on the same phone/network, isolating the
+fault to the rebuild. Reproduced end-to-end in the Robolectric rig against
+the real Linden login endpoint (the sandbox needs the user's
+"Other TCP connections" permission set to Ask for direct egress):
+
+1. **`SLAuth.SendLoginRequest` control flow (JADX try/catch merge).** The
+   XmlPullParserException handler's statements (`Debug.Warning(e)` + throw
+   `IOException("Login reply parse error")`) had been hoisted into the
+   unconditional flow after the parse block, and the redirect `continue`
+   was lost. Linden's first login hop returns an *indeterminate* reply
+   with `next_url`/`next_method`; the rebuilt code processed the redirect,
+   then fell into `Debug.Warning(null)` -> Kotlin null-check NPE -> login
+   died. Restored from the original smali: parse errors alone take the
+   Warning+throw path; a final reply returns directly (after the MFA-hash
+   store update from smali `try_start_3`, which the merge had also
+   dropped); responses close via try/finally on all paths.
+2. **`SLAuthReply.<init>(String, String, XmlPullParser)` was a stub.**
+   The only "Method not decompiled" body in the whole tree (JADX type-
+   inference overflow, 562 units): it threw `UnsupportedOperationException`
+   on every login reply. The injury was invisible earlier only because
+   injury 1's empty `catch (Throwable)` swallowed it. Reconstructed in
+   full from the original smali (788 lines): `require(methodResponse)` +
+   `skipUntilTag` navigation to the reply struct, the 17-member dispatch
+   (`session_id`/`secure_session_id`/`agent_id` via `UUIDPool`,
+   `circuit_code`/`sim_port` via `Integer.decode`, `login` -> success /
+   isIndeterminate, `inventory-root` and `buddy-list` via the surviving
+   helper methods, etc.), "Not found name" throw for a member without a
+   name tag, and the unconditional end-of-parse field assignments.
+
+Verified live: the rig now completes the full login exchange with Linden
+and returns a parsed `SLAuthReply` carrying the server's real
+authentication-failure message for dummy credentials (previously: NPE).
+Launch test still passes. Rule for future audits: grep the tree for
+"Method not decompiled" stubs — a compiling throw-stub is silent damage.
+
+## Correction 5 — BlockingQueue timed poll: Condition.await outside the lock (2026-12-02, build 6)
+
+Found from an on-device diagnostic log (Debug logging temporarily restored
+in a side build): after a fully successful login (caps fetched, event queue
+running, friends received), opening the 3D world crashed the process within
+~200 ms of the GL surface being created. Two `PrimCompute` worker threads
+died with:
+
+```
+java.lang.IllegalMonitorStateException
+    at AbstractQueuedSynchronizer$ConditionObject.await
+    at com.lumiyaviewer.lumiya.res.collections.WeakQueue.poll(WeakQueue.java:333)
+    at ThreadPoolExecutor.getTask
+```
+
+**Root cause (JADX try-region merge, same family as Correction 4.1).** In
+`WeakQueue.poll(long, TimeUnit)` and the identical copy in
+`PriorityBinQueue.poll(long, TimeUnit)` (both in `res/collections/`), JADX
+had merged the original's two try blocks (which share one catch-all
+unlock+rethrow handler) into a `do { try { poll() } finally { unlock } }
+while (notEmpty.await(...))` — placing `await()` *after* the unlock, i.e.
+waiting on a condition without holding its lock. Every worker thread that
+found the queue empty died instantly; the uncaught exceptions killed the
+process. `take()` in both classes decompiled correctly and shows the
+original shape.
+
+**Fix.** Both methods restored from the original smali (identical
+structure in both classes): lock once; loop { try poll(); if non-null
+return; } while (await(timeout, unit)) — with the await inside the locked
+region and a single finally-unlock covering returns and throws.
+
+Also audited every other `Condition.await` site in the tree
+(SLUserNameFetcher, ExportChatHistoryTask, OpportunisticExecutor,
+PrimComputeExecutor.beforeExecute, utils/PriorityBinQueue) — all hold
+their locks correctly; the injury was confined to these two methods.
+
+Two other warnings from the same log were checked and are **faithful
+stock behavior, not damage**: (1) `LLSDMap.toObject` throws
+`LLSDValueTypeException` for `AgentGroupDataInfo`'s
+`List<? extends ...>` fields because the original's reflective mapper
+rejects wildcard type arguments (verified in the original smali and field
+signatures); the caller catches it and group data arrives via the UDP
+handler instead. (2) A one-off `VoiceChatInfo` null delivery to
+`ActiveChatsListAdapter` at first subscribe — the original bytecode has
+the same null check and the same initially-null value.
+
+## Correction 6 — WorldViewRenderer.onSurfaceChanged: integer division for aspectRatio (2026-12-02, build 7)
+
+Found from the build-6 diagnostic log: with the Correction 5 queue fix in
+place, the PrimCompute workers survive, but the GL thread now dies the
+moment the world view's surface changes:
+
+```
+java.lang.IllegalArgumentException: left == right
+    at android.opengl.Matrix.frustumM
+    at com.lumiyaviewer.lumiya.render.MatrixStack.glFrustumf(MatrixStack.java:74)
+    at com.lumiyaviewer.lumiya.render.WorldViewRenderer.onSurfaceChanged(WorldViewRenderer.java:1894)
+```
+
+**Root cause (JADX numeric injury).** `rc.aspectRatio = width / height;`
+with `width`/`height` both `int` is integer division. The original smali
+computes `(float) width / (float) height` (`int-to-float` on both operands,
+then `div-float`). Whenever the surface is portrait or square
+(width <= height) the rebuilt code produces aspectRatio 0 (or a truncated
+1), so the frustum's left and right planes coincide and `frustumM` throws.
+The surrounding math (FOV 60, `tanHalf = tan(FOV * PI / 360) * 0.5f`, near
+0.5, far = drawDistance) matches the original exactly; only the division
+was wrong.
+
+**Fix.** `rc.aspectRatio = ((float) width) / ((float) height);` A sweep of
+render/ and ui/ for other int width/height divisions feeding floats found
+no further instances.
+
+Note for future diagnostic rounds: `SLInventoryHTTPFetchRequest` reports
+fetch failures via `Exception.printStackTrace()` (stderr/logcat), invisible
+in the file log; the diagnostic build now also mirrors System.err into the
+log file so those traces are captured.
+
+## Correction 7 — greenDAO AbstractDao.loadAllFromCursor: identity-scope lock leaked on the common cursor path (2026-12-02, build 8)
+
+The empty-world bug (and the flaky inventory/friends freezes since build 5)
+was a leaked database lock, not a networking or dispatch problem. Diagnostic
+builds v6–v8 traced it: the simulator sent everything (166 ObjectUpdate, 90
+LayerData in one session), the circuit received everything, but the circuit
+worker thread parked forever inside
+`SLAgentCircuit.HandleOnlineNotification -> FriendManager.setUsersOnline ->
+AbstractDao.load -> IdentityScopeObject.get -> ReentrantLock.lock()`, and
+every later message queued behind it (queue depth grew unbounded; how far
+the worker got before parking varied per run, matching the flaky symptoms).
+
+Root cause: in `de.greenrobot.dao.AbstractDao.loadAllFromCursor`, JADX had
+restructured the original's single try/catchall so that
+`identityScope.unlock()` existed only in the `finally` of the
+window-bounds (`else`) branch. The common path (fast cursor / no window)
+locked the identity scope and never unlocked it. The first thread to call
+`loadAll()` on a DAO held that DAO's identity-scope lock forever; the next
+different thread to touch the DAO parked permanently. Verified against the
+original smali: lock, one try region covering both branches, unlock on the
+normal and exception exits.
+
+Fix: restructured to lock -> try { both branches } finally { unlock },
+matching the original control flow. The other identityScope lock sites in
+AbstractDao (executeInsertInTx, updateInTx) were checked and are balanced.
+Verified with a Robolectric test (LeakTest): loadAll on one thread, then
+loadAll/load from a second thread completes (previously it would park).
+LaunchTest passes.
+
+## Correction 8 — toString() methods renamed to getters by JADX (build 9)
+
+JADX renamed two `toString()` overrides to getter-style names ("renamed
+from: toString, reason: from getter"), so the classes silently fell back to
+Object.toString():
+- ui/render/WorldViewActivity$SelectableAttachment: getAttachmentName() ->
+  toString(). The "Select HUD to use" picker showed raw
+  `WorldViewActivity$SelectableAttachment@<hash>` instead of HUD names.
+- ui/chat/AvatarPickerForInvite$RoleEntry: getRoleTitle() -> toString()
+  (group role picker had the same defect).
+Both verified against the original smali (only toString() exists there; no
+such getter), and no code called the getter names. A sweep for other
+non-getter renames (hashCode etc.) found only Kotlin property metadata,
+which is genuine.
+
+## Correction 9 — SLGesturePlayer.runSteps: finally-reset folded into catch (build 10)
+
+Same injury family as Corrections 5 and 7. The original bytecode (smali,
+SLGesturePlayer.runSteps, orig. lines 776-781) runs `playing.set(false)` on
+EVERY exit: the step loop's catchall handler prints the failure and falls
+through to the reset, and the normal path reaches the same reset. JADX
+restructured it so the reset survived only inside the catch block's inner
+try/finally. On normal completion `playing` stayed true forever, and since
+playGesture/playParsedGesture gate on `playing.compareAndSet(false, true)`,
+exactly one gesture could play per session — matching the on-device report
+("1 played and that was all"). Restored as catch { Printf } finally {
+playing.set(false) } (the original's extra reset on the error path is
+idempotent).
+
+## Correction 10 — TerrainData.updateVerticesInRegion: dropped loop exit (build 11) — THE empty-world root cause
+
+The diag v13 log's PRIMSTACK capture (115 samples, all identical) showed the
+single PrimCompute worker RUNNABLE forever inside
+TerrainData.updateVerticesInRegion <- getPatchInfo <- the terrainUpdate
+task. Every other compute task (object updates, draw-list rebuild, geometry)
+queues behind it on the one-thread executor, so the world never renders —
+and how much ran first varied per session, matching all earlier symptoms.
+Smali (orig. lines 58-102): the inner column loop is top-tested and exits at
+the bottom via `if-eq i5, i3 -> next row`. JADX restructured it as
+`if (i5 <= i3) { while (true) { ...; if (i5 != i3) i5++; } }` — the exit
+branch was dropped, so the loop spins forever on the last column of the
+first dirty patch. Restored as the original nested for loops (identical to
+the Lumiya-Redux Kotlin). Verified A/B in a JVM harness: getPatchInfo hung
+>10s before the fix, returns immediately with correct vertex heights after.
+A tree-wide sweep for the same shape (while(true) with no break/return/
+blocking call) found only 4 text-parser loops, which exit via parser
+exceptions and work on-device.
+
+## Correction 11 — PrimPath.generate() circle-path loop runs once (build 12)
+
+Same dropped-loop-edge family as Correction 10. In generate(), CurveType 48
+(LL_PCODE_PATH_CIRCLE: torus/tube/ring/sphere-type prims), the X-flip pass
+over the path points was decompiled as `while (true) { if (i5 < size) {...}
+break; }` — the unconditional break makes it execute exactly once, so only
+the first path ring gets its X set and every other ring keeps a wrong X;
+the extrusion shears instead of closing round. Original smali (generate,
+orig. lines 177-184) loops back (`goto :goto_3`) while i5 < size. Restored
+as a for loop over all path points. A tree-wide sweep for the same shape
+(while(true) with a top-level break/return) found this loop only. The rest
+of the prim/sculpt generator (PrimVolume, PrimVolumeFace, PrimProfile,
+PrimMath, VertexArray) and the gesture effect paths (SLAvatarControl.
+playAnimation, AnimationData, SLSoundPlayer.playGestureSound) audited
+faithful in the same pass — two suspicious integer-division patterns in
+PrimVolume/PrimVolumeFace were cleared by smali as genuine original code.
+
+## Correction 12 — SoundManager.playAsset $default calls rebuilt with wrong mask (build 13)
+
+Diagnostic sign-out pages (Sound page) proved every gesture with a CACHED
+sound aborted: "playback failed: Parameter specified as non-null is null:
+method SoundManager.playAsset, parameter soundClass". JADX had rebuilt
+two playAsset$default invocations as direct playAsset calls with mask-24
+ternaries. Original smali: playGestureSound calls playAsset$default with
+mask 0x78 (loop/attached/soundClass/distMeters all defaulted; defaults
+from SoundManager.playAsset$default smali: false / null /
+SoundClass.SOUNDS / Float.NaN) — the Java evaluated soundClass=null
+(Kotlin null-check throws, killing the whole gesture in runSteps) and
+distMeters=0.0f. playIMSessionSound: original mask 0x58 (soundClass
+passed = INTERFACE; distMeters defaulted to NaN) — Java passed 0.0f.
+Both restored as direct calls with the original effective arguments in
+SLSoundPlayer. Tree-wide sweep of the same shape (89 grep hits, 4 true
+candidates): SLSoundPlayer:467 and :804 (original mask really is 0x18;
+passed soundClass/distance sit in the correct branches) and
+AbuseReportService copy$default sites (mask 0x19ff identical) all
+verified FAITHFUL — no other broken sites exist.
+
+## Correction 13 — WearItemList / ChangeOutfit loops never run (build 13)
+
+Same changed-flag injury family in SLAvatarAppearance: WearItemList had
+`boolean hadChanges = false; while (hadChanges) { it.next(); ... }` —
+smali proves the condition is it.hasNext(). Single-item WearItem and the
+COF UpdateMultiLayer pass were complete no-ops (wearing an item from
+inventory did nothing). ChangeOutfit had the identical shape with
+wearablesChanged/it2 — the wearable half of every outfit change was
+dead. Both conditions restored to the iterator checks. Found by the
+WT_SHAPE audit, which verified the login wearables chain itself
+(HandleAgentWearablesUpdate, UnpackPayload, SLWearableType codes,
+addWearable) faithful — the missing shape is not deleted by this code.
+
+## Correction 14 — SLWearableData constructor threw on every real wearable (build 14)
+
+Found by the Redux-comparison avatar-render audit. SLWearableData was
+hand-reconstructed during recovery and its section loop was garbled in
+three places: an unconditional `throw new WearableFormatException(eShared)`
+at the end of the parameters loop body and again in the textures loop
+(eShared is null on success -> the exception constructor's non-null
+check turned it into an NPE), and fall-through into the permissions
+"{...}" block-skip after ANY section (smali: that block is entered only
+from permissions/sale_info; parameters/textures exits return to the loop
+head). SLWearable.onData catches only WearableFormatException, so the
+NPE escaped and NO wearable asset (shape, skin, hair, eyes, clothing)
+ever loaded: getAppearanceParams() never received wearable overrides,
+so the own avatar rendered with default shape params and no wearable
+textures. Constructor rewritten to the smali/Redux flow (per-line errors
+logged via Debug.Warning and skipped; sections resume at the first
+unconsumed line; brace-skip only for permissions/sale_info; bad section
+count wraps as WearableFormatException(cause)). Verified behaviorally
+in a plain-JVM harness: permissions-only / parameters-only /
+textures-only / full files all parse with correct counts (before: all
+but permissions-only threw). The rest of the avatar pipeline
+(SLPolyMesh, morphs, skeleton, skinning, BakeLayer) audited FAITHFUL
+vs Redux + smali — including the masked-morph `byte & -1`, which
+Phoenix smali proves genuine; do not "fix" it to 0xFF.
+
+## Correction 15 — PBR materials never parsed: LLSD envelope not unwrapped (build 15)
+
+Root cause proven by a live fetch, not a theory. Every material asset failed
+to parse in every diag session (0 resolved; 108–455 failures per session).
+The ViewerAsset CDN returns the asset as `Content-Type:
+application/vnd.ll.material`, 200, with the body an LLSD/Binary envelope:
+`<? LLSD/Binary ?>` + binary LLSD map `{"data": "<glTF JSON>", "type":
+"GLTF 2.0", "version": "1.1"}`. Verified against a real asset fetched live
+from `asset-cdn.glb.agni.lindenlab.com` (uuid
+b287b62c-13a7-abdd-2eca-de7350e09473, 822 bytes; the JSON inside parses
+cleanly). Lumiya's `GLTFMaterialStore.onAssetBytes` fed the raw bytes
+straight to `new JSONObject(...)`, which threw on the `<?` header — so no
+PBR material ever loaded and every PBR face rendered with the default
+material. Smali proves the ORIGINAL `onAssetBytes` did the same
+(`new String(bytes, UTF_8)` -> `fromAssetJSON`, no unwrap): this is a bug in
+Phoenix 3.4.2 itself, not a decompiler injury. Fetch URL, material UUIDs
+(`PrimVolumeParams.RenderMaterialIDs` from ObjectUpdate), and the JSON
+parser are all correct; only the unwrap was missing.
+
+Fix: `GLTFMaterialStore.extractGLTFJson(bytes)` — if the text starts with
+`<? LLSD/Binary ?>` (or `<?llsd/binary`), parse with the project's own
+`LLSDStreamingParser.parseAny` (its content detector recognises the header)
+and take the map's `"data"` string; otherwise pass through unchanged;
+unparseable input falls back to the raw text so `fromAssetJSON`'s own catch
+still handles it. Other `<?` bodies (e.g. an XML error document) are
+deliberately not sent to the XML parser. Applied in project + diag copy.
+
+Verified in a plain-JVM harness (`GltfUnwrapTest`, 16/16 checks) against the
+real 822-byte asset: raw bytes -> null (bug reproduced); unwrapped -> material
+with the asset's exact texture UUIDs, alphaMode MASK, factors ~1.0; plain
+JSON passes through; XML garbage falls back safely. Full javac 0 errors;
+Robolectric LaunchTest + LeakTest pass on the fixed classes.
+
+Still open and NOT fixed by this: wearable asset fetches (bodypart/clothing)
+return HTTP 403 from the same ViewerAsset path in every session, which may
+cap what Correction 14 delivers on-device. See Correction 16.
+
+## Correction 16 — HTTP asset failure now falls back to the UDP transfer (build 15)
+
+The wearable-403 audit proved the 403s are CDN-side (anonymous HTTP GETs for
+bodypart/clothing are refused; a random UUID 403s identically) and that
+Phoenix never recovers: original smali `tryStartHttpAssetFetch$lambda$3`
+reports `AssetData(-1, null)` on any non-2xx / empty body / IOException and
+never starts a UDP transfer, while `onRequest` only uses UDP when HTTP
+cannot *start*. Stock Lumiya (Redux `SLTransferManager.onRequest`) fetched
+every asset over UDP `TransferRequest` to the sim. So assets the CDN will
+not serve anonymously failed permanently, however often retried — which is
+why Correction 14's parser fix could never show results: no wearable bytes
+ever arrived.
+
+Fix: in `SLTransferManager.tryStartHttpAssetFetch$lambda$3`, on any HTTP
+failure (status != 1) and when the call was not cancelled, call the new
+`tryStartUdpAssetFetch(assetKey)` — the exact UDP sequence from `onRequest`
+(`new SLTransfer(agentID, sessionID, assetKey, 10000.0f)` ->
+`activeTransferIds.forcePut` -> `BeginTransfer`). Applied in project + diag
+copy. The -1 result is still reported to the cacher, so the existing retry
+machinery keeps running; subscribers stay subscribed (`SubscriptionPool`
+delivers every result; `SLWearable.onData` only unsubscribes on dispose),
+so the UDP completion's `EndTransfer` -> `onResultData(1, bytes)` still
+reaches the wearable and parses even after earlier -1 deliveries (and even
+after its 3 `retryFetch` attempts are spent).
+
+Checks done before applying (audit's open items, all verified in source):
+- Threading: `BeginTransfer` -> `SendMessage` is safe from the
+  `AssetHttpFetch` executor thread — `SendMessage` touches only an
+  `AtomicInteger` seqnum, a `ConcurrentLinkedQueue`, and `selector.wakeup()`.
+- Retry storm: the check-and-put is atomic under the synchronized
+  `activeTransferIds` BiMap, so a retry cycle while a UDP transfer is in
+  flight re-fails the HTTP fetch and waits instead of stacking a second
+  transfer; if the sim refuses the UDP transfer, `EndTransfer` clears the
+  mapping, so the next retry starts one fresh UDP attempt. Cancellation
+  still works via `onRequestCancelled` -> `CancelTransfer`.
+- Smali re-verified: lambda$3 contains no `SLTransfer` construction or
+  `BeginTransfer` call — the missing fallback is genuine Phoenix behaviour,
+  not a decompiler artefact.
+
+Verified: full-tree javac 0 errors in project (1897 files) and diag copy
+(1898 files); Robolectric LaunchTest passes (app + login create) and
+LeakTest passes on the fixed classes. The Robolectric rig cannot test a
+real transfer (sandbox blocks UDP), so on-device proof is still owed: a
+diag log should show `Transfer: HTTP asset fetch failed ... falling back
+to UDP transfer` + `Transfer: Starting transfer` for the four wearable
+UUIDs, followed by the wearables arriving. If the sim also refuses the UDP
+transfer, that result itself narrows the fault to Linden-side asset state
+and the next step is the wear-from-inventory control test / a re-upload,
+not more client code.
+
+## Correction 17 — relay object chat silently dropped (SLAgentCircuit)
+Found by chat-text-audit.md (2026-12-02). In HandleChatFromSimulator's SourceType 2 branch, JADX inserted a `break;` inside the try after `UUID.fromString(relayMatch.getGroupValues().get(1))`, exiting the switch before the stripped-text extraction and both HandleChatEvent calls. Smali (smali_classes20/SLAgentCircuit.smali) shows the try/catch falling through into the speakerUUID posting block — no switch exit. Effect: object chat with blank FromName matching RELAY_CHAT_REGEX with a UUID in group(1) was silently dropped. Fix: deleted the `break;` in project + diag copy. NOTE: this explains relay-format object chat only — it is NOT the empty-chat-panel cause; the rest of the chat delivery chain audited faithful (see chat-text-audit.md §11, live-gate discard is the prime runtime suspect; discrimination needs the diag log's "ChatView:" Printf lines).
+
+## Correction 18 — long-press crash: inverted null check in updateObjectPanel (WorldViewActivity)
+Found by longpress-audit.md (2026-12-02). In the sitting branch copy of the object-panel tail (ui/render/WorldViewActivity.java:2111), JADX flipped the profile guard: `if (profile == null && Objects.equal(profile.getObjectUUIDValue(), picked.getId()))` dereferences profile exactly when it is null. Smali (updateObjectPanel, orig. Kotlin lines 978-980) has `if-eqz` — null skips the block; original condition is `profile != null && ...`. The null is the normal state at first pick: handlePickedObject subscribes and calls updateObjectPanel immediately, before the profile arrives via onSelectedObjectProfile. Effect: sitting (incl. ground-sit) + long-press on a non-avatar object = deterministic NPE on the main thread. Fix: `profile == null` -> `profile != null` at line 2111, project + diag copy. Secondary (not fixed): the same method carries 24 JADX "Code duplicated" warnings — the sitting if/else was duplicated instead of merged; the fall-through copy lost the profile-name body and has degenerate visibility ternaries. De-duplication to the single smali flow is a follow-up, not a crash fix.
+
+## Correction 19 — ALL MESH DEFORMED: UShort.MAX_VALUE recompilation trap in MeshFace (root cause of the build-15 mesh explosion)
+Found by mesh-decode-probe.md (2026-12-02) after five audits (shapeparams, rigged-gl, llsd-binary, mesh-delivery, GL30 A/B) exonerated everything else. MeshFace decodes positions/normals/texcoords as `(asShortBuffer.get() & UShort.MAX_VALUE)`. In the original smali that is a true zero-extension (const 0xffff + and-int). But kotlin.UShort.MAX_VALUE exposed to Java is a SHORT constant equal to -1, so javac folds the expression to `iconst_m1; iand` — a no-op (verified by javap on the shipped classes2.jar vs smali). Every component with raw ushort >= 0x8000 therefore decoded as raw-65536 (negative), displaced by exactly one full domain width: exploded spiky shards on every mesh, while counts, indices (separate path), prims and terrain (different decode) stayed perfect. The source TEXT is faithful, which is why every instruction-level audit passed it — only the compiled bytecode is wrong. Proof: an independent unsigned decoder vs shipped MeshData+MeshFace on 4 real assets, every LOD — signed decode reproduced shipped output with 0 mismatches; unsigned mismatch count exactly equalled the count of raw components >= 0x8000 (e.g. 36,061/68,790 position components on one LOD, maxDiff 1.00002 = one domain width); a 6-face cube asset collapsed every vertex to the min corner. Fix: `& UShort.MAX_VALUE` -> `& 0xFFFF` at all 8 sites in MeshFace.java (3 position + 3 normal + 2 texcoord), project + diag copy. Verified after rebuild: the same probe now reports 0 mismatches (positions/normals/indices) on all 4 assets, all LODs; remaining probe FAILs are edge-coherence heuristics on tiny placeholder LODs (a cube's edges legitimately span its box). RULE: any `& U<type>.MAX_VALUE` in decompiled Kotlin code must be checked at the BYTECODE level after recompilation — javap for `iconst_m1; iand` after the load. A tree-wide sweep of the pattern is in ushort-sweep.md.
+
+## Correction 20 — the UShort trap was tree-wide: 52 more folded masks (ushort-sweep.md)
+The sweep of the Correction-19 pattern found 56 `& UShort.MAX_VALUE` expressions across 31 files (excluding MeshFace); EVERY one is folded to `iconst_m1; iand` in the recompiled bytecode while every corresponding smali site zero-extends with const 0xffff — there is not one healthy site, and no UByte/UInt/ULong variants exist. Applied the same smali-dictated fix (`& UShort.MAX_VALUE` -> `& 0xFFFF`) to all 52 sites present in the compiled app sources (project + diag copy; the remaining textual hits are in uncompiled Guava bundled sources, which ship as the pinned jar). Live-broken highlights: LLQuaternion.parseU16Vec3 X/Y/Z (rotation unpack for ImprovedTerseObjectUpdate + ObjectUpdateCompressed — the hottest object traffic), LLVector3.parseU16Vec X/Y (position X/Y and scale/extents in compressed/terse updates; Z was a literal mask and always correct), PrimPathParams Begin/End + PrimProfileParams (prim path/profile cuts from full ObjectUpdates), DynamicSLMessage.unpackField U16, and the DrawableGeometry index-validation guard. Moot-but-fixed: 15 ObjectUpdate Path/Profile sites whose consumers re-mask with a real & 65535, TimeDilation x4 (no consumers), and ~19 port/coordinate sites whose real values never reach 0x8000. Verified: javac 0 errors; javap on LLQuaternion/LLVector3/MeshFace shows zero iconst_m1; mesh probe still 0 mismatches; LaunchTest + LeakTest pass.
+
+## Correction 21 — object panel buttons wrong: updateObjectPanel de-duplicated to the smali flow
+Found by panel-visibility-audit.md (2026-12-02) after Nessa reported build 16 shows PAY instead of SIT on long-press. JADX had duplicated updateObjectPanel's tail instead of merging the sitting if/else: copy 2 (unconditional, always ran last) had degenerate ternaries — SIT always GONE, STAND always GONE, PAY always VISIBLE — and destroyed the flags at entry; copy 1 (sitting-gated) had canSitOn inverted on isAvatar and SIT/STAND/PAY conditions each inverted on one term. Smali (Kotlin 953-989) is a single ungated flow: sittingOnPicked = isSitting && state != null && picked.localID == state.sittingOn(); canSitOn = !isAvatar && !sittingOnPicked; SIT visible iff canSitOn && canSit; STAND iff sittingOnPicked && canStandUp; PAY gone iff !isPayable && saleType == 0; CHAT/icon iff isAvatar. Fix (audit option (a), project + diag copy): replaced the gated flag block with the ungated smali computation, flipped the three inverted conditions in copy 1 (!canSitOn, !sittingOnPicked, !isPayable), and deleted copy 2 wholesale (95 lines). Correction 18's profile guard is preserved in the surviving copy. This closes the longpress-audit's de-duplication follow-up.
+
+## Correction 22 — chat panel permanently empty: ChatMessageDao called the wrong id getter
+Found by runtime reproduction (Robolectric ChatLoaderTest + DaoInsertTest, 2026-12-02), after two static audits had verified the whole chat chain faithful. ChatMessage.getId() is a Kotlin Identifiable getter that converts null -> 0 (genuine, smali-verified); the nullable view is getIdOrNull(). The original ChatMessageDao.bindValues and getKey call getIdOrNull() (smali lines 176 and 923), but JADX decompiled both call sites as getId(). Since getId() never returns null, bindValues bound _id = 0 on EVERY insert: the first chat message of an install landed as row 0 and every subsequent insert died on the UNIQUE constraint inside the database-executor task (silently), so the chat DB never accumulated messages and both the local-chat panel and IM windows had nothing to show. getKey also returned 0 instead of null, corrupting AbstractDao key handling. Fix: both call sites -> getIdOrNull() (project + diag copy). Tree-wide check: ChatMessage is the only entity with the getId/getIdOrNull split, and the smali tree contains getIdOrNull invocations only in ChatMessageDao — the injury is confined to these two sites. Verified in the rig: DaoInsertTest (3 null-id inserts -> rows 1,2,3) and ChatLoaderTest (history load + live append through the real ActiveChattersManager/ChatMessageLoader) both pass after the fix; both failed before it.
+
+## Correction 23 — offline IM "(sent at ...)" dates stuck in Jan 1970 (genuine upstream bug, fixed at Nessa's request)
+Not a decompiler injury: SLChatEvent's IM constructor computes new Date(Timestamp * 1000) where Timestamp is an int (U32 seconds). The int multiplication overflows for any modern timestamp, wrapping to a small value near the epoch — message-to-message deltas survive (mod 2^32), so offline IMs showed e.g. "Jan 11, 1970 3:29:10 PM" with correct relative spacing. The Phoenix smali does the identical mul-int/lit16 0x3e8 + int-to-long, and Redux has the same Kotlin line — the bug is in stock Lumiya and in the original Phoenix build. Fixed per Nessa's explicit request ("The time stamps need fixing also", 2026-12-02): Timestamp * 1000L (long multiplication), project + diag copy. Only site of this shape in the tree (the LLSD date paths use double math and are unaffected). Already-stored messages keep their wrapped origTimestamp in the DB; only newly arriving offline IMs get correct dates.
+
+## Correction 24 — HUDs never render: inverted branch in WorldViewRenderer.onDrawFrame
+Audit: hud-display-audit.md. JADX duplicated the frame tail (nametags -> hover -> HUD block) into two copies inside onDrawFrame, and BOTH copies invert the HUD branch: `if (displayedHUDid != 0) { touchHUDEvents.clear(); } else { <entire HUD draw pass> }` — when a HUD is selected, only the touch queue clears; the draw pass (depth clear, projectionHUDMatrix, DrawableHUD.Draw, hover text) sits under == 0, where drawableHUD is always null by construction. No execution path could ever draw a HUD. Phoenix smali (.line 595): `iget displayedHUDid; if-eqz -> :cond_29` (zero case = clear only); Redux WorldViewRenderer.kt:562 agrees; javap on the shipped classes2.jar confirmed the inversion is compiled in. Secondary: copy A's handleHUDTouch guard was De Morgan-flipped (would fire with a null intersect, never a real one); copy B dropped the handleHUDTouch call entirely (no-op if/else on the Draw result), and copy A's second sub-branch had the same no-op. Fix (project + diag): both heads -> `displayedHUDid == 0` for the clear-only arm; all four Draw sites now do `drawableHUD2 = drawableHUD; if (intersect != null && touchEvent != null) handleHUDTouch(...)`. Everything else in the HUD chain verified faithful (SLAttachmentPoint HUD IDs 31-38, attachmentIDFromState decode, picker/plumbing, DrawableHUD vs Redux, ortho projection; no settings gate exists).

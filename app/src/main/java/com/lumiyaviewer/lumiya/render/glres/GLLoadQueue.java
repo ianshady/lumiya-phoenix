@@ -1,0 +1,45 @@
+package com.lumiyaviewer.lumiya.render.glres;
+
+import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.res.collections.WeakQueue;
+import kotlin.Metadata;
+import kotlin.jvm.internal.Intrinsics;
+
+/* JADX INFO: compiled from: GLLoadQueue.kt */
+/* JADX INFO: loaded from: classes17.dex */
+@Metadata(d1 = {"\u0000$\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0007\b&\u0018\u00002\u00020\u0001:\u0002\u000e\u000fB\u0005¢\u0006\u0002\u0010\u0002J\u0010\u0010\u0006\u001a\u00020\u00072\u0006\u0010\b\u001a\u00020\tH&J\b\u0010\n\u001a\u00020\u0007H\u0016J\u0010\u0010\u000b\u001a\u00020\u00072\u0006\u0010\f\u001a\u00020\u0005H\u0016J\u0010\u0010\r\u001a\u00020\u00072\u0006\u0010\f\u001a\u00020\u0005H\u0016R\u0016\u0010\u0003\u001a\b\u0012\u0004\u0012\u00020\u00050\u00048\u0006X\u0087\u0004¢\u0006\u0002\n\u0000¨\u0006\u0010"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/glres/GLLoadQueue;", "", "()V", "loadQueue", "Lcom/lumiyaviewer/lumiya/res/collections/WeakQueue;", "Lcom/lumiyaviewer/lumiya/render/glres/GLLoadQueue$GLLoadable;", "RunLoadQueue", "", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "StopLoadQueue", "add", "glLoadable", "remove", "GLLoadHandler", "GLLoadable", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+public abstract class GLLoadQueue {
+    public final WeakQueue<GLLoadable> loadQueue = new WeakQueue<>();
+
+    /* JADX INFO: compiled from: GLLoadQueue.kt */
+    @Metadata(d1 = {"\u0000\u0016\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\bf\u0018\u00002\u00020\u0001J\u0010\u0010\u0002\u001a\u00020\u00032\u0006\u0010\u0004\u001a\u00020\u0005H&¨\u0006\u0006"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/glres/GLLoadQueue$GLLoadHandler;", "", "GLResourceLoaded", "", "glLoadable", "Lcom/lumiyaviewer/lumiya/render/glres/GLLoadQueue$GLLoadable;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public interface GLLoadHandler {
+        void GLResourceLoaded(GLLoadable glLoadable);
+    }
+
+    /* JADX INFO: compiled from: GLLoadQueue.kt */
+    @Metadata(d1 = {"\u0000$\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0010\b\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\bf\u0018\u00002\u00020\u0001J\b\u0010\u0002\u001a\u00020\u0003H&J\b\u0010\u0004\u001a\u00020\u0005H&J\u0018\u0010\u0006\u001a\u00020\u00052\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\t\u001a\u00020\nH&¨\u0006\u000b"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/glres/GLLoadQueue$GLLoadable;", "", "GLCompleteLoad", "", "GLGetLoadSize", "", "GLLoad", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "glLoadHandler", "Lcom/lumiyaviewer/lumiya/render/glres/GLLoadQueue$GLLoadHandler;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
+    public interface GLLoadable {
+        void GLCompleteLoad();
+
+        int GLGetLoadSize();
+
+        int GLLoad(RenderContext renderContext, GLLoadHandler glLoadHandler);
+    }
+
+    public abstract void RunLoadQueue(RenderContext renderContext);
+
+    public void StopLoadQueue() {
+        this.loadQueue.clear();
+    }
+
+    public void add(GLLoadable glLoadable) {
+        Intrinsics.checkNotNullParameter(glLoadable, "glLoadable");
+        this.loadQueue.offer(glLoadable);
+    }
+
+    public void remove(GLLoadable glLoadable) {
+        Intrinsics.checkNotNullParameter(glLoadable, "glLoadable");
+        this.loadQueue.remove(glLoadable);
+    }
+}

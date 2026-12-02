@@ -1,0 +1,505 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <style name="Base.V11.Theme.AppCompat.Dialog" parent="@style/Base.V7.Theme.AppCompat.Dialog">
+        <item name="android:borderlessButtonStyle">@style/Widget.AppCompat.Button.Borderless</item>
+        <item name="android:buttonBarStyle">@style/Widget.AppCompat.ButtonBar.AlertDialog</item>
+        <item name="android:windowCloseOnTouchOutside">@bool/abc_config_closeDialogWhenTouchOutside</item>
+    </style>
+    <style name="Base.V11.Theme.AppCompat.Light.Dialog" parent="@style/Base.V7.Theme.AppCompat.Light.Dialog">
+        <item name="android:borderlessButtonStyle">@style/Widget.AppCompat.Button.Borderless</item>
+        <item name="android:buttonBarStyle">@style/Widget.AppCompat.ButtonBar.AlertDialog</item>
+        <item name="android:windowCloseOnTouchOutside">@bool/abc_config_closeDialogWhenTouchOutside</item>
+    </style>
+    <style name="Base.V11.ThemeOverlay.AppCompat.Dialog" parent="@style/Base.V7.ThemeOverlay.AppCompat.Dialog">
+        <item name="android:borderlessButtonStyle">@style/Widget.AppCompat.Button.Borderless</item>
+        <item name="android:buttonBarStyle">@style/Widget.AppCompat.ButtonBar.AlertDialog</item>
+        <item name="android:windowCloseOnTouchOutside">@bool/abc_config_closeDialogWhenTouchOutside</item>
+    </style>
+    <style name="Base.V12.Widget.AppCompat.AutoCompleteTextView" parent="@style/Base.V7.Widget.AppCompat.AutoCompleteTextView">
+        <item name="android:textCursorDrawable">@drawable/abc_text_cursor_material</item>
+    </style>
+    <style name="Base.V12.Widget.AppCompat.EditText" parent="@style/Base.V7.Widget.AppCompat.EditText">
+        <item name="android:textCursorDrawable">@drawable/abc_text_cursor_material</item>
+    </style>
+    <style name="Base.V14.Widget.Design.AppBarLayout" parent="@android:style/Widget">
+        <item name="android:background">?colorPrimary</item>
+    </style>
+    <style name="Base.V21.Widget.Design.AppBarLayout" parent="@style/Base.V14.Widget.Design.AppBarLayout">
+        <item name="android:stateListAnimator">@animator/design_appbar_state_list_animator</item>
+    </style>
+    <style name="Base.V26.Widget.Design.AppBarLayout" parent="@style/Base.V21.Widget.Design.AppBarLayout">
+        <item name="android:touchscreenBlocksFocus">true</item>
+        <item name="android:keyboardNavigationCluster">true</item>
+    </style>
+    <style name="Base.Widget.AppCompat.DrawerArrowToggleCommon" parent="">
+        <item name="arrowHeadLength">8.0dip</item>
+        <item name="arrowShaftLength">16.0dip</item>
+        <item name="color">?android:textColorSecondary</item>
+        <item name="spinBars">true</item>
+        <item name="thickness">2.0dip</item>
+    </style>
+    <style name="Base.Widget.Design.AppBarLayout" parent="@style/Base.V26.Widget.Design.AppBarLayout" />
+    <style name="BorderlessButton" parent="@style/Base.Widget.AppCompat.Button.Borderless">
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?colorBrightAccent</item>
+    </style>
+    <style name="BorderlessCardButton" parent="@style/Base.Widget.AppCompat.Button.Borderless">
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?colorBrightAccent</item>
+        <item name="android:paddingLeft">16.0dip</item>
+        <item name="android:paddingRight">16.0dip</item>
+        <item name="android:minWidth">16.0dip</item>
+    </style>
+    <style name="CardCaption">
+        <item name="android:textSize">20.0sp</item>
+        <item name="android:textColor">?ColorCardCaption</item>
+    </style>
+    <style name="CardLargeDetails">
+        <item name="android:textSize">18.0sp</item>
+        <item name="android:textColor">?ColorCardCaption</item>
+    </style>
+    <style name="GvrDialogTheme" parent="@android:style/Theme.Material.Light.Dialog" />
+    <style name="NoSystemUI" parent="@style/VrActivityTheme" />
+    <style name="Platform.V11.AppCompat" parent="@android:style/Theme.Holo">
+        <item name="android:colorForeground">@color/foreground_material_dark</item>
+        <item name="android:colorBackground">@color/background_material_dark</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+        <item name="android:disabledAlpha">@dimen/abc_disabled_alpha_material_dark</item>
+        <item name="android:textAppearance">@style/TextAppearance.AppCompat</item>
+        <item name="android:textAppearanceInverse">@style/TextAppearance.AppCompat.Inverse</item>
+        <item name="android:textColorPrimary">@color/abc_primary_text_material_dark</item>
+        <item name="android:textColorPrimaryDisableOnly">@color/abc_primary_text_disable_only_material_dark</item>
+        <item name="android:textColorSecondary">@color/abc_secondary_text_material_dark</item>
+        <item name="android:textColorPrimaryInverse">@color/abc_primary_text_material_light</item>
+        <item name="android:textColorSecondaryInverse">@color/abc_secondary_text_material_light</item>
+        <item name="android:textColorHintInverse">@color/abc_hint_foreground_material_light</item>
+        <item name="android:textAppearanceLarge">@style/TextAppearance.AppCompat.Large</item>
+        <item name="android:textAppearanceMedium">@style/TextAppearance.AppCompat.Medium</item>
+        <item name="android:textAppearanceSmall">@style/TextAppearance.AppCompat.Small</item>
+        <item name="android:textAppearanceLargeInverse">@style/TextAppearance.AppCompat.Large.Inverse</item>
+        <item name="android:textAppearanceMediumInverse">@style/TextAppearance.AppCompat.Medium.Inverse</item>
+        <item name="android:textAppearanceSmallInverse">@style/TextAppearance.AppCompat.Small.Inverse</item>
+        <item name="android:windowBackground">@color/background_material_dark</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:textColorHighlight">@color/highlighted_text_material_dark</item>
+        <item name="android:textColorHint">@color/abc_hint_foreground_material_dark</item>
+        <item name="android:textColorLink">?colorAccent</item>
+        <item name="android:colorForegroundInverse">@color/foreground_material_light</item>
+        <item name="android:textColorTertiary">@color/abc_secondary_text_material_dark</item>
+        <item name="android:textColorTertiaryInverse">@color/abc_secondary_text_material_light</item>
+        <item name="android:listChoiceIndicatorSingle">@drawable/abc_btn_radio_material</item>
+        <item name="android:listChoiceIndicatorMultiple">@drawable/abc_btn_check_material</item>
+        <item name="android:colorBackgroundCacheHint">@color/abc_background_cache_hint_selector_material_dark</item>
+        <item name="android:textSelectHandleLeft">@drawable/abc_text_select_handle_left_mtrl_dark</item>
+        <item name="android:textSelectHandleRight">@drawable/abc_text_select_handle_right_mtrl_dark</item>
+        <item name="android:textSelectHandle">@drawable/abc_text_select_handle_middle_mtrl_dark</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:textColorAlertDialogListItem">@color/abc_primary_text_material_dark</item>
+        <item name="android:actionModeCutDrawable">?actionModeCutDrawable</item>
+        <item name="android:actionModeCopyDrawable">?actionModeCopyDrawable</item>
+        <item name="android:actionModePasteDrawable">?actionModePasteDrawable</item>
+        <item name="android:borderlessButtonStyle">?borderlessButtonStyle</item>
+        <item name="android:buttonBarStyle">?buttonBarStyle</item>
+        <item name="android:buttonBarButtonStyle">?buttonBarButtonStyle</item>
+        <item name="android:textColorHighlightInverse">@color/highlighted_text_material_light</item>
+        <item name="android:textColorLinkInverse">?colorAccent</item>
+    </style>
+    <style name="Platform.V11.AppCompat.Light" parent="@android:style/Theme.Holo.Light">
+        <item name="android:colorForeground">@color/foreground_material_light</item>
+        <item name="android:colorBackground">@color/background_material_light</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+        <item name="android:disabledAlpha">@dimen/abc_disabled_alpha_material_light</item>
+        <item name="android:textAppearance">@style/TextAppearance.AppCompat</item>
+        <item name="android:textAppearanceInverse">@style/TextAppearance.AppCompat.Inverse</item>
+        <item name="android:textColorPrimary">@color/abc_primary_text_material_light</item>
+        <item name="android:textColorPrimaryDisableOnly">@color/abc_primary_text_disable_only_material_light</item>
+        <item name="android:textColorSecondary">@color/abc_secondary_text_material_light</item>
+        <item name="android:textColorPrimaryInverse">@color/abc_primary_text_material_dark</item>
+        <item name="android:textColorSecondaryInverse">@color/abc_secondary_text_material_dark</item>
+        <item name="android:textColorHintInverse">@color/abc_hint_foreground_material_dark</item>
+        <item name="android:textAppearanceLarge">@style/TextAppearance.AppCompat.Large</item>
+        <item name="android:textAppearanceMedium">@style/TextAppearance.AppCompat.Medium</item>
+        <item name="android:textAppearanceSmall">@style/TextAppearance.AppCompat.Small</item>
+        <item name="android:textAppearanceLargeInverse">@style/TextAppearance.AppCompat.Large.Inverse</item>
+        <item name="android:textAppearanceMediumInverse">@style/TextAppearance.AppCompat.Medium.Inverse</item>
+        <item name="android:textAppearanceSmallInverse">@style/TextAppearance.AppCompat.Small.Inverse</item>
+        <item name="android:windowBackground">@color/background_material_light</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:textColorHighlight">@color/highlighted_text_material_light</item>
+        <item name="android:textColorHint">@color/abc_hint_foreground_material_light</item>
+        <item name="android:textColorLink">?colorAccent</item>
+        <item name="android:colorForegroundInverse">@color/foreground_material_dark</item>
+        <item name="android:textColorTertiary">@color/abc_secondary_text_material_light</item>
+        <item name="android:textColorTertiaryInverse">@color/abc_secondary_text_material_dark</item>
+        <item name="android:listChoiceIndicatorSingle">@drawable/abc_btn_radio_material</item>
+        <item name="android:listChoiceIndicatorMultiple">@drawable/abc_btn_check_material</item>
+        <item name="android:textColorPrimaryInverseDisableOnly">@color/abc_primary_text_disable_only_material_dark</item>
+        <item name="android:colorBackgroundCacheHint">@color/abc_background_cache_hint_selector_material_light</item>
+        <item name="android:textSelectHandleLeft">@drawable/abc_text_select_handle_left_mtrl_light</item>
+        <item name="android:textSelectHandleRight">@drawable/abc_text_select_handle_right_mtrl_light</item>
+        <item name="android:textSelectHandle">@drawable/abc_text_select_handle_middle_mtrl_light</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:textColorAlertDialogListItem">@color/abc_primary_text_material_light</item>
+        <item name="android:actionModeCutDrawable">?actionModeCutDrawable</item>
+        <item name="android:actionModeCopyDrawable">?actionModeCopyDrawable</item>
+        <item name="android:actionModePasteDrawable">?actionModePasteDrawable</item>
+        <item name="android:borderlessButtonStyle">?borderlessButtonStyle</item>
+        <item name="android:buttonBarStyle">?buttonBarStyle</item>
+        <item name="android:buttonBarButtonStyle">?buttonBarButtonStyle</item>
+        <item name="android:textColorHighlightInverse">@color/highlighted_text_material_dark</item>
+        <item name="android:textColorLinkInverse">?colorAccent</item>
+    </style>
+    <style name="Platform.V14.AppCompat" parent="@style/Platform.V11.AppCompat">
+        <item name="android:actionModeSelectAllDrawable">?actionModeSelectAllDrawable</item>
+        <item name="android:listPreferredItemPaddingLeft">@dimen/abc_list_item_padding_horizontal_material</item>
+        <item name="android:listPreferredItemPaddingRight">@dimen/abc_list_item_padding_horizontal_material</item>
+    </style>
+    <style name="Platform.V14.AppCompat.Light" parent="@style/Platform.V11.AppCompat.Light">
+        <item name="android:actionModeSelectAllDrawable">?actionModeSelectAllDrawable</item>
+        <item name="android:listPreferredItemPaddingLeft">@dimen/abc_list_item_padding_horizontal_material</item>
+        <item name="android:listPreferredItemPaddingRight">@dimen/abc_list_item_padding_horizontal_material</item>
+    </style>
+    <style name="Preference_TextAppearanceMaterialBody2">
+        <item name="android:textSize">14.0sp</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textColor">?android:textColorPrimary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Preference_TextAppearanceMaterialSubhead">
+        <item name="android:textSize">16.0sp</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textColor">?android:textColorPrimary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="PrimaryButton" parent="@android:style/Widget.Button">
+        <item name="android:textColor">#ffffffff</item>
+        <item name="android:background">@drawable/btn_primary_background</item>
+        <item name="android:padding">0.0dip</item>
+        <item name="android:layout_margin">3.0dip</item>
+        <item name="android:minWidth">88.0dip</item>
+        <item name="android:minHeight">36.0dip</item>
+        <item name="android:translationZ">1.0dip</item>
+        <item name="android:elevation">1.0dip</item>
+    </style>
+    <style name="TextAppearance.AppCompat.Notification" parent="@android:style/TextAppearance.Material.Notification" />
+    <style name="TextAppearance.AppCompat.Notification.Info" parent="@android:style/TextAppearance.Material.Notification.Info" />
+    <style name="TextAppearance.AppCompat.Notification.Info.Media" parent="@style/TextAppearance.AppCompat.Notification.Info" />
+    <style name="TextAppearance.AppCompat.Notification.Line2" parent="@style/TextAppearance.AppCompat.Notification.Info" />
+    <style name="TextAppearance.AppCompat.Notification.Line2.Media" parent="@style/TextAppearance.AppCompat.Notification.Info.Media" />
+    <style name="TextAppearance.AppCompat.Notification.Media" parent="@style/TextAppearance.AppCompat.Notification" />
+    <style name="TextAppearance.AppCompat.Notification.Time" parent="@android:style/TextAppearance.Material.Notification.Time" />
+    <style name="TextAppearance.AppCompat.Notification.Time.Media" parent="@style/TextAppearance.AppCompat.Notification.Time" />
+    <style name="TextAppearance.AppCompat.Notification.Title" parent="@android:style/TextAppearance.Material.Notification.Title" />
+    <style name="TextAppearance.AppCompat.Notification.Title.Media" parent="@style/TextAppearance.AppCompat.Notification.Title" />
+    <style name="TextAppearance.Compat.Notification.Info.Media" parent="@style/TextAppearance.Compat.Notification.Info" />
+    <style name="TextAppearance.Compat.Notification.Line2.Media" parent="@style/TextAppearance.Compat.Notification.Info.Media" />
+    <style name="TextAppearance.Compat.Notification.Media" parent="@style/TextAppearance.Compat.Notification" />
+    <style name="TextAppearance.Compat.Notification.Time.Media" parent="@style/TextAppearance.Compat.Notification.Time" />
+    <style name="TextAppearance.Compat.Notification.Title.Media" parent="@style/TextAppearance.Compat.Notification.Title" />
+    <style name="TextAppearance.Lumiya.Widget.Button.Light" parent="@style/TextAppearance.AppCompat.Widget.Button">
+        <item name="android:textColor">?controlLabelColor</item>
+    </style>
+    <style name="Theme.Lumiya" parent="@style/Theme.LumiyaBase">
+        <item name="android:colorButtonNormal">@color/primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Icons.Dark" parent="@style/Theme.AppCompat">
+        <item name="IconExpandDown">@drawable/ic_expand_down_light</item>
+        <item name="IconExpandMore">@drawable/mat_ic_expand_more_light</item>
+        <item name="IconExpandRight">@drawable/ic_expand_right_light</item>
+        <item name="IconLocalChat">@drawable/icon_local_chat_light</item>
+        <item name="IconMaterialBluetoothThemed">@drawable/icon_material_bluetooth</item>
+        <item name="IconMaterialLoudspeakerThemed">@drawable/icon_material_loudspeaker</item>
+        <item name="IconMaterialMicLight">@drawable/icon_material_mic</item>
+        <item name="IconMaterialMicOffThemed">@drawable/icon_material_mic_off</item>
+        <item name="IconMaterialMicThemed">@drawable/icon_material_mic</item>
+        <item name="IconMaterialVoiceCallThemed">@drawable/icon_material_voice_call</item>
+        <item name="IconSendMessage">@drawable/mat_ic_send_light</item>
+        <item name="IconUserObject">@drawable/ic_object_user_light</item>
+        <item name="MenuIconAddToOutfit">@drawable/menu_add_to_outfit_light</item>
+        <item name="MenuIconArrowRight">@drawable/menu_arrow_right_light</item>
+        <item name="MenuIconArrowTopRight">@drawable/menu_arrow_top_right_light</item>
+        <item name="MenuIconArrowUp">@drawable/menu_arrow_up_light</item>
+        <item name="MenuIconBook">@drawable/menu_book_light</item>
+        <item name="MenuIconCard">@drawable/menu_card_light</item>
+        <item name="MenuIconCardThemed">@drawable/menu_card_light</item>
+        <item name="MenuIconChatBubble">@drawable/menu_chat_bubble_light</item>
+        <item name="MenuIconClipboardCopy">@drawable/menu_clipboard_copy_light</item>
+        <item name="MenuIconClipboardCut">@drawable/menu_clipboard_cut_light</item>
+        <item name="MenuIconClipboardPaste">@drawable/menu_clipboard_paste_light</item>
+        <item name="MenuIconClose">@drawable/menu_close_light</item>
+        <item name="MenuIconCloseThemed">@drawable/menu_close_light</item>
+        <item name="MenuIconDollar">@drawable/menu_dollar_light</item>
+        <item name="MenuIconDragHand">@drawable/menu_drag_hand_light</item>
+        <item name="MenuIconEdit">@drawable/menu_edit_light</item>
+        <item name="MenuIconFavorite">@drawable/menu_favorite_light</item>
+        <item name="MenuIconFlag">@drawable/menu_flag_light</item>
+        <item name="MenuIconFolderDelete">@drawable/menu_folder_delete_light</item>
+        <item name="MenuIconFolderShare">@drawable/menu_folder_share_light</item>
+        <item name="MenuIconGears">@drawable/menu_gears_light</item>
+        <item name="MenuIconHanger">@drawable/menu_hanger_light</item>
+        <item name="MenuIconHeadphones">@drawable/menu_headphones_light</item>
+        <item name="MenuIconHome">@drawable/menu_home_light</item>
+        <item name="MenuIconHomeThemed">@drawable/menu_home_light</item>
+        <item name="MenuIconInventory">@drawable/menu_inventory_light</item>
+        <item name="MenuIconInventoryThemed">@drawable/menu_inventory_light</item>
+        <item name="MenuIconItemShare">@drawable/menu_item_share_light</item>
+        <item name="MenuIconLink">@drawable/menu_item_link_light</item>
+        <item name="MenuIconLocalChat">@drawable/menu_local_chat_light</item>
+        <item name="MenuIconLocalChatThemed">@drawable/menu_local_chat_light</item>
+        <item name="MenuIconMinimap">@drawable/menu_minimap_light</item>
+        <item name="MenuIconMinimapThemed">@drawable/menu_minimap_light</item>
+        <item name="MenuIconMinus">@drawable/menu_minus_light</item>
+        <item name="MenuIconMute">@drawable/menu_mute_light</item>
+        <item name="MenuIconNewFolder">@drawable/menu_new_folder_light</item>
+        <item name="MenuIconNewNotecard">@drawable/menu_new_notecard_light</item>
+        <item name="MenuIconNotepad">@drawable/menu_notepad_light</item>
+        <item name="MenuIconObjects">@drawable/menu_objects_light</item>
+        <item name="MenuIconObjectsThemed">@drawable/menu_objects_light</item>
+        <item name="MenuIconPicture">@drawable/menu_picture_light</item>
+        <item name="MenuIconPinMap">@drawable/menu_pin_map_light</item>
+        <item name="MenuIconPlus">@drawable/menu_plus_light</item>
+        <item name="MenuIconRefresh">@drawable/menu_refresh_light</item>
+        <item name="MenuIconRequestTeleport">@drawable/menu_request_teleport_light</item>
+        <item name="MenuIconSearch">@drawable/menu_search_light</item>
+        <item name="MenuIconSearchThemed">@drawable/menu_search_light</item>
+        <item name="MenuIconSettings">@drawable/menu_settings_light</item>
+        <item name="MenuIconSettingsThemed">@drawable/menu_settings_light</item>
+        <item name="MenuIconShare">@drawable/menu_icon_share_light</item>
+        <item name="MenuIconShowPassword">@drawable/menu_show_password_light</item>
+        <item name="MenuIconSignOff">@drawable/menu_signoff_light</item>
+        <item name="MenuIconSignOffThemed">@drawable/menu_signoff_light</item>
+        <item name="MenuIconSort">@drawable/menu_sort_light</item>
+        <item name="MenuIconTarget">@drawable/menu_target_light</item>
+        <item name="MenuIconTopRightExpand">@drawable/menu_top_right_expand_light</item>
+        <item name="MenuIconTouch">@drawable/menu_touch_light</item>
+        <item name="MenuIconTrash">@drawable/menu_trash_light</item>
+        <item name="MenuIconUndo">@drawable/menu_undo_light</item>
+        <item name="MenuIconUnmute">@drawable/menu_unmute_light</item>
+        <item name="MenuIconUsers">@drawable/menu_users_light</item>
+        <item name="MenuIconVoice">@drawable/menu_icon_voice_light</item>
+        <item name="MenuIconWearOutfit">@drawable/menu_wear_outfit_light</item>
+        <item name="MenuIconWorldView">@drawable/menu_world_view_light</item>
+        <item name="MenuIconWorldViewThemed">@drawable/menu_world_view_light</item>
+        <item name="SmallIconDollar">@drawable/icon_dollar_light</item>
+        <item name="SmallIconHand">@drawable/icon_hand_light</item>
+    </style>
+    <style name="Theme.Lumiya.Icons.Light" parent="@style/Theme.AppCompat.Light">
+        <item name="IconExpandDown">@drawable/ic_expand_down_dark</item>
+        <item name="IconExpandMore">@drawable/mat_ic_expand_more_light</item>
+        <item name="IconExpandRight">@drawable/ic_expand_right_dark</item>
+        <item name="IconLocalChat">@drawable/icon_local_chat_dark</item>
+        <item name="IconMaterialBluetoothThemed">@drawable/icon_material_bluetooth_black</item>
+        <item name="IconMaterialLoudspeakerThemed">@drawable/icon_material_loudspeaker_black</item>
+        <item name="IconMaterialMicLight">@drawable/icon_material_mic</item>
+        <item name="IconMaterialMicOffThemed">@drawable/icon_material_mic_off_black</item>
+        <item name="IconMaterialMicThemed">@drawable/icon_material_mic_black</item>
+        <item name="IconMaterialVoiceCallThemed">@drawable/icon_material_voice_call_black</item>
+        <item name="IconSendMessage">@drawable/mat_ic_send_dark</item>
+        <item name="IconUserObject">@drawable/ic_object_user_dark</item>
+        <item name="MenuIconAddToOutfit">@drawable/menu_add_to_outfit_light</item>
+        <item name="MenuIconArrowRight">@drawable/menu_arrow_right_light</item>
+        <item name="MenuIconArrowTopRight">@drawable/menu_arrow_top_right_light</item>
+        <item name="MenuIconArrowUp">@drawable/menu_arrow_up_light</item>
+        <item name="MenuIconBook">@drawable/menu_book_light</item>
+        <item name="MenuIconCard">@drawable/menu_card_light</item>
+        <item name="MenuIconCardThemed">@drawable/menu_card_dark</item>
+        <item name="MenuIconChatBubble">@drawable/menu_chat_bubble_light</item>
+        <item name="MenuIconClipboardCopy">@drawable/menu_clipboard_copy_light</item>
+        <item name="MenuIconClipboardCut">@drawable/menu_clipboard_cut_light</item>
+        <item name="MenuIconClipboardPaste">@drawable/menu_clipboard_paste_light</item>
+        <item name="MenuIconClose">@drawable/menu_close_light</item>
+        <item name="MenuIconCloseThemed">@drawable/menu_close_dark</item>
+        <item name="MenuIconDollar">@drawable/menu_dollar_light</item>
+        <item name="MenuIconDragHand">@drawable/menu_drag_hand_light</item>
+        <item name="MenuIconEdit">@drawable/menu_edit_light</item>
+        <item name="MenuIconFavorite">@drawable/menu_favorite_light</item>
+        <item name="MenuIconFlag">@drawable/menu_flag_light</item>
+        <item name="MenuIconFolderDelete">@drawable/menu_folder_delete_light</item>
+        <item name="MenuIconFolderShare">@drawable/menu_folder_share_light</item>
+        <item name="MenuIconGears">@drawable/menu_gears_light</item>
+        <item name="MenuIconHanger">@drawable/menu_hanger_light</item>
+        <item name="MenuIconHeadphones">@drawable/menu_headphones_light</item>
+        <item name="MenuIconHome">@drawable/menu_home_light</item>
+        <item name="MenuIconHomeThemed">@drawable/menu_home_dark</item>
+        <item name="MenuIconInventory">@drawable/menu_inventory_light</item>
+        <item name="MenuIconInventoryThemed">@drawable/menu_inventory_dark</item>
+        <item name="MenuIconItemShare">@drawable/menu_item_share_light</item>
+        <item name="MenuIconLink">@drawable/menu_item_link_light</item>
+        <item name="MenuIconLocalChat">@drawable/menu_local_chat_light</item>
+        <item name="MenuIconLocalChatThemed">@drawable/menu_local_chat_dark</item>
+        <item name="MenuIconMinimap">@drawable/menu_minimap_light</item>
+        <item name="MenuIconMinimapThemed">@drawable/menu_minimap_dark</item>
+        <item name="MenuIconMinus">@drawable/menu_minus_light</item>
+        <item name="MenuIconMute">@drawable/menu_mute_light</item>
+        <item name="MenuIconNewFolder">@drawable/menu_new_folder_light</item>
+        <item name="MenuIconNewNotecard">@drawable/menu_new_notecard_light</item>
+        <item name="MenuIconNotepad">@drawable/menu_notepad_light</item>
+        <item name="MenuIconObjects">@drawable/menu_objects_light</item>
+        <item name="MenuIconObjectsThemed">@drawable/menu_objects_dark</item>
+        <item name="MenuIconPicture">@drawable/menu_picture_light</item>
+        <item name="MenuIconPinMap">@drawable/menu_pin_map_light</item>
+        <item name="MenuIconPlus">@drawable/menu_plus_light</item>
+        <item name="MenuIconRefresh">@drawable/menu_refresh_light</item>
+        <item name="MenuIconRequestTeleport">@drawable/menu_request_teleport_light</item>
+        <item name="MenuIconSearch">@drawable/menu_search_light</item>
+        <item name="MenuIconSearchThemed">@drawable/menu_search_dark</item>
+        <item name="MenuIconSettings">@drawable/menu_settings_light</item>
+        <item name="MenuIconSettingsThemed">@drawable/menu_settings_dark</item>
+        <item name="MenuIconShare">@drawable/menu_icon_share_light</item>
+        <item name="MenuIconShowPassword">@drawable/menu_show_password_light</item>
+        <item name="MenuIconSignOff">@drawable/menu_signoff_light</item>
+        <item name="MenuIconSignOffThemed">@drawable/menu_signoff_dark</item>
+        <item name="MenuIconSort">@drawable/menu_sort_light</item>
+        <item name="MenuIconTarget">@drawable/menu_target_light</item>
+        <item name="MenuIconTopRightExpand">@drawable/menu_top_right_expand_light</item>
+        <item name="MenuIconTouch">@drawable/menu_touch_light</item>
+        <item name="MenuIconTrash">@drawable/menu_trash_light</item>
+        <item name="MenuIconUndo">@drawable/menu_undo_light</item>
+        <item name="MenuIconUnmute">@drawable/menu_unmute_light</item>
+        <item name="MenuIconUsers">@drawable/menu_users_light</item>
+        <item name="MenuIconVoice">@drawable/menu_icon_voice_light</item>
+        <item name="MenuIconWearOutfit">@drawable/menu_wear_outfit_light</item>
+        <item name="MenuIconWorldView">@drawable/menu_world_view_light</item>
+        <item name="MenuIconWorldViewThemed">@drawable/menu_world_view_dark</item>
+        <item name="SmallIconDollar">@drawable/icon_dollar_dark</item>
+        <item name="SmallIconHand">@drawable/icon_hand_dark</item>
+    </style>
+    <style name="Theme.Lumiya.Light" parent="@style/Theme.LumiyaBase.Light">
+        <item name="android:colorButtonNormal">@color/primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Light.NoActionBar" parent="@style/Theme.Lumiya.Light">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="Theme.Lumiya.NoActionBar" parent="@style/Theme.Lumiya">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="Theme.Lumiya.Pink" parent="@style/Theme.LumiyaBase.Pink">
+        <item name="android:colorButtonNormal">@color/primary_pink</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Pink.NoActionBar" parent="@style/Theme.Lumiya.Pink">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="Theme.LumiyaBase" parent="@style/Theme.Lumiya.Icons.Dark">
+        <item name="android:windowBackground">@color/window_bg_dark</item>
+        <item name="android:colorButtonNormal">@color/primary</item>
+        <item name="CardViewDefaultBackground">#fffafafa</item>
+        <item name="CardViewDefaultText">@color/primary_material_dark</item>
+        <item name="CardViewDetailsBackground">@color/card_view_details_background_dark</item>
+        <item name="CardViewDisabledBackground">#ff001040</item>
+        <item name="CardViewDisabledText">#ffb3b8c6</item>
+        <item name="CardableBackground">@color/cardable_background_dark</item>
+        <item name="ColorCardCaption">@color/card_view_caption_dark</item>
+        <item name="IconGridLocked">@drawable/grid_locked</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
+        <item name="TranslucentBackground">#bb000000</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control</item>
+        <item name="chatBubbleBackground">@color/chat_bubble_background_dark</item>
+        <item name="chatBubbleMyBackground">@color/chat_bubble_my_background_dark</item>
+        <item name="chatBubbleText">@color/chat_bubble_text_dark</item>
+        <item name="chatSessionSeparatorColor">@color/chat_session_separator_dark</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="colorBrightAccent">@color/accent_bright_dark</item>
+        <item name="colorButtonNormal">@color/primary</item>
+        <item name="colorContentBackground">@color/window_bg</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorPrimaryDark">@color/primary_dark</item>
+        <item name="controlLabelColor">?android:textColorPrimary</item>
+        <item name="navDrawerBackgroundColor">@color/nav_drawer_background_dark</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background</item>
+        <item name="roundRectShape">@drawable/round_rect_shape</item>
+    </style>
+    <style name="Theme.LumiyaBase.Light" parent="@style/Theme.Lumiya.Icons.Light">
+        <item name="android:windowBackground">@color/window_bg_light</item>
+        <item name="android:textAppearanceButton">@style/TextAppearance.Lumiya.Widget.Button.Light</item>
+        <item name="android:colorButtonNormal">@color/primary_light</item>
+        <item name="CardViewDefaultBackground">#fffafafa</item>
+        <item name="CardViewDefaultText">@color/primary_material_dark</item>
+        <item name="CardViewDetailsBackground">@color/card_view_details_background_light</item>
+        <item name="CardViewDisabledBackground">#ffdddddd</item>
+        <item name="CardViewDisabledText">#ff111111</item>
+        <item name="CardableBackground">@color/cardable_background_light</item>
+        <item name="ColorCardCaption">@color/card_view_caption_light</item>
+        <item name="IconGridLocked">@drawable/grid_locked_dark</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_black</item>
+        <item name="TranslucentBackground">#bbffffff</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control</item>
+        <item name="chatBubbleBackground">@color/chat_bubble_background_light</item>
+        <item name="chatBubbleMyBackground">@color/chat_bubble_my_background_light</item>
+        <item name="chatBubbleText">@color/chat_bubble_text_light</item>
+        <item name="chatSessionSeparatorColor">@color/chat_session_separator_light</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="colorBrightAccent">@color/accent_bright_light</item>
+        <item name="colorButtonNormal">@color/primary_light</item>
+        <item name="colorContentBackground">@color/window_bg_light</item>
+        <item name="colorPrimary">@color/primary_light</item>
+        <item name="colorPrimaryDark">@color/primary_dark_light</item>
+        <item name="controlLabelColor">@color/text_primary_light</item>
+        <item name="navDrawerBackgroundColor">@color/nav_drawer_background_light</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background</item>
+        <item name="roundRectShape">@drawable/round_rect_shape</item>
+    </style>
+    <style name="Theme.LumiyaBase.Pink" parent="@style/Theme.LumiyaBase.Light">
+        <item name="android:colorButtonNormal">@color/primary_pink</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Pink</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_pink</item>
+        <item name="chatBubbleBackground">@color/chat_bubble_background_pink</item>
+        <item name="chatBubbleMyBackground">@color/chat_bubble_my_background_pink</item>
+        <item name="colorAccent">@color/accent_pink</item>
+        <item name="colorBrightAccent">@color/accent_bright_pink</item>
+        <item name="colorButtonNormal">@color/primary_pink</item>
+        <item name="colorPrimary">@color/primary_pink</item>
+        <item name="colorPrimaryDark">@color/primary_dark_pink</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_pink</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_pink</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/actionbar_title_light</item>
+        <item name="android:textColorSecondary">?android:textColorPrimary</item>
+        <item name="actionMenuTextColor">?android:textColorPrimary</item>
+        <item name="colorControlNormal">?android:textColorPrimary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/primary_dark_light</item>
+        <item name="android:textColorPrimary">@color/actionbar_title_light</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.Pink" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/primary_dark_pink</item>
+        <item name="android:textColorPrimary">@color/actionbar_title_light</item>
+    </style>
+    <style name="UiButton">
+        <item name="android:background">@drawable/rippleable</item>
+        <item name="android:padding">9.0dip</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+    <style name="VrActivityTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowActionBar">false</item>
+    </style>
+    <style name="Widget.Design.CoordinatorLayout" parent="@android:style/Widget">
+        <item name="statusBarBackground">?colorPrimaryDark</item>
+    </style>
+    </resources>
