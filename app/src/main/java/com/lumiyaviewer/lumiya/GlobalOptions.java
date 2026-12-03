@@ -76,6 +76,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public MeshRendering meshRendering;
     public boolean musicEnabled;
     public boolean renderClouds;
+    public boolean showGroupTitles;
     public boolean showTimestamps;
     public boolean terrainTextures;
     public int themeResourceId;
@@ -451,6 +452,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         return this.legacyUserNames;
     }
 
+    public final boolean getShowGroupTitles() {
+        return this.showGroupTitles;
+    }
+
     @Override // android.content.SharedPreferences.OnSharedPreferenceChangeListener
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String str) {
         Intrinsics.checkNotNullParameter(sharedPreferences, "sharedPreferences");
@@ -500,6 +505,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         }
         this.themeResourceId = i;
         this.legacyUserNames = sharedPreferences.getBoolean("legacyUserNames", false);
+        this.showGroupTitles = sharedPreferences.getBoolean("show_group_titles", true);
         this.showTimestamps = sharedPreferences.getBoolean("chatTimestamps", true);
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
         this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);

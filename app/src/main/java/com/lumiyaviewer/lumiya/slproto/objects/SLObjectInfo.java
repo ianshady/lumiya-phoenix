@@ -133,6 +133,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     public String name = "(loading)";
     public String description = "";
     public String touchName = "";
+    public String groupTitle = "";
     private Vector3Array objectCoords = new Vector3Array(4);
     private LinkedTreeNode<SLObjectInfo> treeNode = new LinkedTreeNode<>(this);
 
@@ -1086,6 +1087,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     }
 
     private final void parseNameValuePairs(String str) {
+        String prevGroupTitle = this.groupTitle;
+        this.groupTitle = "";
         for (String line : KtTextDefaults.split$default((CharSequence) str, new String[]{"\n"}, false, 0, 6, (Object) null)) {
             String part = line;
             if (KtTextDefaults.startsWith$default(part, "AttachItemID ", false, 2, (Object) null)) {
@@ -1123,7 +1126,26 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 }
                 this.name = part;
                 this.nameKnown = true;
+            } else if (KtTextDefaults.startsWith$default(part, "Title ", false, 2, (Object) null)) {
+                int i3 = 0;
+                while (i3 < 4) {
+                    int index3 = KtTextDefaults.indexOf$default((CharSequence) part, ' ', 0, false, 6, (Object) null);
+                    if (index3 >= 0) {
+                        String strSubstring3 = part.substring(index3 + 1);
+                        Intrinsics.checkNotNullExpressionValue(strSubstring3, "substring(...)");
+                        part = strSubstring3;
+                    } else if (i3 > 0) {
+                        part = "";
+                        break;
+                    }
+                    i3++;
+                    part = StringsKt.trim((CharSequence) part).toString();
+                }
+                this.groupTitle = part;
             }
+        }
+        if (!prevGroupTitle.equals(this.groupTitle)) {
+            updateNameTag();
         }
     }
 
@@ -1131,6 +1153,13 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         DrawableAvatar it;
         if (isAvatar() && (it = SpatialIndex.INSTANCE.getInstance().getDrawableAvatar(this)) != null && it != null) {
             it.updateAttachments();
+        }
+    }
+
+    private final void updateNameTag() {
+        DrawableAvatar it;
+        if (isAvatar() && (it = SpatialIndex.INSTANCE.getInstance().getDrawableAvatar(this)) != null) {
+            it.refreshNameTag();
         }
     }
 
@@ -1528,6 +1557,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
 
     public String getName() {
         return this.name;
+    }
+
+    public final String getGroupTitle() {
+        return this.groupTitle;
     }
 
     public final Vector3Array getObjectCoords() {

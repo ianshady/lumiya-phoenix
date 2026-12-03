@@ -3,6 +3,7 @@ package com.lumiyaviewer.lumiya.render.avatar;
 import android.opengl.Matrix;
 import com.google.common.base.Objects;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
@@ -68,9 +69,24 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         return matrix;
     }
 
+    private final String composeNameTag(String name) {
+        if (name == null) {
+            return null;
+        }
+        String title = this.avatarObject.getGroupTitle();
+        if (GlobalOptions.INSTANCE.getInstance().getShowGroupTitles() && title != null && !title.isEmpty()) {
+            return name + "\n" + title;
+        }
+        return name;
+    }
+
+    public final void refreshNameTag() {
+        setNameTag(composeNameTag(this.chatterNameRetriever.getResolvedNameDirect()));
+    }
+
     @Override // com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever.OnChatterNameUpdated
     public void onChatterNameUpdated(ChatterNameRetriever chatterNameRetriever) {
         Intrinsics.checkNotNullParameter(chatterNameRetriever, "chatterNameRetriever");
-        setNameTag(chatterNameRetriever.getResolvedNameDirect());
+        setNameTag(composeNameTag(chatterNameRetriever.getResolvedNameDirect()));
     }
 }
