@@ -106,7 +106,7 @@ public class AgentGroupDataInfo {
         private long GroupPowers;
 
         @LLSDSerialized
-        public String GroupTitle;
+        public String GroupTitle = ""; // Correction 27: genuine lateinit in the original, but the AgentGroupDataUpdate body carries no GroupTitle key (Firestorm key list) — default to "" so an absent key yields an empty title instead of UninitializedPropertyAccessException in AvatarGroupEntry.<init>.
 
         @LLSDSerialized
         private boolean ListInProfile;
