@@ -164,6 +164,26 @@ public class SLSkeletonBone {
 
     public final void setPositionOverride(LLVector3 positionOverride) {
         Intrinsics.checkNotNullParameter(positionOverride, "positionOverride");
+        // Correction 29 (deliberate deviation, Firestorm rule): admission
+        // threshold. An alt-bind translation that merely restates the bone's
+        // default position never becomes an override -- Firestorm admits an
+        // override only when LLJoint::aboveJointPosThreshold(pos) holds:
+        // |pos - defaultPosition| > LL_JOINT_TRESHOLD_POS_OFFSET = 0.0001f m
+        // (0.1 mm), a squared-length (Euclidean) comparison against the
+        // joint's authored default position (indra/llcharacter/lljoint.cpp:
+        // 398-403, lljoint.h:57; call site indra/newview/llvoavatar.cpp:
+        // 7873-7877). defaultBasePosition is that default here: captured at
+        // construction and never mutated. A sub-threshold entry is ignored
+        // entirely -- basePosition keeps the default, the flag stays off and
+        // the shape offset keeps applying, exactly as if the mesh had listed
+        // no entry for this bone (keeps getBasePosition()-based reads
+        // coherent: base == default iff no override is active).
+        float dx = positionOverride.getX() - this.defaultBasePosition.getX();
+        float dy = positionOverride.getY() - this.defaultBasePosition.getY();
+        float dz = positionOverride.getZ() - this.defaultBasePosition.getZ();
+        if (((dx * dx) + (dy * dy)) + (dz * dz) <= 0.0001f * 0.0001f) {
+            return;
+        }
         this.basePosition.set(positionOverride);
         // Correction 28 (deliberate deviation, Firestorm rule): while a mesh
         // joint-position override is active, the bone's shape offset is

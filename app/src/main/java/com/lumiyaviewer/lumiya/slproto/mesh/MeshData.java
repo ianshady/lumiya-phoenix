@@ -248,7 +248,18 @@ public class MeshData {
                             floats3[(i7 * 16) + i8] = (float) matrixNode2.byIndex(i8).asDouble();
                         }
                     }
-                    if (ints != null) {
+                    // Correction 29 (deliberate deviation, Firestorm rule):
+                    // validity gate -- a mesh's alt-bind translations are
+                    // admitted as joint-position overrides only when the alt
+                    // matrix count equals the joint_names count, mirroring
+                    // LLVOAvatar::addAttachmentOverridesForObject
+                    // (indra/newview/llvoavatar.cpp:7836-7845: bindCnt > 0 &&
+                    // bindCnt == jointCnt, else the mesh's overrides are
+                    // ignored). Previously a short alt array was indexed out
+                    // of bounds below and a long one silently truncated.
+                    // (ints.length is joint_names capped at
+                    // MAX_RIGGED_MESH_JOINTS, as everywhere in this parse.)
+                    if (ints != null && count3 == ints.length) {
                         EnumMap<SLSkeletonBoneID, float[]> map = new EnumMap<>(SLSkeletonBoneID.class);
                         for (int i9 = 0; i9 < ints.length; i9++) {
                             int idx = ints[i9];
