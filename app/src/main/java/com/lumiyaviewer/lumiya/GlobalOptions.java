@@ -76,6 +76,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public MeshRendering meshRendering;
     public boolean musicEnabled;
     public boolean renderClouds;
+    public boolean showGroupChatBubbles;
     public boolean showGroupTitles;
     public boolean showTimestamps;
     public boolean terrainTextures;
@@ -452,6 +453,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         return this.legacyUserNames;
     }
 
+    public final boolean getShowGroupChatBubbles() {
+        return this.showGroupChatBubbles;
+    }
+
     public final boolean getShowGroupTitles() {
         return this.showGroupTitles;
     }
@@ -505,6 +510,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         }
         this.themeResourceId = i;
         this.legacyUserNames = sharedPreferences.getBoolean("legacyUserNames", false);
+        this.showGroupChatBubbles = sharedPreferences.getBoolean("show_group_chat_bubbles", false);
         this.showGroupTitles = sharedPreferences.getBoolean("show_group_titles", true);
         this.showTimestamps = sharedPreferences.getBoolean("chatTimestamps", true);
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);

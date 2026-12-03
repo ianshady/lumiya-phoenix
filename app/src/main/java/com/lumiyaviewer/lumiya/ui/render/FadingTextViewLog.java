@@ -10,6 +10,7 @@ import android.util.TypedValue;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.common.base.Strings;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent;
 import com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
@@ -83,6 +84,9 @@ public final class FadingTextViewLog {
 
     public final void handleChatEvent(ActiveChattersManager.ChatMessageEvent chatMessageEvent) {
         Intrinsics.checkNotNullParameter(chatMessageEvent, "chatMessageEvent");
+        if (chatMessageEvent.getIsGroup() && !GlobalOptions.INSTANCE.getInstance().getShowGroupChatBubbles()) {
+            return;
+        }
         TextView textView = null;
         SLChatEvent loadFromDatabaseObject = SLChatEvent.INSTANCE.loadFromDatabaseObject(chatMessageEvent.getChatMessage(), this.userManager.getUserID());
         if (loadFromDatabaseObject != null) {

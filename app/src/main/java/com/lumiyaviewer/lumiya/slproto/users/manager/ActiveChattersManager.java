@@ -81,18 +81,25 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
     @Metadata(d1 = {"\u0000\u0018\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0002\b\u0006\u0018\u00002\u00020\u0001B\u001d\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00020\u0005¢\u0006\u0002\u0010\u0007R\u0011\u0010\u0002\u001a\u00020\u0003¢\u0006\b\n\u0000\u001a\u0004\b\b\u0010\tR\u0011\u0010\u0004\u001a\u00020\u0005¢\u0006\b\n\u0000\u001a\u0004\b\u0004\u0010\nR\u0011\u0010\u0006\u001a\u00020\u0005¢\u0006\b\n\u0000\u001a\u0004\b\u0006\u0010\n¨\u0006\u000b"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/users/manager/ActiveChattersManager$ChatMessageEvent;", "", "chatMessage", "Lcom/lumiyaviewer/lumiya/dao/ChatMessage;", "isNewMessage", "", "isPrivate", "(Lcom/lumiyaviewer/lumiya/dao/ChatMessage;ZZ)V", "getChatMessage", "()Lcom/lumiyaviewer/lumiya/dao/ChatMessage;", "()Z", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     public static final class ChatMessageEvent {
         private final ChatMessage chatMessage;
+        private final boolean isGroup;
         private final boolean isNewMessage;
         private final boolean isPrivate;
 
-        public ChatMessageEvent(ChatMessage chatMessage, boolean isNewMessage, boolean isPrivate) {
+        public ChatMessageEvent(ChatMessage chatMessage, boolean isNewMessage, boolean isPrivate, boolean isGroup) {
             Intrinsics.checkNotNullParameter(chatMessage, "chatMessage");
             this.chatMessage = chatMessage;
             this.isNewMessage = isNewMessage;
             this.isPrivate = isPrivate;
+            this.isGroup = isGroup;
         }
 
         public final ChatMessage getChatMessage() {
             return this.chatMessage;
+        }
+
+        /* JADX INFO: renamed from: isGroup, reason: from getter */
+        public final boolean getIsGroup() {
+            return this.isGroup;
         }
 
         /* JADX INFO: renamed from: isNewMessage, reason: from getter */
@@ -341,7 +348,7 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
                 this.userManager.getNotificationManager().addFreshMessage(resolvedChatter2);
                 EventBus eventBus = this.chatEventBus;
                 Intrinsics.checkNotNull(dbo);
-                eventBus.post(new ChatMessageEvent(dbo, true, resolvedChatter2.getType() == ChatterID.ChatterType.User.ordinal()));
+                eventBus.post(new ChatMessageEvent(dbo, true, resolvedChatter2.getType() == ChatterID.ChatterType.User.ordinal(), resolvedChatter2.getType() == ChatterID.ChatterType.Group.ordinal()));
             }
             UUID resolvedSourceUUID = sourceUUID;
             if (resolvedSourceUUID != null) {
@@ -529,7 +536,7 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
                 this.unreadCountsPool.requestUpdate(fromDatabaseObject);
             }
             this.userManager.getNotificationManager().updateUnreadNotifications();
-            this.chatEventBus.post(new ChatMessageEvent(chatMessage, false, fromDatabaseObject.getChatterType() == ChatterID.ChatterType.User));
+            this.chatEventBus.post(new ChatMessageEvent(chatMessage, false, fromDatabaseObject.getChatterType() == ChatterID.ChatterType.User, fromDatabaseObject.getChatterType() == ChatterID.ChatterType.Group));
         }
     }
 
