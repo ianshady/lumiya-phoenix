@@ -11,6 +11,7 @@ import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.DrawableObject;
 import com.lumiyaviewer.lumiya.render.MatrixStack;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListPrimEntry;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
@@ -1145,7 +1146,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
         }
         if (!prevGroupTitle.equals(this.groupTitle)) {
-            updateNameTag();
+            refreshNameTag();
         }
     }
 
@@ -1156,10 +1157,16 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
     }
 
-    private final void updateNameTag() {
+    public final void refreshNameTag() {
         DrawableAvatar it;
-        if (isAvatar() && (it = SpatialIndex.INSTANCE.getInstance().getDrawableAvatar(this)) != null) {
-            it.refreshNameTag();
+        DrawableAvatarStub it2;
+        if (isAvatar()) {
+            if ((it = SpatialIndex.INSTANCE.getInstance().getDrawableAvatar(this)) != null) {
+                it.refreshNameTag();
+            }
+            if ((it2 = SpatialIndex.INSTANCE.getInstance().getDrawableAvatarStub(this)) != null) {
+                it2.refreshNameTag();
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package com.lumiyaviewer.lumiya.render.spatial;
 
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
 import java.lang.ref.WeakReference;
@@ -68,6 +69,15 @@ public final class SpatialIndex {
         SpatialObjectIndex spatialObjectIndex = this.objectIndex;
         if (spatialObjectIndex != null) {
             return spatialObjectIndex.getDrawableAvatar(objectInfo);
+        }
+        return null;
+    }
+
+    public final DrawableAvatarStub getDrawableAvatarStub(SLObjectInfo objectInfo) {
+        Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
+        SpatialObjectIndex spatialObjectIndex = this.objectIndex;
+        if (spatialObjectIndex != null) {
+            return spatialObjectIndex.getDrawableAvatarStub(objectInfo);
         }
         return null;
     }

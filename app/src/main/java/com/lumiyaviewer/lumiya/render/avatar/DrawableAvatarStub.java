@@ -75,7 +75,7 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         }
         String title = this.avatarObject.getGroupTitle();
         if (GlobalOptions.INSTANCE.getInstance().getShowGroupTitles() && title != null && !title.isEmpty()) {
-            return name + "\n" + title;
+            return title + "\n" + name;
         }
         return name;
     }

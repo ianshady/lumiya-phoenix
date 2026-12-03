@@ -2,6 +2,7 @@ package com.lumiyaviewer.lumiya.render.spatial;
 
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
 import com.lumiyaviewer.lumiya.res.collections.WeakQueue;
 import com.lumiyaviewer.lumiya.res.executors.PrimComputeExecutor;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
@@ -260,6 +261,11 @@ public final class SpatialObjectIndex {
     public final DrawableAvatar getDrawableAvatar(SLObjectInfo objectInfo) {
         Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
         return this.drawableStore.drawableAvatarCache.getIfPresent(objectInfo);
+    }
+
+    public final DrawableAvatarStub getDrawableAvatarStub(SLObjectInfo objectInfo) {
+        Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
+        return this.drawableStore.drawableAvatarStubCache.getIfPresent(objectInfo);
     }
 
     public final DrawList getObjectsInFrustrum() {

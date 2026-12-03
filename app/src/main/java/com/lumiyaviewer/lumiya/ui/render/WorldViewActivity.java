@@ -2556,6 +2556,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     public final void onGlobalOptionsChanged(GlobalOptions.GlobalOptionsChangedEvent globalOptionsChangedEvent) {
         Intrinsics.checkNotNullParameter(globalOptionsChangedEvent, "globalOptionsChangedEvent");
         updateSimTimeOverride();
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        if (circuit != null) {
+            for (SLObjectInfo objectInfo : circuit.getGridConnection().parcelInfo.allObjectsNearby.values()) {
+                if (objectInfo.isAvatar()) {
+                    objectInfo.refreshNameTag();
+                }
+            }
+        }
     }
 
     public final void onHUDButton() {
