@@ -25,6 +25,7 @@ public class SLSkeletonBone {
     private final float[] globalMatrix;
     private final LLVector3 offset;
     private SLSkeletonBone parent;
+    private boolean positionOverrideActive;
     private final LLVector3 scale;
     private final float[] tempMatrix;
     private final LLVector3 usePosition;
@@ -46,6 +47,7 @@ public class SLSkeletonBone {
         this.defaultBasePosition = new LLVector3(this.basePosition);
         this.usePosition = this.boneID.getIsJoint() ? this.basePosition : vector3;
         this.parent = null;
+        this.positionOverrideActive = false;
         this.globalBaseX = 0.0f;
         this.globalBaseY = 0.0f;
         this.globalBaseZ = 0.0f;
@@ -100,15 +102,15 @@ public class SLSkeletonBone {
     }
 
     public final float getPositionX() {
-        return this.basePosition.getX() + this.offset.getX();
+        return this.basePosition.getX() + (this.positionOverrideActive ? 0.0f : this.offset.getX());
     }
 
     public final float getPositionY() {
-        return this.basePosition.getY() + this.offset.getY();
+        return this.basePosition.getY() + (this.positionOverrideActive ? 0.0f : this.offset.getY());
     }
 
     public final float getPositionZ() {
-        return this.basePosition.getZ() + this.offset.getZ();
+        return this.basePosition.getZ() + (this.positionOverrideActive ? 0.0f : this.offset.getZ());
     }
 
     public final float getScaleX() {
@@ -163,6 +165,11 @@ public class SLSkeletonBone {
     public final void setPositionOverride(LLVector3 positionOverride) {
         Intrinsics.checkNotNullParameter(positionOverride, "positionOverride");
         this.basePosition.set(positionOverride);
+        // Correction 28 (deliberate deviation, Firestorm rule): while a mesh
+        // joint-position override is active, the bone's shape offset is
+        // discarded at composition -- the override IS the position
+        // (LLJoint::setPosition, indra/llcharacter/lljoint.cpp, SL-315).
+        this.positionOverrideActive = true;
     }
 
     public final void updateGlobalPos(AnimationSkeletonData animationSkeletonData, float[] floats, float[] floats2) {
@@ -195,12 +202,15 @@ public class SLSkeletonBone {
             f2 = 0.0f;
             f3 = 0.0f;
         }
+        float offsetX = this.positionOverrideActive ? 0.0f : this.offset.getX();
+        float offsetY = this.positionOverrideActive ? 0.0f : this.offset.getY();
+        float offsetZ = this.positionOverrideActive ? 0.0f : this.offset.getZ();
         SLSkeletonBone parent = this.parent;
         if (parent == null) {
             Matrix.setIdentityM(this.tempMatrix, 0);
-            Matrix.translateM(this.tempMatrix, 0, this.usePosition.getX() + this.offset.getX() + f3, this.usePosition.getY() + this.offset.getY() + f2, this.usePosition.getZ() + f + this.offset.getZ());
+            Matrix.translateM(this.tempMatrix, 0, this.usePosition.getX() + offsetX + f3, this.usePosition.getY() + offsetY + f2, this.usePosition.getZ() + f + offsetZ);
         } else {
-            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, f3 + (this.usePosition.getX() * parent.scale.getX()) + this.offset.getX(), f2 + (this.usePosition.getY() * parent.scale.getY()) + this.offset.getY(), (this.usePosition.getZ() * parent.scale.getZ()) + this.offset.getZ() + f);
+            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, f3 + (this.usePosition.getX() * parent.scale.getX()) + offsetX, f2 + (this.usePosition.getY() * parent.scale.getY()) + offsetY, (this.usePosition.getZ() * parent.scale.getZ()) + offsetZ + f);
         }
         if (animatedIndex < 0) {
             System.arraycopy(this.tempMatrix, 0, this.globalMatrix, 0, 16);
