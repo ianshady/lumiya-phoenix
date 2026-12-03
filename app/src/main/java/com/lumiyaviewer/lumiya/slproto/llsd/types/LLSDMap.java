@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Date;
@@ -208,6 +209,12 @@ public class LLSDMap extends LLSDNode {
                                 throw new LLSDValueTypeException(name4, byKey);
                             }
                             Type type2 = actualTypeArguments[0];
+                            if (type2 instanceof WildcardType) {
+                                Type[] upperBounds = ((WildcardType) type2).getUpperBounds();
+                                if (upperBounds.length == 1) {
+                                    type2 = upperBounds[0];
+                                }
+                            }
                             if (!(type2 instanceof Class)) {
                                 String name5 = type.getName();
                                 Intrinsics.checkNotNullExpressionValue(name5, "getName(...)");
