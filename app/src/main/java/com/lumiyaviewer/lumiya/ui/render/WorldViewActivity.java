@@ -124,6 +124,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private boolean buttonsFadeTimerStarted;
     private boolean camButtonEnabled;
     private boolean chatOver3D;
+    private boolean nameTagShowTitlesApplied = true;
     private boolean chatPanelAtTop;
     private boolean chatPanelOpen;
     private int displayedHUDid;
@@ -2556,6 +2557,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     public final void onGlobalOptionsChanged(GlobalOptions.GlobalOptionsChangedEvent globalOptionsChangedEvent) {
         Intrinsics.checkNotNullParameter(globalOptionsChangedEvent, "globalOptionsChangedEvent");
         updateSimTimeOverride();
+        refreshAllNameTags();
+        this.nameTagShowTitlesApplied = GlobalOptions.INSTANCE.getInstance().getShowGroupTitles();
+    }
+
+    // Build 27 (name-tag toggle fix): extracted from onGlobalOptionsChanged so the
+    // resume seam below runs the exact same refresh. Re-composes every nearby
+    // avatar's name tag from the current GlobalOptions values.
+    public final void refreshAllNameTags() {
         SLAgentCircuit circuit = this.agentCircuit.getData();
         if (circuit != null) {
             for (SLObjectInfo objectInfo : circuit.getGridConnection().parcelInfo.allObjectsNearby.values()) {
@@ -2563,6 +2572,20 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     objectInfo.refreshNameTag();
                 }
             }
+        }
+    }
+
+    // Build 27 (name-tag toggle fix): ThemedActivity subscribes activities to the
+    // EventBus only between onStart and onStop, so a GlobalOptionsChangedEvent
+    // published while the Settings activity is in front never reaches this
+    // activity. onResume therefore re-checks the option directly (the same
+    // pattern onResume already uses for chat_over_3d / cam_button_enabled) and
+    // re-composes the tags if the value changed while we were stopped.
+    public final void applyGroupTitlesOptionOnResume() {
+        boolean showGroupTitles = GlobalOptions.INSTANCE.getInstance().getShowGroupTitles();
+        if (showGroupTitles != this.nameTagShowTitlesApplied) {
+            this.nameTagShowTitlesApplied = showGroupTitles;
+            refreshAllNameTags();
         }
     }
 
@@ -2817,6 +2840,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         this.chatOver3D = defaultSharedPreferences.getBoolean("chat_over_3d", true);
         this.arrowsToTurn = defaultSharedPreferences.getBoolean("arrows_rotate_avatar", false);
         this.camButtonEnabled = defaultSharedPreferences.getBoolean("cam_button_enabled", false);
+        applyGroupTitlesOptionOnResume();
         UserManager manager = this.userManager;
         if (manager != null) {
             manager.getNotificationManager().setNotifyCapture(this);
