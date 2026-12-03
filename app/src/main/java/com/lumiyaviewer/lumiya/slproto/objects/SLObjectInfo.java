@@ -1706,7 +1706,19 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         } else {
             mutable.setTextureID(source.getTextureID(defaultFace));
         }
-        mutable.setRGBA(tintRGBA(source.getRGBA(defaultFace), material.getBaseColorFactor()));
+        // Correction 30 (build 31): glTF OPAQUE ignores the baseColorFactor
+        // alpha (spec: "the rendered output is fully opaque and the alpha
+        // value is ignored"). Phoenix tinted it unconditionally, so OPAQUE
+        // materials with factor alpha 0 made every face fully transparent
+        // (mask 0) -- the collapsed-sleeve fault. Force alpha 1.0 for
+        // OPAQUE only; BLEND/MASK keep the factor alpha. Clone: the
+        // factor array belongs to the material and must not be mutated.
+        float[] baseColorFactor = material.getBaseColorFactor();
+        if (material.getAlphaMode() == GLTFMaterial.ALPHA_MODE_OPAQUE) {
+            baseColorFactor = baseColorFactor.clone();
+            baseColorFactor[3] = 1.0f;
+        }
+        mutable.setRGBA(tintRGBA(source.getRGBA(defaultFace), baseColorFactor));
         GLTFMaterial.TextureTransform transform = material.getBaseColorTransform();
         if (transform != null) {
             mutable.setRepeatU(transform.getScaleU());
