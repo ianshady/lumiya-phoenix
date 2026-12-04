@@ -1057,6 +1057,17 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 WorldViewActivity.initContentView$lambda$13(WorldViewActivity.this, view);
             }
         });
+        WorldViewBinding worldViewBindingRunToggle = this.binding;
+        if (worldViewBindingRunToggle == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBindingRunToggle = null;
+        }
+        worldViewBindingRunToggle.buttonRunToggle.setOnClickListener(new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.this.onRunToggleButton();
+            }
+        });
         WorldViewBinding worldViewBinding17 = this.binding;
         if (worldViewBinding17 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -1926,6 +1937,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBinding12 = null;
         }
         worldViewBinding12.buttonStandUp.setVisibility((canStandUp && isSitting && !this.isDragging) ? 0 : 8);
+        WorldViewBinding worldViewBindingRunToggle2 = this.binding;
+        if (worldViewBindingRunToggle2 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBindingRunToggle2 = null;
+        }
+        worldViewBindingRunToggle2.buttonRunToggle.setVisibility(showMoveControls ? 0 : 4);
+        SLAvatarControl runControl = this.avatarControl;
+        worldViewBindingRunToggle2.buttonRunToggle.setSelected(runControl != null && runControl.getAlwaysRun());
         if (isSitting) {
             if ((state != null ? state.getSittingOn() : 0) == 0) {
                 groundSitting = true;
@@ -2726,6 +2745,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (sLAvatarControl2 != null) {
             sLAvatarControl2.SitOnGround();
         }
+    }
+
+    public final void onRunToggleButton() {
+        SLAvatarControl sLAvatarControl = this.avatarControl;
+        if (sLAvatarControl != null) {
+            sLAvatarControl.setAlwaysRun(!sLAvatarControl.getAlwaysRun());
+        }
+        updateObjectPanel();
     }
 
     public final void onObjectTouchButton() {

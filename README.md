@@ -66,6 +66,12 @@ outfits, profiles, and search, which are Lumiya's own.
 
 - **Ground sit** — Sit on the ground from the world view, with proper state
   tracking (stock has no ground sit).
+- **Run toggle** (build 32) — A persistent Run button in the world view's
+  move controls, directly above the Ground Sit button. Stock has no run
+  control: its `SetAlwaysRun` message class exists in the code but is never
+  sent, so the avatar can only ever walk. The toggle drives the simulator's
+  AlwaysRun flag through that message — on, and the avatar runs whenever it
+  moves, until toggled off. The on state shows as a filled accent circle.
 - **AnimSync** — A world-view button that manually resyncs avatar animations
   and reports how many it repaired, for stuck or desynced animations.
 
@@ -88,6 +94,7 @@ outfits, profiles, and search, which are Lumiya's own.
 | Chat | Two-way chat panel inside the 3D view | Separate chat screen only |
 | Chat links | SLURLs are tappable | Plain text |
 | Sitting | Ground sit | No ground sit |
+| Running | Run toggle (AlwaysRun) | No run control |
 | Animations | AnimSync manual resync button | No resync |
 
 ## Building
@@ -102,3 +109,6 @@ manual build pipeline used to produce the recovery test builds.
 Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
+
+**Build 32** is build 31 plus the Run toggle described under Avatar
+controls — no other changes.

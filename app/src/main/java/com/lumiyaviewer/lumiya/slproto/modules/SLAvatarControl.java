@@ -28,6 +28,7 @@ import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarSitResponse;
 import com.lumiyaviewer.lumiya.slproto.messages.ScriptAnswerYes;
 import com.lumiyaviewer.lumiya.slproto.messages.ScriptQuestion;
+import com.lumiyaviewer.lumiya.slproto.messages.SetAlwaysRun;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.types.AgentPosition;
@@ -90,6 +91,7 @@ public class SLAvatarControl extends SLModule {
     private boolean isCamming;
     private volatile boolean isFlying;
     private volatile boolean isGroundSitting;
+    private volatile boolean isAlwaysRun;
     private boolean isManualCamming;
     private boolean isTurning;
     private float lastTurnedAngle;
@@ -730,6 +732,33 @@ public class SLAvatarControl extends SLModule {
             this.needClearAnims = true;
         }
         rescheduleAgentUpdate();
+    }
+
+    /* Run toggle (Phoenix addition): persistent always-run state, driven
+       by the world view's run button. Mirrors the Linden viewer's
+       LLAgent::setAlwaysRun/clearAlwaysRun + sendWalkRun(): the state is
+       pushed to the simulator with the reliable SetAlwaysRun message;
+       the FAST_* control flags that SendAgentUpdate already sends with
+       every movement flag then make the avatar run instead of walk. */
+    public final boolean getAlwaysRun() {
+        return this.isAlwaysRun;
+    }
+
+    public final void setAlwaysRun(boolean z) {
+        if (this.isAlwaysRun != z) {
+            this.isAlwaysRun = z;
+            SendAlwaysRunMessage();
+        }
+    }
+
+    private final void SendAlwaysRunMessage() {
+        SetAlwaysRun setAlwaysRun = new SetAlwaysRun();
+        setAlwaysRun.AgentData_Field.AgentID = getCircuitInfoField().agentID;
+        setAlwaysRun.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
+        setAlwaysRun.AgentData_Field.AlwaysRun = this.isAlwaysRun;
+        setAlwaysRun.setReliable(true);
+        SendMessage(setAlwaysRun);
+        Debug.Printf("AgentUpdate: AlwaysRun set to %b", Boolean.valueOf(this.isAlwaysRun));
     }
 
     public final void StopAvatarAnimations() {

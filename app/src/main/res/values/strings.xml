@@ -204,6 +204,7 @@ View"</string>
     <string name="description_fly_up">Fly up</string>
     <string name="description_gestures">Gestures</string>
     <string name="description_ground_sit">Sit on ground</string>
+    <string name="description_run_toggle">Run toggle</string>
     <string name="description_hud">HUD</string>
     <string name="description_mic_off">Mic off</string>
     <string name="description_mic_on">Mic on</string>
