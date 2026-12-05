@@ -476,7 +476,7 @@ public class ParcelPropertiesFragment extends FragmentWithTitle {
             Intrinsics.checkNotNull(parcelData8);
             description = parcelData8.getDescription();
         }
-        textView3.setText(description);
+        ProfileTextLinkifier.applyTo(textView3, description, this.userManager != null ? this.userManager.getUserID() : null, this.userManager);
         CardView cardView = b.parcelMediaCardView;
         ParcelData parcelData9 = this.parcelData;
         Intrinsics.checkNotNull(parcelData9);
@@ -484,7 +484,7 @@ public class ParcelPropertiesFragment extends FragmentWithTitle {
         TextView textView4 = b.parcelMediaUrl;
         ParcelData parcelData10 = this.parcelData;
         Intrinsics.checkNotNull(parcelData10);
-        textView4.setText(parcelData10.getMediaURL());
+        ProfileTextLinkifier.applyTo(textView4, parcelData10.getMediaURL(), this.userManager != null ? this.userManager.getUserID() : null, this.userManager);
         updatePlayingStatus();
         updateSimOptions();
     }

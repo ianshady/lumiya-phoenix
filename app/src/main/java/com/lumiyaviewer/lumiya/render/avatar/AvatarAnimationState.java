@@ -21,6 +21,10 @@ public final class AvatarAnimationState implements ResourceConsumer {
     private volatile AnimationPair animationPair;
     private volatile long dataRequestIssuedMs;
     private final WeakReference<DrawableAvatar> drawableAvatar;
+    // ANIMESH (unified4): alternative data-ready notification for
+    // control avatars, which are not DrawableAvatars. Null on the
+    // avatar path, whose behavior is unchanged.
+    private final Runnable dataReadyCallback;
     private volatile long lastDataRequestMs;
     private volatile AnimationSequenceInfo sequenceInfo;
 
@@ -40,6 +44,21 @@ public final class AvatarAnimationState implements ResourceConsumer {
         Intrinsics.checkNotNullParameter(sequenceInfo, "sequenceInfo");
         Intrinsics.checkNotNullParameter(drawableAvatar, "drawableAvatar");
         this.drawableAvatar = new WeakReference<>(drawableAvatar);
+        this.dataReadyCallback = null;
+        this.sequenceInfo = sequenceInfo;
+        this.lastDataRequestMs = System.currentTimeMillis();
+        this.dataRequestIssuedMs = this.lastDataRequestMs;
+        AnimationCache.INSTANCE.getInstance().RequestResource(sequenceInfo.animationID, (ResourceConsumer) this);
+    }
+
+    // ANIMESH (unified4): control-avatar constructor. Identical state
+    // machine; when the animation asset arrives, the callback runs
+    // instead of a DrawableAvatar poke.
+    public AvatarAnimationState(@Nonnull AnimationSequenceInfo sequenceInfo, @Nonnull Runnable dataReadyCallback) {
+        Intrinsics.checkNotNullParameter(sequenceInfo, "sequenceInfo");
+        Intrinsics.checkNotNullParameter(dataReadyCallback, "dataReadyCallback");
+        this.drawableAvatar = new WeakReference<>(null);
+        this.dataReadyCallback = dataReadyCallback;
         this.sequenceInfo = sequenceInfo;
         this.lastDataRequestMs = System.currentTimeMillis();
         this.dataRequestIssuedMs = this.lastDataRequestMs;
@@ -120,6 +139,10 @@ public final class AvatarAnimationState implements ResourceConsumer {
             if (drawableAvatar != null) {
                 drawableAvatar.updateRunningAnimations();
                 return;
+            }
+            Runnable callback = this.dataReadyCallback;
+            if (callback != null) {
+                callback.run();
             }
             return;
         }

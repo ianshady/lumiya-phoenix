@@ -11,7 +11,6 @@ import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.WorldViewRenderer;
 import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
-import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import kotlin.Metadata;
@@ -38,21 +37,17 @@ public final class WorldSurfaceView extends GLSurfaceView {
         this.mHandler = new Handler() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$mHandler$1
             @Override // android.os.Handler
             public void handleMessage(Message message) {
-                boolean isMine;
                 Intrinsics.checkNotNullParameter(message, "message");
                 switch (message.what) {
                     case 1:
                         Object obj = message.obj;
                         if (obj != null && (obj instanceof ObjectIntersectInfo)) {
                             Debug.Log("UI!!! PICKED OBJECT isAvatar " + ((ObjectIntersectInfo) obj).objInfo.isAvatar() + " local ID " + Integer.toString(((ObjectIntersectInfo) obj).objInfo.getLocalID()));
-                            if (((ObjectIntersectInfo) obj).objInfo instanceof SLObjectAvatarInfo) {
-                                isMine = ((SLObjectAvatarInfo) ((ObjectIntersectInfo) obj).objInfo).getIsMyAvatarField();
-                            } else {
-                                isMine = false;
-                            }
-                            if (!isMine) {
-                                WorldSurfaceView.this.activity.handlePickedObject((ObjectIntersectInfo) obj);
-                            }
+                            // Own-avatar picks are delivered too: the object panel
+                            // carries an own-avatar action (Inventory -> worn items).
+                            // The original viewer discarded self-picks here because
+                            // the panel then had no self actions at all.
+                            WorldSurfaceView.this.activity.handlePickedObject((ObjectIntersectInfo) obj);
                             break;
                         }
                         break;

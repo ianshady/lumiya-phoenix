@@ -137,7 +137,22 @@ public class MeshRiggingData {
         if (!Arrays.equals(this.joints, meshRiggingData.joints)) {
             return false;
         }
-        return Arrays.equals(this.jointMatrices, meshRiggingData.jointMatrices);
+        if (!Arrays.equals(this.jointMatrices, meshRiggingData.jointMatrices)) {
+            return false;
+        }
+        // UNIFIED6 (regression audit, B-2): hasExtendedBones is part of
+        // identity. C31 restored the constant-0 hashCode, which made
+        // interning live and governed by this equals alone; with the
+        // flag omitted, an extended-bones rig could intern to an
+        // earlier equal-arrays rig with flag=false, and an avatar whose
+        // only extended mesh that was would build its AvatarSkeleton
+        // WITHOUT extended bones (Bento ears/tail/wings/fingers lose
+        // their bones), deterministically per outfit combination.
+        return this.hasExtendedBones == meshRiggingData.hasExtendedBones;
+    }
+
+    public int hashCode() {
+        return this.hashCodeValue;
     }
 
     public final boolean fitsGL20() {

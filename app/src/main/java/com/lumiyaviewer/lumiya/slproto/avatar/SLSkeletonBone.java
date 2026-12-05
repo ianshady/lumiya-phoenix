@@ -202,10 +202,12 @@ public class SLSkeletonBone {
         int animatedIndex = this.boneID.getAnimatedIndex();
         int i2 = animatedIndex * 4;
         int i3 = animatedIndex * 16;
+        float posClaimWeight = 0.0f;
         if (animatedIndex >= 0) {
             float[] animOffsets = animationSkeletonData.getAnimOffsets();
             float f4 = animOffsets[i2 + 3];
             if (f4 > 0.0f) {
+                posClaimWeight = f4;
                 float f5 = animOffsets[i2] * f4;
                 float f6 = animOffsets[i2 + 1] * f4;
                 float f7 = animOffsets[i2 + 2] * f4;
@@ -230,7 +232,47 @@ public class SLSkeletonBone {
             Matrix.setIdentityM(this.tempMatrix, 0);
             Matrix.translateM(this.tempMatrix, 0, this.usePosition.getX() + offsetX + f3, this.usePosition.getY() + offsetY + f2, this.usePosition.getZ() + f + offsetZ);
         } else {
-            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, f3 + (this.usePosition.getX() * parent.scale.getX()) + offsetX, f2 + (this.usePosition.getY() * parent.scale.getY()) + offsetY, (this.usePosition.getZ() * parent.scale.getZ()) + offsetZ + f);
+            // Shape x animation composition fix (D1 + D6, convicted by
+            // ShapeAnimCompositionHarnessTest, 2026-12-04: ear fixture
+            // 4.386 cm, of which D1 = 4.377 cm; leg knee +6.41 cm =
+            // 0.32 x the animated delta). Linden treats a joint position
+            // as ONE value: the animation blender REPLACES it with the
+            // blended key value while the POS channel is claimed, and
+            // LLXformMatrix::update multiplies the WHOLE local position
+            // by the parent joint's local scale. The old summand
+            // composition scaled only usePosition (D6: the animated
+            // delta and the shape offset escaped the parent scale) and
+            // added the shape offset on top of the animated key (D1).
+            // Now: the whole composed local translation --
+            // usePosition + shape contribution + anim term -- is
+            // multiplied by the parent scale. A fully claimed joint
+            // contributes exactly key * parentScale; an unclaimed
+            // joint (base + shape) * parentScale. The root branch
+            // above has no parent and is unchanged (the harness
+            // excluded the pelvis/root special cases). D2 (the second
+            // total-weight application in the offset producer) is NOT
+            // touched -- the harness ran at W = 1, where it is a
+            // no-op, and did not convict it.
+            //
+            // UNIFIED6 (regression audit, B-1): the shape summand is
+            // no longer dropped in full at any nonzero claim (the
+            // unified3 binary gate overshot Linden): it is scaled by
+            // (1 - W), W = posClaimWeight = animOffsets[j*4+3], the
+            // total claimed POS weight. Linden's blender treats the
+            // joint position as one value and blends
+            // (1-f)*(base + shape) + f*key during eases; scaling the
+            // shape summand by (1 - W) reproduces exactly that blend
+            // against this composition's anim term. At W = 1 the
+            // summand vanishes (the harness-convicted behaviour is
+            // preserved bit-for-bit); at W = 0 the static composition
+            // is unchanged; at partial claims the joint no longer pops
+            // by (1 - W) * shapeOffset when an animation starts/stops
+            // or sits displaced under a layered facial AO.
+            float shapeScale = 1.0f - posClaimWeight;
+            float shapeX = offsetX * shapeScale;
+            float shapeY = offsetY * shapeScale;
+            float shapeZ = offsetZ * shapeScale;
+            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, (this.usePosition.getX() + shapeX + f3) * parent.scale.getX(), (this.usePosition.getY() + shapeY + f2) * parent.scale.getY(), (this.usePosition.getZ() + shapeZ + f) * parent.scale.getZ());
         }
         if (animatedIndex < 0) {
             System.arraycopy(this.tempMatrix, 0, this.globalMatrix, 0, 16);

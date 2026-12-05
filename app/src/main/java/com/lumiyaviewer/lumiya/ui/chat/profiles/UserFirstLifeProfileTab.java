@@ -121,7 +121,7 @@ public class UserFirstLifeProfileTab extends ChatterReloadableFragment implement
                     z2 = false;
                 }
                 binding.userPicView.setAssetID(avatarPropertiesReply.PropertiesData_Field.FLImageID);
-                binding.userProfileAboutText.setText(SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.FLAboutText));
+                ProfileTextLinkifier.applyTo(binding.userProfileAboutText, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.FLAboutText), getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                 TextView textView = binding.textProfilePaymentInfo;
                 if (z) {
                     i = R.string.payment_info_used;

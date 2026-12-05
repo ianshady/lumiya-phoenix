@@ -15,6 +15,21 @@ import kotlin.jvm.internal.Intrinsics;
 @Metadata(d1 = {"\u0000:\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010\u000b\n\u0002\b\u0005\n\u0002\u0010\b\n\u0000\n\u0002\u0010\"\n\u0002\u0018\u0002\n\u0002\b\u0004\b\u0016\u0018\u00002\u00020\u0001B\u001b\b\u0016\u0012\b\u0010\u0002\u001a\u0004\u0018\u00010\u0003\u0012\b\u0010\u0004\u001a\u0004\u0018\u00010\u0005¢\u0006\u0002\u0010\u0006B%\b\u0016\u0012\b\u0010\u0002\u001a\u0004\u0018\u00010\u0003\u0012\b\u0010\u0004\u001a\u0004\u0018\u00010\u0005\u0012\b\u0010\u0007\u001a\u0004\u0018\u00010\b¢\u0006\u0002\u0010\tJ\u0013\u0010\f\u001a\u00020\r2\b\u0010\u000e\u001a\u0004\u0018\u00010\u0001H\u0096\u0002J\b\u0010\u000f\u001a\u0004\u0018\u00010\bJ\b\u0010\u0010\u001a\u0004\u0018\u00010\u0005J\b\u0010\u0011\u001a\u0004\u0018\u00010\u0003J\b\u0010\u0012\u001a\u00020\u0013H\u0016J\f\u0010\u0014\u001a\b\u0012\u0004\u0012\u00020\u00160\u0015J\u0006\u0010\u0017\u001a\u00020\rJ\u0010\u0010\u0018\u001a\u00020\u00002\b\u0010\u0019\u001a\u0004\u0018\u00010\bR\u0010\u0010\u0007\u001a\u0004\u0018\u00010\bX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\n\u001a\u0004\u0018\u00010\u0005X\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u000b\u001a\u0004\u0018\u00010\u0003X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u001a"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/prims/PrimDrawParams;", "", "primVolumeParams", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimVolumeParams;", "sLTextureEntry", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;", "(Lcom/lumiyaviewer/lumiya/slproto/prims/PrimVolumeParams;Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;)V", "bakes", "Lcom/lumiyaviewer/lumiya/slproto/prims/AvatarBakes;", "(Lcom/lumiyaviewer/lumiya/slproto/prims/PrimVolumeParams;Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;Lcom/lumiyaviewer/lumiya/slproto/prims/AvatarBakes;)V", "textures", "volumeParams", "equals", "", "other", "getBakes", "getTextures", "getVolumeParams", "hashCode", "", "usedBakedFaces", "", "Lcom/lumiyaviewer/lumiya/slproto/avatar/AvatarTextureFaceIndex;", "usesBakesOnMesh", "withBakes", "avatarBakes", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public class PrimDrawParams {
     private final AvatarBakes bakes;
+    // FIX2 (hud-plate-discriminator-audit.md, candidate #1): true when the
+    // prim's ROOT attachment point is a HUD point (attachment IDs 31-38).
+    // Threaded in by SLObjectInfo, which holds the attachment state, at
+    // every construction site. Part of equals/hashCode below: params are
+    // pooled (PrimParamsPool) and DrawableObject caches by them, so the
+    // flag must be part of params identity -- which is also what makes
+    // attach/detach transitions reclassify correctly, since object
+    // updates rebuild params. Consumed by exactly one rule:
+    // DrawablePrim.applyNoidMeshAlphaRule keeps the stored TE alpha
+    // byte's legacy authority for HUD-rooted prims (deliberately-hidden
+    // HUD faces -- backing/touch plates -- stay culled), while body-point
+    // and in-world prims keep FIX1's classification unchanged. HUD-point
+    // prims render only as the user's own HUD, so the exemption's set is
+    // disjoint from the world-pass population FIX1 item 1 serves.
+    private final boolean rootAttachmentIsHUD;
     private final SLTextureEntry textures;
     private final PrimVolumeParams volumeParams;
 
@@ -23,9 +38,18 @@ public class PrimDrawParams {
     }
 
     public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry, AvatarBakes bakes) {
+        this(primVolumeParams, sLTextureEntry, bakes, false);
+    }
+
+    public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry, AvatarBakes bakes, boolean rootAttachmentIsHUD) {
         this.volumeParams = primVolumeParams;
         this.textures = sLTextureEntry;
         this.bakes = bakes;
+        this.rootAttachmentIsHUD = rootAttachmentIsHUD;
+    }
+
+    public final boolean getRootAttachmentIsHUD() {
+        return this.rootAttachmentIsHUD;
     }
 
     public final boolean usesBakesOnMesh() {
@@ -72,7 +96,7 @@ public class PrimDrawParams {
         if (Intrinsics.areEqual(effective, this.bakes)) {
             return this;
         }
-        return new PrimDrawParams(this.volumeParams, this.textures, effective);
+        return new PrimDrawParams(this.volumeParams, this.textures, effective, this.rootAttachmentIsHUD);
     }
 
     public final AvatarBakes getBakes() {
@@ -88,6 +112,12 @@ public class PrimDrawParams {
             return true;
         }
         if (other == null || !(other instanceof PrimDrawParams)) {
+            return false;
+        }
+        // FIX2: the HUD-root flag is part of params identity (see the
+        // field comment) -- params differing only in it must not intern
+        // to the same pooled instance or cache entry.
+        if (this.rootAttachmentIsHUD != ((PrimDrawParams) other).rootAttachmentIsHUD) {
             return false;
         }
         if (this.volumeParams == null) {
@@ -138,6 +168,9 @@ public class PrimDrawParams {
         if (this.bakes != null) {
             hashCode += this.bakes.hashCode();
         }
+        // FIX2: keep hashCode consistent with equals for the HUD-root flag
+        // (1231/1237 are Kotlin's Boolean hash codes).
+        hashCode += this.rootAttachmentIsHUD ? 1231 : 1237;
         return this.textures != null ? this.textures.getHashValue() + hashCode : hashCode;
     }
 }

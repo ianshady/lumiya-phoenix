@@ -137,7 +137,8 @@ public class UserPickFragment extends FragmentWithTitle {
         if (b == null || pickInfoReply == null) {
             return;
         }
-        b.pickDescription.setText(SLMessage.INSTANCE.stringFromVariableUTF(pickInfoReply.Data_Field.Desc));
+        UserManager pickUserManager = ActivityUtils.getUserManager(getArguments());
+        ProfileTextLinkifier.applyTo(b.pickDescription, SLMessage.INSTANCE.stringFromVariableUTF(pickInfoReply.Data_Field.Desc), pickUserManager != null ? pickUserManager.getUserID() : null, pickUserManager);
         b.userPickImageView.setAssetID(pickInfoReply.Data_Field.SnapshotID);
     }
 

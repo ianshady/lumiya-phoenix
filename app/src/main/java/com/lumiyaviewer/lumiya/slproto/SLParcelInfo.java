@@ -4,8 +4,10 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
+import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAppearance;
 import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
 import com.lumiyaviewer.lumiya.slproto.objects.SLAvatarObjectDisplayInfo;
@@ -159,6 +161,30 @@ public class SLParcelInfo {
             if (((SLObjectAvatarInfo) sLObjectInfo).getIsMyAvatarField() && sLAvatarControl != null) {
                 sLAvatarControl.ApplyAvatarAnimation((SLObjectAvatarInfo) sLObjectInfo, avatarAnimation);
             }
+        }
+    }
+
+    // ANIMESH (unified4): ObjectAnimation routing, mirroring
+    // ApplyAvatarAnimation above. The Sender ID is the OBJECT's UUID
+    // (any prim of the linkset may be the sender; the signaled list is
+    // stored on that object and the control avatar unions the linkset,
+    // exactly Firestorm's LLObjectSignaledAnimationMap semantics).
+    // Messages for objects that are not animated are stored but inert:
+    // Firestorm ignores them unless the object isAnimatedObject, and
+    // the render side here only reads them for flagged linksets.
+    // UNIFIED6: messages for a WORN (attached) linkset are dropped
+    // outright — not stored, not versioned, never consumed. Worn
+    // animesh has no control avatar (ControlAvatars refuses attached
+    // roots), so the message is exactly as inert as it was on
+    // build 31, where the message ID was unknown.
+    public final synchronized void ApplyObjectAnimation$app_debug(ObjectAnimation objectAnimation) {
+        Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
+        SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(objectAnimation.Sender_Field.ID);
+        if (sLObjectInfo != null && !sLObjectInfo.isAvatar()) {
+            if (ControlAvatars.isAttachedRoot(sLObjectInfo.getRootPrim())) {
+                return;
+            }
+            sLObjectInfo.ApplyObjectAnimation(objectAnimation);
         }
     }
 

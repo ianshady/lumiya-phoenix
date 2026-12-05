@@ -10,6 +10,7 @@ import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
@@ -96,6 +97,24 @@ public final class DrawableAttachments {
         Debug.Printf("Updated drawableAttachments: %d rigged, %d non-rigged", Integer.valueOf(this.rigged.size()), Integer.valueOf(this.nonRigged.size()));
     }
 
+    // UNIFIED6 (regression audit, symptom A): worn animesh prims are
+    // NOT drawn through the host-skeleton rigged path (skip-draw; an
+    // unskinned draw at the attachment transform would be a new draw
+    // route -- follow-up only). Build 31 skinned them vertex-by-vertex
+    // onto the wearer's bones: the visible half of the "merged with
+    // my body" merge. The flag is tested on the drawable's own object
+    // and on its linkset root, exactly as in
+    // DrawableAvatar.doShapeParamsUpdate. Non-rigged prims of the
+    // linkset are unaffected (they draw rigid at the attachment point,
+    // as on every build). Standalone animesh never passes through
+    // this class at all.
+    private static boolean isWornAnimesh(DrawableObject drawableObject) {
+        SLObjectInfo objInfo = drawableObject.getObjInfo();
+        return objInfo != null
+                && (objInfo.isAnimatedObject()
+                    || objInfo.getRootPrim().isAnimatedObject());
+    }
+
     public final void forEachObject(Consumer<DrawableObject> action) {
         Intrinsics.checkNotNullParameter(action, "action");
         UnmodifiableIterator<DrawableObject> it = this.rigged.iterator();
@@ -141,14 +160,18 @@ public final class DrawableAttachments {
                 UnmodifiableIterator<DrawableObject> it = this.rigged.iterator();
                 while (it.hasNext()) {
                     DrawableObject obj = it.next();
-                    drawFlags |= obj.DrawRigged30(renderContext, 1);
+                    if (!isWornAnimesh(obj)) {
+                        drawFlags |= obj.DrawRigged30(renderContext, 1);
+                    }
                 }
                 if ((drawFlags & 2) != 0) {
                     renderContext.setupRiggedMeshProgram(false);
                     UnmodifiableIterator<DrawableObject> it2 = this.rigged.iterator();
                     while (it2.hasNext()) {
                         DrawableObject obj2 = it2.next();
-                        obj2.DrawRigged30(renderContext, 2);
+                        if (!isWornAnimesh(obj2)) {
+                            obj2.DrawRigged30(renderContext, 2);
+                        }
                     }
                 }
                 renderContext.clearRiggedMeshProgram();
@@ -156,7 +179,9 @@ public final class DrawableAttachments {
                 UnmodifiableIterator<DrawableObject> it3 = this.rigged.iterator();
                 while (it3.hasNext()) {
                     DrawableObject obj3 = it3.next();
-                    obj3.DrawRigged(renderContext, avatarSkeleton, 3);
+                    if (!isWornAnimesh(obj3)) {
+                        obj3.DrawRigged(renderContext, avatarSkeleton, 3);
+                    }
                 }
             }
         }

@@ -6,6 +6,8 @@ import androidx.core.view.InputDeviceCompat;
 import com.google.common.base.Objects;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
+import com.lumiyaviewer.lumiya.render.animesh.ControlAvatar;
+import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
 import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
 import com.lumiyaviewer.lumiya.render.avatar.AvatarVisualState;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
@@ -113,6 +115,25 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         PrimFlexibleInfo primFlexibleInfo = this.flexibleInfo;
         if (drawablePrim == null || worldMatrix == null || this.isInvisible) {
             return 0;
+        }
+        // ANIMESH (unified4): a rigged prim of a standalone animesh
+        // linkset skins against the linkset's control skeleton, not
+        // against bind pose. Only the world draw path reaches this
+        // method for rigged prims (worn attachments are drawn by
+        // DrawableAttachments via DrawRigged/DrawRigged30 and HUDs
+        // have attachedTo set), so the worn path is untouched.
+        // ControlAvatars.forObject returns null for everything that
+        // is not an animated volume of a standalone animesh linkset.
+        if (this.attachedTo == null && drawablePrim.getIsRiggedMesh()) {
+            ControlAvatar controlAvatar = ControlAvatars.forObject(this.objInfo);
+            if (controlAvatar != null && controlAvatar.isStandalone()) {
+                int controlFlags = controlAvatar.drawPrim(renderContext, this, i);
+                if (controlFlags >= 0) {
+                    return controlFlags;
+                }
+                // Control skeleton not built yet: fall through to
+                // the normal path (bind pose, as on build 31).
+            }
         }
         float f = this.objCoordsData[this.objCoordsScale];
         float f2 = this.objCoordsData[this.objCoordsScale + 1];
@@ -374,6 +395,16 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             return drawablePrim.hasExtendedBones();
         }
         return false;
+    }
+
+    // ANIMESH (unified4): bind-shape matrix of this object's mesh, or
+    // null when unrigged / not loaded yet.
+    public final float[] getBindShapeMatrix() {
+        DrawablePrim drawablePrim = this.drawablePrim;
+        if (drawablePrim != null) {
+            return drawablePrim.getBindShapeMatrix();
+        }
+        return null;
     }
 
     public final boolean isRiggedMesh() {

@@ -524,7 +524,7 @@ public class GroupMainProfileTab extends ChatterReloadableFragment implements Lo
                 String stringFromVariableUTF = SLMessage.INSTANCE.stringFromVariableUTF(this.groupProfile.get().GroupData_Field.Charter);
                 int i = 0;
                 view.findViewById(R.id.group_profile_charter_card_view).setVisibility(Strings.isNullOrEmpty(stringFromVariableUTF) ? 8 : 0);
-                ((TextView) view.findViewById(R.id.group_profile_charter_text)).setText(stringFromVariableUTF);
+                ProfileTextLinkifier.applyTo((TextView) view.findViewById(R.id.group_profile_charter_text), stringFromVariableUTF, getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                 ((TextView) view.findViewById(R.id.text_profile_member_count)).setText(getString(R.string.group_member_count_format, Integer.valueOf(this.groupProfile.get().GroupData_Field.GroupMembershipCount)));
                 ((TextView) view.findViewById(R.id.text_profile_join_fee)).setText(this.groupProfile.get().GroupData_Field.MembershipFee == 0 ? getString(R.string.group_free_to_join) : getString(R.string.group_join_fee_format, Integer.valueOf(this.groupProfile.get().GroupData_Field.MembershipFee)));
                 ((TextView) view.findViewById(R.id.text_profile_open_enrollment)).setText(this.groupProfile.get().GroupData_Field.OpenEnrollment ? getString(R.string.group_open_enrollment) : getString(R.string.group_closed_enrollment));

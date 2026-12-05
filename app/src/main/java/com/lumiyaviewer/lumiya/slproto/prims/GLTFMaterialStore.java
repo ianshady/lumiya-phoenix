@@ -131,6 +131,22 @@ public final class GLTFMaterialStore {
         return failed.contains(assetID);
     }
 
+    /* FIX1-1 face classification (register FS-C-21; same net rule as fs-full A7): base-material lookup by asset ID alone, for callers
+       (DrawablePrim's face classification) that hold a face's render
+       material ID from the prim's own volume params but have no object
+       UUID to consult per-object overrides with. Returns the resolved
+       base material, or null while the asset is unresolved; an
+       unresolved asset is fetch-triggered exactly as effectiveMaterial
+       triggers it, so a later params rebuild sees the resolved state. */
+    public final GLTFMaterial resolvedMaterial(UUID assetID) {
+        Intrinsics.checkNotNullParameter(assetID, "assetID");
+        GLTFMaterial material = resolved.get(assetID);
+        if (material == null) {
+            ensureFetch(assetID);
+        }
+        return material;
+    }
+
     public final void applyOverrideLLSD(LLSDNode data, Function1<? super UUID, ? extends MaterialListener> listenerFor) {
         Intrinsics.checkNotNullParameter(data, "data");
         Intrinsics.checkNotNullParameter(listenerFor, "listenerFor");

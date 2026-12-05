@@ -373,7 +373,7 @@ public class GroupRoleDetailsFragment extends ChatterFragment implements Loadabl
                 ((EditText) view.findViewById(R.id.role_title_edit)).setText(SLMessage.INSTANCE.stringFromVariableOEM(selectedRoleData.Title));
                 ((TextView) view.findViewById(R.id.role_title_view)).setText(SLMessage.INSTANCE.stringFromVariableOEM(selectedRoleData.Title));
                 ((EditText) view.findViewById(R.id.role_description_edit)).setText(SLMessage.INSTANCE.stringFromVariableOEM(selectedRoleData.Description));
-                ((TextView) view.findViewById(R.id.role_description_view)).setText(SLMessage.INSTANCE.stringFromVariableOEM(selectedRoleData.Description));
+                ProfileTextLinkifier.applyTo((TextView) view.findViewById(R.id.role_description_view), SLMessage.INSTANCE.stringFromVariableOEM(selectedRoleData.Description), getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                 ((TextView) view.findViewById(R.id.role_member_count)).setText(getResources().getQuantityString(R.plurals.members, memberCount, Integer.valueOf(memberCount)));
                 long j = selectedRoleData.Powers;
                 View viewFindViewById = view.findViewById(R.id.role_permission_list_layout);

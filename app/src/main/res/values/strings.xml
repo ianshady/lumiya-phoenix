@@ -200,12 +200,14 @@ View"</string>
     <string name="description_chat_panel_move_bottom">Move chat panel to the bottom</string>
     <string name="description_chat_panel_move_top">Move chat panel to the top</string>
     <string name="description_close_conversation">Close conversation</string>
+    <string name="description_close_panel">Close panel</string>
     <string name="description_fly_down">Fly down</string>
     <string name="description_fly_up">Fly up</string>
     <string name="description_gestures">Gestures</string>
     <string name="description_ground_sit">Sit on ground</string>
     <string name="description_run_toggle">Run toggle</string>
     <string name="description_hud">HUD</string>
+    <string name="description_inventory">Inventory</string>
     <string name="description_mic_off">Mic off</string>
     <string name="description_mic_on">Mic on</string>
     <string name="description_more">More</string>
@@ -522,6 +524,9 @@ Second Life® is a registered trademark or Linden Research, Inc."</string>
     <string name="notes_for_title">Notes for %s</string>
     <string name="nothing_found">Nothing found</string>
     <string name="nothing_is_worn">Contents unavailable</string>
+    <string name="worn_remove_confirm_format">Remove %1$s?</string>
+    <string name="worn_not_removable_body_part">Body parts can\'t be removed.</string>
+    <string name="worn_not_removable_restricted">This item can\'t be removed right now.</string>
     <string name="notification_im_unknown_title">Incoming message</string>
     <string name="notification_summary_importance_default">Enabled</string>
     <string name="notification_summary_importance_disabled">Disabled</string>

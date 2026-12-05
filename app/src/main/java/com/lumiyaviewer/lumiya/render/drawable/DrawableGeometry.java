@@ -11,6 +11,8 @@ import com.lumiyaviewer.lumiya.render.glres.buffers.GLVertexArrayObject;
 import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
 import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
 import com.lumiyaviewer.lumiya.render.shaders.PrimProgram;
+import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram;
+import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshData;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshFace;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
@@ -46,9 +48,22 @@ public final class DrawableGeometry implements GLCleanable {
     private final boolean isRiggedMesh;
     private final MeshData meshData;
     private GLVertexArrayObject vertexArrayObject;
+    // UNIFIED11 (Fix 2): attribute-layout identity of the VAO set above --
+    // see VaoLayoutGuard. The set is shared by the scene and rigged capture
+    // routes; the guard records which layout it was captured under so a
+    // bind under a different layout drops and recaptures it instead of
+    // consuming foreign attribute state.
+    private final VaoLayoutGuard vaoLayoutGuard = new VaoLayoutGuard();
 
     public final GLLoadableBuffer getVertexBuffer() {
         return this.VertexBuffer;
+    }
+
+    // ANIMESH (unified4): bind-shape matrix of the underlying mesh
+    // asset, or null when this geometry has no rigged mesh data.
+    public final float[] getBindShapeMatrix() {
+        MeshData data = this.meshData;
+        return data != null ? data.getBindShapeMatrix() : null;
     }
 
     public final boolean getFacesCombined() {
@@ -274,6 +289,48 @@ public final class DrawableGeometry implements GLCleanable {
         return flexedVertexBuffer2;
     }
 
+    // UNIFIED11 (Fix 2): the attribute layout the scene route
+    // (GLBindBuffers20 on a GL30 context) requires for this geometry's VAO
+    // set, in VaoLayoutGuard key terms: the current scene program's
+    // locations for position/normal/texcoord, plus -- for a rigged
+    // geometry in the per-face structure -- the GL20 rigged program's
+    // joint/weight locations with the joint attribute bound as a FLOAT
+    // pointer (MeshData.PrepareInfluencesForFace). Returns -1L when no
+    // program is current (unreachable on the paths that capture; -1L never
+    // equals a real layout key).
+    private long sceneVaoLayoutKey(RenderContext renderContext) {
+        PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
+        if (curPrimProgram == null) {
+            return -1L;
+        }
+        if (this.facesCombined) {
+            return VaoLayoutGuard.layoutKey(VaoLayoutGuard.STRUCTURE_COMBINED, curPrimProgram.vPosition, curPrimProgram.vNormal, curPrimProgram.vTexCoord, -1, -1, VaoLayoutGuard.JOINT_NONE);
+        }
+        if (this.isRiggedMesh && this.meshData != null) {
+            RiggedMeshProgram riggedMeshProgram = renderContext.getRiggedMeshProgram();
+            if (riggedMeshProgram != null) {
+                return VaoLayoutGuard.layoutKey(VaoLayoutGuard.STRUCTURE_PER_FACE, curPrimProgram.vPosition, curPrimProgram.vNormal, curPrimProgram.vTexCoord, riggedMeshProgram.vJoint, riggedMeshProgram.vWeight, VaoLayoutGuard.JOINT_FLOAT);
+            }
+        }
+        return VaoLayoutGuard.layoutKey(VaoLayoutGuard.STRUCTURE_PER_FACE, curPrimProgram.vPosition, curPrimProgram.vNormal, curPrimProgram.vTexCoord, -1, -1, VaoLayoutGuard.JOINT_NONE);
+    }
+
+    // UNIFIED11 (Fix 2): the attribute layout the rigged route
+    // (GLBindBuffersRigged30) requires: per-face structure, the current
+    // program's position/normal/texcoord locations (during rigged draws
+    // the current program IS the RiggedMeshProgram30 in use --
+    // RenderContext.setupRiggedMeshProgram sets both), and that program's
+    // joint/weight locations with the joint attribute bound as an INTEGER
+    // pointer (MeshData.SetupFace30).
+    private long riggedVaoLayoutKey(RenderContext renderContext) {
+        PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
+        RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
+        if (curPrimProgram == null || riggedMeshProgram30 == null) {
+            return -1L;
+        }
+        return VaoLayoutGuard.layoutKey(VaoLayoutGuard.STRUCTURE_PER_FACE, curPrimProgram.vPosition, curPrimProgram.vNormal, curPrimProgram.vTexCoord, riggedMeshProgram30.vJoint, riggedMeshProgram30.vWeight, VaoLayoutGuard.JOINT_INTEGER);
+    }
+
     public final GLLoadableBuffer GLBindBuffers20(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (!renderContext.getHasGL30()) {
@@ -293,6 +350,18 @@ public final class DrawableGeometry implements GLCleanable {
             }
             this.IndexBuffer.BindElements20(renderContext);
             return this.VertexBuffer;
+        }
+        long requiredLayout = sceneVaoLayoutKey(renderContext);
+        if (this.vertexArrayObject != null && this.vaoLayoutGuard.needsCapture(requiredLayout)) {
+            // UNIFIED11 (Fix 2): the existing VAO set was captured under a
+            // different attribute layout (the rigged route, or another
+            // program's locations). Never consume captured attribute state
+            // under a different layout: drop the set and let the capture
+            // below rebuild it fresh under the layout this bind requires --
+            // a fresh VAO starts with every attribute array disabled, so
+            // no stale enables or pointers survive into the new layout.
+            this.vertexArrayObject = null;
+            this.vaoLayoutGuard.invalidate();
         }
         if (this.vertexArrayObject == null) {
             if (this.facesCombined) {
@@ -345,6 +414,7 @@ public final class DrawableGeometry implements GLCleanable {
                 Intrinsics.checkNotNull(gLVertexArrayObject4);
                 gLVertexArrayObject4.Unbind();
             }
+            this.vaoLayoutGuard.recordCapture(requiredLayout);
         }
         return this.VertexBuffer;
     }
@@ -355,6 +425,17 @@ public final class DrawableGeometry implements GLCleanable {
             return;
         }
         this.meshData.SetupBuffers30(renderContext);
+        long requiredLayout = riggedVaoLayoutKey(renderContext);
+        if (this.vertexArrayObject != null && this.vaoLayoutGuard.needsCapture(requiredLayout)) {
+            // UNIFIED11 (Fix 2): the existing VAO set was captured under
+            // the scene layout -- its position/normal/texcoord locations
+            // are another program's, and its joint attribute, if any, is a
+            // FLOAT pointer at the GL20 rigged program's locations rather
+            // than the INTEGER pointer at this program's. Never consume it
+            // here: drop the set and recapture fresh below.
+            this.vertexArrayObject = null;
+            this.vaoLayoutGuard.invalidate();
+        }
         if (this.vertexArrayObject != null) {
             return;
         }
@@ -382,11 +463,13 @@ public final class DrawableGeometry implements GLCleanable {
             Intrinsics.checkNotNull(gLVertexArrayObject2);
             gLVertexArrayObject2.Unbind();
         }
+        this.vaoLayoutGuard.recordCapture(requiredLayout);
     }
 
     @Override // com.lumiyaviewer.lumiya.render.glres.GLCleanable
     public void GLCleanup() {
         this.vertexArrayObject = null;
+        this.vaoLayoutGuard.invalidate();
     }
 
     public final void GLDrawAll10(RenderContext renderContext) {

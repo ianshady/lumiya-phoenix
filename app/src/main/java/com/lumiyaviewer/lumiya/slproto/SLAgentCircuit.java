@@ -49,6 +49,7 @@ import com.lumiyaviewer.lumiya.slproto.messages.AgentPause;
 import com.lumiyaviewer.lumiya.slproto.messages.AgentResume;
 import com.lumiyaviewer.lumiya.slproto.messages.AlertMessage;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAppearance;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarInterestsReply;
 import com.lumiyaviewer.lumiya.slproto.messages.ChatFromSimulator;
@@ -1148,6 +1149,21 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             return;
         }
         sLParcelInfo.ApplyAvatarAnimation$app_debug(avatarAnimation, this.modules.getAvatarControl());
+    }
+
+    // ANIMESH (unified4): route ObjectAnimation into the object layer,
+    // mirroring HandleAvatarAnimation. Firestorm's
+    // process_object_animation stores the signaled list per object and
+    // pokes the object's control avatar; here the list lands on the
+    // SLObjectInfo and the render-side ControlAvatar picks it up.
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleObjectAnimation(ObjectAnimation objectAnimation) {
+        Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
+        SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
+        if (this.modules == null) {
+            return;
+        }
+        sLParcelInfo.ApplyObjectAnimation$app_debug(objectAnimation);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler

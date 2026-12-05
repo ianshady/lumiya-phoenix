@@ -253,7 +253,7 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
             try {
                 AvatarPropertiesReply avatarPropertiesReply = this.avatarProperties.get();
                 binding.userPicView.setAssetID(avatarPropertiesReply.PropertiesData_Field.ImageID);
-                binding.userProfileAboutText.setText(SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText));
+                ProfileTextLinkifier.applyTo(binding.userProfileAboutText, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText), getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                 binding.textProfileAge.setText(getAge(avatarPropertiesReply));
                 if (this.partnerNameRetriever != null) {
                     ChatterNameRetriever chatterNameRetriever = this.partnerNameRetriever;
@@ -288,10 +288,11 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
                 }
                 if (z) {
                     binding.textProfileNotesText.setText(R.string.user_notes_no_notes);
+                    binding.textProfileNotesText.setMovementMethod(null);
                     binding.textProfileNotesText.setTypeface(null, 2);
                     binding.userProfileNotesCaption.setVisibility(8);
                 } else {
-                    binding.textProfileNotesText.setText(trim2);
+                    ProfileTextLinkifier.applyTo(binding.textProfileNotesText, trim2, getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                     binding.textProfileNotesText.setTypeface(null, 0);
                     binding.userProfileNotesCaption.setVisibility(0);
                 }

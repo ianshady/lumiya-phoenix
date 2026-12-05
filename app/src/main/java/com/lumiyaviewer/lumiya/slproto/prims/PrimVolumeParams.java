@@ -36,6 +36,13 @@ public class PrimVolumeParams {
     public static final short PARAMS_RENDER_MATERIAL = 128;
     public static final short PARAMS_RESERVED = 80;
     public static final short PARAMS_SCULPT = 48;
+    // ANIMESH (unified4): Linden llprimitive.h LEP_EXTENDED_MESH = 0x70.
+    // Payload is a single U32 of LLExtendedMeshParams flags; bit 0
+    // (ANIMATED_MESH_ENABLED_FLAG) marks an animated mesh (animesh).
+    // Firestorm: LLVOVolume::isAnimatedObject() reads exactly this.
+    public static final short PARAMS_EXTENDED_MESH = 112;
+    public static final int EXTENDED_MESH_ANIMATED_FLAG = 1;
+    public int ExtendedMeshFlags;
     public PrimFlexibleParams FlexiParams;
     public PrimPathParams PathParams;
     public PrimProfileParams ProfileParams;
@@ -58,6 +65,12 @@ public class PrimVolumeParams {
             return true;
         }
         if (!(other instanceof PrimVolumeParams) || this.SculptType != ((PrimVolumeParams) other).SculptType) {
+            return false;
+        }
+        // ANIMESH (unified4): the extended-mesh flags are part of params
+        // identity (instances are pooled via PrimParamsPool): a flag
+        // change must produce unequal params so the drawable rebuilds.
+        if (this.ExtendedMeshFlags != ((PrimVolumeParams) other).ExtendedMeshFlags) {
             return false;
         }
         UUID sculptID = this.SculptID;
@@ -97,7 +110,7 @@ public class PrimVolumeParams {
 
     public int hashCode() {
         int result;
-        int i = (this.SculptType * 17) + 0;
+        int i = (this.SculptType * 17) + this.ExtendedMeshFlags;
         if (this.SculptID != null) {
             UUID uuid = this.SculptID;
             i += (uuid != null ? uuid.hashCode() : 0) * 3;
@@ -152,6 +165,12 @@ public class PrimVolumeParams {
                         this.SculptID = UUIDPool.INSTANCE.getUUID(new UUID(byteBuffer.getLong(), byteBuffer.getLong()));
                         byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
                         this.SculptType = byteBuffer.get();
+                        break;
+                    case 112:
+                        // ANIMESH (unified4): extended-mesh flags, one
+                        // little-endian U32 (the buffer is in the blob's
+                        // native little-endian order at switch entry).
+                        this.ExtendedMeshFlags = byteBuffer.getInt();
                         break;
                     case 128:
                         int count = byteBuffer.get() & 255;

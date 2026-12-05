@@ -20,12 +20,16 @@ import com.lumiyaviewer.lumiya.slproto.avatar.AvatarTextureFaceIndex;
 import com.lumiyaviewer.lumiya.slproto.avatar.BakesOnMesh;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
 import com.lumiyaviewer.lumiya.slproto.prims.AvatarBakes;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimVolumeParams;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.utils.UUIDPool;
+import java.util.HashMap;
 import java.util.UUID;
 import kotlin.Metadata;
 import kotlin.jvm.JvmStatic;
@@ -45,6 +49,14 @@ public final class DrawablePrim {
     private final int[] FaceColorsIDs;
     private final int FaceCount;
     private final DrawableFaceTexture[] FaceTextures;
+    // FIX1-1 face classification (register FS-C-21; same net rule as fs-full A7): per-geometry-face glTF material classification,
+    // computed once at construction from the prim's own volume params
+    // (see classifyFaceMaterialOpaque). faceMaterialOpaque[j] is true
+    // when geometry face j's TE face carries a render material whose
+    // evidence classifies the face opaque; such a face's placeholder TE
+    // colour alpha must not cull it in getFaceRenderMask.
+    private final boolean[] faceMaterialOpaque;
+    private final boolean singleFaceMaterialOpaque;
     private final float[] FaceUVMatrices;
     private boolean drawingTextureEnabled;
     private boolean firstFace;
@@ -79,6 +91,8 @@ public final class DrawablePrim {
             this.FaceColorsIDs = new int[this.FaceCount * 2];
             this.FaceTextures = new DrawableFaceTexture[this.FaceCount];
             this.FaceUVMatrices = new float[this.FaceCount * 16];
+            this.faceMaterialOpaque = null;
+            this.singleFaceMaterialOpaque = false;
             return;
         }
         SLTextureEntryFace textureEntryFace = textures.getDefaultTexture();
@@ -87,8 +101,8 @@ public final class DrawablePrim {
             this.singleFaceMatrix = new float[16];
             SLTextureEntryFace textureEntryFace2 = textures.GetFace(0);
             if (textureEntryFace2 != null) {
-                this.singleFaceColor = textureEntryFace2.getRGBA(textureEntryFace);
                 UUID textureID = textureEntryFace2.getTextureID(textureEntryFace);
+                this.singleFaceColor = applyNoidMeshAlphaRule(primDrawParams, 0, textureEntryFace2.getRGBA(textureEntryFace), this.isRiggedMesh, textureID);
                 if (textureID != null) {
                     drawableFaceTexture = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID, primDrawParams.getBakes()));
                 } else {
@@ -103,6 +117,8 @@ public final class DrawablePrim {
             this.FaceColorsIDs = null;
             this.FaceTextures = null;
             this.FaceUVMatrices = null;
+            this.faceMaterialOpaque = null;
+            this.singleFaceMaterialOpaque = classifyFaceMaterialOpaque(primDrawParams, 0);
             return;
         }
         this.isSingleFace = false;
@@ -112,14 +128,17 @@ public final class DrawablePrim {
         this.FaceColorsIDs = new int[this.FaceCount * 2];
         this.FaceTextures = new DrawableFaceTexture[this.FaceCount];
         this.FaceUVMatrices = new float[this.FaceCount * 16];
+        this.singleFaceMaterialOpaque = false;
+        this.faceMaterialOpaque = new boolean[this.FaceCount];
         int i = 0;
         int i2 = this.FaceCount;
         for (int j = 0; j < i2; j++) {
+            this.faceMaterialOpaque[j] = classifyFaceMaterialOpaque(primDrawParams, drawableGeometry.getFaceID(j));
             SLTextureEntryFace textureEntryFace3 = textures.GetFace(drawableGeometry.getFaceID(j));
             if (textureEntryFace3 != null) {
-                this.FaceColorsIDs[i] = textureEntryFace3.getRGBA(textureEntryFace);
-                this.FaceColorsIDs[i + 1] = 0;
                 UUID textureID2 = textureEntryFace3.getTextureID(textureEntryFace);
+                this.FaceColorsIDs[i] = applyNoidMeshAlphaRule(primDrawParams, drawableGeometry.getFaceID(j), textureEntryFace3.getRGBA(textureEntryFace), this.isRiggedMesh, textureID2);
+                this.FaceColorsIDs[i + 1] = 0;
                 if (textureID2 != null) {
                     this.FaceTextures[j] = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID2, primDrawParams.getBakes()));
                 }
@@ -134,8 +153,14 @@ public final class DrawablePrim {
         return this.isRiggedMesh;
     }
 
+    // ANIMESH (unified4): bind-shape matrix of this prim's mesh, or
+    // null when unrigged / not a mesh.
+    public final float[] getBindShapeMatrix() {
+        return this.volumeGeometry.getBindShapeMatrix();
+    }
+
     private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4) {
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
+        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, i == -1 ? this.singleFaceMaterialOpaque : materialOpaqueForFace(i));
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
@@ -206,7 +231,7 @@ public final class DrawablePrim {
     }
 
     private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4) {
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
+        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, i == -1 ? this.singleFaceMaterialOpaque : materialOpaqueForFace(i));
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
@@ -234,6 +259,313 @@ public final class DrawablePrim {
             hasAlphaLayer = drawableFaceTexture.getHasAlphaLayer();
         }
         return hasAlphaLayer ? 2 : 1;
+    }
+
+    // FIX1-1 face classification (register FS-C-21; same net rule as fs-full A7) (Linden rule -- llface.cpp canRenderAsMask,
+    // llvovolume.cpp genDrawInfo): when the
+    // face's glTF material classification says the face is opaque, the
+    // TE colour alpha must not cull it: a mask of 0 (effective alpha
+    // exactly 0) is promoted to the opaque pass. Masks 1 and 2 are
+    // returned exactly as the legacy computation produced them, so the
+    // only behaviour change is that a material-opaque face whose
+    // placeholder TE alpha is 0 now binds and draws.
+    private final int getFaceRenderMask(int i, DrawableFaceTexture drawableFaceTexture, boolean z) {
+        int faceRenderMask = getFaceRenderMask(i, drawableFaceTexture);
+        if (faceRenderMask == 0 && z) {
+            return 1;
+        }
+        return faceRenderMask;
+    }
+
+    // FIX1-1 face classification (register FS-C-21; same net rule as fs-full A7): classify one TE face from the prim's own render
+    // material evidence. LL/Firestorm classifies a face carrying a glTF
+    // render material by that material (LLFace consults
+    // te->getGLTFRenderMaterial() ahead of any TE-alpha test, and the
+    // avatar draw pools split faces by material/texture alpha
+    // properties); the legacy TE of a material face is a placeholder
+    // whose colour alpha has no authority over visibility. The material
+    // IDs are wire data in the prim's own volume params
+    // (PrimVolumeParams.RenderMaterialIDs, extra-param block 128) and
+    // ride in the draw params whether or not the material asset has
+    // resolved -- in log_19 no material ever applied to Karasu's
+    // objects in-session, so neither the tint path nor Correction 30
+    // ever ran for them, but the IDs were on the prim all along.
+    // Resolved OPAQUE -> opaque. Resolved MASK or BLEND -> no rescue
+    // (the TE classification stands: a MASK face under its cutoff is
+    // discarded by spec renderers too, and a BLEND face at alpha 0 is
+    // invisible either way). Present but unresolved -> opaque: OPAQUE
+    // is the glTF default alpha mode, and resolution notifies the
+    // object, whose rebuilt params reclassify with the true mode.
+    // No ID (or the override-null placeholder, which names no base
+    // material) -> no rescue: the TE alpha keeps its exact legacy
+    // meaning and intentional alpha-0 faces stay culled as before.
+    private static boolean classifyFaceMaterialOpaque(PrimDrawParams primDrawParams, int i) {
+        PrimVolumeParams primVolumeParams = primDrawParams.getVolumeParams();
+        if (primVolumeParams == null) {
+            return false;
+        }
+        HashMap<Integer, UUID> map = primVolumeParams.RenderMaterialIDs;
+        if (map == null || map.isEmpty()) {
+            return false;
+        }
+        UUID uuid = map.get(Integer.valueOf(i));
+        if (uuid == null || Intrinsics.areEqual(uuid, GLTFMaterial.INSTANCE.getOVERRIDE_NULL_UUID())) {
+            return false;
+        }
+        GLTFMaterial resolvedMaterial = GLTFMaterialStore.INSTANCE.resolvedMaterial(uuid);
+        if (resolvedMaterial == null) {
+            return true;
+        }
+        return resolvedMaterial.getAlphaMode() == GLTFMaterial.ALPHA_MODE_OPAQUE;
+    }
+
+    // FIX1-1 face classification (register FS-C-21; same net rule as fs-full A7), second rung (params-side audit candidate
+    // (c); extends the material-ID rule one rung down the evidence ladder):
+    // for a face of a MESH prim (PrimVolumeParams.isMesh) whose TE face
+    // carries NO render-material ID, the TE colour alpha byte has no
+    // authority. On a mesh prim the per-face TE colour is
+    // upload-generated placeholder data -- the object's appearance
+    // lives in its textures -- and the sim sends the render-material
+    // block (extra-param block 128) only for objects whose materials
+    // were assigned at object level, so for the legacy TE/upload
+    // authoring channel no ID ever arrives (log_23: Karasu's hair
+    // prim is [ff,0,NOID,0,0] on all six faces; the parser is faithful
+    // and the block is simply absent). When such a face's stored
+    // colour alpha is exactly 0 (top byte 0xFF -- the exact population
+    // the legacy gate culls outright, before buffer setup), the stored
+    // alpha byte is cleared here at construction: the tint alpha
+    // becomes 1 (the stored RGB tint is preserved bit for bit) and
+    // the untouched legacy mask computation then classifies the face
+    // from its texture alone, live at every draw -- no alpha layer ->
+    // opaque pass (1); alpha layer -> alpha pass (2), tint alpha 1 x
+    // texture alpha -- exactly as it already does for every face
+    // whose tint alpha is opaque. DrawableFaceTexture.hasAlphaLayer
+    // is false until the texture resource arrives and is set from the
+    // loaded texture in OnResourceReady, so the classification
+    // follows the texture's real state once loaded rather than a
+    // construction-time guess. Untouched, bit for bit: faces carrying
+    // a material ID (the material-ID rule's population -- the two rules are
+    // disjoint by construction), every non-mesh prim (on a regular
+    // prim the per-face colour IS the authored surface, so a
+    // deliberately transparent regular-prim face keeps its exact
+    // legacy cull), and any face whose TE alpha is not exactly 0.
+    // Priced in the audit: a mesh face deliberately hidden by TE
+    // colour alpha 0 with no material ID will become visible; the
+    // blast radius is exactly the mesh-prim [ff,0,NOID,0,0] census
+    // population.
+    //
+    // FIX3 scope restriction (log30-desk-followups.md verdict 4;
+    // Nessa confirmed the item and mechanism 2026-12-04): the
+    // normalization now applies ONLY to RIGGED mesh prims. The
+    // log_29/log_30 C33MASK census proved the flipped population
+    // included prims that are not rigged at all -- Nessa's MishMish
+    // bug companion is built from prims recording rig=-1, mesh=null,
+    // md=-1 in every template line, whose animation is layered
+    // scripted TE colour alpha: a layer is hidden by setting its TE
+    // alpha to 0, shown by restoring it. Erasing the byte at
+    // construction destroyed that mechanism outright (all layers
+    // drawn at once, on every prim of the linkset). Karasu's
+    // must-draw population, by contrast, is rigged mesh (the hair
+    // asset carries a 39-joint rig; sleeves/arm likewise), so
+    // rigged-ness separates the two observed populations cleanly:
+    // unrigged mesh prims and plain prims keep their stored colour
+    // byte-for-byte and scripted TE transparency works exactly as
+    // on build 31. Priced residue after FIX3 (follow-ups SS4, the
+    // population the discriminator audit already priced as
+    // unresolvable at face level): deliberately-hidden faces on
+    // RIGGED meshes (garment hide-faces) still promote -- they are
+    // byte-identical to Karasu's faces and no observed separator
+    // covers them.
+    //
+    // The rigged predicate is the construction geometry's own flag:
+    // DrawableGeometry.getIsRiggedMesh(), set from
+    // MeshData.isRiggedMesh() (MeshData.riggingData != null -- the
+    // mesh asset carries a skin section), passed in by the
+    // constructor as this.isRiggedMesh -- the identical flag the
+    // draw path branches on (DrawRigged30, UpdateRigged,
+    // ApplyJointTranslations), so classification and draw can never
+    // disagree about whether the prim is rigged. It is deliberately
+    // NOT threaded through PrimDrawParams identity (unlike FIX2's
+    // rootAttachmentIsHUD): rigged-ness is a property of the mesh
+    // asset named by PrimVolumeParams.SculptID, and
+    // PrimVolumeParams.equals/hashCode already cover SculptID and
+    // SculptType; GeometryCache is keyed by PrimVolumeParams and
+    // PrimCache by PrimDrawParams, so equal params always pair with
+    // the same cached geometry and hence the same rigged-ness --
+    // pooled params cannot mix rigged and unrigged variants.
+    // SLObjectInfo, which builds the params, never holds the loaded
+    // MeshData and cannot state this predicate; the geometry at
+    // DrawablePrim construction is its only authoritative source.
+    //
+    // FIX4 exemption (unified8; bom-route-audit.md Case A, CONVICTED
+    // by log42-texid-analysis.md): a face whose TE texture is a
+    // BakesOnMesh placeholder (the wearer's baked-texture channel ID,
+    // e.g. TEX_HEAD_BAKED) keeps its stored alpha byte -- the rule
+    // returns before the clear below. BOM fitted meshes are authored
+    // with the placeholder on every face and tint alpha 0 on all but
+    // the "live" faces; the placeholder is not a texture, it is an
+    // instruction to substitute the wearer's bake (faceTextureParams
+    // performs that substitution, and refuses it while the channel
+    // bake is absent or still DEFAULT_AVATAR_TEXTURE). Promoting
+    // such a face draws it sampling the raw placeholder UUID as an
+    // ordinary texture -- the flat generic placeholder in the opaque
+    // pass (log_42: her head prim carries 4 of 5 faces
+    // [ff,0,NOID,tex=5a9f4a74..,BAKE=TEX_HEAD_BAKED]; 104 ff+BAKE
+    // faces on 15 rigged prims session-wide). The test is the
+    // identical one faceTextureParams already performs --
+    // BakesOnMesh.INSTANCE.getBakedFace(textureID) != null -- over
+    // the face's stored TE texture ID, threaded in by the
+    // constructor exactly as the rigged flag is. Disjoint from the
+    // served population by construction: Karasu's faces carry real
+    // texture IDs (log_42's 234 ff+real-texture faces), so the
+    // promotion that restored his accessories is untouched; and the
+    // exemption can only restore release behaviour for a placeholder
+    // face (a BOM face whose tint alpha is 0 stays culled even once
+    // its bake has been substituted -- exactly as on the release
+    // build), never regress below it. Composes with FIX2/FIX3:
+    // HUD-point and unrigged prims have already returned unchanged
+    // above, and material-ID faces above that.
+    private static int applyNoidMeshAlphaRule(PrimDrawParams primDrawParams, int i, int i2, boolean primIsRiggedMesh, UUID textureID) {
+        if ((i2 & ViewCompat.MEASURED_STATE_MASK) != -16777216) {
+            return i2;
+        }
+        // FIX2 (hud-plate-discriminator-audit.md, candidate #1): HUD-point
+        // exemption. When the prim's ROOT attachment point is a HUD point
+        // (IDs 31-38, threaded into the params by SLObjectInfo), the
+        // stored TE alpha byte keeps its legacy authority -- no
+        // normalization, no promotion. Rationale: at face level an
+        // authored hide and a toolchain placeholder are the same bytes,
+        // but context separates the observed populations: mesh HUDs hide
+        // backing/touch plates with exactly this alpha, and FIX1's rule
+        // promoted them into flat opaque plates over the HUD's textured
+        // faces (Nessa, 2026-12-04: HUD textures present on build 31,
+        // covered on FIX1, fine again on 31). HUD-point prims render
+        // only as the user's own HUD (other avatars' HUD-point prims
+        // never render at all), so the exemption is provably disjoint
+        // from this rule's served population -- body-point worn mesh in
+        // the world pass (Karasu's accessories included). Priced
+        // residue, stated in fix2-notes.md: deliberately-hidden mesh
+        // faces OUTSIDE HUD points still promote, as in FIX1; no
+        // face-level discriminator exists for them.
+        if (primDrawParams.getRootAttachmentIsHUD()) {
+            return i2;
+        }
+        // FIX3: rigged-mesh scope (see the method comment). An
+        // unrigged prim -- plain prim or unrigged mesh -- keeps the
+        // stored TE alpha byte's legacy authority, so scripted
+        // transparency (the layered-alpha pet) works as on build 31.
+        // Composes with the FIX2 exemption above: a rigged mesh on a
+        // HUD point is already returned unchanged before this gate.
+        if (!primIsRiggedMesh) {
+            return i2;
+        }
+        PrimVolumeParams primVolumeParams = primDrawParams.getVolumeParams();
+        if (primVolumeParams == null || !primVolumeParams.isMesh()) {
+            return i2;
+        }
+        HashMap<Integer, UUID> map = primVolumeParams.RenderMaterialIDs;
+        if (map != null && !map.isEmpty()) {
+            UUID uuid = map.get(Integer.valueOf(i));
+            if (uuid != null && !Intrinsics.areEqual(uuid, GLTFMaterial.INSTANCE.getOVERRIDE_NULL_UUID())) {
+                // UNIFIED12 (ordered Fix 4): a face carrying a real
+                // render-material ID is classified by its material, not
+                // by the placeholder TE colour -- see
+                // restoreMaterialFaceAlpha below. Every other ID face
+                // keeps the stored byte exactly as before.
+                return restoreMaterialFaceAlpha(uuid, i2);
+            }
+        }
+        // FIX4: bake-placeholder faces are exempt (see the method
+        // comment). The stored byte keeps its legacy authority: the
+        // face stays culled until substitution has delivered a real
+        // bake for it, exactly as on the release build.
+        // getBakedFace null-checks its argument, so a face with no
+        // texture ID falls through to the promotion as before.
+        if (BakesOnMesh.INSTANCE.getBakedFace(textureID) != null) {
+            return i2;
+        }
+        return i2 & 16777215;
+    }
+
+    // UNIFIED12 (ordered Fix 4 -- the ears / small rigged attachment
+    // draw fault): restore the material's own alpha on a rigged mesh
+    // face whose stored TE colour alpha is exactly 0 and whose render
+    // material has resolved to MASK or BLEND.
+    //
+    // Conviction: FIX1-1's classification rescues an alpha-0 material
+    // face only while its material is unresolved (OPAQUE is the glTF
+    // default) or resolved OPAQUE; a face whose material resolves MASK
+    // or BLEND gets no rescue, so the placeholder TE alpha culls it in
+    // getFaceRenderMask in every pass. The reference never lets TE
+    // colour alpha gate a material face at all (rendering-reference
+    // 4.1: glTF present -> classification by the material's alphaMode,
+    // TE alpha ignored; LLFace::canRenderAsMask additionally refuses
+    // to auto-mask rigged faces). The stored colour of a material face
+    // is wireAlpha x factorAlpha (tintRGBA, or the raw wire colour
+    // before the tint path runs); fitted-mesh wire TE alpha is
+    // upload-generated placeholder data and is routinely exactly 0, so
+    // the product is 0 whatever the material says. The visible
+    // consequence is timed to material resolution: the face is
+    // promoted while its material is in flight and culled the moment
+    // the material lands -- a worn rigged attachment that is present
+    // at attach and vanishes in-session. Population, photographed by
+    // the log_42 C33MASK census: whole rigged prims at
+    // [ff,1,MASK,0,0] on every face (16 rigged-prim lines session-
+    // wide), including ear-class meshes fd8bf015 / af61a531 (the
+    // Bento ear meshes of Firestorm log 3) in exactly this state.
+    //
+    // The fix runs at the same construction point and under the same
+    // gates as the NOID rule (rigged mesh prim only, non-HUD root,
+    // exact alpha 0): the stored alpha byte is recomputed from the
+    // resolved material's own baseColorFactor alpha -- the only alpha
+    // the reference consults for such a face -- with the RGB tint
+    // preserved bit for bit. The untouched legacy mask computation
+    // then classifies the face from its texture, exactly as it
+    // already does for a MASK/BLEND face whose tint alpha is non-zero
+    // (log_42: [0d,1,MASK,2,2] -- a MASK face in the alpha pass):
+    // factor alpha 1 -> byte cleared, texture decides pass 1 vs 2;
+    // 0 < factor alpha < 1 -> byte restored to the factor value, the
+    // face lands in the alpha pass with the material's translucency.
+    // Guards, all returning the stored colour unchanged:
+    //  - material unresolved: FIX1-1's mask promotion already covers
+    //    that generation, and resolution notifies the object, whose
+    //    rebuilt params reclassify with the true mode;
+    //  - resolved OPAQUE: FIX1-1's population, untouched (C30
+    //    governs its tint);
+    //  - factor alpha exactly 0: the material itself is fully
+    //    transparent -- the cull is correct and stands.
+    // The classification source is GLTFMaterialStore.resolvedMaterial,
+    // the identical source classifyFaceMaterialOpaque consults, so
+    // the two rules can never disagree about a face's material;
+    // per-object LLSD overrides are not merged into either (the same
+    // bound FIX1-1 already carries). Deliberately NOT extended to
+    // unrigged prims: FIX3's rigged-only discipline stands (the
+    // MishMish lesson -- unrigged TE alpha is authored data), and the
+    // convicted symptom is worn rigged attachments.
+    private static int restoreMaterialFaceAlpha(UUID materialID, int storedColor) {
+        GLTFMaterial resolved = GLTFMaterialStore.INSTANCE.resolvedMaterial(materialID);
+        if (resolved == null) {
+            return storedColor;
+        }
+        int alphaMode = resolved.getAlphaMode();
+        if (alphaMode != GLTFMaterial.ALPHA_MODE_MASK && alphaMode != GLTFMaterial.ALPHA_MODE_BLEND) {
+            return storedColor;
+        }
+        float[] factor = resolved.getBaseColorFactor();
+        float factorAlpha = (factor != null && factor.length > 3) ? factor[3] : 1.0f;
+        if (!(factorAlpha > 0.0f)) {
+            return storedColor;
+        }
+        if (factorAlpha > 1.0f) {
+            factorAlpha = 1.0f;
+        }
+        int storedAlphaByte = 255 - (int) (255.0f * factorAlpha + 0.5f);
+        return (storedColor & 16777215) | (storedAlphaByte << 24);
+    }
+
+    private final boolean materialOpaqueForFace(int i) {
+        boolean[] zArr = this.faceMaterialOpaque;
+        return zArr != null && i >= 0 && i < zArr.length && zArr[i];
     }
 
     private final void initFaceUVMatrix(SLTextureEntryFace textureEntryFace, SLTextureEntryFace textureEntryFace2, float[] floats2, int i) {
@@ -379,7 +711,7 @@ public final class DrawablePrim {
             DrawableFaceTexture[] drawableFaceTextureArr = this.FaceTextures;
             Intrinsics.checkNotNull(drawableFaceTextureArr);
             DrawableFaceTexture drawableFaceTexture = drawableFaceTextureArr[j];
-            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture);
+            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture, materialOpaqueForFace(j));
             i2 |= faceRenderMask;
             if ((faceRenderMask & i) != 0) {
                 if (!z) {

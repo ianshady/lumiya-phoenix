@@ -936,6 +936,11 @@ public final class SLMessageFactory {
                 return new AtomicPassObject();
             case 29:
                 return new SoundTrigger();
+            case 30:
+                // ANIMESH (unified4): ObjectAnimation (High 30), the
+                // animesh animation feed; previously fell through to
+                // the inert dynamic catalog and was dropped.
+                return new ObjectAnimation();
             case 65281:
                 return new ObjectAdd();
             case 65282:

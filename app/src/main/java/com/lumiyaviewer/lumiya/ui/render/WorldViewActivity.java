@@ -949,6 +949,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBinding7 = null;
         }
         worldViewBinding7.volumePanelView.setUserManager(this.userManager);
+        worldViewBinding7.wornItemsPanelView.setUserManager(this.userManager);
         WorldViewBinding worldViewBinding8 = this.binding;
         if (worldViewBinding8 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -1110,6 +1111,17 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
                 WorldViewActivity.initContentView$lambda$17(WorldViewActivity.this, view);
+            }
+        });
+        WorldViewBinding worldViewBinding20inv = this.binding;
+        if (worldViewBinding20inv == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding20inv = null;
+        }
+        worldViewBinding20inv.objectInventoryButton.setOnClickListener(new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.initContentView$lambda$22(WorldViewActivity.this, view);
             }
         });
         WorldViewBinding worldViewBinding21 = this.binding;
@@ -1364,6 +1376,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     public static final void initContentView$lambda$21(WorldViewActivity this$0, View it) {
         Intrinsics.checkNotNullParameter(this$0, "this$0");
         this$0.onObjectTouchButton();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static final void initContentView$lambda$22(WorldViewActivity this$0, View it) {
+        Intrinsics.checkNotNullParameter(this$0, "this$0");
+        this$0.onObjectInventoryButton();
     }
 
     private final void onAgentCircuit(SLAgentCircuit circuit) {
@@ -2114,6 +2132,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 i5 = 0;
             }
             imageButton4.setVisibility(i5);
+            WorldViewBinding worldViewBindingInv = this.binding;
+            if (worldViewBindingInv == null) {
+                Intrinsics.throwUninitializedPropertyAccessException("binding");
+                worldViewBindingInv = null;
+            }
+            UserManager userManagerInv = this.userManager;
+            worldViewBindingInv.objectInventoryButton.setVisibility(isOwnAvatarOrWornItem(picked, userManagerInv != null ? userManagerInv.getUserID() : null) ? 0 : 8);
             if (isAvatar) {
                 chatterNameRetriever = this.pickedAvatarNameRetriever;
                 if (chatterNameRetriever != null) {
@@ -2654,6 +2679,39 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         SLObjectInfo it = this.pickedObject;
         if (it != null) {
             showObjectInfo(it);
+        }
+    }
+
+    /** True when the picked object is the agent's own avatar. */
+    public static boolean isOwnAvatar(boolean isAvatar, UUID objectID, UUID agentID) {
+        return isAvatar && objectID != null && agentID != null && agentID.equals(objectID);
+    }
+
+    /**
+     * True when the picked object is the agent's own avatar, or an
+     * attachment worn by it. A long-press on the avatar in third person
+     * often lands on a worn attachment rather than the avatar object
+     * itself; both must offer the own-avatar actions (Inventory).
+     */
+    public static boolean isOwnAvatarOrWornItem(SLObjectInfo picked, UUID agentID) {
+        if (picked == null) {
+            return false;
+        }
+        return isOwnAvatar(picked.isAvatar(), picked.getId(), agentID) || picked.isMyAttachment();
+    }
+
+    public final void onObjectInventoryButton() {
+        WorldViewBinding worldViewBinding = this.binding;
+        if (worldViewBinding == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding = null;
+        }
+        WornItemsPanelView panel = worldViewBinding.wornItemsPanelView;
+        if (panel.getVisibility() == 0) {
+            panel.hidePanel();
+        } else {
+            panel.setUserManager(this.userManager);
+            panel.showPanel();
         }
     }
 

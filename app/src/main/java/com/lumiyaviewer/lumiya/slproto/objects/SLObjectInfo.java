@@ -10,6 +10,7 @@ import com.google.common.base.Strings;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.DrawableObject;
 import com.lumiyaviewer.lumiya.render.MatrixStack;
+import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
@@ -17,8 +18,10 @@ import com.lumiyaviewer.lumiya.render.spatial.DrawListPrimEntry;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialObjectIndex;
 import com.lumiyaviewer.lumiya.slproto.SLMessage;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
 import com.lumiyaviewer.lumiya.slproto.messages.ImprovedTerseObjectUpdate;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectProperties;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCompressed;
@@ -131,6 +134,15 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     private static int PAY_DEFAULT = -2;
     private static int PAY_HIDE = -1;
     private Set<UUID> registeredMaterialIDs = SetsKt.emptySet();
+    // ANIMESH (unified4): the object's currently signaled animations
+    // (animID -> sequence ID), as last reported by an ObjectAnimation
+    // message for THIS object. This is Firestorm's
+    // LLObjectSignaledAnimationMap entry, stored on the object itself.
+    // Replaced wholesale per message; objectAnimationVersion bumps on
+    // every replacement so the render-side control avatar can diff
+    // without polling the map's contents.
+    private volatile Map<UUID, Integer> signaledObjectAnimations = java.util.Collections.emptyMap();
+    private volatile int objectAnimationVersion;
     public String name = "(loading)";
     public String description = "";
     public String touchName = "";
@@ -1285,7 +1297,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         Intrinsics.checkNotNullExpressionValue(byteBufferWrap2, "wrap(...)");
         byte[] bArr2 = objectData.TextureEntry;
         Intrinsics.checkNotNull(bArr2);
-        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length)));
+        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length), null, rootAttachmentIsHUDPoint()));
         onTexturesUpdate(rawDrawParams.getTextures());
         PrimDrawParams primDrawParams = withGLTFMaterials(rawDrawParams);
         if (!Objects.equal(this.primDrawParams, primDrawParams)) {
@@ -1431,7 +1443,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             byteBuffer.position(iPosition2);
             fromPackedData.unpackExtraParams(byteBuffer);
         }
-        PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
+        PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry, null, rootAttachmentIsHUDPoint())));
         if (!Objects.equal(this.primDrawParams, primDrawParams)) {
             this.primDrawParams = primDrawParams;
             DrawableObject drawableObject = getDrawableObject();
@@ -1473,7 +1485,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             onTexturesUpdate(create);
             PrimDrawParams currentPrimDrawParams = this.primDrawParams;
             if (currentPrimDrawParams != null && !create.equals(currentPrimDrawParams.getTextures())) {
-                PrimDrawParams primDrawParams2 = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)));
+                PrimDrawParams primDrawParams2 = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create, null, rootAttachmentIsHUDPoint())));
                 if (!Objects.equal(this.primDrawParams, primDrawParams2)) {
                     this.primDrawParams = primDrawParams2;
                     DrawableObject drawableObject = getDrawableObject();
@@ -1493,6 +1505,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if (objectInfo.isAttachment && (attachedTo = objectInfo.getAttachedTo()) != null) {
             attachedTo.updateAttachments();
         }
+        // UNIFIED6: every reparent funnels through here; if the moved
+        // subtree's root is now attached, its control avatar (if any)
+        // is torn down -- worn animesh is inert (see ControlAvatars).
+        ControlAvatars.reevaluateRoot(objectInfo);
     }
 
     public final void clearDrawListEntry() {
@@ -1692,7 +1708,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
         SLTextureEntryFace[] effectiveFaces = faces;
         SLTextureEntry effective = SLTextureEntry.INSTANCE.create(defaultFace, effectiveFaces);
-        return Intrinsics.areEqual(effective, textures) ? raw : new PrimDrawParams(raw.getVolumeParams(), effective, raw.getBakes());
+        return Intrinsics.areEqual(effective, textures) ? raw : new PrimDrawParams(raw.getVolumeParams(), effective, raw.getBakes(), raw.getRootAttachmentIsHUD());
     }
 
     private final SLTextureEntryFace gltfFace(SLTextureEntryFace source, SLTextureEntryFace defaultFace, GLTFMaterial material) {
@@ -1774,9 +1790,69 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
     }
 
+    // FIX2 (hud-plate-discriminator-audit.md, candidate #1): is this
+    // prim's ROOT attachment point a HUD point (attachment IDs 31-38)?
+    // Keyed on the root prim, not this prim: a linkset child's own state
+    // byte carrying the attach bits is not established, the root's is
+    // (it is what DrawableAvatar itself reads). The result is threaded
+    // into every PrimDrawParams built below and is part of params
+    // identity, so attach/detach transitions reclassify on the next
+    // object update, which rebuilds params. Consumed only by
+    // DrawablePrim.applyNoidMeshAlphaRule's HUD exemption.
+    private final boolean rootAttachmentIsHUDPoint() {
+        int id = getRootPrim().getAttachmentID();
+        if (id < 0 || id >= SLAttachmentPoint.attachmentPoints.length) {
+            return false;
+        }
+        SLAttachmentPoint point = SLAttachmentPoint.attachmentPoints[id];
+        return point != null && point.getIsHUD();
+    }
+
     public final SLObjectInfo getRootPrim() {
         SLObjectInfo parent = this.treeNode.getParent();
         return (parent == null || parent.isAvatar()) ? this : parent.getRootPrim();
+    }
+
+    // ANIMESH (unified4): Firestorm LLVOVolume::isAnimatedObject() --
+    // this volume's extended-mesh flags carry the ANIMATED bit. The
+    // flag lives on the ROOT volume for linkset purposes (creation of
+    // the control avatar keys on the root; children are consulted
+    // individually by getAnimatedVolumes). Reads the CURRENT draw
+    // params, so a flag change on an object update takes effect on the
+    // next check, like Firestorm's onSetExtendedMeshFlags path.
+    public final boolean isAnimatedObject() {
+        PrimDrawParams params = this.primDrawParams;
+        if (params == null) {
+            return false;
+        }
+        PrimVolumeParams volumeParams = params.getVolumeParams();
+        return volumeParams != null
+                && (volumeParams.ExtendedMeshFlags & PrimVolumeParams.EXTENDED_MESH_ANIMATED_FLAG) != 0;
+    }
+
+    // ANIMESH (unified4): store the signaled animation list from an
+    // ObjectAnimation message addressed to this object. Firestorm
+    // replaces the object's LLObjectSignaledAnimationMap entry with
+    // the message's contents; the control avatar for the linkset root
+    // later unions these maps across the animated volumes.
+    public final void ApplyObjectAnimation(ObjectAnimation objectAnimation) {
+        Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
+        HashMap<UUID, Integer> signaled = new HashMap<>();
+        for (ObjectAnimation.AnimationList entry : objectAnimation.AnimationList_Fields) {
+            if (entry.AnimID != null) {
+                signaled.put(entry.AnimID, Integer.valueOf(entry.AnimSequenceID));
+            }
+        }
+        this.signaledObjectAnimations = signaled;
+        this.objectAnimationVersion++;
+    }
+
+    public final Map<UUID, Integer> getSignaledObjectAnimations() {
+        return this.signaledObjectAnimations;
+    }
+
+    public final int getObjectAnimationVersion() {
+        return this.objectAnimationVersion;
     }
 
     public final LLQuaternion getRotation() {
@@ -1842,6 +1918,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             attachedTo.updateAttachments();
         }
         this.treeNode.removeChild(objectInfo.treeNode);
+        // UNIFIED6: see addChild -- a subtree detached here loses any
+        // control avatar that was (incorrectly) live for it; a subtree
+        // that becomes standalone re-engages lazily on its next draw.
+        ControlAvatars.reevaluateRoot(objectInfo);
     }
 
     public final void removeFromSpatialIndex() {

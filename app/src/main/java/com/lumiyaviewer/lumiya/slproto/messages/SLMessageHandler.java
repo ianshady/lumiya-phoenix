@@ -1247,6 +1247,13 @@ public class SLMessageHandler {
         DefaultMessageHandler(objectAdd);
     }
 
+    // ANIMESH (unified4): ObjectAnimation handler; SLAgentCircuit
+    // overrides this to route the message into the object layer.
+    public void HandleObjectAnimation(ObjectAnimation objectAnimation) {
+        Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
+        DefaultMessageHandler(objectAnimation);
+    }
+
     public void HandleObjectAttach(ObjectAttach objectAttach) {
         Intrinsics.checkNotNullParameter(objectAttach, "objectAttach");
         DefaultMessageHandler(objectAttach);

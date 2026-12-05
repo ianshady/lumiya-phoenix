@@ -20,6 +20,7 @@ import com.lumiyaviewer.lumiya.ui.render.ChatPanelView;
 import com.lumiyaviewer.lumiya.ui.render.GesturePanelView;
 import com.lumiyaviewer.lumiya.ui.render.InsetColoringLayout;
 import com.lumiyaviewer.lumiya.ui.render.VolumePanelView;
+import com.lumiyaviewer.lumiya.ui.render.WornItemsPanelView;
 import com.lumiyaviewer.lumiya.ui.voice.VoiceStatusView;
 
 /* JADX INFO: loaded from: classes19.dex */
@@ -57,6 +58,7 @@ public final class WorldViewBinding implements ViewBinding {
     public final LinearLayout moveButtonsLayout;
     public final ImageButton objectChatButton;
     public final LinearLayout objectControlsPanel;
+    public final ImageButton objectInventoryButton;
     public final ImageButton objectMoreButton;
     public final TextView objectNameTextView;
     public final ImageButton objectPayButton;
@@ -75,8 +77,9 @@ public final class WorldViewBinding implements ViewBinding {
     public final FrameLayout worldViewHolder;
     public final LinearLayout worldViewOverlays;
     public final View worldViewTouchReceiver;
+    public final WornItemsPanelView wornItemsPanelView;
 
-    private WorldViewBinding(FrameLayout rootView, LinearLayout animSyncButtonsLayout, ImageView avatarIconView, LinearLayout bottomButtonControlsLayout, ImageButton buttonAnimSync, ImageButton buttonCamOff, ImageButton buttonCamOn, ImageButton buttonChat, ImageButton buttonFlyDownward, ImageButton buttonFlyUpward, ImageButton buttonGestures, ImageButton buttonGroundSit, Button buttonHud, ImageButton buttonMoveBackward, ImageButton buttonMoveForward, ImageButton buttonRunToggle, ImageButton buttonStandUp, ImageButton buttonStopFlying, ImageButton buttonTurnLeft, ImageButton buttonTurnRight, ImageButton buttonVolume, ChatPanelView chatPanelView, LinearLayout chatsOverlayLayout, FrameLayout details, AbsoluteLayout dragPointerLayout, ImageView dragPointerView, SafeDrawerLayout drawerLayout, LinearLayout flyButtonsLayout, GesturePanelView gesturePanelView, InsetColoringLayout insetsBackground, ListView leftDrawer, LinearLayout moveButtonsLayout, ImageButton objectChatButton, LinearLayout objectControlsPanel, ImageButton objectMoreButton, TextView objectNameTextView, ImageButton objectPayButton, View objectPopupLeftSpacer, FrameLayout objectPopupsContainer, ImageButton objectSitButton, ImageButton objectStandButton, ImageButton objectTouchButton, Toolbar toolbar, LinearLayout topButtonsRow, VoiceStatusView voiceStatusView3d, VolumePanelView volumePanelView, FrameLayout worldOverlaysContainer, LinearLayout worldOverlaysLayout, FrameLayout worldViewHolder, LinearLayout worldViewOverlays, View worldViewTouchReceiver) {
+    private WorldViewBinding(FrameLayout rootView, LinearLayout animSyncButtonsLayout, ImageView avatarIconView, LinearLayout bottomButtonControlsLayout, ImageButton buttonAnimSync, ImageButton buttonCamOff, ImageButton buttonCamOn, ImageButton buttonChat, ImageButton buttonFlyDownward, ImageButton buttonFlyUpward, ImageButton buttonGestures, ImageButton buttonGroundSit, Button buttonHud, ImageButton buttonMoveBackward, ImageButton buttonMoveForward, ImageButton buttonRunToggle, ImageButton buttonStandUp, ImageButton buttonStopFlying, ImageButton buttonTurnLeft, ImageButton buttonTurnRight, ImageButton buttonVolume, ChatPanelView chatPanelView, LinearLayout chatsOverlayLayout, FrameLayout details, AbsoluteLayout dragPointerLayout, ImageView dragPointerView, SafeDrawerLayout drawerLayout, LinearLayout flyButtonsLayout, GesturePanelView gesturePanelView, InsetColoringLayout insetsBackground, ListView leftDrawer, LinearLayout moveButtonsLayout, ImageButton objectChatButton, LinearLayout objectControlsPanel, ImageButton objectInventoryButton, ImageButton objectMoreButton, TextView objectNameTextView, ImageButton objectPayButton, View objectPopupLeftSpacer, FrameLayout objectPopupsContainer, ImageButton objectSitButton, ImageButton objectStandButton, ImageButton objectTouchButton, Toolbar toolbar, LinearLayout topButtonsRow, VoiceStatusView voiceStatusView3d, VolumePanelView volumePanelView, FrameLayout worldOverlaysContainer, LinearLayout worldOverlaysLayout, FrameLayout worldViewHolder, LinearLayout worldViewOverlays, View worldViewTouchReceiver, WornItemsPanelView wornItemsPanelView) {
         this.rootView = rootView;
         this.animSyncButtonsLayout = animSyncButtonsLayout;
         this.avatarIconView = avatarIconView;
@@ -111,6 +114,7 @@ public final class WorldViewBinding implements ViewBinding {
         this.moveButtonsLayout = moveButtonsLayout;
         this.objectChatButton = objectChatButton;
         this.objectControlsPanel = objectControlsPanel;
+        this.objectInventoryButton = objectInventoryButton;
         this.objectMoreButton = objectMoreButton;
         this.objectNameTextView = objectNameTextView;
         this.objectPayButton = objectPayButton;
@@ -128,6 +132,7 @@ public final class WorldViewBinding implements ViewBinding {
         this.worldViewHolder = worldViewHolder;
         this.worldViewOverlays = worldViewOverlays;
         this.worldViewTouchReceiver = worldViewTouchReceiver;
+        this.wornItemsPanelView = wornItemsPanelView;
     }
 
     @Override // androidx.viewbinding.ViewBinding
@@ -247,6 +252,9 @@ public final class WorldViewBinding implements ViewBinding {
                                                                                                                                     id = R.id.object_controls_panel;
                                                                                                                                     LinearLayout objectControlsPanel = (LinearLayout) ViewBindings.findChildViewById(rootView, R.id.object_controls_panel);
                                                                                                                                     if (objectControlsPanel != null) {
+                                                                                                                                        id = R.id.object_inventory_button;
+                                                                                                                                        ImageButton objectInventoryButton = (ImageButton) ViewBindings.findChildViewById(rootView, R.id.object_inventory_button);
+                                                                                                                                        if (objectInventoryButton != null) {
                                                                                                                                         id = R.id.object_more_button;
                                                                                                                                         ImageButton objectMoreButton = (ImageButton) ViewBindings.findChildViewById(rootView, R.id.object_more_button);
                                                                                                                                         if (objectMoreButton != null) {
@@ -298,7 +306,12 @@ public final class WorldViewBinding implements ViewBinding {
                                                                                                                                                                                                         id = R.id.world_view_touch_receiver;
                                                                                                                                                                                                         View worldViewTouchReceiver = ViewBindings.findChildViewById(rootView, R.id.world_view_touch_receiver);
                                                                                                                                                                                                         if (worldViewTouchReceiver != null) {
-                                                                                                                                                                                                            return new WorldViewBinding((FrameLayout) rootView, animSyncButtonsLayout, avatarIconView, bottomButtonControlsLayout, buttonAnimSync, buttonCamOff, buttonCamOn, buttonChat, buttonFlyDownward, buttonFlyUpward, buttonGestures, buttonGroundSit, buttonHud, buttonMoveBackward, buttonMoveForward, buttonRunToggle, buttonStandUp, buttonStopFlying, buttonTurnLeft, buttonTurnRight, buttonVolume, chatPanelView, chatsOverlayLayout, details, dragPointerLayout, dragPointerView, drawerLayout, flyButtonsLayout, gesturePanelView, insetsBackground, leftDrawer, moveButtonsLayout, objectChatButton, objectControlsPanel, objectMoreButton, objectNameTextView, objectPayButton, objectPopupLeftSpacer, objectPopupsContainer, objectSitButton, objectStandButton, objectTouchButton, toolbar, topButtonsRow, voiceStatusView3d, volumePanelView, worldOverlaysContainer, worldOverlaysLayout, worldViewHolder, worldViewOverlays, worldViewTouchReceiver);
+                                                                                                                                                                                                            id = R.id.worn_items_panel_view;
+                                                                                                                                                                                                            WornItemsPanelView wornItemsPanelView = (WornItemsPanelView) ViewBindings.findChildViewById(rootView, R.id.worn_items_panel_view);
+                                                                                                                                                                                                            if (wornItemsPanelView != null) {
+                                                                                                                                                                                                            return new WorldViewBinding((FrameLayout) rootView, animSyncButtonsLayout, avatarIconView, bottomButtonControlsLayout, buttonAnimSync, buttonCamOff, buttonCamOn, buttonChat, buttonFlyDownward, buttonFlyUpward, buttonGestures, buttonGroundSit, buttonHud, buttonMoveBackward, buttonMoveForward, buttonRunToggle, buttonStandUp, buttonStopFlying, buttonTurnLeft, buttonTurnRight, buttonVolume, chatPanelView, chatsOverlayLayout, details, dragPointerLayout, dragPointerView, drawerLayout, flyButtonsLayout, gesturePanelView, insetsBackground, leftDrawer, moveButtonsLayout, objectChatButton, objectControlsPanel, objectInventoryButton, objectMoreButton, objectNameTextView, objectPayButton, objectPopupLeftSpacer, objectPopupsContainer, objectSitButton, objectStandButton, objectTouchButton, toolbar, topButtonsRow, voiceStatusView3d, volumePanelView, worldOverlaysContainer, worldOverlaysLayout, worldViewHolder, worldViewOverlays, worldViewTouchReceiver, wornItemsPanelView);
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                        }
                                                                                                                                                                                                         }
                                                                                                                                                                                                     }
                                                                                                                                                                                                 }

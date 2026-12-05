@@ -131,7 +131,12 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
                             CloseableKt.closeFinally(bufferedOutputStream, null);
                             response.close();
                             if (saved) {
-                                completeRequest(new MeshData(this.outputFile));
+                                // UNIFIED10 (Fix 1): carry the mesh asset
+                                // UUID (this request's resource key) into
+                                // MeshData for override provenance.
+                                MeshData meshData = new MeshData(this.outputFile);
+                                meshData.setMeshId(getParams$app_debug());
+                                completeRequest(meshData);
                                 return;
                             }
                             partFile.delete();
@@ -195,7 +200,11 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
         Intrinsics.checkNotNullParameter(params, "params");
         Intrinsics.checkNotNullParameter(file, "file");
         try {
-            return new MeshData(file);
+            // UNIFIED10 (Fix 1): carry the mesh asset UUID (the resource
+            // key) into MeshData for override provenance.
+            MeshData meshData = new MeshData(file);
+            meshData.setMeshId(params);
+            return meshData;
         } catch (IOException e) {
             return null;
         }

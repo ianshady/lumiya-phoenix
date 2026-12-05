@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.zip.InflaterInputStream;
 import kotlin.Metadata;
 import kotlin.io.FilesKt;
@@ -45,6 +46,14 @@ public class MeshData {
     private GLLoadableBuffer glJointIndexBuffer;
     private GLLoadableBuffer glWeightsBuffer;
     private ImmutableMap<SLSkeletonBoneID, float[]> jointTranslations;
+    // UNIFIED10 (Fix 1 -- override provenance alignment): the mesh asset
+    // UUID this MeshData was loaded for. MeshData is constructed from a
+    // cache File only, so the UUID is supplied by MeshCache (its resource
+    // key) immediately after construction. The reference viewer keys every
+    // joint override and pelvis fixup by this mesh UUID; Lumiya previously
+    // never carried it here, which is what forced the flattened merge in
+    // ApplyJointTranslations.
+    private UUID meshId;
     private float pelvisOffset;
     private MeshRiggingData riggingData;
     private MeshWeightsBuffer weightsBuffer;
@@ -318,21 +327,27 @@ public class MeshData {
         return meshWeightsBuffer;
     }
 
+    // UNIFIED10 (Fix 1): supplied by MeshCache (both construction sites)
+    // from its UUID resource key, immediately after construction.
+    public final void setMeshId(UUID meshId) {
+        this.meshId = meshId;
+    }
+
+    public final UUID getMeshId() {
+        return this.meshId;
+    }
+
     public final void ApplyJointTranslations(MeshJointTranslations meshJointTranslations) {
         Intrinsics.checkNotNullParameter(meshJointTranslations, "meshJointTranslations");
-        meshJointTranslations.pelvisOffset += this.pelvisOffset;
-        ImmutableMap<SLSkeletonBoneID, float[]> immutableMap = this.jointTranslations;
-        if (immutableMap != null) {
-            EnumMap<SLSkeletonBoneID, float[]> enumMap = meshJointTranslations.jointTranslations;
-            UnmodifiableIterator it = ((ImmutableSet) immutableMap.entrySet()).iterator();
-            while (it.hasNext()) {
-                Map.Entry entry = (Map.Entry) it.next();
-                Intrinsics.checkNotNull(entry);
-                SLSkeletonBoneID key = (SLSkeletonBoneID) entry.getKey();
-                float[] value = (float[]) entry.getValue();
-                enumMap.put(key, value);
-            }
-        }
+        // UNIFIED10 (Fix 1 -- override provenance alignment): previously
+        // this merged the mesh's entries into the accumulator's flat map
+        // with plain put (last writer in riggedMeshes iteration order won)
+        // and did pelvisOffset += (offsets SUMMED across meshes). It now
+        // registers the mesh's overrides under its mesh UUID and lets the
+        // accumulator resolve the reference viewer's winners: greatest
+        // mesh UUID per joint, winning pelvis fixup instead of the sum
+        // (Linden LLVector3OverrideMap / addPelvisFixup semantics).
+        meshJointTranslations.addMeshOverrides(this.meshId, this.jointTranslations, this.pelvisOffset);
     }
 
     public final void PrepareInfluenceBuffers(RenderContext renderContext) {
@@ -436,6 +451,14 @@ public class MeshData {
         if (rigging != null) {
             rigging.UpdateRiggedMatrices$app_debug(avatarSkeleton);
         }
+    }
+
+    // ANIMESH (unified4): the skin info's bind-shape matrix (raw
+    // asset-space float[16], may be null when unrigged). Consumed by
+    // the control avatar's matchVolumeTransform (MAINT-8671 bind
+    // rotation); the skinning shaders keep using it as before.
+    public final float[] getBindShapeMatrix() {
+        return this.bindShapeMatrix;
     }
 
     public final MeshFace getFace(int i) {

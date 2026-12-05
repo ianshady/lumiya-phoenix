@@ -61,6 +61,9 @@ outfits, profiles, and search, which are Lumiya's own.
 - **Clickable SLURLs** — `secondlife://` links and SLURL/map links in chat
   messages become tappable links (`SLURLLinkifier`). Stock shows them as
   plain text.
+- **Clickable profile links** (build 34) — Web links in profile text
+  (about, picks, and First Life) are tappable and open in the browser.
+  Stock shows them as plain text.
 
 ### Avatar controls
 
@@ -74,6 +77,24 @@ outfits, profiles, and search, which are Lumiya's own.
   moves, until toggled off. The on state shows as a filled accent circle.
 - **AnimSync** — A world-view button that manually resyncs avatar animations
   and reports how many it repaired, for stuck or desynced animations.
+- **Worn items panel** (build 34) — Long-press your own avatar in the world
+  view to open an Inventory panel listing everything you are wearing;
+  attachments and wearables can be removed in-world from that panel.
+
+### Animated mesh and rendering fixes (build 34)
+
+- **Animesh** — Animated mesh objects (animesh) are supported: objects
+  flagged as animated are driven by their own skeleton and play their
+  animations in-world. Stock has no animesh support at all.
+- **Rendering correctness** — A series of fixes aligning the renderer with
+  the reference viewer: BOM (baked-on-mesh) skin textures display correctly
+  on mesh bodies; rigged attachments whose faces carry placeholder alpha
+  (pets, ears, accessories) draw instead of vanishing — including faces
+  whose glTF material resolves as MASK or BLEND; joint-position overrides
+  from worn meshes compose per-mesh with the greatest-UUID winner (pelvis
+  included) instead of being flattened; a vertex-array state guard stops
+  avatars deforming when their pose goes live; and mesh rigging interning
+  is restored, so shared rigs resolve correctly.
 
 ### Identity
 
@@ -96,6 +117,7 @@ outfits, profiles, and search, which are Lumiya's own.
 | Sitting | Ground sit | No ground sit |
 | Running | Run toggle (AlwaysRun) | No run control |
 | Animations | AnimSync manual resync button | No resync |
+| Animated mesh | Animesh support | None |
 
 ## Building
 
@@ -109,6 +131,10 @@ manual build pipeline used to produce the recovery test builds.
 Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
+
+**Build 34** is the current release: build 32 plus clickable profile
+links, the worn items panel, animesh support, and the rendering fixes
+described above.
 
 **Build 32** is build 31 plus the Run toggle described under Avatar
 controls — no other changes.

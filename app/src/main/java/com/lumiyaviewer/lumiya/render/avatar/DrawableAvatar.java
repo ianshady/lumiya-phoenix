@@ -196,6 +196,14 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         return this.avatarBakes;
     }
 
+    // ANIMESH (unified4): read-only access to the current skeleton,
+    // used by a control avatar whose root volume is attached to this
+    // avatar (Firestorm's attached matchVolumeTransform branch reads
+    // the host's attachment point world transform). Additive only.
+    public final AvatarSkeleton getSkeleton() {
+        return this.skeleton;
+    }
+
     public final DrawableHUD getDrawableHUD() {
         return this.drawableHUD;
     }
@@ -770,7 +778,24 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         MeshJointTranslations meshJointTranslations = new MeshJointTranslations();
         boolean hasExtended = false;
         for (DrawableObject drawable : this.riggedMeshes) {
-            drawable.ApplyJointTranslations(meshJointTranslations);
+            // UNIFIED6 (regression audit, symptom A): an animesh-flagged
+            // worn linkset contributes NOTHING to the host skeleton
+            // build. Build 31 folded every worn rigged attachment's
+            // joint translations in here; an animesh carries a whole
+            // independent character's worth, which displaced the
+            // wearer's pelvis/head/limbs ("merged with my body"). The
+            // flag is tested on the drawable's own object and on its
+            // linkset root (the flag is a linkset property; the sim
+            // stamps it on the root). Ordinary rigged attachments
+            // (Bento heads, tails, ...) are not flagged and fold in
+            // exactly as before.
+            SLObjectInfo objInfo = drawable.getObjInfo();
+            boolean animeshWorn = objInfo != null
+                    && (objInfo.isAnimatedObject()
+                        || objInfo.getRootPrim().isAnimatedObject());
+            if (!animeshWorn) {
+                drawable.ApplyJointTranslations(meshJointTranslations);
+            }
             hasExtended |= drawable.hasExtendedBones();
         }
         AvatarSkeleton newSkeleton = new AvatarSkeleton(params, meshJointTranslations, hasExtended);
