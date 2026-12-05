@@ -247,5 +247,6 @@
         <item>Camera position can now be saved and reset from the camera button — frame your shot in camera mode, tap Save, and the view keeps that position when you leave camera mode</item>
         <item>Fixed avatars briefly snapping to face the wrong way during turns and spins in some animations.</item>
         <item>Restored transparent texture handling to the build 32 behaviour.</item>
+        <item>Texture refresh button: reloads all textures around you, like the desktop viewer\'s texture refresh</item>
     </string-array>
 </resources>

@@ -46,6 +46,16 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType> extends 
         this.intermediateResults.invalidate(params);
     }
 
+    /* BUILD 39 (release line): snapshot of the currently cached results
+       (final + intermediate), for TextureRefresher's scene enumeration.
+       Weak values may vanish concurrently; callers must tolerate that. */
+    public final java.util.List<ResourceType> SnapshotCachedResults() {
+        java.util.LinkedHashSet<ResourceType> out = new java.util.LinkedHashSet<>();
+        out.addAll(this.finalResults.asMap().values());
+        out.addAll(this.intermediateResults.asMap().values());
+        return new java.util.ArrayList<>(out);
+    }
+
     @Override // com.lumiyaviewer.lumiya.res.ResourceManager
     public void RequestResource(ResourceParams params, ResourceConsumer consumer) {
         Intrinsics.checkNotNullParameter(consumer, "consumer");

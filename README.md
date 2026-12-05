@@ -77,6 +77,13 @@ outfits, profiles, and search, which are Lumiya's own.
   moves, until toggled off. The on state shows as a filled accent circle.
 - **AnimSync** — A world-view button that manually resyncs avatar animations
   and reports how many it repaired, for stuck or desynced animations.
+- **Texture refresh** (build 37) — A button directly below AnimSync that
+  reloads every texture in the loaded scene — rezzed objects, attachments,
+  HUDs, animesh, and avatar baked/BOM textures — discarding the GL texture,
+  the decoded copies, and the cached files so each one is genuinely
+  re-fetched, like the desktop viewer's texture refresh. It reports how
+  many textures it reloaded. (Terrain, sculpt maps, and name-tag/particle
+  textures are not covered.)
 - **Worn items panel** (build 34) — Long-press your own avatar in the world
   view to open an Inventory panel listing everything you are wearing;
   attachments and wearables can be removed in-world from that panel.
@@ -166,7 +173,10 @@ Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
 
-**Build 36** is the current release: build 35 with transparent-texture
+**Build 37** is the current release: build 36 plus the texture refresh
+button described under Avatar controls.
+
+**Build 36** is build 35 with transparent-texture
 handling restored to the build 32 behaviour described above.
 
 **Build 35** is build 34 plus the worn-animesh

@@ -1984,6 +1984,13 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         this.screenshotHandler = handler;
     }
 
+    /* BUILD 39 (release line): current scene store, for the texture
+       refresh button; null before the first frame's context exists. */
+    public final DrawableStore getDrawableStore() {
+        RenderContext rc = this.renderContext.get();
+        return rc != null ? rc.getDrawableStore() : null;
+    }
+
     public final void setAvatarCountLimit(int limit) {
         this.avatarCountLimit = limit;
         SpatialIndex.INSTANCE.getInstance().setAvatarCountLimit(limit);

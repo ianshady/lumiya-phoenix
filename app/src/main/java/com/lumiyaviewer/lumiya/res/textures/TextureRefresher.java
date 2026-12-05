@@ -1,0 +1,118 @@
+package com.lumiyaviewer.lumiya.res.textures;
+
+import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.render.DrawableStore;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.drawable.DrawableFaceTexture;
+import com.lumiyaviewer.lumiya.render.drawable.DrawablePrim;
+import com.lumiyaviewer.lumiya.render.tex.DrawableTextureParams;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/* BUILD 39 (release line): manual texture refresh, the Lumiya counterpart
+   of the desktop viewer's texture refresh (Firestorm: handle_object_tex_refresh
+   destroys each distinct texture used by an object so the whole
+   fetch -> decode -> GL chain re-runs; forceToRefetchTexture drops the
+   decoded copy). Here the scope is the whole loaded scene ("vicinity" =
+   every object the viewer currently holds around the agent):
+     - every live DrawablePrim in the prim cache (rezzed objects, worn
+       attachments, HUD attachments, animesh — all are DrawablePrims),
+     - every full DrawableAvatar in the avatar cache, via its system
+       body parts (baked/BOM face textures).
+   Per distinct DrawableTextureParams the refresh drops, in order:
+     1. the decoded raw files on disk (both quality variants),
+     2. the compressed .jp2 on disk (current sharded path + legacy path),
+     3. the fetch-failure bookkeeping (cooldown / failure streak /
+        settled-failure), so a previously failed texture retries at once,
+     4. the decoded-image cache entry (TextureCache) and the GL texture
+        cache entry (GLTextureCache),
+     5. each face holder's loaded GL texture + in-flight request
+        (DrawableFaceTexture.GLCleanup), so faces re-request on the next
+        frame and the pipeline re-fetches from the network.
+   Exclusions (separate pipelines with no face holders): terrain
+   textures, sculpt maps (geometry inputs — Firestorm rebuilds sculpt
+   geometry through its mesh callback web, which has no equivalent hook
+   here), name-tag/text textures, and particle textures. Avatar impostor
+   stubs hold no body textures and contribute nothing.
+   Safety: all touched structures are the pipeline's own concurrent
+   caches; a fetch already in flight at press time is not cancelled at
+   the compressed layer and may land with its in-flight copy (the same
+   race the desktop viewer has) — pressing again once loads settle
+   covers it. If a re-fetch fails, the face's normal retry behaviour
+   re-covers it (a failed load clears the face's requested flag, so the
+   next frame re-requests); no face is left permanently textureless by
+   the refresh itself. Returns the number of distinct textures
+   refreshed; an empty scene returns 0. */
+public final class TextureRefresher {
+
+    private TextureRefresher() {
+    }
+
+    public static int refreshSceneTextures(DrawableStore store) {
+        if (store == null) {
+            return 0;
+        }
+        // 1. Enumerate face holders: prims (scene + attachments + HUDs),
+        //    then full avatars' body parts.
+        List<DrawableFaceTexture> faces = new ArrayList<>();
+        for (DrawablePrim prim : store.primCache.SnapshotCachedResults()) {
+            if (prim != null) {
+                prim.collectFaceTextures(faces);
+            }
+        }
+        for (DrawableAvatar avatar : new ArrayList<>(store.drawableAvatarCache.asMap().values())) {
+            if (avatar != null) {
+                avatar.collectFaceTextures(faces);
+            }
+        }
+        // 2. Distinct texture params across all holders.
+        Set<DrawableTextureParams> paramsSet = new LinkedHashSet<>();
+        for (DrawableFaceTexture face : faces) {
+            if (face != null) {
+                DrawableTextureParams params = face.getDrawableTextureParams();
+                if (params != null) {
+                    paramsSet.add(params);
+                }
+            }
+        }
+        // 3. Per texture: drop disk state, fetch bookkeeping and both
+        //    in-memory cache layers, so a re-request reaches the network.
+        TextureCache textureCache = TextureCache.getInstance();
+        TextureCompressedCache compressedCache = textureCache.getTextureCompressedCache();
+        for (DrawableTextureParams params : paramsSet) {
+            deleteQuietly(textureCache.getResourceFile(params, true));
+            deleteQuietly(textureCache.getResourceFile(params, false));
+            deleteQuietly(textureCache.getTextureCompressedFile(params));
+            deleteQuietly(textureCache.getTextureCompressedFileOld(params));
+            if (compressedCache != null) {
+                compressedCache.clearFetchState(params.getUuid());
+            }
+            textureCache.InvalidateCachedResult(params);
+            store.glTextureCache.InvalidateCachedResult(params);
+        }
+        // 4. Reset the face holders last: in-flight GL requests are
+        //    cancelled down the whole chain and loaded textures dropped,
+        //    so the next drawn frame re-requests against cleared state.
+        for (DrawableFaceTexture face : faces) {
+            if (face != null) {
+                face.GLCleanup();
+            }
+        }
+        Debug.Printf("TextureRefresh: refreshed %d textures across %d faces",
+                Integer.valueOf(paramsSet.size()), Integer.valueOf(faces.size()));
+        return paramsSet.size();
+    }
+
+    private static void deleteQuietly(File file) {
+        if (file != null) {
+            try {
+                file.delete();
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+    }
+}

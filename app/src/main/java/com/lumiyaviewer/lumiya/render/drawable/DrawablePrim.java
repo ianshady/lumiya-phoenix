@@ -129,6 +129,24 @@ public final class DrawablePrim {
         }
     }
 
+    /* BUILD 39 (release line): enumerate this prim's face texture holders
+       (single-face and per-face forms) for TextureRefresher. */
+    public final void collectFaceTextures(java.util.Collection<DrawableFaceTexture> out) {
+        Intrinsics.checkNotNullParameter(out, "out");
+        DrawableFaceTexture single = this.singleFaceTexture;
+        if (single != null) {
+            out.add(single);
+        }
+        DrawableFaceTexture[] faces = this.FaceTextures;
+        if (faces != null) {
+            for (DrawableFaceTexture face : faces) {
+                if (face != null) {
+                    out.add(face);
+                }
+            }
+        }
+    }
+
     /* JADX INFO: renamed from: isRiggedMesh, reason: from getter */
     public final boolean getIsRiggedMesh() {
         return this.isRiggedMesh;

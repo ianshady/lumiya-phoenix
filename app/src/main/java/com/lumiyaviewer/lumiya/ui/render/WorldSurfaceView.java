@@ -158,6 +158,11 @@ public final class WorldSurfaceView extends GLSurfaceView {
         this.renderer.setDrawDistance(i);
     }
 
+    /* BUILD 39 (release line): scene store accessor for texture refresh. */
+    public final com.lumiyaviewer.lumiya.render.DrawableStore getDrawableStore() {
+        return this.renderer.getDrawableStore();
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public static final void setDrawPickedObject$lambda$2(WorldSurfaceView this$0, SLObjectInfo $sLObjectInfo) {
         Intrinsics.checkNotNullParameter(this$0, "this$0");

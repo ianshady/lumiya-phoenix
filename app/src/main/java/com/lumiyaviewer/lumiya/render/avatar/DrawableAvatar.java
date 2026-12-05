@@ -10,6 +10,7 @@ import com.lumiyaviewer.lumiya.render.DrawableObject;
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
+import com.lumiyaviewer.lumiya.render.drawable.DrawableFaceTexture;
 import com.lumiyaviewer.lumiya.render.picking.CollisionBox;
 import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
 import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
@@ -225,6 +226,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     public static final void updateAttachmentsRunnable$lambda$1(DrawableAvatar this$0) {
         Intrinsics.checkNotNullParameter(this$0, "this$0");
         this$0.processUpdateAttachments();
+    }
+
+    /* BUILD 39 (release line): enumerate the system body parts' face
+       texture holders (baked avatar textures) for TextureRefresher. */
+    public final void collectFaceTextures(java.util.Collection<DrawableFaceTexture> out) {
+        Intrinsics.checkNotNullParameter(out, "out");
+        for (DrawableAvatarPart part : this.parts.values()) {
+            if (part != null) {
+                part.collectFaceTexture(out);
+            }
+        }
     }
 
     private final void drawParts(RenderContext renderContext) {

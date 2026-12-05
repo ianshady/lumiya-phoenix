@@ -1113,6 +1113,17 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 WorldViewActivity.initContentView$lambda$15(WorldViewActivity.this, view);
             }
         });
+        WorldViewBinding worldViewBinding18b = this.binding;
+        if (worldViewBinding18b == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding18b = null;
+        }
+        worldViewBinding18b.buttonTextureRefresh.setOnClickListener(new View.OnClickListener() { // BUILD 39: texture refresh, below AnimSync
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.this.onTextureRefreshButton();
+            }
+        });
         WorldViewBinding worldViewBinding19 = this.binding;
         if (worldViewBinding19 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -3100,6 +3111,17 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         int repairs = sLAvatarControl != null ? sLAvatarControl.resyncAnimations() : 0;
         Debug.Printf("AnimSync: manual resync, %d repairs", Integer.valueOf(repairs));
         Toast.makeText(this, R.string.description_anim_sync, 0).show();
+    }
+
+    /* BUILD 39 (release line): texture refresh button (below AnimSync in
+       the top cluster). Mirrors onAnimSyncButton: run the refresh, log
+       the count, and report it in a toast. */
+    public final void onTextureRefreshButton() {
+        WorldSurfaceView glView = this.mGLView;
+        com.lumiyaviewer.lumiya.render.DrawableStore store = glView != null ? glView.getDrawableStore() : null;
+        int refreshed = com.lumiyaviewer.lumiya.res.textures.TextureRefresher.refreshSceneTextures(store);
+        Debug.Printf("TextureRefresh: manual refresh, %d textures", Integer.valueOf(refreshed));
+        Toast.makeText(this, getString(R.string.texture_refresh_result, new Object[]{Integer.valueOf(refreshed)}), 0).show();
     }
 
     @Override // android.view.View.OnTouchListener

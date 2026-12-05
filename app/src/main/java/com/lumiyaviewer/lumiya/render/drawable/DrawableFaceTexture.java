@@ -72,4 +72,9 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     public final boolean getHasAlphaLayer() {
         return this.hasAlphaLayer;
     }
+
+    /* BUILD 39 (release line): params accessor for TextureRefresher. */
+    public final DrawableTextureParams getDrawableTextureParams() {
+        return this.drawableTextureParams;
+    }
 }

@@ -192,6 +192,8 @@ View"</string>
     <string name="derez_confirm_take_copy">Take a copy of this object into your inventory?</string>
     <string name="description_aim_controls">Aim controls</string>
     <string name="description_anim_sync">Resync animations</string>
+    <string name="description_texture_refresh">Refresh textures</string>
+    <string name="texture_refresh_result">Reloading %1$d textures</string>
     <string name="description_answer_call">Answer call</string>
     <string name="description_camera_mode">Camera mode</string>
     <string name="description_caption">Description</string>

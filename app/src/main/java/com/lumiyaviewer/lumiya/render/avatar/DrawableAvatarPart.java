@@ -88,6 +88,16 @@ public final class DrawableAvatarPart implements ResourceConsumer {
         PrimComputeExecutor.INSTANCE.getInstance().execute(this.meshUpdate);
     }
 
+    /* BUILD 39 (release line): hand this part's face texture holder (the
+       baked/system-body texture) to TextureRefresher's enumeration. */
+    public final void collectFaceTexture(java.util.Collection<DrawableFaceTexture> out) {
+        Intrinsics.checkNotNullParameter(out, "out");
+        DrawableFaceTexture current = this.texture;
+        if (current != null) {
+            out.add(current);
+        }
+    }
+
     public final void GLDraw(RenderContext renderContext, float[] floats, boolean forceUpdate) {
         SLAnimatedMeshData sLAnimatedMeshData;
         DrawableFaceTexture drawableFaceTexture;

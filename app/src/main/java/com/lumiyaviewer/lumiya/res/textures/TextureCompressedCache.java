@@ -410,6 +410,19 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         super.RequestResource(params, consumer);
     }
 
+    /* BUILD 39 (release line): drop the fetch-failure bookkeeping for one
+       texture so a manual texture refresh re-fetches it immediately instead
+       of being suppressed by a cooldown / settled-failure window. */
+    public final void clearFetchState(java.util.UUID uuid) {
+        if (uuid == null) {
+            return;
+        }
+        String key = uuid.toString();
+        this.fetchCooldownUntil.remove(key);
+        this.fetchFailureStreak.remove(key);
+        this.settledFailed.remove(key);
+    }
+
     public final void setFetcher(SLTextureFetcher textureFetcher) {
         if (textureFetcher != null && textureFetcher != this.fetcher) {
             this.fetchCooldownUntil.clear();
