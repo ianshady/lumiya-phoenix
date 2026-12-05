@@ -199,16 +199,17 @@ public class SLSoundPlayer extends SLModule {
     }
 
     private final SoundManager.SoundClass sourceClassFor(UUID objectID, boolean loop, boolean attachmentSide, long nowMs) {
+        // BUILD 38 (Nessa's classification rule, 2026-12-04): any sound whose
+        // source is not connected to an avatar is classed AMBIENT and governed
+        // by the Ambient toggle; only avatar-connected sources (attachments,
+        // avatars, gesture bytes) stay in SOUNDS. Loop state and the cadence
+        // promotion no longer decide class (the cadence tracker still records
+        // starts, it just does not reclassify). Deliberate divergence from the
+        // reference viewer, which classes world/object bytes as SFX.
         if (attachmentSide) {
             return SoundManager.SoundClass.SOUNDS;
         }
-        if (loop) {
-            return SoundManager.SoundClass.AMBIENT;
-        }
-        if (objectID != null && isPromoted(objectID, nowMs)) {
-            return SoundManager.SoundClass.AMBIENT;
-        }
-        return SoundManager.SoundClass.SOUNDS;
+        return SoundManager.SoundClass.AMBIENT;
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -439,7 +440,13 @@ public class SLSoundPlayer extends SLModule {
                 case 2:
                     float liveGain3 = this.gain;
                     LLVector3 pos = this.position;
-                    if (!this.staleExempt && System.currentTimeMillis() - this.requestedAtMs > SLSoundPlayer.STALE_FETCH_MS) {
+                    if (pos != null && this.this$0.distanceMeters(pos) == null) {
+                        // BUILD 38 (distance rule): positioned source, agent
+                        // position unknown -- drop rather than play at
+                        // null-distance full volume.
+                        dropReason = "no-agent-position";
+                        liveGain = liveGain3;
+                    } else if (!this.staleExempt && System.currentTimeMillis() - this.requestedAtMs > SLSoundPlayer.STALE_FETCH_MS) {
                         dropReason = "stale";
                         liveGain = liveGain3;
                     } else if (pos != null) {
@@ -483,7 +490,15 @@ public class SLSoundPlayer extends SLModule {
                             postpone = false;
                         } else if (System.currentTimeMillis() - this.requestedAtMs <= SLSoundPlayer.STALE_FETCH_MS) {
                             LLVector3 livePos2 = this.this$0.objectPosition(obj);
-                            if (livePos2 != null) {
+                            if (livePos2 != null && this.this$0.distanceMeters(livePos2) == null) {
+                                // BUILD 38 (distance rule): agent position not
+                                // yet known -- postpone instead of starting at
+                                // null-distance full volume.
+                                dropReason2 = null;
+                                liveGain2 = liveGain5;
+                                livePos = livePos2;
+                                postpone = true;
+                            } else if (livePos2 != null) {
                                 float falloff = this.this$0.distanceFalloff(livePos2);
                                 if (falloff > 0.0f) {
                                     dropReason2 = null;
@@ -626,6 +641,11 @@ public class SLSoundPlayer extends SLModule {
                 if (pos == null) {
                     SoundManager.INSTANCE.stopAttached(obj);
                     Debug.Printf("SLSoundPlayer: stopping attached sound obj %s (reason=source-gone)", obj);
+                } else if (distanceMeters(pos) == null) {
+                    // BUILD 38 (distance rule): agent position not yet known
+                    // -- leave the stream's current distance factor alone
+                    // instead of forcing null-distance full volume (1.0).
+                    continue;
                 } else {
                     float falloff = distanceFalloff(pos);
                     if (falloff <= 0.0f) {
@@ -684,6 +704,14 @@ public class SLSoundPlayer extends SLModule {
         boolean attachmentSide = info.getIsAttachment() || info.isAvatar();
         SoundManager.SoundClass soundClass = sourceClassFor(objId, loop, attachmentSide, nowMs);
         if (!SoundManager.INSTANCE.isClassEnabled(soundClass)) {
+            return;
+        }
+        if (distanceMeters(srcPos) == null) {
+            // BUILD 38 (distance rule): the source position is known but the
+            // agent position is not yet established -- postpone the start
+            // instead of playing at null-distance full volume; the 1 s tick
+            // retries with the real falloff once the position is known.
+            postponeAttached(objId, sndId, gain, loop);
             return;
         }
         float falloff = distanceFalloff(srcPos);
@@ -786,8 +814,15 @@ public class SLSoundPlayer extends SLModule {
                 uuid = triggerObject;
             }
             UUID cadenceKey2 = uuid;
-            SoundManager.SoundClass soundClass = sourceClassFor(cadenceKey2, false, attachmentSide, nowMs);
+            SoundManager.SoundClass soundClass = sourceClassFor(cadenceKey2, false, attachmentSide || gesture, nowMs);
             if (SoundManager.INSTANCE.isClassEnabled(soundClass)) {
+                if (distanceMeters(data.Position) == null) {
+                    // BUILD 38 (distance rule): the source position is known
+                    // but the agent position is not yet established -- never
+                    // play at null-distance full volume; drop the one-shot.
+                    Debug.Printf("SLSoundPlayer: dropping trigger play for %s (reason=no-agent-position)", soundID);
+                    return;
+                }
                 float gain = RangesKt.coerceIn(data.Gain * distanceFalloff(data.Position), 0.0f, 1.0f);
                 if (gain <= 0.0f) {
                     if (SoundManager.INSTANCE.hasCached(soundID)) {

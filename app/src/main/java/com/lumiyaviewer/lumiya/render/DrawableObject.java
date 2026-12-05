@@ -120,10 +120,12 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         // linkset skins against the linkset's control skeleton, not
         // against bind pose. Only the world draw path reaches this
         // method for rigged prims (worn attachments are drawn by
-        // DrawableAttachments via DrawRigged/DrawRigged30 and HUDs
-        // have attachedTo set), so the worn path is untouched.
-        // ControlAvatars.forObject returns null for everything that
-        // is not an animated volume of a standalone animesh linkset.
+        // DrawableAttachments -- BUILD 37: through the same control
+        // avatar, resolved there -- and HUDs have attachedTo set),
+        // so the worn path is untouched. The isStandalone() check
+        // keeps this branch rezzed-only even though
+        // ControlAvatars.forObject (build 37) also resolves control
+        // avatars for worn linksets.
         if (this.attachedTo == null && drawablePrim.getIsRiggedMesh()) {
             ControlAvatar controlAvatar = ControlAvatars.forObject(this.objInfo);
             if (controlAvatar != null && controlAvatar.isStandalone()) {

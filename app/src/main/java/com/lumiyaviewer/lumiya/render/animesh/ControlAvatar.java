@@ -170,15 +170,18 @@ public final class ControlAvatar {
     }
 
     /**
-     * UNIFIED6: the root has become attached (worn) since this
-     * control avatar was created. Control avatars exist only for
-     * standalone linksets; a worn linkset is inert in this build
-     * (no control skeleton, no host-skeleton rigged draw, no joint
-     * translations folded into the host -- see DrawableAvatar /
-     * DrawableAttachments). updateAnimations() and drawPrim()
-     * treat this as a kill switch, so no stale instance can keep
-     * consuming animations or skinning prims after an attach, even
-     * if it is driven by a path that bypasses the registry gate.
+     * Is the root currently attached (worn)? BUILD 37: a factual
+     * query only — it gates NOTHING. A control avatar drives its
+     * linkset identically rezzed or worn (Firestorm creates and
+     * keeps the LLControlAvatar across attach/detach; the animesh
+     * is self-contained and the wearer contributes only the
+     * attachment point's world transform, inside
+     * {@link #composeModelMatrix}). The unified6/build-36 kill
+     * switches that used to consult this in updateAnimations() and
+     * drawPrim() are removed: they were half of the routing that
+     * left worn prims to be skinned against the wearer's skeleton.
+     * {@link #isStandalone} remains the branch selector for the
+     * model matrix, as in Firestorm's matchVolumeTransform.
      */
     public boolean isAttached() {
         return ControlAvatars.isAttachedRoot(this.rootObject);
@@ -368,11 +371,10 @@ public final class ControlAvatar {
         if (this.dead) {
             return;
         }
-        if (isAttached()) {
-            // UNIFIED6: worn linksets consume no ObjectAnimation.
-            markDead();
-            return;
-        }
+        // BUILD 37: no attached kill switch. A worn linkset consumes
+        // its own ObjectAnimation stream exactly like a rezzed one
+        // (Firestorm routes ObjectAnimation to the LLControlAvatar
+        // regardless of attachment; mPlaying starts at link time).
         List<SLObjectInfo> volumes = getAnimatedVolumes();
         List<Map<UUID, Integer>> perVolume = new ArrayList<>(volumes.size());
         for (SLObjectInfo volume : volumes) {
@@ -495,11 +497,58 @@ public final class ControlAvatar {
     // its 16 ms near / 66 ms far throttle)
     // ------------------------------------------------------------------
 
+    // BUILD 37 (flat-fold fix): the identity animation list, used to
+    // compose a skeleton to bind pose when no animation stream is
+    // running yet. AnimationSkeletonData.animate with an empty list
+    // writes identity rotations and zero offsets for every joint --
+    // bind pose, the same worst case DrawableAvatar reaches with a
+    // permanently empty animation list.
+    private static final AvatarAnimationList NO_ANIMATIONS =
+            new AvatarAnimationList(Collections.<AvatarAnimationState>emptyList());
+
+    // BUILD 37 (flat-fold fix): the skeleton instance that has been
+    // composed at least once since its construction. A fresh
+    // AvatarSkeleton's palette arrays are all zero until its first
+    // composition; drawPrim refuses to upload a skeleton that is not
+    // this one (see the defence there).
+    private volatile AvatarSkeleton composedSkeleton;
+
+    /**
+     * Compose {@code skel} NOW (with {@code animList}, or bind pose
+     * when the list is null) and arm the palette upload. This is the
+     * ONLY place jointMatrixUpdated is set: the flag means "a real
+     * composition happened", never "a skeleton was swapped in".
+     * The list is primed with needAnimate(now) first, exactly as
+     * DrawableAvatar.animate and the pre-fix path here did:
+     * needAnimate is what starts/advances the running sequences, so
+     * an unprimed animate() samples nothing and would silently
+     * produce bind pose even with a live stream.
+     */
+    private void composeSkeleton(AvatarSkeleton skel, AvatarAnimationList animList) {
+        if (animList != null) {
+            animList.needAnimate(System.currentTimeMillis());
+        }
+        this.animationSkeletonData.animate(skel, animList != null ? animList : NO_ANIMATIONS);
+        skel.UpdateGlobalPositions(this.animationSkeletonData);
+        this.jointMatrixUpdated = true;
+        this.composedSkeleton = skel;
+    }
+
     private void runAnimations(RenderContext renderContext) {
         AvatarSkeleton updated = this.updatedSkeleton.getAndSet(null);
+        boolean swapped = false;
         if (updated != null) {
             this.skeleton = updated;
-            this.jointMatrixUpdated = true;
+            swapped = true;
+            // BUILD 37 (flat-fold fix): the swap does NOT arm
+            // jointMatrixUpdated. The pre-fix code set it here and
+            // then returned without composing whenever the animation
+            // list was null (stream not yet signaled) or the throttle
+            // declined -- drawPrim uploaded the fresh skeleton's
+            // all-zero palette and the animesh rendered folded flat
+            // at its root until the first real composition landed
+            // (flat-fold-audit.md). The fresh skeleton is composed
+            // unconditionally below, in this same call.
         }
         maybeUpdateAnimations();
         if (this.riggedMeshes.isEmpty()) {
@@ -512,6 +561,24 @@ public final class ControlAvatar {
             return;
         }
         AvatarAnimationList animList = this.runningAnimations;
+        if (swapped) {
+            // BUILD 37 (flat-fold fix): compose-on-swap. Compose the
+            // fresh skeleton before any draw can upload it -- with
+            // the current animation list if one exists, otherwise
+            // bind pose via the identity list. This mirrors the
+            // guarantee DrawableAvatar has structurally (its list is
+            // never null and the first post-swap animate consumes
+            // forceAnimate in the swap's own call), and it is the
+            // reference behaviour: a not-yet-animated animesh renders
+            // in bind pose for its first frames; a zero palette is
+            // not a representable state in Firestorm/Linden, whose
+            // joints are persistent objects born at their bind
+            // transforms.
+            composeSkeleton(skel, animList);
+            this.lastAnimationUpdateTimeMs = System.currentTimeMillis();
+            updateConstraintFixups(renderContext, skel);
+            return;
+        }
         if (animList == null) {
             return;
         }
@@ -541,9 +608,7 @@ public final class ControlAvatar {
         if (!timingsChanged && !skel.needForceAnimate()) {
             return;
         }
-        this.animationSkeletonData.animate(skel, animList);
-        skel.UpdateGlobalPositions(this.animationSkeletonData);
-        this.jointMatrixUpdated = true;
+        composeSkeleton(skel, animList);
         updateConstraintFixups(renderContext, skel);
     }
 
@@ -785,9 +850,12 @@ public final class ControlAvatar {
 
     // ------------------------------------------------------------------
     // Draw integration. Called from DrawableObject.Draw for rigged
-    // prims of a standalone animesh linkset; mirrors
-    // DrawableAttachments.Draw's rigged passes with this control
-    // skeleton's joint buffer and the composed model matrix.
+    // prims of a standalone animesh linkset, and from
+    // DrawableAttachments.Draw for rigged prims of a WORN one (build
+    // 37: same control skeleton either way; only the model matrix
+    // branch differs). Mirrors DrawableAttachments.Draw's rigged
+    // passes with this control skeleton's joint buffer and the
+    // composed model matrix.
     //
     // Returns the prim's draw flags (>= 0), or -1 when the control
     // skeleton is not built yet — the caller then falls through to
@@ -799,16 +867,21 @@ public final class ControlAvatar {
         if (this.dead) {
             return -1;
         }
-        if (isAttached()) {
-            // UNIFIED6: never skin a worn prim against the control
-            // skeleton; fall through to the normal draw path.
-            markDead();
-            return -1;
-        }
+        // BUILD 37: no attached kill switch (see isAttached()).
         runAnimations(renderContext);
         AvatarSkeleton skel = this.skeleton;
         if (skel == null) {
             return -1;
+        }
+        if (this.composedSkeleton != skel) {
+            // BUILD 37 (flat-fold fix, defence in depth): never
+            // upload a skeleton that has not been composed since its
+            // construction — its palette is all zeros and the mesh
+            // would fold flat at the root. runAnimations composes on
+            // swap, so this is unreachable in the normal flow; if
+            // some future path reaches a draw with an uncomposed
+            // skeleton, compose bind pose on the spot.
+            composeSkeleton(skel, this.runningAnimations);
         }
         composeModelMatrix(renderContext, this.modelMatrix);
         if (renderContext.getHasGL30()) {

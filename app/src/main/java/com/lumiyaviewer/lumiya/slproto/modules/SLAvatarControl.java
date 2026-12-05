@@ -878,6 +878,53 @@ public class SLAvatarControl extends SLModule {
         }
     }
 
+    // BUILD 40 (camera window): follow-offset drive for the world-view
+    // camera Save/Reset (beside the camera button since build 43).
+    // All go through this control's CameraParams, the
+    // same instance processCameraRotate/processCameraZoom drive; the
+    // renderer picks the offset up via copyFrom every frame.
+    public final float[] getCameraOffset() {
+        synchronized (this.cammingLock) {
+            LLVector3 o = this.cameraParams.getOffset();
+            return new float[]{o.getX(), o.getY(), o.getZ()};
+        }
+    }
+
+    public final void setCameraOffset(float x, float y, float z) {
+        synchronized (this.cammingLock) {
+            this.cameraParams.setOffset(x, y, z);
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void nudgeCameraOffset(float dx, float dy, float dz) {
+        synchronized (this.cammingLock) {
+            this.cameraParams.nudgeOffset(dx, dy, dz);
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void resetCameraOffset() {
+        synchronized (this.cammingLock) {
+            this.cameraParams.resetOffset();
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    // BUILD 44 (released as build 35): Save for the camera button.
+    // Converts the camera's current composed framing (in manual camera
+    // mode: the position/heading/tilt the stock controls set) into the
+    // follow offset that reproduces it from the agent once camera mode
+    // ends, applies it as the live offset, and returns it for
+    // persistence via CameraSavedOffset. See CameraParams.
+    // captureOffsetFromCurrentFraming for the mechanism.
+    public final float[] captureCameraOffset() {
+        synchronized (this.cammingLock) {
+            return this.cameraParams.captureOffsetFromCurrentFraming(
+                    this.agentPosition.getPosition(), this.agentHeading);
+        }
+    }
+
     public final void setAgentHeading(float f) {
         synchronized (this.cammingLock) {
             this.cameraParams.setHeading(f);

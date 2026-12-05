@@ -4,7 +4,6 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
-import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectAnimation;
@@ -172,18 +171,17 @@ public class SLParcelInfo {
     // Messages for objects that are not animated are stored but inert:
     // Firestorm ignores them unless the object isAnimatedObject, and
     // the render side here only reads them for flagged linksets.
-    // UNIFIED6: messages for a WORN (attached) linkset are dropped
-    // outright — not stored, not versioned, never consumed. Worn
-    // animesh has no control avatar (ControlAvatars refuses attached
-    // roots), so the message is exactly as inert as it was on
-    // build 31, where the message ID was unknown.
+    // BUILD 37: no worn-linkset drop. The unified6 code dropped
+    // messages for attached roots outright (a worn animesh had no
+    // control avatar to consume them); build 37 keeps the control
+    // avatar across attach, so a worn animesh's own animation stream
+    // is stored and played exactly like a rezzed one's — Firestorm
+    // feeds ObjectAnimation to the LLControlAvatar regardless of
+    // attachment.
     public final synchronized void ApplyObjectAnimation$app_debug(ObjectAnimation objectAnimation) {
         Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
         SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(objectAnimation.Sender_Field.ID);
         if (sLObjectInfo != null && !sLObjectInfo.isAvatar()) {
-            if (ControlAvatars.isAttachedRoot(sLObjectInfo.getRootPrim())) {
-                return;
-            }
             sLObjectInfo.ApplyObjectAnimation(objectAnimation);
         }
     }

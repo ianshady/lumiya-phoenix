@@ -7,11 +7,15 @@ import com.google.common.collect.UnmodifiableIterator;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.DrawableObject;
 import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.render.animesh.ControlAvatar;
+import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
 import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -97,22 +101,60 @@ public final class DrawableAttachments {
         Debug.Printf("Updated drawableAttachments: %d rigged, %d non-rigged", Integer.valueOf(this.rigged.size()), Integer.valueOf(this.nonRigged.size()));
     }
 
-    // UNIFIED6 (regression audit, symptom A): worn animesh prims are
-    // NOT drawn through the host-skeleton rigged path (skip-draw; an
-    // unskinned draw at the attachment transform would be a new draw
-    // route -- follow-up only). Build 31 skinned them vertex-by-vertex
-    // onto the wearer's bones: the visible half of the "merged with
-    // my body" merge. The flag is tested on the drawable's own object
-    // and on its linkset root, exactly as in
-    // DrawableAvatar.doShapeParamsUpdate. Non-rigged prims of the
-    // linkset are unaffected (they draw rigid at the attachment point,
-    // as on every build). Standalone animesh never passes through
-    // this class at all.
-    private static boolean isWornAnimesh(DrawableObject drawableObject) {
+    // BUILD 37 (worn animesh, reference-faithful; supersedes build
+    // 36's wearer-skeleton routing and the UNIFIED6 skip before it):
+    // a worn animesh is SELF-CONTAINED. Its rigged prims are
+    // collected into this class's rigged list like any other rigged
+    // attachment, but they must NOT draw against the wearer's
+    // skeleton: an animesh's skin weights belong to its own
+    // character, and resolving them against the wearer's joint
+    // palette drags the mesh onto the wearer's pelvis/head/limbs --
+    // the merge Nessa reported on build 36, whose routing did
+    // exactly that. Firestorm/Linden skin every rigged volume of an
+    // animated linkset to the linkset's control avatar
+    // (LLVOVolume::rebuildGeom: avatar = isAnimatedObject() ?
+    // getControlAvatar() : getAvatar()), worn or not; the wearer
+    // contributes only the attachment point's world transform that
+    // anchors the control avatar's root (inside
+    // ControlAvatar.composeModelMatrix). So the passes below
+    // partition the rigged list: ordinary rigged attachments draw
+    // against the wearer skeleton exactly as before, and each
+    // worn-animesh prim draws through its linkset's control avatar
+    // (ControlAvatar.drawPrim, with its own joint buffer, skeleton
+    // and model matrix). When the control skeleton is not built yet
+    // drawPrim returns -1 and the prim falls back to the normal
+    // rigid draw for this frame -- the same documented fallback the
+    // standalone path uses. Non-rigged prims of the linkset are
+    // unaffected (they draw rigid at the attachment point, as on
+    // every build). The animesh's joint translations never enter
+    // the wearer's skeleton build either: the doShapeParamsUpdate
+    // exclusion in DrawableAvatar stays, and the translations fold
+    // into the CONTROL skeleton (ControlAvatar.buildSkeleton).
+    static boolean isWornAnimesh(DrawableObject drawableObject) {
         SLObjectInfo objInfo = drawableObject.getObjInfo();
         return objInfo != null
                 && (objInfo.isAnimatedObject()
                     || objInfo.getRootPrim().isAnimatedObject());
+    }
+
+    /**
+     * BUILD 37: the control avatar a rigged prim must draw with, or
+     * null when the prim takes the wearer-skeleton path. Resolution
+     * is linkset-wide, as in Firestorm's rebuildGeom: the prim
+     * belongs to an animesh linkset when its ROOT carries the
+     * animated flag (the flag is a linkset property), and the
+     * control avatar is resolved from the root — the root always
+     * belongs to its control avatar, so a rigged child draws with
+     * it whether or not the child carries the flag itself.
+     * Package-private as the harness seam for the routing decision.
+     */
+    static ControlAvatar controlAvatarFor(DrawableObject drawableObject) {
+        if (!isWornAnimesh(drawableObject)) {
+            return null;
+        }
+        SLObjectInfo objInfo = drawableObject.getObjInfo();
+        SLObjectInfo root = objInfo != null ? objInfo.getRootPrim() : null;
+        return root != null ? ControlAvatars.forObject(root) : null;
     }
 
     public final void forEachObject(Consumer<DrawableObject> action) {
@@ -134,53 +176,115 @@ public final class DrawableAttachments {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(avatarSkeleton, "avatarSkeleton");
         if (!this.rigged.isEmpty()) {
-            if (renderContext.getHasGL30()) {
-                renderContext.setupRiggedMeshProgram(true);
-                if (this.glAnimationDataBuffer == null) {
-                    RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
-                    Intrinsics.checkNotNull(riggedMeshProgram30);
-                    this.glAnimationDataBuffer = new GLLoadableBuffer(new DirectByteBuffer(riggedMeshProgram30.uAnimationDataBlockSize));
-                    z = true;
+            // BUILD 37: partition the rigged list once per draw.
+            // Ordinary rigged attachments take the wearer-skeleton
+            // passes below; worn-animesh prims (controlAvatarFor
+            // non-null) are held out and drawn through their control
+            // avatar afterwards, so the two skeletons' programs and
+            // joint buffers never interleave.
+            List<DrawableObject> wornAnimesh = new ArrayList<>();
+            boolean hasOrdinary = false;
+            UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
+            while (partition.hasNext()) {
+                DrawableObject obj = partition.next();
+                if (controlAvatarFor(obj) != null) {
+                    wornAnimesh.add(obj);
                 } else {
-                    z = false;
+                    hasOrdinary = true;
                 }
-                boolean needsRecheck = z;
-                if (skeletonChanged || needsRecheck) {
-                    GLLoadableBuffer gLLoadableBuffer = this.glAnimationDataBuffer;
-                    Intrinsics.checkNotNull(gLLoadableBuffer);
-                    gLLoadableBuffer.getRawBuffer().loadFromFloatArray(0, avatarSkeleton.getJointWorldMatrix(), 0, (SLSkeletonBoneID.VALUES.length + 47) * 16);
-                }
-                GLLoadableBuffer buffer = this.glAnimationDataBuffer;
-                Intrinsics.checkNotNull(buffer);
-                if (skeletonChanged) {
-                    needsRecheck = true;
-                }
-                buffer.BindUniformDynamic(renderContext, 1, needsRecheck);
-                int drawFlags = 0;
-                UnmodifiableIterator<DrawableObject> it = this.rigged.iterator();
-                while (it.hasNext()) {
-                    DrawableObject obj = it.next();
-                    if (!isWornAnimesh(obj)) {
-                        drawFlags |= obj.DrawRigged30(renderContext, 1);
+            }
+            if (renderContext.getHasGL30()) {
+                if (hasOrdinary) {
+                    renderContext.setupRiggedMeshProgram(true);
+                    if (this.glAnimationDataBuffer == null) {
+                        RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
+                        Intrinsics.checkNotNull(riggedMeshProgram30);
+                        this.glAnimationDataBuffer = new GLLoadableBuffer(new DirectByteBuffer(riggedMeshProgram30.uAnimationDataBlockSize));
+                        z = true;
+                    } else {
+                        z = false;
                     }
+                    boolean needsRecheck = z;
+                    if (skeletonChanged || needsRecheck) {
+                        GLLoadableBuffer gLLoadableBuffer = this.glAnimationDataBuffer;
+                        Intrinsics.checkNotNull(gLLoadableBuffer);
+                        gLLoadableBuffer.getRawBuffer().loadFromFloatArray(0, avatarSkeleton.getJointWorldMatrix(), 0, (SLSkeletonBoneID.VALUES.length + 47) * 16);
+                    }
+                    GLLoadableBuffer buffer = this.glAnimationDataBuffer;
+                    Intrinsics.checkNotNull(buffer);
+                    if (skeletonChanged) {
+                        needsRecheck = true;
+                    }
+                    buffer.BindUniformDynamic(renderContext, 1, needsRecheck);
+                    int drawFlags = 0;
+                    UnmodifiableIterator<DrawableObject> it = this.rigged.iterator();
+                    while (it.hasNext()) {
+                        DrawableObject obj = it.next();
+                        // BUILD 37: worn-animesh prims are NOT drawn
+                        // here -- they skin to their own control
+                        // skeleton, never the wearer's (see the
+                        // controlAvatarFor doc).
+                        if (controlAvatarFor(obj) == null) {
+                            drawFlags |= obj.DrawRigged30(renderContext, 1);
+                        }
+                    }
+                    if ((drawFlags & 2) != 0) {
+                        renderContext.setupRiggedMeshProgram(false);
+                        UnmodifiableIterator<DrawableObject> it2 = this.rigged.iterator();
+                        while (it2.hasNext()) {
+                            DrawableObject obj2 = it2.next();
+                            if (controlAvatarFor(obj2) == null) {
+                                obj2.DrawRigged30(renderContext, 2);
+                            }
+                        }
+                    }
+                    renderContext.clearRiggedMeshProgram();
                 }
-                if ((drawFlags & 2) != 0) {
-                    renderContext.setupRiggedMeshProgram(false);
-                    UnmodifiableIterator<DrawableObject> it2 = this.rigged.iterator();
-                    while (it2.hasNext()) {
-                        DrawableObject obj2 = it2.next();
-                        if (!isWornAnimesh(obj2)) {
-                            obj2.DrawRigged30(renderContext, 2);
+                // BUILD 37: worn-animesh passes, through each prim's
+                // control avatar (its own program setup, joint buffer
+                // and model matrix; the wearer passes above have fully
+                // completed and cleared, so nothing interleaves).
+                if (!wornAnimesh.isEmpty()) {
+                    int cavFlags = 0;
+                    List<DrawableObject> cavDrawn = new ArrayList<>();
+                    for (DrawableObject obj : wornAnimesh) {
+                        ControlAvatar cav = controlAvatarFor(obj);
+                        int flags = cav != null ? cav.drawPrim(renderContext, obj, 1) : -1;
+                        if (flags < 0) {
+                            // Control skeleton not built yet: rigid
+                            // bind-pose fallback for this frame, as
+                            // on the standalone path. The prim is NOT
+                            // added to cavDrawn, so pass 2 cannot draw
+                            // it a second time.
+                            obj.Draw(renderContext, 3);
+                        } else {
+                            cavFlags |= flags;
+                            cavDrawn.add(obj);
+                        }
+                    }
+                    if ((cavFlags & 2) != 0) {
+                        for (DrawableObject obj : cavDrawn) {
+                            ControlAvatar cav = controlAvatarFor(obj);
+                            if (cav != null) {
+                                cav.drawPrim(renderContext, obj, 2);
+                            }
                         }
                     }
                 }
-                renderContext.clearRiggedMeshProgram();
             } else {
                 UnmodifiableIterator<DrawableObject> it3 = this.rigged.iterator();
                 while (it3.hasNext()) {
                     DrawableObject obj3 = it3.next();
-                    if (!isWornAnimesh(obj3)) {
+                    // BUILD 37: ordinary attachments skin to the
+                    // wearer; worn-animesh prims go through their
+                    // control avatar (drawPrim handles GL20 itself),
+                    // with the rigid fallback while its skeleton is
+                    // not built yet.
+                    ControlAvatar cav = controlAvatarFor(obj3);
+                    if (cav == null) {
                         obj3.DrawRigged(renderContext, avatarSkeleton, 3);
+                    } else if (cav.drawPrim(renderContext, obj3, 1) < 0) {
+                        obj3.Draw(renderContext, 3);
                     }
                 }
             }

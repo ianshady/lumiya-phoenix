@@ -1505,9 +1505,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if (objectInfo.isAttachment && (attachedTo = objectInfo.getAttachedTo()) != null) {
             attachedTo.updateAttachments();
         }
-        // UNIFIED6: every reparent funnels through here; if the moved
-        // subtree's root is now attached, its control avatar (if any)
-        // is torn down -- worn animesh is inert (see ControlAvatars).
+        // BUILD 37: every reparent funnels through here. The hook is
+        // kept as the registry's documented reparent point, but it no
+        // longer tears anything down: a linkset's control avatar
+        // persists across attach/detach (see ControlAvatars).
         ControlAvatars.reevaluateRoot(objectInfo);
     }
 
@@ -1918,9 +1919,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             attachedTo.updateAttachments();
         }
         this.treeNode.removeChild(objectInfo.treeNode);
-        // UNIFIED6: see addChild -- a subtree detached here loses any
-        // control avatar that was (incorrectly) live for it; a subtree
-        // that becomes standalone re-engages lazily on its next draw.
+        // BUILD 37: see addChild -- the registry hook is a no-op;
+        // control avatars persist across detach as across attach.
         ControlAvatars.reevaluateRoot(objectInfo);
     }
 

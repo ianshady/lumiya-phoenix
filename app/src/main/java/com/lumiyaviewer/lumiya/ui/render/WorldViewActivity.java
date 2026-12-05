@@ -921,6 +921,28 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 WorldViewActivity.initContentView$lambda$7(WorldViewActivity.this, view);
             }
         });
+        WorldViewBinding worldViewBinding4b = this.binding;
+        if (worldViewBinding4b == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4b = null;
+        }
+        worldViewBinding4b.buttonCamSave.setOnClickListener(new View.OnClickListener() { // BUILD 43: camera-position Save beside the camera button
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.this.onCamSaveButton();
+            }
+        });
+        WorldViewBinding worldViewBinding4c = this.binding;
+        if (worldViewBinding4c == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBinding4c = null;
+        }
+        worldViewBinding4c.buttonCamReset.setOnClickListener(new View.OnClickListener() { // BUILD 43: camera-position Reset beside the camera button
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WorldViewActivity.this.onCamResetButton();
+            }
+        });
         WorldViewBinding worldViewBinding5 = this.binding;
         if (worldViewBinding5 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -1389,6 +1411,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (circuit != null) {
             SLModules modules = circuit.getModules();
             this.avatarControl = modules != null ? modules.getAvatarControl() : null;
+            // BUILD 40 (kept in build 43, where Save/Reset moved
+            // beside the camera button): re-apply the saved camera
+            // offset on world entry, so a saved placement holds across
+            // relogs until Reset clears it.
+            float[] savedCameraOffset = CameraSavedOffset.loadDefault();
+            if (savedCameraOffset != null && this.avatarControl != null) {
+                this.avatarControl.setCameraOffset(savedCameraOffset[0], savedCameraOffset[1], savedCameraOffset[2]);
+            }
             SLModules modules2 = circuit.getModules();
             this.drawDistance = modules2 != null ? modules2.getDrawDistance() : null;
             if (this.localDrawingEnabled && (sLDrawDistance = this.drawDistance) != null) {
@@ -2035,6 +2065,18 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBinding22 = null;
         }
         worldViewBinding22.buttonCamOff.setVisibility((!this.camButtonEnabled || !this.manualCamMode || this.isDragging || hasPicked) ? 8 : 0);
+        WorldViewBinding worldViewBindingCamSave = this.binding;
+        if (worldViewBindingCamSave == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBindingCamSave = null;
+        }
+        worldViewBindingCamSave.buttonCamSave.setVisibility((!this.camButtonEnabled || !this.manualCamMode || this.isDragging || hasPicked) ? 8 : 0);
+        WorldViewBinding worldViewBindingCamReset = this.binding;
+        if (worldViewBindingCamReset == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("binding");
+            worldViewBindingCamReset = null;
+        }
+        worldViewBindingCamReset.buttonCamReset.setVisibility((!this.camButtonEnabled || !this.manualCamMode || this.isDragging || hasPicked) ? 8 : 0);
         SLObjectInfo picked = this.pickedObject;
         if (picked == null || !hasCircuit) {
             WorldViewBinding worldViewBinding23 = this.binding;
@@ -2451,6 +2493,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             SLAvatarControl sLAvatarControl = this.avatarControl;
             if (sLAvatarControl != null) {
                 sLAvatarControl.setCameraManualControl(false);
+                // BUILD 44 (released as build 35): on exit, adopt the
+                // saved offset when one exists, so the follow camera
+                // keeps the framing Save captured. With no saved
+                // offset nothing is applied -- the exit is stock.
+                float[] savedCameraOffset = CameraSavedOffset.loadDefault();
+                if (savedCameraOffset != null) {
+                    sLAvatarControl.setCameraOffset(savedCameraOffset[0], savedCameraOffset[1], savedCameraOffset[2]);
+                }
             }
             updateObjectPanel();
         }
@@ -2461,10 +2511,46 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             this.manualCamMode = true;
             SLAvatarControl sLAvatarControl = this.avatarControl;
             if (sLAvatarControl != null) {
+                // BUILD 44 (released as build 35): entering camera
+                // mode starts from the saved offset when one exists.
+                float[] savedCameraOffset = CameraSavedOffset.loadDefault();
+                if (savedCameraOffset != null) {
+                    sLAvatarControl.setCameraOffset(savedCameraOffset[0], savedCameraOffset[1], savedCameraOffset[2]);
+                }
                 sLAvatarControl.setCameraManualControl(true);
             }
             updateObjectPanel();
         }
+    }
+
+    /* BUILD 43: Save (shown beside the camera button while camera
+     * mode is on) pins the camera placement via the build-40
+     * CameraSavedOffset persistence: it is re-applied on every world
+     * entry and survives relaunch until Reset.
+     * BUILD 44 (released as build 35): Save now CAPTURES the current
+     * composed framing as the offset (captureCameraOffset) instead of
+     * persisting the pre-existing offset, which manual-mode
+     * positioning never modified -- the saved value therefore was
+     * never the position the user had framed, and leaving camera
+     * mode re-seated the camera from the agent, discarding it. */
+    public final void onCamSaveButton() {
+        SLAvatarControl sLAvatarControl = this.avatarControl;
+        if (sLAvatarControl != null) {
+            float[] o = sLAvatarControl.captureCameraOffset();
+            CameraSavedOffset.saveDefault(o[0], o[1], o[2]);
+        }
+        Toast.makeText(this, R.string.camera_panel_saved, 0).show();
+    }
+
+    /* BUILD 43: Reset (beside the camera button) clears the saved
+     * camera offset and restores the default offset immediately. */
+    public final void onCamResetButton() {
+        CameraSavedOffset.clearDefault();
+        SLAvatarControl sLAvatarControl = this.avatarControl;
+        if (sLAvatarControl != null) {
+            sLAvatarControl.resetCameraOffset();
+        }
+        Toast.makeText(this, R.string.camera_panel_default, 0).show();
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.appcompat.app.AppCompatActivity, androidx.activity.ComponentActivity, android.app.Activity, android.content.ComponentCallbacks

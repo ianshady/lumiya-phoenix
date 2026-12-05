@@ -204,6 +204,12 @@ View"</string>
     <string name="description_fly_down">Fly down</string>
     <string name="description_fly_up">Fly up</string>
     <string name="description_gestures">Gestures</string>
+    <string name="description_camera_save">Save camera position</string>
+    <string name="description_camera_reset">Reset camera position</string>
+    <string name="camera_panel_save">Save</string>
+    <string name="camera_panel_reset">Reset</string>
+    <string name="camera_panel_saved">Camera position saved</string>
+    <string name="camera_panel_default">Camera: default position</string>
     <string name="description_ground_sit">Sit on ground</string>
     <string name="description_run_toggle">Run toggle</string>
     <string name="description_hud">HUD</string>

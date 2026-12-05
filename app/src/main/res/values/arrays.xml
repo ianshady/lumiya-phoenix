@@ -215,8 +215,36 @@
         <item>Groups</item>
     </string-array>
     <string-array name="whatsnew_array">
-        <item>Support for Android Oreo notifications.</item>
-        <item>Expandable notifications on Android Nougat.</item>
-        <item>Reduced battery and network usage when idle.</item>
+        <item>Lumiya Phoenix is back: the original source code was lost, and this release was recovered and rebuilt from the shipped app. Everything that made Phoenix different from stock Lumiya works again, along with everything added since the recovery.</item>
+        <item>Full particle systems, simulated and rendered in-world.</item>
+        <item>PBR materials are resolved and applied to surfaces, including per-face material overrides.</item>
+        <item>In-world sound engine: positional world sounds, attached sounds, and gesture and IM sounds, sorted into sound classes.</item>
+        <item>A dedicated sound settings page, plus quick volume controls inside the 3D view.</item>
+        <item>Gesture playback: gestures play end-to-end — animation, sound, and chat steps — from the in-world gesture panel.</item>
+        <item>A two-way chat panel inside the 3D view: read and send nearby chat without leaving the world.</item>
+        <item>SLURLs in chat are tappable links.</item>
+        <item>Ground sit, with proper state tracking.</item>
+        <item>AnimSync: a world-view button that resyncs stuck avatar animations.</item>
+        <item>Chat in the 3D view works again, including chat relayed from objects.</item>
+        <item>Groups work again: group chat, group management, and group titles on name tags.</item>
+        <item>A settings toggle for showing group chat in the 3D view overlay.</item>
+        <item>Offline IMs arrive with the correct date and time.</item>
+        <item>HUD attachments render correctly.</item>
+        <item>Fixed crashes in Manage Accounts and when long-pressing in the world view.</item>
+        <item>Meshes that rendered as exploded shards now render correctly.</item>
+        <item>Bento wings and tails hold their proper shape while animations play.</item>
+        <item>Run toggle: a persistent Run button in the move controls, directly above Ground Sit.</item>
+        <item>Profile links are clickable: web links in profiles and picks open in the browser.</item>
+        <item>Long-press your own avatar to open the worn items panel, and remove attachments or wearables in-world.</item>
+        <item>Animesh: animated mesh objects play their animations in-world.</item>
+        <item>Worn animesh fixed — worn animated mesh now renders and plays its own animations on its own skeleton, the way the Second Life viewer handles it.</item>
+        <item>Sound: world and object sounds are now governed by the Ambient sounds setting, and sounds play at their true distance — far away is quiet or silent, never loud as if close.</item>
+        <item>Baked-on-mesh (BOM) skin textures display correctly on mesh bodies.</item>
+        <item>Rigged attachments that used to vanish — pets, ears, and other accessories — now draw and stay drawn, including faces with cutout or blended materials.</item>
+        <item>Joint overrides from worn meshes stack the way the reference viewer handles them, so layered items sit correctly.</item>
+        <item>Avatars no longer deform when their pose starts after loading.</item>
+        <item>Rigged meshes that share the same rigging data now resolve it correctly, fixing a source of avatar deformation.</item>
+        <item>Camera position can now be saved and reset from the camera button — frame your shot in camera mode, tap Save, and the view keeps that position when you leave camera mode</item>
+        <item>Fixed avatars briefly snapping to face the wrong way during turns and spins in some animations.</item>
     </string-array>
 </resources>

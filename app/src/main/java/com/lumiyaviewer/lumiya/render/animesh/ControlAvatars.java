@@ -18,27 +18,28 @@ import java.util.concurrent.ConcurrentHashMap;
  * stale entry from a previous session (same UUID, new object) is
  * replaced rather than reused.
  *
- * UNIFIED6 (worn-animesh inertness): the machinery engages ONLY for
- * standalone linksets. A linkset whose root is attached to an avatar
- * gets NO control avatar, ever: {@link #forObject} refuses (and tears
- * down any pre-existing entry), the ObjectAnimation routing drops
- * its messages (SLParcelInfo), and a live control avatar whose root
- * becomes attached kills itself at its next animation/draw step
- * (ControlAvatar). In unified4 the attached case was excluded only
- * by gate ordering at the single DrawableObject.Draw call site,
- * while this registry happily created and maintained a control
- * avatar for a worn linkset — live machinery pointed at the wearer's
- * attachments, one transitional call away from skinning them against
- * the control skeleton at the host's body. The gate now lives in the
- * machinery itself, not at the call sites. Together with the
- * DrawableAvatar / DrawableAttachments gates of the same build,
- * a worn animesh linkset is fully inert: no control avatar, no
- * ObjectAnimation consumption, no joint-translation folding into
- * the host skeleton, no host-skeleton rigged draw. (The regression
- * audit convicted build 31's own worn route — host skinning plus
- * doShapeParamsUpdate override folding — as the merge mechanism;
- * literal build-31 behaviour is NOT the goal. Standalone animesh
- * is untouched.)
+ * BUILD 37 (worn animesh, reference-faithful): the unified6
+ * standalone-only gate and build 36's wearer-skeleton routing are
+ * both gone. Firestorm/Linden make NO attachment distinction here:
+ * LLViewerObject::updateControlAvatar creates a control avatar for
+ * any linkset whose root carries the ANIMATED flag and which
+ * contains a rigged mesh, attached or not, and the control avatar
+ * persists across attach/detach (it is destroyed only when the root
+ * dies, its flag clears, or it is reparented under another prim).
+ * An animesh is SELF-CONTAINED: it keeps its OWN skeleton under its
+ * control avatar whether rezzed or worn, plays its OWN animation
+ * stream, and the wearer contributes nothing but the attachment
+ * point's world transform that anchors the control avatar's root
+ * (ControlAvatar.composeModelMatrix, attached branch — the port of
+ * LLControlAvatar::matchVolumeTransform). Its joint overrides fold
+ * into the CONTROL skeleton (ControlAvatar.buildSkeleton), never
+ * into the wearer's — the doShapeParamsUpdate folding exclusion in
+ * DrawableAvatar stays for exactly that reason. Build 36's routing
+ * (worn prims skinned against the wearer's skeleton in
+ * DrawableAttachments) was the merge Nessa reported: an animesh's
+ * skin weights resolve against the wearer's pelvis/head/limbs
+ * because the prims were given the wrong skeleton, not because a
+ * control avatar existed.
  */
 public final class ControlAvatars {
     private static final ConcurrentHashMap<UUID, ControlAvatar> REGISTRY = new ConcurrentHashMap<>();
@@ -47,47 +48,40 @@ public final class ControlAvatars {
     }
 
     /**
-     * UNIFIED6: is this linkset root attached to an avatar (worn)?
-     * Live state only, evaluated on the ROOT prim: its wire parentID
-     * is the host avatar's local ID when attached (0 for a standalone
+     * Is this linkset root attached to an avatar (worn)? Live state
+     * only, evaluated on the ROOT prim: its wire parentID is the
+     * host avatar's local ID when attached (0 for a standalone
      * root), and its tree parent chain reaches an avatar
      * ({@link SLObjectInfo#getAttachedTo}). The cached isAttachment
      * propagation flag is deliberately NOT consulted: parentID and
      * the tree are rewritten by every object update / reparent, so
      * the answer tracks attach/detach transitions exactly.
+     * BUILD 37: factual query only — no registry or draw decision
+     * gates on it any more (ControlAvatar.isStandalone selects the
+     * model-matrix branch; that is a different question).
      */
     public static boolean isAttachedRoot(SLObjectInfo root) {
         return root != null && (root.getParentID() != 0 || root.getAttachedTo() != null);
     }
 
     /**
-     * UNIFIED6: re-evaluate the registry after a reparent. Called
-     * from SLObjectInfo.addChild/removeChild — the funnel every
-     * attach/detach/link change passes through. If the moved
-     * subtree's root now belongs to an attached linkset, its control
-     * avatar (if any) is torn down. Becoming standalone needs no
-     * action: creation is lazy, so a detached linkset re-engages on
-     * its next draw/query, exactly as a freshly rezzed one does.
-     * Cheap on the miss path (one map lookup), so it is safe to call
-     * for every reparent in the scene.
+     * Re-evaluate the registry after a reparent. Called from
+     * SLObjectInfo.addChild/removeChild — the funnel every
+     * attach/detach/link change passes through. BUILD 37: attach and
+     * detach are NO-OPS for the registry. Firestorm keeps a
+     * linkset's control avatar across attach/detach (LLControlAvatar
+     * is destroyed on reparent only when the new parent is another
+     * prim, never when it is an avatar), and Lumiya linkset roots
+     * are roots by construction, so no reparent reachable from here
+     * can invalidate an entry. Teardown happens where Firestorm's
+     * other triggers live: root death and animated-flag clear, both
+     * handled lazily in {@link #forObject}. The method and its call
+     * sites are kept so the funnel stays the single documented place
+     * where reparent meets the registry.
      */
     public static void reevaluateRoot(SLObjectInfo obj) {
-        if (obj == null) {
-            return;
-        }
-        SLObjectInfo root = obj.getRootPrim();
-        if (root == null || root.isAvatar()) {
-            return;
-        }
-        UUID key = root.getId();
-        if (key == null) {
-            return;
-        }
-        ControlAvatar cav = REGISTRY.get(key);
-        if (cav != null && isAttachedRoot(root)) {
-            REGISTRY.remove(key, cav);
-            cav.markDead();
-        }
+        // Intentionally no action (build 37): a control avatar
+        // persists across attach/detach. See the class doc.
     }
 
     /**
@@ -111,17 +105,10 @@ public final class ControlAvatars {
         if (key == null) {
             return null;
         }
-        if (isAttachedRoot(root)) {
-            // UNIFIED6: worn linkset — no control avatar, and any
-            // entry created while the linkset was standalone dies
-            // here at the latest (the reparent hook normally beats
-            // this lookup to it).
-            ControlAvatar worn = REGISTRY.remove(key);
-            if (worn != null) {
-                worn.markDead();
-            }
-            return null;
-        }
+        // BUILD 37: no attached-root refusal. A worn linkset resolves
+        // its control avatar exactly like a rezzed one (Firestorm
+        // LLViewerObject::updateControlAvatar tests only the root's
+        // ANIMATED flag and rigged-mesh presence, never attachment).
         if (!root.isAnimatedObject() || root.getIsDead()) {
             ControlAvatar stale = REGISTRY.remove(key);
             if (stale != null) {

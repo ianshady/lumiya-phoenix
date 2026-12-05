@@ -312,10 +312,21 @@ public final class LLQuaternion {
     public final void setLerp(LLQuaternion quaternion, float f, LLQuaternion quaternion2, float f2) {
         Intrinsics.checkNotNullParameter(quaternion, "quaternion");
         Intrinsics.checkNotNullParameter(quaternion2, "quaternion2");
-        this.x = (quaternion.x * f) + (quaternion2.x * f2);
-        this.y = (quaternion.y * f) + (quaternion2.y * f2);
-        this.z = (quaternion.z * f) + (quaternion2.z * f2);
-        this.w = (quaternion.w * f) + (quaternion2.w * f2);
+        // BUILD 41 (facing-flip fix): hemisphere correction, as in Linden's
+        // LLQuaternion::nlerp. Decoded keyframe keys always carry w >= 0
+        // (unpackFromVector3), so a rotation track crossing the +-180 seam
+        // yields adjacent keys with dot < 0; the plain weighted sum then
+        // passes through ~zero (near-identity matrix: the facing snap).
+        // Negating the second operand when dot < 0 interpolates toward the
+        // same rotation the short way. dot >= 0 pairs are bit-identical to
+        // the original sum (multiplication by +1.0f is exact). Sole caller:
+        // AnimationRotKeyframe.setInterpolated (keyframe rotation sampling).
+        float dot = (quaternion.x * quaternion2.x) + (quaternion.y * quaternion2.y) + (quaternion.z * quaternion2.z) + (quaternion.w * quaternion2.w);
+        float sign = dot < 0.0f ? -1.0f : 1.0f;
+        this.x = (quaternion.x * f) + ((sign * quaternion2.x) * f2);
+        this.y = (quaternion.y * f) + ((sign * quaternion2.y) * f2);
+        this.z = (quaternion.z * f) + ((sign * quaternion2.z) * f2);
+        this.w = (quaternion.w * f) + ((sign * quaternion2.w) * f2);
         this.matrix = null;
         this.inverseMatrix = null;
     }

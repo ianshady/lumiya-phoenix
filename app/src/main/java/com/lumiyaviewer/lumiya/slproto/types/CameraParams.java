@@ -159,7 +159,14 @@ public class CameraParams {
                 f5 = cameraParams.tilt;
                 z = cameraParams.isValid;
                 if (cameraParams.useOffset) {
-                    LLVector3 lLVector3 = new LLVector3(this.offset);
+                    // BUILD 40 (camera window): the follow offset is owned
+                    // by the SOURCE params (SLAvatarControl's instance,
+                    // where the camera UI drives it), not by this
+                    // destination copy. Until build 40 nothing ever
+                    // mutated either instance's offset (both sat at the
+                    // default), so this is behaviour-identical for all
+                    // pre-existing flows.
+                    LLVector3 lLVector3 = new LLVector3(cameraParams.offset);
                     lLVector3.mul(LLQuaternion.INSTANCE.mayaQ(0.0f, f5, f4, LLQuaternion.Order.YZX));
                     f += lLVector3.getX();
                     f2 += lLVector3.getY();
@@ -193,6 +200,91 @@ public class CameraParams {
             f = this.heading;
         }
         return f;
+    }
+
+    // BUILD 40 (camera window): follow-offset access. The offset is the
+    // camera's displacement from the focal point (the agent position),
+    // expressed in camera space (x along the view axis, negative =
+    // behind; y lateral, positive = left; z up) and rotated by
+    // heading/tilt at composition time in copyFrom. The default is the
+    // stock (-2, 0, 1). Nudges are clamped so the camera cannot be
+    // driven through the avatar or arbitrarily far away.
+    public static final float DEFAULT_OFFSET_X = -2.0f;
+    public static final float DEFAULT_OFFSET_Y = 0.0f;
+    public static final float DEFAULT_OFFSET_Z = 1.0f;
+    private static final float MIN_OFFSET_X = -12.0f;
+    private static final float MAX_OFFSET_X = 2.0f;
+    private static final float MIN_OFFSET_Y = -8.0f;
+    private static final float MAX_OFFSET_Y = 8.0f;
+    private static final float MIN_OFFSET_Z = -2.0f;
+    private static final float MAX_OFFSET_Z = 8.0f;
+
+    private static float clampOffset(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    public final LLVector3 getOffset() {
+        synchronized (this.lock) {
+            return new LLVector3(this.offset);
+        }
+    }
+
+    public final void setOffset(float x, float y, float z) {
+        synchronized (this.lock) {
+            this.offset.set(clampOffset(x, MIN_OFFSET_X, MAX_OFFSET_X),
+                    clampOffset(y, MIN_OFFSET_Y, MAX_OFFSET_Y),
+                    clampOffset(z, MIN_OFFSET_Z, MAX_OFFSET_Z));
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void nudgeOffset(float dx, float dy, float dz) {
+        synchronized (this.lock) {
+            setOffset(this.offset.getX() + dx, this.offset.getY() + dy, this.offset.getZ() + dz);
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    public final void resetOffset() {
+        setOffset(DEFAULT_OFFSET_X, DEFAULT_OFFSET_Y, DEFAULT_OFFSET_Z);
+    }
+
+    // BUILD 44 (released as build 35): capture the CURRENT composed
+    // camera framing as the follow offset. Manual camera mode positions
+    // the camera through position/heading/tilt (processManualControl /
+    // rotate), never through the offset, and leaving camera mode
+    // re-seats position/heading/tilt from the agent -- so builds 40-43's
+    // Save, which persisted only the offset, captured none of the
+    // framing the user had set, and exit discarded it. This converts the
+    // composed eye position (position + offset rotated by heading/tilt,
+    // the same composition copyFrom performs) into the offset that
+    // reproduces it from the agent under the follow basis in effect the
+    // moment camera mode ends (heading = the agent heading, tilt = 0):
+    // offset = R(followHeading, 0)^-1 * (eye - agentPosition), clamped
+    // by setOffset like every offset write. The focal point is then
+    // re-seated so the composed eye does not move at capture time under
+    // the current heading/tilt. Returns the (clamped) offset {x, y, z}.
+    public final float[] captureOffsetFromCurrentFraming(LLVector3 agentPosition, float followHeading) {
+        synchronized (this.lock) {
+            processFling();
+            processManualControl(null);
+            LLVector3 eye = new LLVector3(this.position);
+            if (this.useOffset) {
+                LLVector3 lLVector3 = new LLVector3(this.offset);
+                lLVector3.mul(LLQuaternion.INSTANCE.mayaQ(0.0f, this.tilt, this.heading, LLQuaternion.Order.YZX));
+                eye.add(lLVector3);
+            }
+            LLVector3 disp = new LLVector3(eye.getX() - agentPosition.getX(),
+                    eye.getY() - agentPosition.getY(), eye.getZ() - agentPosition.getZ());
+            disp.mul(LLQuaternion.INSTANCE.mayaQ(0.0f, 0.0f, followHeading, LLQuaternion.Order.YZX).conjQuat());
+            setOffset(disp.getX(), disp.getY(), disp.getZ());
+            LLVector3 lLVector32 = new LLVector3(this.offset);
+            lLVector32.mul(LLQuaternion.INSTANCE.mayaQ(0.0f, this.tilt, this.heading, LLQuaternion.Order.YZX));
+            this.position.set(eye.getX() - lLVector32.getX(),
+                    eye.getY() - lLVector32.getY(), eye.getZ() - lLVector32.getZ());
+            Unit unit = Unit.INSTANCE;
+            return new float[]{this.offset.getX(), this.offset.getY(), this.offset.getZ()};
+        }
     }
 
     public final LLVector3 getPosition() {

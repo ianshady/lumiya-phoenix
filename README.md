@@ -80,6 +80,11 @@ outfits, profiles, and search, which are Lumiya's own.
 - **Worn items panel** (build 34) — Long-press your own avatar in the world
   view to open an Inventory panel listing everything you are wearing;
   attachments and wearables can be removed in-world from that panel.
+- **Camera position save** (build 35) — In manual camera mode, Save and
+  Reset buttons appear beside the camera button (the HUD and camera buttons
+  swapped places in the top cluster). Frame a shot, tap Save, and the follow
+  camera keeps that position when you leave camera mode — across relogs —
+  until Reset restores the default camera.
 
 ### Animated mesh and rendering fixes (build 34)
 
@@ -95,6 +100,25 @@ outfits, profiles, and search, which are Lumiya's own.
   included) instead of being flattened; a vertex-array state guard stops
   avatars deforming when their pose goes live; and mesh rigging interning
   is restored, so shared rigs resolve correctly.
+
+### Build 35
+
+- **Worn animesh, corrected** — Animesh now follows the reference model
+  whether rezzed or worn: each animated object is driven by its own
+  control-avatar skeleton (build 34's port left worn animesh undrawn), its
+  own animations play while worn, and the wearer contributes only the
+  attachment point as its anchor.
+- **Facing snap fixed** — Avatars briefly snapping to face the wrong way
+  during turns and spins baked into some animations: an original Phoenix
+  bug in the animation sampler, which blended rotation keys across the
+  180° seam without the hemisphere correction the reference viewer applies.
+  Seam-crossing animations now turn smoothly; all other animations are
+  bit-identical.
+- **Sound rules** — Sounds not connected to an avatar are classed as
+  ambient, and positioned sounds follow distance: far away not heard,
+  nearby heard mildly, close heard fully. Sounds no longer burst at full
+  volume before your position is known.
+- **What's New page** — An in-app What's New list for the current version.
 
 ### Identity
 
@@ -132,7 +156,11 @@ Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
 
-**Build 34** is the current release: build 32 plus clickable profile
+**Build 35** is the current release: build 34 plus the worn-animesh
+correction, the facing-snap fix, the sound rules, camera position
+save/reset, and the in-app What's New page described above.
+
+**Build 34** is build 32 plus clickable profile
 links, the worn items panel, animesh support, and the rendering fixes
 described above.
 
