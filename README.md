@@ -93,13 +93,12 @@ outfits, profiles, and search, which are Lumiya's own.
   animations in-world. Stock has no animesh support at all.
 - **Rendering correctness** — A series of fixes aligning the renderer with
   the reference viewer: BOM (baked-on-mesh) skin textures display correctly
-  on mesh bodies; rigged attachments whose faces carry placeholder alpha
-  (pets, ears, accessories) draw instead of vanishing — including faces
-  whose glTF material resolves as MASK or BLEND; joint-position overrides
-  from worn meshes compose per-mesh with the greatest-UUID winner (pelvis
-  included) instead of being flattened; a vertex-array state guard stops
-  avatars deforming when their pose goes live; and mesh rigging interning
-  is restored, so shared rigs resolve correctly.
+  on mesh bodies; joint-position overrides from worn meshes compose
+  per-mesh with the greatest-UUID winner (pelvis included) instead of
+  being flattened; a vertex-array state guard stops avatars deforming when
+  their pose goes live; and mesh rigging interning is restored, so shared
+  rigs resolve correctly. (Build 36 note: the transparent-face handling
+  described in the build 34 log was revised — see Build 36 below.)
 
 ### Build 35
 
@@ -119,6 +118,17 @@ outfits, profiles, and search, which are Lumiya's own.
   nearby heard mildly, close heard fully. Sounds no longer burst at full
   volume before your position is known.
 - **What's New page** — An in-app What's New list for the current version.
+
+### Build 36
+
+- **Transparent textures restored to build 32 behaviour** — The
+  face-classification and promotion rules added after build 32 made
+  transparent textures misbehave (script-driven alpha overlays stuck
+  visible, tint and lace layers smearing, footwear states showing through
+  themselves). The whole transparent-face path is build 32's again.
+  Known price, accepted for this release: a class of rigged attachments
+  whose faces carry placeholder alpha under MASK/BLEND materials — which
+  builds 34/35 taught to draw — returns to its build 32 state (not drawn).
 
 ### Identity
 
@@ -156,7 +166,10 @@ Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
 
-**Build 35** is the current release: build 34 plus the worn-animesh
+**Build 36** is the current release: build 35 with transparent-texture
+handling restored to the build 32 behaviour described above.
+
+**Build 35** is build 34 plus the worn-animesh
 correction, the facing-snap fix, the sound rules, camera position
 save/reset, and the in-app What's New page described above.
 

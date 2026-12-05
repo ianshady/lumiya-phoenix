@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.render.animesh;
 
+import android.opengl.GLES30;
 import android.opengl.Matrix;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.DrawableObject;

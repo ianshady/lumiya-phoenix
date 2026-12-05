@@ -138,15 +138,6 @@ public final class GLTFMaterialStore {
        base material, or null while the asset is unresolved; an
        unresolved asset is fetch-triggered exactly as effectiveMaterial
        triggers it, so a later params rebuild sees the resolved state. */
-    public final GLTFMaterial resolvedMaterial(UUID assetID) {
-        Intrinsics.checkNotNullParameter(assetID, "assetID");
-        GLTFMaterial material = resolved.get(assetID);
-        if (material == null) {
-            ensureFetch(assetID);
-        }
-        return material;
-    }
-
     public final void applyOverrideLLSD(LLSDNode data, Function1<? super UUID, ? extends MaterialListener> listenerFor) {
         Intrinsics.checkNotNullParameter(data, "data");
         Intrinsics.checkNotNullParameter(listenerFor, "listenerFor");

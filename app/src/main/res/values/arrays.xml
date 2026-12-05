@@ -246,5 +246,6 @@
         <item>Rigged meshes that share the same rigging data now resolve it correctly, fixing a source of avatar deformation.</item>
         <item>Camera position can now be saved and reset from the camera button — frame your shot in camera mode, tap Save, and the view keeps that position when you leave camera mode</item>
         <item>Fixed avatars briefly snapping to face the wrong way during turns and spins in some animations.</item>
+        <item>Restored transparent texture handling to the build 32 behaviour.</item>
     </string-array>
 </resources>

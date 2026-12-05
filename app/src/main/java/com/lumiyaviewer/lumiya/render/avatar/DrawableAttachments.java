@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.render.avatar;
 
+import android.opengl.GLES30;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
@@ -183,6 +184,7 @@ public final class DrawableAttachments {
             // avatar afterwards, so the two skeletons' programs and
             // joint buffers never interleave.
             List<DrawableObject> wornAnimesh = new ArrayList<>();
+            List<DrawableObject> ordinary = new ArrayList<>();
             boolean hasOrdinary = false;
             UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
             while (partition.hasNext()) {
@@ -190,6 +192,7 @@ public final class DrawableAttachments {
                 if (controlAvatarFor(obj) != null) {
                     wornAnimesh.add(obj);
                 } else {
+                    ordinary.add(obj);
                     hasOrdinary = true;
                 }
             }
@@ -217,25 +220,18 @@ public final class DrawableAttachments {
                     }
                     buffer.BindUniformDynamic(renderContext, 1, needsRecheck);
                     int drawFlags = 0;
-                    UnmodifiableIterator<DrawableObject> it = this.rigged.iterator();
-                    while (it.hasNext()) {
-                        DrawableObject obj = it.next();
-                        // BUILD 37: worn-animesh prims are NOT drawn
-                        // here -- they skin to their own control
-                        // skeleton, never the wearer's (see the
-                        // controlAvatarFor doc).
-                        if (controlAvatarFor(obj) == null) {
-                            drawFlags |= obj.DrawRigged30(renderContext, 1);
-                        }
+                    // BUILD 37: worn-animesh prims are NOT drawn here
+                    // -- they skin to their own control skeleton,
+                    // never the wearer's (see the controlAvatarFor
+                    // doc); the ordinary list is exactly the prims
+                    // this loop used to filter for.
+                    for (DrawableObject obj : ordinary) {
+                        drawFlags |= obj.DrawRigged30(renderContext, 1);
                     }
                     if ((drawFlags & 2) != 0) {
                         renderContext.setupRiggedMeshProgram(false);
-                        UnmodifiableIterator<DrawableObject> it2 = this.rigged.iterator();
-                        while (it2.hasNext()) {
-                            DrawableObject obj2 = it2.next();
-                            if (controlAvatarFor(obj2) == null) {
-                                obj2.DrawRigged30(renderContext, 2);
-                            }
+                        for (DrawableObject obj2 : ordinary) {
+                            obj2.DrawRigged30(renderContext, 2);
                         }
                     }
                     renderContext.clearRiggedMeshProgram();

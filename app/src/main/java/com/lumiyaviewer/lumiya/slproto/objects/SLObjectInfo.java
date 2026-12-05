@@ -1297,7 +1297,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         Intrinsics.checkNotNullExpressionValue(byteBufferWrap2, "wrap(...)");
         byte[] bArr2 = objectData.TextureEntry;
         Intrinsics.checkNotNull(bArr2);
-        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length), null, rootAttachmentIsHUDPoint()));
+        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length)));
         onTexturesUpdate(rawDrawParams.getTextures());
         PrimDrawParams primDrawParams = withGLTFMaterials(rawDrawParams);
         if (!Objects.equal(this.primDrawParams, primDrawParams)) {
@@ -1443,7 +1443,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             byteBuffer.position(iPosition2);
             fromPackedData.unpackExtraParams(byteBuffer);
         }
-        PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry, null, rootAttachmentIsHUDPoint())));
+        PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
         if (!Objects.equal(this.primDrawParams, primDrawParams)) {
             this.primDrawParams = primDrawParams;
             DrawableObject drawableObject = getDrawableObject();
@@ -1485,7 +1485,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             onTexturesUpdate(create);
             PrimDrawParams currentPrimDrawParams = this.primDrawParams;
             if (currentPrimDrawParams != null && !create.equals(currentPrimDrawParams.getTextures())) {
-                PrimDrawParams primDrawParams2 = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create, null, rootAttachmentIsHUDPoint())));
+                PrimDrawParams primDrawParams2 = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)));
                 if (!Objects.equal(this.primDrawParams, primDrawParams2)) {
                     this.primDrawParams = primDrawParams2;
                     DrawableObject drawableObject = getDrawableObject();
@@ -1709,7 +1709,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
         SLTextureEntryFace[] effectiveFaces = faces;
         SLTextureEntry effective = SLTextureEntry.INSTANCE.create(defaultFace, effectiveFaces);
-        return Intrinsics.areEqual(effective, textures) ? raw : new PrimDrawParams(raw.getVolumeParams(), effective, raw.getBakes(), raw.getRootAttachmentIsHUD());
+        return Intrinsics.areEqual(effective, textures) ? raw : new PrimDrawParams(raw.getVolumeParams(), effective, raw.getBakes());
     }
 
     private final SLTextureEntryFace gltfFace(SLTextureEntryFace source, SLTextureEntryFace defaultFace, GLTFMaterial material) {
@@ -1789,24 +1789,6 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
             Unit unit = Unit.INSTANCE;
         }
-    }
-
-    // FIX2 (hud-plate-discriminator-audit.md, candidate #1): is this
-    // prim's ROOT attachment point a HUD point (attachment IDs 31-38)?
-    // Keyed on the root prim, not this prim: a linkset child's own state
-    // byte carrying the attach bits is not established, the root's is
-    // (it is what DrawableAvatar itself reads). The result is threaded
-    // into every PrimDrawParams built below and is part of params
-    // identity, so attach/detach transitions reclassify on the next
-    // object update, which rebuilds params. Consumed only by
-    // DrawablePrim.applyNoidMeshAlphaRule's HUD exemption.
-    private final boolean rootAttachmentIsHUDPoint() {
-        int id = getRootPrim().getAttachmentID();
-        if (id < 0 || id >= SLAttachmentPoint.attachmentPoints.length) {
-            return false;
-        }
-        SLAttachmentPoint point = SLAttachmentPoint.attachmentPoints[id];
-        return point != null && point.getIsHUD();
     }
 
     public final SLObjectInfo getRootPrim() {
