@@ -1,6 +1,6 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 3.4.2** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 37** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
