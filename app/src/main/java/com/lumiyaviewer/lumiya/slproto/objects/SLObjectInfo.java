@@ -91,6 +91,22 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     private PayInfo payInfo;
     private PrimDrawParams primDrawParams;
     private PrimDrawParams rawDrawParams;
+    // BUILD 45: the ANIMATED flag as parsed from THIS object's own
+    // update data, recorded at parse time by both ApplyObjectUpdate
+    // paths (see recordAnimatedObjectFlag). isAnimatedObject()
+    // reads this field and nothing else: the classification that
+    // routes a linkset to a control avatar is a property of the
+    // object's data, decided when that data is parsed -- it is NOT
+    // re-derived from the current pooled draw params, which the
+    // full-update, compressed-update and GLTF-poke paths each
+    // replace wholesale, and whose value at any later instant made
+    // the routing a function of params-replacement timing (the
+    // build-43 club capture: a wearer-rigged pelvis linkset with no
+    // animesh in the scene classified cav=1 at both landings and
+    // split 23/24 at a rebuild). The field changes only when this
+    // object's own update data is re-parsed carrying a different
+    // flag, so the classification is stable across every rebuild.
+    private boolean animatedObjectFlag;
     private LLQuaternion rotation;
     private int salePrice;
     private byte saleType;
@@ -1285,6 +1301,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             Intrinsics.checkNotNullExpressionValue(byteBufferOrder, "order(...)");
             createFromObjectUpdate.unpackExtraParams(byteBufferOrder);
         }
+        recordAnimatedObjectFlag(createFromObjectUpdate);
         ByteBuffer byteBufferWrap = ByteBuffer.wrap(objectData.ObjectData);
         Intrinsics.checkNotNullExpressionValue(byteBufferWrap, "wrap(...)");
         ParseObjectData(byteBufferWrap);
@@ -1443,6 +1460,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             byteBuffer.position(iPosition2);
             fromPackedData.unpackExtraParams(byteBuffer);
         }
+        recordAnimatedObjectFlag(fromPackedData);
         PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
         if (!Objects.equal(this.primDrawParams, primDrawParams)) {
             this.primDrawParams = primDrawParams;
@@ -1660,6 +1678,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return this.primDrawParams;
     }
 
+
     private final PrimDrawParams withGLTFMaterials(PrimDrawParams raw) {
         GLTFMaterial material;
         this.rawDrawParams = raw;
@@ -1796,21 +1815,105 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return (parent == null || parent.isAvatar()) ? this : parent.getRootPrim();
     }
 
+    // BUILD 45: record the ANIMATED flag from the volume params a
+    // parse of THIS object's own update data just produced. Called
+    // by both ApplyObjectUpdate paths at the exact point where the
+    // parse is complete, before the params are pooled. This is the
+    // ONLY writer of animatedObjectFlag: terse updates carry no
+    // volume params, and the GLTF material poke derives its params
+    // from the existing ones, so neither can move the classification
+    // -- it tracks the object's parsed data and nothing else.
+    // BUILD 46: the record is gated on the parse actually carrying
+    // the extended-mesh block (PrimVolumeParams.
+    // ExtendedMeshFlagsPresent). Firestorm's flag is persistent
+    // volume state that changes only on a parameter transition
+    // (onSetExtendedMeshFlags, was_enabled): a full or compressed
+    // update whose extra params do not mention the block says
+    // nothing about the flag, and build 45's unconditional record
+    // read its absence as "flags 0" and cleared a recorded true
+    // (build45-animesh-regression-audit.md SS2.3.1). A genuine block
+    // carrying 0 still records false -- the transition is real.
+    private void recordAnimatedObjectFlag(PrimVolumeParams parsedVolumeParams) {
+        if (parsedVolumeParams == null || !parsedVolumeParams.ExtendedMeshFlagsPresent) {
+            return;
+        }
+        boolean newFlag = (parsedVolumeParams.ExtendedMeshFlags & PrimVolumeParams.EXTENDED_MESH_ANIMATED_FLAG) != 0;
+        if (newFlag == this.animatedObjectFlag) {
+            return;
+        }
+        this.animatedObjectFlag = newFlag;
+        onAnimatedObjectFlagFlipped();
+    }
+
+    // BUILD 46: a recorded-flag flip on a WORN object must re-run
+    // the host avatar's attachment fold. DrawableAvatar.
+    // doShapeParamsUpdate reads isAnimatedObject() to exclude (or
+    // re-admit) an animesh linkset's joint translations from the
+    // wearer skeleton, but it is gated on shapeParams equality plus
+    // riggedMeshesVersion, and nothing bumped that version when a
+    // worn object's flag changed -- a late false->true flip left
+    // the animesh folded into the wearer until the next unrelated
+    // shape/mesh change, and true->false left it excluded
+    // (build45-animesh-regression-audit.md SS2.3.2). Route the flip
+    // to the wearer, resolved exactly as the private
+    // updateAttachments() above resolves it; the host bumps its
+    // fold epoch and re-runs its attachments update. Not worn (no
+    // wearer up the tree): nothing to re-fold -- the attach itself
+    // re-runs updateAttachments when the object lands.
+    private void onAnimatedObjectFlagFlipped() {
+        SLObjectInfo wearer = getAttachedTo();
+        if (wearer == null || !wearer.isAvatar()) {
+            return;
+        }
+        DrawableAvatar host = SpatialIndex.INSTANCE.getInstance().getDrawableAvatar(wearer);
+        if (host != null) {
+            host.onWornAnimatedFlagChanged();
+        }
+    }
+
     // ANIMESH (unified4): Firestorm LLVOVolume::isAnimatedObject() --
     // this volume's extended-mesh flags carry the ANIMATED bit. The
     // flag lives on the ROOT volume for linkset purposes (creation of
     // the control avatar keys on the root; children are consulted
-    // individually by getAnimatedVolumes). Reads the CURRENT draw
-    // params, so a flag change on an object update takes effect on the
-    // next check, like Firestorm's onSetExtendedMeshFlags path.
+    // individually by getAnimatedVolumes).
+    // BUILD 45: reads the flag RECORDED AT PARSE TIME from this
+    // object's own update data (animatedObjectFlag), not the current
+    // draw params. The pre-45 read consulted primDrawParams -- a
+    // pooled value replaced wholesale by every full update,
+    // compressed update and GLTF poke -- so two classifications of
+    // the same unchanged linkset could disagree purely on which
+    // params object happened to be installed (club capture,
+    // 2026-12-05: cav=1 at both landings of a wearer-rigged pelvis
+    // linkset, split 23/24 at the detach rebuild, in a scene with
+    // no animesh at all). A genuine flag change still takes effect:
+    // it arrives as a re-parse of the object's own update data,
+    // which re-records the field, like Firestorm's
+    // onSetExtendedMeshFlags path.
     public final boolean isAnimatedObject() {
-        PrimDrawParams params = this.primDrawParams;
-        if (params == null) {
-            return false;
-        }
-        PrimVolumeParams volumeParams = params.getVolumeParams();
-        return volumeParams != null
-                && (volumeParams.ExtendedMeshFlags & PrimVolumeParams.EXTENDED_MESH_ANIMATED_FLAG) != 0;
+        return this.animatedObjectFlag;
+    }
+
+    // BUILD 53 (structural rebuild, change 1 -- live root-level
+    // classification): Firestorm's LLVOVolume::isAnimatedObject()
+    // walks to the root volume and answers from the ROOT's
+    // extended-mesh flags every time it is asked: the
+    // classification is a property of the LINKSET, read live, so
+    // it cannot go stale and cannot disagree with itself inside
+    // one linkset. This is that read. The answer derives from the
+    // root object's OWN recorded flag field (the root's own parsed
+    // volume state, builds 45/46) -- never from any prim's pooled
+    // primDrawParams, whose wholesale replacement was the original
+    // freeze mechanism, and never from the asked prim's own flag:
+    // a child's own bit is data (the animation-signal set consults
+    // it via ControlAvatar.getAnimatedVolumes), not a verdict. A
+    // root flag flip re-classifies the whole linkset at the next
+    // ask, for every prim at once. Routing (DrawableAttachments),
+    // registry resolution (ControlAvatars) and the wearer-fold
+    // exclusion (DrawableAvatar) all consume THIS answer, so at
+    // every instant a linkset is wholly control-avatar-owned or
+    // wholly wearer-folded, never split.
+    public final boolean isAnimatedLinkset() {
+        return getRootPrim().isAnimatedObject();
     }
 
     // ANIMESH (unified4): store the signaled animation list from an

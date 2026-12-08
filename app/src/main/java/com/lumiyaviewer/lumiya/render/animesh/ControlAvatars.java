@@ -86,12 +86,18 @@ public final class ControlAvatars {
 
     /**
      * Returns the control avatar responsible for {@code obj}, or null
-     * when obj is not an animated volume of an animesh linkset: the
-     * root must carry the animated-mesh flag (Firestorm:
-     * LLVOVolume::isAnimatedObject on the root volume), and obj must
-     * belong to the control avatar per
-     * {@link ControlAvatar#managesPrim} (root always; children only
-     * when flagged themselves).
+     * when obj's linkset is not an animated linkset: the LINKSET
+     * ROOT must carry the animated-mesh flag, answered live from
+     * the root's own flag data at ask time (Firestorm:
+     * LLVOVolume::isAnimatedObject walks to the root volume).
+     * BUILD 53 (change 1): membership is the linkset itself -- any
+     * prim whose root is the flagged root resolves the control
+     * avatar, flagged or not, exactly as Firestorm's rebuildGeom
+     * resolves getControlAvatar() for every rigged volume of an
+     * animated linkset. The per-volume flag test
+     * ({@link ControlAvatar#managesPrim}) survives only where it
+     * belongs: the animation-signal set
+     * (ControlAvatar.getAnimatedVolumes).
      */
     public static ControlAvatar forObject(SLObjectInfo obj) {
         if (obj == null) {
@@ -130,9 +136,10 @@ public final class ControlAvatars {
                 return null;
             }
         }
-        if (!cav.managesPrim(obj)) {
-            return null;
-        }
+        // BUILD 53 (change 1): no per-prim admission test. obj's
+        // root IS this control avatar's root -- it was resolved
+        // from obj above and identity-validated -- so obj belongs
+        // to the linkset and resolves its control avatar.
         return cav;
     }
 

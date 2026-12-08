@@ -55,8 +55,6 @@ public final class DrawablePrim {
     private final float[] singleFaceMatrix;
     private final DrawableFaceTexture singleFaceTexture;
     private final DrawableGeometry volumeGeometry;
-
-    @JvmStatic
     public static final DrawableTextureParams faceTextureParams(UUID uuid, AvatarBakes avatarBakes) {
         return INSTANCE.faceTextureParams(uuid, avatarBakes);
     }
@@ -157,6 +155,7 @@ public final class DrawablePrim {
     public final float[] getBindShapeMatrix() {
         return this.volumeGeometry.getBindShapeMatrix();
     }
+
 
     private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4) {
         int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
@@ -421,6 +420,7 @@ public final class DrawablePrim {
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
                 drawableGeometry.GLDrawRiggedFace30(renderContext, j);
+            } else {
             }
         }
         return i2;
@@ -476,4 +476,5 @@ public final class DrawablePrim {
             return DrawableTextureParams.INSTANCE.create(textureID, TextureClass.Prim);
         }
     }
+
 }

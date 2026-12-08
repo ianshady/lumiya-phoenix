@@ -43,6 +43,21 @@ public class PrimVolumeParams {
     public static final short PARAMS_EXTENDED_MESH = 112;
     public static final int EXTENDED_MESH_ANIMATED_FLAG = 1;
     public int ExtendedMeshFlags;
+    // BUILD 46: parse provenance for ExtendedMeshFlags -- true only
+    // when the parse that produced this instance actually carried
+    // the extended-mesh block (case 112 below). ExtendedMeshFlags
+    // alone cannot distinguish "block present, flags 0" from "block
+    // absent" (the field defaults to 0), and the distinction is
+    // load-bearing: Firestorm's ANIMATED flag is persistent volume
+    // state that changes only on a parameter transition, so an
+    // update that does not mention the block must not be read as
+    // clearing it (build45-animesh-regression-audit.md SS2.3.1).
+    // Deliberately NOT part of equals/hashCode: it is provenance of
+    // the parse, not params identity -- two params with the same
+    // flag value are the same params however the value arrived.
+    // Read by SLObjectInfo.recordAnimatedObjectFlag at parse time,
+    // on the fresh instance, before pooling.
+    public boolean ExtendedMeshFlagsPresent;
     public PrimFlexibleParams FlexiParams;
     public PrimPathParams PathParams;
     public PrimProfileParams ProfileParams;
@@ -171,6 +186,10 @@ public class PrimVolumeParams {
                         // little-endian U32 (the buffer is in the blob's
                         // native little-endian order at switch entry).
                         this.ExtendedMeshFlags = byteBuffer.getInt();
+                        // BUILD 46: mark the block present (see the
+                        // field doc) -- a genuine block carrying 0
+                        // still records, an absent block does not.
+                        this.ExtendedMeshFlagsPresent = true;
                         break;
                     case 128:
                         int count = byteBuffer.get() & 255;

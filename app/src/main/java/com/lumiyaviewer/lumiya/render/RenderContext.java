@@ -131,6 +131,13 @@ public final class RenderContext {
     private final boolean useFXAA;
     private final boolean useVBO;
     public final int[] viewportRect;
+    /* BUILD 63: render-scale compensation for text drawn into the
+     * scaled surface (name tags, floating/hover text): the factor
+     * DrawableHoverText.GLDraw multiplies the text quad's extent
+     * by, set from the render-scale percent by WorldViewRenderer
+     * (RenderSettings.textScaleFactor). 1.0f at 100% -- the build
+     * 61/62 behaviour exactly. */
+    public float textScaleFactor;
     private final WaterProgram waterProgram;
     private float waterTime;
     public final WindlightDay windlightDay;
@@ -154,6 +161,7 @@ public final class RenderContext {
         Intrinsics.checkNotNullParameter(gpuCapabilities, "gpuCapabilities");
         this.gpuCapabilities = gpuCapabilities;
         this.viewportRect = new int[4];
+        this.textScaleFactor = 1.0f;
         this.FOVAngle = 60.0f;
         this.aspectRatio = 1.0f;
         this.nearPlane = 0.5f;

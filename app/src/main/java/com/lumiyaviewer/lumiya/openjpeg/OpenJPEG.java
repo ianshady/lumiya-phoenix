@@ -313,6 +313,92 @@ public final class OpenJPEG implements GLTexture {
         }
     }
 
+    // ------------------------------------------------------------------
+    // BUILD 50 FIX (dome-alpha-audit.md candidate 1; a deliberate
+    // deviation from the original at Nessa's direction -- the
+    // fall-through fixed here is original smali, verified): the
+    // upload format switches below used to handle component counts
+    // 1, 3 and 4 only. Any other count fell into a default that used
+    // the raw component count itself as the GL format enum
+    // (format = this.num_components) -- an invalid value, so
+    // glTexImage2D failed, nothing checked glGetError, no image was
+    // ever allocated, and the texture sampled as (0,0,0,1): solid
+    // black under any tint. That is the club domes' fault: textures
+    // whose channel count the classification accepts (hasAlphaLayer
+    // takes >= 4) but the upload could not store. The mapping is
+    // now TOTAL: every count maps to a valid GL format.
+    //
+    // Decoded-buffer layout (the reason a format-only change is not
+    // enough for counts > 4): the main region of rawBuffer is
+    // INTERLEAVED, one pixel's components contiguous, stride =
+    // num_components bytes per pixel at one byte per component --
+    // getAsBitmap() reads pixel (x,y) at (y*width+x)*num_components
+    // with alpha at +3, putPixelRow() writes rows at
+    // width*num_components stride, getRGB() reads a pixel's first
+    // three bytes at consecutive offsets. Components beyond the
+    // main four therefore cannot be handed to GL as-is (a GL_RGBA
+    // read would stride 4 over a 5+-byte pixel and skew); they are
+    // repacked at upload time by repackFirstFourToRGBA(). The
+    // num_extra_components tail region (getExtraComponentsBuffer,
+    // offset width*height*num_components) is a separate planar area
+    // and is not part of the main region the repack reads. The
+    // native decoder is not touched.
+    // ------------------------------------------------------------------
+
+    /**
+     * The mutable-upload GL format for a decoded component count:
+     * 1 → GL_ALPHA (6406), 2 → GL_LUMINANCE_ALPHA (6410),
+     * 3 → GL_RGB (6407), 4 and every count above → GL_RGBA (6408).
+     * Counts 1/3/4 return exactly what the pre-fix switches returned;
+     * the mapping is total, so no count can reach GL as a raw number.
+     */
+    public static int uploadFormatForComponents(int numComponents) {
+        switch (numComponents) {
+            case 1:
+                return 6406;
+            case 2:
+                return 6410;
+            case 3:
+                return 6407;
+            default:
+                return 6408;
+        }
+    }
+
+    /**
+     * Repack the first four components of each pixel of an
+     * interleaved decoded buffer (stride numComponents bytes per
+     * pixel, one byte per component) into a tightly packed RGBA
+     * buffer of width*height*4 bytes, position 0, ready for upload.
+     * Returns src unchanged when no repack applies (count <= 4 or
+     * degenerate input); a short source is zero-padded rather than
+     * read past its end.
+     */
+    public static ByteBuffer repackFirstFourToRGBA(ByteBuffer src, int width, int height, int numComponents) {
+        if (src == null || numComponents <= 4 || width <= 0 || height <= 0) {
+            return src;
+        }
+        int pixels = width * height;
+        ByteBuffer in = src.duplicate();
+        in.clear();
+        int avail = Math.min(in.remaining(), pixels * numComponents);
+        byte[] inBytes = new byte[avail];
+        in.get(inBytes);
+        byte[] outBytes = new byte[pixels * 4];
+        for (int p = 0; p < pixels; p++) {
+            int s = p * numComponents;
+            int d = p * 4;
+            for (int k = 0; k < 4; k++) {
+                int idx = s + k;
+                outBytes[d + k] = idx < avail ? inBytes[idx] : (byte) 0;
+            }
+        }
+        ByteBuffer out = ByteBuffer.allocateDirect(outBytes.length);
+        out.put(outBytes);
+        out.flip();
+        return out;
+    }
+
     public final int SetAsImmutableTexture() {
         int internalFormat;
         int format;
@@ -323,13 +409,13 @@ public final class OpenJPEG implements GLTexture {
                 GLES30.glCompressedTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, 37492, buf.capacity(), buf);
             } else {
                 int type = 5121;
+                ByteBuffer uploadBuf = buf;
                 switch (this.num_components) {
                     case 1:
                         internalFormat = 33321;
                         format = 6403;
                         break;
                     case 2:
-                    default:
                         return SetAsTexture();
                     case 3:
                         internalFormat = this.bytes_per_pixel == 2 ? 36194 : 32849;
@@ -342,10 +428,19 @@ public final class OpenJPEG implements GLTexture {
                         internalFormat = 32856;
                         format = 6408;
                         break;
+                    default:
+                        // BUILD 50 FIX: counts >= 5 (and any other
+                        // unhandled count) upload as RGBA from the
+                        // repacked buffer instead of falling through
+                        // to the mutable path's once-invalid format.
+                        internalFormat = 32856;
+                        format = 6408;
+                        uploadBuf = repackFirstFourToRGBA(buf, this.width, this.height, this.num_components);
+                        break;
                 }
                 int finalType = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : type;
                 GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D, 1, internalFormat, this.width, this.height);
-                GLES30.glTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, format, finalType, buf);
+                GLES30.glTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, format, finalType, uploadBuf);
                 if (this.num_components == 1) {
                     GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36418, 1);
                     GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36419, 1);
@@ -366,23 +461,19 @@ public final class OpenJPEG implements GLTexture {
             if (this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL) {
                 GLES10.glCompressedTexImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 36196, this.width, this.height, 0, buf.capacity(), buf);
             } else {
-                switch (this.num_components) {
-                    case 1:
-                        format = 6406;
-                        break;
-                    case 2:
-                    default:
-                        format = this.num_components;
-                        break;
-                    case 3:
-                        format = 6407;
-                        break;
-                    case 4:
-                        format = 6408;
-                        break;
-                }
+                // BUILD 50 FIX: the total mapping replaces the
+                // switch whose default used the raw component count
+                // as the GL format (invalid; silent black). Counts
+                // 1/3/4 map to exactly the pre-fix values; 2 is
+                // GL_LUMINANCE_ALPHA (the interleaved (L,A) pixel
+                // pairs are already in that layout); counts >= 5
+                // upload the repacked RGBA buffer.
+                format = uploadFormatForComponents(this.num_components);
+                ByteBuffer uploadBuf = this.num_components > 4
+                        ? repackFirstFourToRGBA(buf, this.width, this.height, this.num_components)
+                        : buf;
                 int type = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : 5121;
-                GLES10.glTexImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, format, this.width, this.height, 0, format, type, buf);
+                GLES10.glTexImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, format, this.width, this.height, 0, format, type, uploadBuf);
             }
         }
         return getLoadedSize();
@@ -399,23 +490,14 @@ public final class OpenJPEG implements GLTexture {
             GLES20.glCompressedTexImage2D(target, 0, 36196, this.width, this.height, 0, capacity, buf);
             return capacity;
         }
-        switch (this.num_components) {
-            case 1:
-                format = 6406;
-                break;
-            case 2:
-            default:
-                format = this.num_components;
-                break;
-            case 3:
-                format = 6407;
-                break;
-            case 4:
-                format = 6408;
-                break;
-        }
+        // BUILD 50 FIX: same total mapping as SetAsTexture -- this
+        // switch carried the identical raw-count default.
+        format = uploadFormatForComponents(this.num_components);
+        ByteBuffer uploadBuf = this.num_components > 4
+                ? repackFirstFourToRGBA(buf, this.width, this.height, this.num_components)
+                : buf;
         int type = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : 5121;
-        GLES20.glTexImage2D(target, 0, format, this.width, this.height, 0, format, type, buf);
+        GLES20.glTexImage2D(target, 0, format, this.width, this.height, 0, format, type, uploadBuf);
         return this.width * this.height * this.bytes_per_pixel;
     }
 

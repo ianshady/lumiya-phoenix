@@ -801,10 +801,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             // stamps it on the root). Ordinary rigged attachments
             // (Bento heads, tails, ...) are not flagged and fold in
             // exactly as before.
+            // BUILD 53 (change 1): the test is now the single live
+            // root-level classification (SLObjectInfo.
+            // isAnimatedLinkset) -- the same answer the draw
+            // partition routes by -- so a linkset is wholly
+            // excluded here exactly when it is wholly CAV-routed
+            // there. (The pre-53 own-flag disjunct could exclude a
+            // prim whose linkset was not CAV-routed at all,
+            // stranding its overrides in neither skeleton.)
             SLObjectInfo objInfo = drawable.getObjInfo();
             boolean animeshWorn = objInfo != null
-                    && (objInfo.isAnimatedObject()
-                        || objInfo.getRootPrim().isAnimatedObject());
+                    && objInfo.isAnimatedLinkset();
             if (!animeshWorn) {
                 drawable.ApplyJointTranslations(meshJointTranslations);
             }
@@ -848,6 +855,20 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
 
     public final void updateAttachments() {
         PrimComputeExecutor.INSTANCE.getInstance().execute(this.updateAttachmentsRunnable);
+    }
+
+    // BUILD 46: a worn object's recorded ANIMATED flag flipped (see
+    // SLObjectInfo.onAnimatedObjectFlagFlipped). The fold in
+    // doShapeParamsUpdate excludes an animesh linkset's joint
+    // translations based on that flag, but the fold only re-runs
+    // when riggedMeshesVersion moves -- and a flag flip changes no
+    // mesh set, so without this bump the host skeleton kept the
+    // stale fold until an unrelated change. Bump the fold epoch and
+    // re-run the attachments update (which re-partitions the worn
+    // linkset between the wearer passes and its control avatar).
+    public final void onWornAnimatedFlagChanged() {
+        this.riggedMeshesVersion.incrementAndGet();
+        updateAttachments();
     }
 
     public final void updateRunningAnimations() {

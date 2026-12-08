@@ -409,6 +409,8 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         return null;
     }
 
+
+
     public final boolean isRiggedMesh() {
         DrawablePrim drawablePrim = this.drawablePrim;
         if (drawablePrim != null) {
@@ -457,4 +459,5 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             this.flexibleInfo = null;
         }
     }
+
 }

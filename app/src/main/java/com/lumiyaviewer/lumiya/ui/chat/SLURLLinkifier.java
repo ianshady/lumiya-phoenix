@@ -393,6 +393,15 @@ public final class SLURLLinkifier {
                     } else {
                         lowerCase2 = "about";
                     }
+                    // BUILD 52: the about/mention/inspect cases below
+                    // are restored per the stock smali (classifyApp
+                    // :sswitch_4/:sswitch_3/:sswitch_2 all land on
+                    // :cond_8, Parsed(Kind.PROFILE, uuid)). The
+                    // decompiler dropped those returns, leaving bare
+                    // breaks that fell through to SKIP, so agent
+                    // SLURLs rendered as plain raw text
+                    // (slurl-rig-hunt.md). No more, no less than the
+                    // smali: equals match -> PROFILE, else SKIP.
                     switch (lowerCase2.hashCode()) {
                         case 3364:
                             if (lowerCase2.equals("im")) {
@@ -400,11 +409,20 @@ public final class SLURLLinkifier {
                             }
                             return new Parsed(Kind.SKIP, null, null, 0, null, 28, null);
                         case 92611469:
-                            break;
+                            if (lowerCase2.equals("about")) {
+                                return new Parsed(Kind.PROFILE, null, uuid2, 0, null, 24, null);
+                            }
+                            return new Parsed(Kind.SKIP, null, null, 0, null, 28, null);
                         case 950345194:
-                            break;
+                            if (lowerCase2.equals("mention")) {
+                                return new Parsed(Kind.PROFILE, null, uuid2, 0, null, 24, null);
+                            }
+                            return new Parsed(Kind.SKIP, null, null, 0, null, 28, null);
                         case 1957454356:
-                            break;
+                            if (lowerCase2.equals("inspect")) {
+                                return new Parsed(Kind.PROFILE, null, uuid2, 0, null, 24, null);
+                            }
+                            return new Parsed(Kind.SKIP, null, null, 0, null, 28, null);
                         default:
                             return new Parsed(Kind.SKIP, null, null, 0, null, 28, null);
                     }

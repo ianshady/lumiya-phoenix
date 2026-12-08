@@ -63,6 +63,35 @@ public class MeshJointTranslations {
     // mesh's pelvisZOffset != 0).
     private final TreeMap<UUID, Float> pelvisFixups = new TreeMap<>(MESH_UUID_ORDER);
 
+    // BUILD 47 (F1 -- lock-scale joint overrides, census-vs-build46-audit.md):
+    // a mesh whose skin block carries lock_scale_if_joint_position locks the
+    // scale of every joint it position-overrides to that joint's DEFAULT
+    // scale (Firestorm addAttachmentOverridesForObject calls
+    // LLJoint::addAttachmentScaleOverride(getDefaultScale(), mesh_id) for
+    // each admitted joint of a flagged mesh, llvoavatar.cpp ~7890; in
+    // LLJoint::updateScale any active scale override REPLACES the
+    // shape-driven scale). The override value is always the joint default,
+    // so the resolved view is a per-joint boolean; the per-mesh provenance
+    // is still kept so removal of one flagged mesh cannot unlock a joint
+    // another flagged mesh still holds -- the same winner bookkeeping as
+    // the position map (a joint is locked while ANY registered flagged
+    // mesh holds it; the scale-override map's winner is by mesh UUID,
+    // and every entry carries the identical default-scale value).
+    private final EnumMap<SLSkeletonBoneID, TreeMap<UUID, Boolean>> jointScaleLocks = new EnumMap<>(SLSkeletonBoneID.class);
+    private final java.util.Set<SLSkeletonBoneID> scaleLockedJoints = java.util.EnumSet.noneOf(SLSkeletonBoneID.class);
+
+    /**
+     * BUILD 47 (F1): is this joint's scale currently locked to its
+     * default by a lock-scale-flagged mesh's position override?
+     * AvatarSkeleton consults this at deform time and substitutes the
+     * unit scale for the shape-accumulated scale on locked joints
+     * (Lumiya bones carry no authored non-unit default scale, so the
+     * default scale IS (1,1,1) for every joint here).
+     */
+    public final boolean isScaleLocked(SLSkeletonBoneID joint) {
+        return joint != null && this.scaleLockedJoints.contains(joint);
+    }
+
     /**
      * Records one mesh's joint-position overrides and pelvis fixup under its
      * mesh UUID and refreshes the resolved view. Mirrors
@@ -72,6 +101,19 @@ public class MeshJointTranslations {
      * (production always supplies the real asset UUID via MeshCache).
      */
     public final void addMeshOverrides(UUID meshId, Map<SLSkeletonBoneID, float[]> translations, float meshPelvisOffset) {
+        addMeshOverrides(meshId, translations, meshPelvisOffset, false);
+    }
+
+    /**
+     * BUILD 47 (F1): as the 3-arg form, plus the mesh's lock-scale flag.
+     * When the flag is set, every joint this mesh position-overrides is
+     * also registered as scale-locked under the mesh's UUID (Firestorm
+     * adds the scale override inside the same per-joint admission as the
+     * position override, so the lock set is exactly the admitted
+     * translation set -- which, after build 47's F3, is the mesh's
+     * per-mesh threshold-admitted entries).
+     */
+    public final void addMeshOverrides(UUID meshId, Map<SLSkeletonBoneID, float[]> translations, float meshPelvisOffset, boolean lockScaleIfJointPosition) {
         UUID key = meshId != null ? meshId : NULL_MESH_ID;
         if (translations != null) {
             for (Map.Entry<SLSkeletonBoneID, float[]> entry : translations.entrySet()) {
@@ -87,6 +129,15 @@ public class MeshJointTranslations {
                 }
                 perMesh.put(key, value);
                 this.jointTranslations.put(joint, perMesh.lastEntry().getValue());
+                if (lockScaleIfJointPosition) {
+                    TreeMap<UUID, Boolean> lockPerMesh = this.jointScaleLocks.get(joint);
+                    if (lockPerMesh == null) {
+                        lockPerMesh = new TreeMap<>(MESH_UUID_ORDER);
+                        this.jointScaleLocks.put(joint, lockPerMesh);
+                    }
+                    lockPerMesh.put(key, Boolean.TRUE);
+                    this.scaleLockedJoints.add(joint);
+                }
             }
         }
         if (meshPelvisOffset != 0.0f) {
@@ -121,6 +172,18 @@ public class MeshJointTranslations {
         }
         if (this.pelvisFixups.remove(key) != null) {
             this.pelvisOffset = this.pelvisFixups.isEmpty() ? 0.0f : this.pelvisFixups.lastEntry().getValue().floatValue();
+        }
+        // BUILD 47 (F1): drop this mesh's scale locks; a joint stays
+        // locked while another flagged mesh still holds it.
+        Iterator<Map.Entry<SLSkeletonBoneID, TreeMap<UUID, Boolean>>> lit = this.jointScaleLocks.entrySet().iterator();
+        while (lit.hasNext()) {
+            Map.Entry<SLSkeletonBoneID, TreeMap<UUID, Boolean>> entry = lit.next();
+            SLSkeletonBoneID lockJoint = entry.getKey();
+            TreeMap<UUID, Boolean> lockPerMesh = entry.getValue();
+            if (lockPerMesh.remove(key) != null && lockPerMesh.isEmpty()) {
+                lit.remove();
+                this.scaleLockedJoints.remove(lockJoint);
+            }
         }
     }
 }

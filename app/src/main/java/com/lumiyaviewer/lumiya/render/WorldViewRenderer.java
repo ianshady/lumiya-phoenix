@@ -44,6 +44,7 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.types.CameraParams;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import com.lumiyaviewer.lumiya.ui.render.RenderSettings;
 import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -88,6 +89,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private final SubscriptionData<UUID, SLAgentCircuit> agentCircuit;
     private SLAvatarControl avatarControl;
     private int avatarCountLimit;
+    /* BUILD 62: the render-scale control's percent, staged in
+     * onSurfaceChanged with the actual surface size (PIX). The
+     * scaling itself is done by the view (WorldSurfaceView fixes
+     * the holder's surface size); the renderer only records the
+     * percent it was told. */
+    private int renderScalePercent = 100;
     private final CameraParams cameraParams;
     private int[] colorbuffers;
     private boolean createdGL30;
@@ -1780,6 +1787,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         rc.viewportRect[1] = 0;
         rc.viewportRect[2] = width;
         rc.viewportRect[3] = height;
+        /* BUILD 63: keep the text compensation factor in step with
+         * the surface size it was just given (see RenderContext). */
+        rc.textScaleFactor = RenderSettings.textScaleFactor(this.renderScalePercent);
         if (rc.getHasGL20()) {
             GLES20.glViewport(0, 0, width, height);
             if (rc.getUseFXAA()) {
@@ -1885,6 +1895,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         float tanHalf = ((float) Math.tan((((double) rc.FOVAngle) * 3.141592653589793d) / 360.0d)) * 0.5f;
         float dd = this.drawDistance;
         Debug.Log("Renderer: Using drawDistance = " + this.drawDistance);
+        /* BUILD 62: the render-scale staging line, Aurora-style —
+         * the percent in force and the surface size it produced,
+         * with the actual rendered pixel count (PIX). Fires when
+         * the surface is (re)created, i.e. at session start and on
+         * any later surface change. */
+        Debug.Printf("Renderer: render scale %d%% - surface %dx%d - PIX %d", Integer.valueOf(this.renderScalePercent), Integer.valueOf(width), Integer.valueOf(height), Integer.valueOf(width * height));
         rc.projectionMatrix.reset();
         rc.projectionMatrix.glFrustumf((-rc.aspectRatio) * tanHalf, rc.aspectRatio * tanHalf, -tanHalf, tanHalf, 0.5f, dd);
         rc.setDrawDistance(dd);
@@ -2007,6 +2023,19 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             return;
         }
         renderContext.setDrawDistance(distance);
+    }
+
+    /* BUILD 62: record the render-scale percent for the
+     * onSurfaceChanged staging line (see renderScalePercent).
+     * BUILD 63: also push the text compensation factor onto the
+     * live context, so a mid-session scale change takes effect on
+     * the next frame rather than the next surface recreation. */
+    public final void setRenderScalePercent(int percent) {
+        this.renderScalePercent = percent;
+        RenderContext renderContext = this.renderContext.get();
+        if (renderContext != null) {
+            renderContext.textScaleFactor = RenderSettings.textScaleFactor(percent);
+        }
     }
 
     public final void setDrawPickedObject(SLObjectInfo objectInfo) {

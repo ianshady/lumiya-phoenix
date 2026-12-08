@@ -3056,6 +3056,21 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldSurfaceView3 = null;
         }
         worldSurfaceView3.setAvatarCountLimit(renderSettings.avatarCountLimit);
+        /* BUILD 62: push the render-scale control into the GL view
+         * (it fixes the surface size from it) and stage both new
+         * controls, Aurora-style: one line per control at session
+         * start naming the control, its key, the value in force,
+         * and what it drives, so the session log proves the options
+         * work. The texture tier's gate itself reads the same key
+         * through GlobalOptions (see TextureCache). */
+        WorldSurfaceView worldSurfaceView62 = this.mGLView;
+        if (worldSurfaceView62 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView62 = null;
+        }
+        worldSurfaceView62.setRenderScale(renderSettings.renderScale);
+        Debug.Printf("CONTROL TEXTURE SIZE (TEXTURE SIZE, KEY gl_texture_size): %d - CAPS THE GL TEXTURE PIPELINE'S FULL DECODE AT %d ON EITHER AXIS (TEXTURECACHE DECODE GATE VIA GLOBALOPTIONS.TEXTURESIZECAP)", Integer.valueOf(renderSettings.textureSize), Integer.valueOf(renderSettings.textureSize));
+        Debug.Printf("CONTROL RENDER SCALE (RENDER SCALE, KEY gl_render_scale): %d%% - THE 3D SURFACE RENDERS AT %d%% OF THE VIEW SIZE AND IS PRESENTED AT FULL SIZE; THE RENDERER STAGES THE SURFACE SIZE AND PIX AT SURFACE CREATION", Integer.valueOf(renderSettings.renderScale), Integer.valueOf(renderSettings.renderScale));
         WorldSurfaceView worldSurfaceView4 = this.mGLView;
         if (worldSurfaceView4 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("mGLView");

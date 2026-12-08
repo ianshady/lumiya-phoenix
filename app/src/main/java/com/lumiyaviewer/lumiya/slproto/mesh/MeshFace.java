@@ -175,6 +175,7 @@ public class MeshFace {
         }
     }
 
+
     public final void UpdateRigged(DirectByteBuffer directByteBuffer, int i, float[] fArr, float[] fArr2) {
         Intrinsics.checkNotNullParameter(fArr, "fArr");
         Intrinsics.checkNotNullParameter(fArr2, "fArr2");

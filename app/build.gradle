@@ -13,8 +13,8 @@ android {
         applicationId "com.lumiyaviewer.lumiya.phoenix"
         minSdk 26
         targetSdk 34
-        versionCode 66
-        versionName "3.4.2"
+        versionCode 73
+        versionName "40"
         multiDexEnabled true
     }
 

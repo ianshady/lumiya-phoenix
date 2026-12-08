@@ -144,4 +144,5 @@ public final class DrawableHUD {
         }
         return result;
     }
+
 }

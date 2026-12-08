@@ -17,6 +17,18 @@ public final class RenderSettings {
     public static final Companion INSTANCE = new Companion(null);
     public final int avatarCountLimit;
     public final int drawDistance;
+    /* BUILD 62: the two FPS-lever controls ported from the Aurora
+     * line (Nessa, 2026-12-07 23:06 MST), read from the same default
+     * SharedPreferences as drawDistance / avatarCountLimit and
+     * pushed into the GL view from WorldViewActivity.onResume, so
+     * they take effect on entering the 3D view. textureSize is the
+     * texture decode cap's tier (key gl_texture_size; 256 / 512 /
+     * 1024, default 512) — TextureCache reads the same key through
+     * GlobalOptions.textureSizeCap, snapped identically.
+     * renderScale is the surface render resolution percent (key
+     * gl_render_scale; 100 / 85 / 75 / 67 / 50, default 75). */
+    public final int renderScale;
+    public final int textureSize;
 
     @JvmStatic
     public static final int parseIntSetting(String str, int i) {
@@ -27,6 +39,55 @@ public final class RenderSettings {
         Intrinsics.checkNotNullParameter(sharedPreferences, "sharedPreferences");
         this.drawDistance = INSTANCE.parseIntSetting(sharedPreferences.getString("drawDistance", "20"), 20);
         this.avatarCountLimit = INSTANCE.parseIntSetting(sharedPreferences.getString("avatarCountLimit", "5"), 5);
+        this.textureSize = snapTextureSize(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_texture_size", "512"), 512));
+        this.renderScale = snapRenderScale(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_render_scale", "75"), 75));
+    }
+
+    /* BUILD 62: snap a stored texture-size value to the control's
+     * tiers; anything else (hand-edited prefs, older values) falls
+     * back to the 512 default. Mirrors AuroraSceneFeed's
+     * textureTierPref snapping on the Aurora line. */
+    public static int snapTextureSize(int v) {
+        return (v == 256 || v == 512 || v == 1024) ? v : 512;
+    }
+
+    /* BUILD 62: snap a stored render-scale value to the control's
+     * steps; anything else falls back to the 75 default. Mirrors
+     * AuroraSceneFeed's renderScalePref snapping. */
+    public static int snapRenderScale(int v) {
+        return (v == 50 || v == 67 || v == 75 || v == 85 || v == 100) ? v : 75;
+    }
+
+    /* BUILD 62: one axis of the fixed surface size for a view
+     * size at a render-scale percent (rounded, at least 1) — the
+     * arithmetic WorldSurfaceView fixes the surface with. It
+     * lives here, not in the view, so the rig can prove it
+     * without loading the Android view hierarchy
+     * (GlPerfControlsTest). */
+    public static int scaledSurfaceSize(int viewSize, int percent) {
+        return Math.max(1, Math.round(viewSize * percent / 100.0f));
+    }
+
+    /* BUILD 63: the compensation factor for text drawn into the
+     * scaled surface (name tags, floating/hover text). At scale p%
+     * the surface holds p% of the view's pixels per axis and the
+     * compositor magnifies it by 100/p on presentation, so a text
+     * quad's extent is multiplied by p/100 and its PRESENTED size
+     * is unchanged. At 100 this is exactly 1.0f, so the 100% path
+     * is bit-identical to builds 61/62. */
+    public static float textScaleFactor(int percent) {
+        return percent / 100.0f;
+    }
+
+    /* BUILD 63: one axis of a text quad's extent in the renderer's
+     * -1..1 clip space for a texture of texSize px against a
+     * viewport of viewportSize px, compensated by factor -- the
+     * arithmetic DrawableHoverText.GLDraw uses, kept here so the
+     * rig can prove it without the GL stack
+     * (TextScaleCompensationTest). With factor 1.0f this is the
+     * build 61/62 expression exactly (x * 1.0f == x in IEEE754). */
+    public static float textExtent(int texSize, int viewportSize, float factor) {
+        return (texSize * 2.0f * factor) / viewportSize;
     }
 
     /* JADX INFO: compiled from: RenderSettings.kt */

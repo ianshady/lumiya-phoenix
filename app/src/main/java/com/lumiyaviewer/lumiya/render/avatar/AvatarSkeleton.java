@@ -34,6 +34,10 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
     public static final Companion INSTANCE = new Companion(null);
     private static final int NUM_ANIMATED_BONES = 133;
     private static final int NUM_ATTACHMENT_POINTS = 56;
+    // BUILD 47 (F1): the default (unit) scale substituted for the
+    // shape-accumulated scale on scale-locked joints; never mutated
+    // (deform/deformHierarchy only read their scale argument).
+    private static final LLVector3 UNIT_SCALE = new LLVector3(1.0f, 1.0f, 1.0f);
     private final SLSkeletonBone[] animatedBones;
     private final AttachmentPoint[] attachmentPoints;
     private final float bodySize;
@@ -134,7 +138,23 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
             LLVector3 lLVector3 = ((SLAvatarParams.SkeletonParamValue) obj).offset;
             Object obj2 = enumMap.get(skeletonBoneID2);
             Intrinsics.checkNotNull(obj2);
-            sLSkeletonBone.deformHierarchy(lLVector3, ((SLAvatarParams.SkeletonParamValue) obj2).scale);
+            // BUILD 47 (F1 -- lock-scale, census-vs-build46-audit.md):
+            // a joint scale-locked by a worn mesh's lock-scale override
+            // deforms at its DEFAULT scale, not the shape-accumulated
+            // scale (LLJoint::updateScale: an active attachment scale
+            // override replaces the shape-driven scale; Firestorm only
+            // ever registers the joint's default scale as the override
+            // value). Lumiya bones carry no authored non-unit default
+            // scale (SLSkeletonBone.scale starts at (1,1,1) and is only
+            // ever multiplied here), so the default scale is the unit
+            // vector. The shape OFFSET still applies -- the lock is on
+            // scale only, exactly as in the reference. deformHierarchy
+            // does not mutate its scale argument, so the shared UNIT
+            // vector is safe.
+            LLVector3 deformScale = meshJointTranslations.isScaleLocked(skeletonBoneID2)
+                    ? UNIT_SCALE
+                    : ((SLAvatarParams.SkeletonParamValue) obj2).scale;
+            sLSkeletonBone.deformHierarchy(lLVector3, deformScale);
         }
         this.pelvisToFoot = super.getPelvisToFoot();
         this.bodySize = super.getBodySize();

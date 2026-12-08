@@ -143,7 +143,39 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                     return new OpenJPEG(rawFile, params.getTextureClass(), OpenJPEG.ImageFormat.Raw, highQuality);
                 }
                 Debug.Printf("Decompressing (%s) %s texture %s to %s", highQuality ? "high" : "low", params.getTextureClass().toString(), params.getUuid().toString(), rawFile.getAbsolutePath());
-                OpenJPEG jpeg = new OpenJPEG(source, params.getTextureClass(), OpenJPEG.ImageFormat.JPEG2000, highQuality);
+                OpenJPEG jpeg;
+                if (highQuality) {
+                    /* BUILD 62: THE texture-size gate — the one
+                     * decision point for the whole 3D texture
+                     * pipeline (every TextureCache decode for the
+                     * 3D view funnels through this method). The
+                     * full decode now goes through the native
+                     * max-dimension constructor with the control's
+                     * tier (GlobalOptions.textureSizeCap, key
+                     * gl_texture_size; 256 / 512 / 1024, default
+                     * 512) as both axis caps, so an asset is never
+                     * decoded — or carried — above the tier on
+                     * either axis. Against the uncapped
+                     * constructor this changes exactly the native
+                     * decompress() max-width/max-height arguments
+                     * (0, 0 -> cap, cap); the is-Prim flag is the
+                     * same value the TextureClass constructor
+                     * passes for this call. The low-quality first
+                     * phase below keeps the original discard
+                     * decode untouched: it is transient whenever
+                     * high-quality textures are on (this capped
+                     * decode replaces it) and is the viewer's
+                     * pre-existing low-quality form when they are
+                     * off. The Raw branch above is already-decoded
+                     * pixels and is not re-capped: a texture
+                     * decoded before a tier change keeps its
+                     * stored resolution until its raw entry is
+                     * regenerated. */
+                    int cap = GlobalOptions.INSTANCE.getInstance().textureSizeCap;
+                    jpeg = new OpenJPEG(source, cap, cap, params.getTextureClass() == TextureClass.Prim);
+                } else {
+                    jpeg = new OpenJPEG(source, params.getTextureClass(), OpenJPEG.ImageFormat.JPEG2000, highQuality);
+                }
                 File parentFile = rawFile.getParentFile();
                 if (parentFile != null) {
                     parentFile.mkdirs();

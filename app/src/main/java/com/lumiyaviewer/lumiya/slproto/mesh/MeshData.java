@@ -14,8 +14,11 @@ import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLDefaultSkeleton;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBone;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDValueTypeException;
 import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
@@ -54,9 +57,19 @@ public class MeshData {
     // never carried it here, which is what forced the flattened merge in
     // ApplyJointTranslations.
     private UUID meshId;
+    // BUILD 47 (F1 -- lock-scale, census-vs-build46-audit.md): the skin
+    // block's lock_scale_if_joint_position flag, parsed in the
+    // constructor below. Verified key/format against the Linden source
+    // in-tree (ll-viewer-ref/indra/llprimitive/llmodel.cpp,
+    // LLMeshSkinInfo LLSD parse: skin["lock_scale_if_joint_position"]
+    // .asBoolean(), absent key == false; serialization writes the key
+    // only when true). Carried into the override accumulator by
+    // ApplyJointTranslations.
+    private boolean lockScaleIfJointPosition;
     private float pelvisOffset;
     private MeshRiggingData riggingData;
     private MeshWeightsBuffer weightsBuffer;
+
 
     public static final int getMAX_RIGGED_MESH_JOINTS() {
         return INSTANCE.getMAX_RIGGED_MESH_JOINTS();
@@ -126,6 +139,13 @@ public class MeshData {
         boolean hasExtendedBonesFlag = false;
         EnumMap<SLSkeletonBoneID, float[]> enumMap = null;
         float pelvisOff = 0.0f;
+        // BUILD 47 (F1/F4): the skin block's lock-scale flag, and whether
+        // this mesh's alt-bind block passes Firestorm's admission gate
+        // (bindCnt > 0 && bindCnt == jointCnt) -- the pelvis fixup is
+        // folded only for admitted meshes (see the assignment at the end
+        // of this constructor).
+        boolean lockScaleFlag = false;
+        boolean altBindAdmitted = false;
         try {
             byte[] bytes = FilesKt.readBytes(file);
             ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
@@ -202,6 +222,15 @@ public class MeshData {
                     }
                     floats = bsmFloats;
                 }
+                // BUILD 47 (F1): the lock-scale flag, same skin LLSD map
+                // as bind_shape_matrix / joint_names / pelvis_offset.
+                // Linden LLMeshSkinInfo reads it as a boolean and
+                // defaults it to false when the key is absent (the
+                // serializer omits the key when false), so absence here
+                // is a genuine false, not missing data.
+                if (fromBinary3.keyExists("lock_scale_if_joint_position")) {
+                    lockScaleFlag = fromBinary3.byKey("lock_scale_if_joint_position").asBoolean();
+                }
                 if (fromBinary3.keyExists("joint_names")) {
                     LLSDNode jointNamesNode = fromBinary3.byKey("joint_names");
                     int min = Math.min(jointNamesNode.getCount(), MAX_RIGGED_MESH_JOINTS);
@@ -269,6 +298,11 @@ public class MeshData {
                     // (ints.length is joint_names capped at
                     // MAX_RIGGED_MESH_JOINTS, as everywhere in this parse.)
                     if (ints != null && count3 == ints.length) {
+                        // BUILD 47 (F4): Firestorm's gate is bindCnt > 0
+                        // && bindCnt == jointCnt; the count half is the
+                        // C29 condition above, the > 0 half is recorded
+                        // here for the pelvis-fixup fold.
+                        altBindAdmitted = count3 > 0;
                         EnumMap<SLSkeletonBoneID, float[]> map = new EnumMap<>(SLSkeletonBoneID.class);
                         for (int i9 = 0; i9 < ints.length; i9++) {
                             int idx = ints[i9];
@@ -277,6 +311,24 @@ public class MeshData {
                                 float[] floats4 = new float[3];
                                 for (int i11 = 0; i11 < 3; i11++) {
                                     floats4[i11] = floats3[(i9 * 16) + 12 + i11];
+                                }
+                                // BUILD 47 (F3 -- per-mesh admission
+                                // threshold, census-vs-build46-audit.md):
+                                // Firestorm admits a mesh's joint-position
+                                // override only when that mesh's own
+                                // translation clears LLJoint::
+                                // aboveJointPosThreshold against the bone
+                                // default (llvoavatar.cpp ~7873). Lumiya
+                                // applied the threshold only later, to the
+                                // RESOLVED WINNER in SLSkeletonBone.
+                                // setPositionOverride (Correction 29), so a
+                                // sub-threshold entry from one mesh could
+                                // still win provenance and shadow a
+                                // legitimate override from another mesh.
+                                // Admission now happens here, per mesh;
+                                // the bone-level check stays as a backstop.
+                                if (!aboveJointPosThreshold(bone, floats4)) {
+                                    continue;
                                 }
                                 map.put(bone, floats4);
                             }
@@ -299,10 +351,58 @@ public class MeshData {
                 this.bindShapeMatrix = floats;
                 this.jointTranslations = enumMap != null ? Maps.immutableEnumMap(enumMap) : null;
             }
-            this.pelvisOffset = pelvisOff;
+            // BUILD 47 (F4 -- pelvis fixup gate, census-vs-build46-audit
+            // .md): Firestorm calls addPelvisFixup only inside the
+            // alt-bind admission gate (bindCnt > 0 && bindCnt ==
+            // jointCnt, llvoavatar.cpp ~7836-7900); a mesh carrying a
+            // pelvis_offset but no valid alt-bind block contributes NO
+            // fixup there. The pre-47 code folded pelvisOff whenever the
+            // key existed, so a stray offset on an unadmitted mesh
+            // shifted its wearer's whole body. Gate the fold on the
+            // admission recorded in the alt-bind parse above.
+            this.pelvisOffset = altBindAdmitted ? pelvisOff : 0.0f;
+            this.lockScaleIfJointPosition = lockScaleFlag;
         } catch (LLSDException e) {
             throw new IOException(e.getMessage(), e);
         }
+    }
+
+    // BUILD 47 (F3): the authored default position of every bone,
+    // captured once from a fresh SLDefaultSkeleton (whose bones are
+    // pristine: basePosition == the defaultBasePosition that
+    // SLSkeletonBone.setPositionOverride's Correction-29 check compares
+    // against). Used only for the per-mesh admission threshold below.
+    private static volatile Map<SLSkeletonBoneID, float[]> DEFAULT_BONE_POSITIONS;
+
+    private static float[] defaultBonePosition(SLSkeletonBoneID bone) {
+        Map<SLSkeletonBoneID, float[]> table = DEFAULT_BONE_POSITIONS;
+        if (table == null) {
+            table = new EnumMap<>(SLSkeletonBoneID.class);
+            SLDefaultSkeleton defaults = new SLDefaultSkeleton();
+            for (Map.Entry<SLSkeletonBoneID, SLSkeletonBone> entry : defaults.getBones().entrySet()) {
+                LLVector3 pos = entry.getValue().getBasePosition();
+                table.put(entry.getKey(), new float[]{pos.getX(), pos.getY(), pos.getZ()});
+            }
+            DEFAULT_BONE_POSITIONS = table;
+        }
+        return table.get(bone);
+    }
+
+    // BUILD 47 (F3): LLJoint::aboveJointPosThreshold (lljoint.cpp:
+    // 395-400): |pos - defaultPosition| > LL_JOINT_TRESHOLD_POS_OFFSET
+    // = 0.0001f m, squared-length comparison -- the identical test
+    // Correction 29 applies at the bone; here it runs per mesh at
+    // admission, before provenance is recorded. A bone missing from the
+    // default table admits (cannot happen for VALUES bones; defensive).
+    private static boolean aboveJointPosThreshold(SLSkeletonBoneID bone, float[] pos) {
+        float[] def = defaultBonePosition(bone);
+        if (def == null) {
+            return true;
+        }
+        float dx = pos[0] - def[0];
+        float dy = pos[1] - def[1];
+        float dz = pos[2] - def[2];
+        return ((dx * dx) + (dy * dy)) + (dz * dz) > 0.0001f * 0.0001f;
     }
 
     private final MeshWeightsBuffer makeInfluenceBuffers() {
@@ -327,6 +427,7 @@ public class MeshData {
         return meshWeightsBuffer;
     }
 
+
     // UNIFIED10 (Fix 1): supplied by MeshCache (both construction sites)
     // from its UUID resource key, immediately after construction.
     public final void setMeshId(UUID meshId) {
@@ -347,7 +448,18 @@ public class MeshData {
         // accumulator resolve the reference viewer's winners: greatest
         // mesh UUID per joint, winning pelvis fixup instead of the sum
         // (Linden LLVector3OverrideMap / addPelvisFixup semantics).
-        meshJointTranslations.addMeshOverrides(this.meshId, this.jointTranslations, this.pelvisOffset);
+        // BUILD 47 (F1): the mesh's lock-scale flag rides along; the
+        // accumulator registers scale locks for exactly the joints in
+        // jointTranslations (the F3-admitted set), under this mesh's
+        // UUID, mirroring Firestorm's per-joint addAttachmentScale
+        // Override inside the same admission loop.
+        meshJointTranslations.addMeshOverrides(this.meshId, this.jointTranslations, this.pelvisOffset, this.lockScaleIfJointPosition);
+    }
+
+    // BUILD 47 (F1): the skin block's lock_scale_if_joint_position flag
+    // as parsed (false when the key is absent, per the Linden reader).
+    public final boolean isLockScaleIfJointPosition() {
+        return this.lockScaleIfJointPosition;
     }
 
     public final void PrepareInfluenceBuffers(RenderContext renderContext) {
@@ -460,6 +572,7 @@ public class MeshData {
     public final float[] getBindShapeMatrix() {
         return this.bindShapeMatrix;
     }
+
 
     public final MeshFace getFace(int i) {
         MeshFace[] faceList = this.faces;

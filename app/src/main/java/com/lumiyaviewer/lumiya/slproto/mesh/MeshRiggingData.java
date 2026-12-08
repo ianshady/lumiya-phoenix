@@ -47,6 +47,7 @@ public class MeshRiggingData {
         this.hashCodeValue = 0;
     }
 
+
     private final DirectByteBuffer PrepareRiggingUniformBuffer(RenderContext renderContext) {
         RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
         Intrinsics.checkNotNull(riggedMeshProgram30);

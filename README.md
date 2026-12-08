@@ -1,6 +1,6 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 37** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 6.9** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
@@ -137,6 +137,33 @@ outfits, profiles, and search, which are Lumiya's own.
   whose faces carry placeholder alpha under MASK/BLEND materials — which
   builds 34/35 taught to draw — returns to its build 32 state (not drawn).
 
+### Build 6.9
+
+- **Worn animesh placement fixed** — Since worn animesh was moved to its
+  own control-avatar skeleton, it rendered correctly posed but rooted at
+  the wearer's feet instead of at its attachment point: the composed
+  placement was computed but never delivered to the shader, so the draw
+  used the wearer's ground frame. The composed model is now applied to
+  the program before the draw (the reference viewer writes the
+  attachment placement into the control avatar's skeleton root itself,
+  so it has no such split to lose). Worn animesh — and every
+  control-avatar attachment, at any attachment point — now sits at its
+  attachment, posed and animated. Confirmed on device.
+- **Frozen attachments and wrong-skeleton sheeting fixed** — Whether an
+  object is animated is now recorded when the object is parsed (it was
+  re-derived from a pooled cache, which misrouted ordinary worn items
+  and froze them); control-avatar skeletons exist from creation (a
+  deferred build could previously be lost, leaving attachments frozen
+  or drawn on the wearer's skeleton); attachment joint overrides
+  reconcile continuously.
+- **Texture size control** — A setting in the 3D performance options
+  caps texture decoding at 256, 512, or 1024 pixels (default 512), the
+  mobile performance lever alongside render scale.
+- **Render scale control** — A setting in the 3D performance options
+  renders the 3D view at 100%, 85%, 75%, 67%, or 50% of the display
+  resolution (default 75%). Name tags and floating text keep their
+  presented size at every scale.
+
 ### Identity
 
 - Package `com.lumiyaviewer.lumiya.phoenix`, app name "Lumiya Phoenix",
@@ -173,7 +200,12 @@ Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
 
-**Build 37** is the current release: build 36 plus the texture refresh
+**Build 6.9** is the current release: build 37 plus the worn-animesh
+placement fix, the frozen-attachment and sheeting fixes, and the
+texture-size and render-scale controls described above. (From this
+release on, build numbers carry a decimal point.)
+
+**Build 37** is build 36 plus the texture refresh
 button described under Avatar controls.
 
 **Build 36** is build 35 with transparent-texture

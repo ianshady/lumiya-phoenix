@@ -13,10 +13,12 @@ import com.lumiyaviewer.lumiya.render.avatar.AvatarShapeParams;
 import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
 import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
+import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListObjectEntry;
 import com.lumiyaviewer.lumiya.render.spatial.DrawListPrimEntry;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
 import com.lumiyaviewer.lumiya.res.executors.PrimComputeExecutor;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAvatarParams;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBone;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
@@ -92,14 +94,39 @@ public final class ControlAvatar {
         }
     };
 
-    // Skeleton, built asynchronously on PrimComputeExecutor exactly
-    // like DrawableAvatar's shape-params update.
+    // Skeleton. BUILD 53 (structural rebuild, changes 2+3): the
+    // skeleton EXISTS FROM CONSTRUCTION -- the constructor builds
+    // the complete default skeleton (standard avatar skeleton,
+    // neutral shape, no overrides) synchronously, exactly as
+    // Firestorm's LLControlAvatar is a full LLVOAvatar from
+    // creation. There is no "unbuilt" state and no build state
+    // machine: no triggers, no pending latch gating anything.
+    // Joint overrides are layered by CONTINUOUS RECONCILIATION:
+    // whenever the collected rigged set changes, a reconciliation
+    // pass on PrimComputeExecutor recomputes the fold (the same
+    // composition the old buildSkeleton computed) and hands the
+    // replacement skeleton over through updatedSkeleton; the swap
+    // in runAnimations composes it before any draw can consume
+    // it. Reconciliation is advisory refinement -- a pass that is
+    // delayed, coalesced or lost changes WHEN overrides land,
+    // never WHETHER the prims have their own skeleton to draw
+    // against. The pass's Runnable is held in a field
+    // (reconcileTask) for its whole life: the build-request audit
+    // (build-request-audit.md) convicted build 52's unretained
+    // inline Runnable, GC-collected from PrimComputeExecutor's
+    // weak queue while its pending latch stayed set, as the
+    // never-build mechanism.
     private volatile AvatarSkeleton skeleton;
     private final AtomicReference<AvatarSkeleton> updatedSkeleton = new AtomicReference<>();
-    private final AtomicBoolean skeletonBuildPending = new AtomicBoolean(false);
+    private final AtomicBoolean reconcilePending = new AtomicBoolean(false);
     private volatile List<DrawableObject> riggedMeshes = Collections.emptyList();
     private final AtomicInteger riggedMeshesVersion = new AtomicInteger(0);
-    private volatile int lastBuiltRiggedVersion = -1;
+    // The fold version the current skeleton state reflects. The
+    // construction skeleton IS the reconciliation of version 0
+    // (the empty fold), so this starts at 0, not -1.
+    private volatile int lastReconciledVersion = 0;
+    // Joint-override count of the last applied reconciliation.
+    private volatile int lastReconciledJointCount = 0;
 
     // Per-volume signaled-animation versions last consumed by
     // updateAnimations(), keyed by the volume's local ID.
@@ -129,8 +156,83 @@ public final class ControlAvatar {
     private final float[] modelMatrix = new float[16];
     private final float[] scratchMatrix = new float[16];
 
+
+    // PHASE 1 (build 60; firestorm-fitting-port-study.md S3 state
+    // 1, S4.4 Phase 1): the control avatar's ROOT TRANSFORM as
+    // persistent state -- Firestorm's mRoot, written by
+    // matchVolumeTransform and kept between calls
+    // (llcontrolavatar.cpp:159-204). In Lumiya's factored algebra
+    // the root transform is the attached placement WITHOUT the
+    // scale fixup: hostWorld o pelvisTranslate o attachMatrix o
+    // rootLocal -- the first three factors are Lumiya's route to
+    // the attachment point's region-space world (attachWorld) and
+    // rootLocal is Firestorm's obj_pos/obj_rot factor. The state
+    // is written at the end of every successful attached
+    // composition in composeModelMatrix and read when a later
+    // composition cannot resolve its host: Firestorm, failing to
+    // find the attached avatar, warns once and KEEPS THE PREVIOUS
+    // ROOT TRANSFORM (llcontrolavatar.cpp:201-204) -- it has no
+    // fallback composition. Builds 53-59 instead fell through to
+    // the standalone composition for a worn linkset, reading the
+    // root's attachment-relative local matrix as a region
+    // placement: a ~114 m teleport on every unresolved frame
+    // (port-phase0-report.md S2.5). The state starts as identity
+    // -- the placement of a control avatar whose host has never
+    // resolved, Firestorm's un-written mRoot -- and the scale
+    // fixup stays OUT of the state (applied over it at compose
+    // time, as before; moving it into the joint scales is
+    // Phase 2). Render-thread confined, like modelMatrix.
+    private final float[] rootWorldState = new float[16];
+    private boolean rootStateValid;
+    private boolean rootStateWarned;
+
     public ControlAvatar(SLObjectInfo rootObject) {
         this.rootObject = rootObject;
+        // BUILD 60 (Phase 1): the root state starts as identity --
+        // the placement of a control avatar whose host has never
+        // resolved (Firestorm's un-written mRoot).
+        Matrix.setIdentityM(this.rootWorldState, 0);
+        // BUILD 53 (change 2 -- skeleton exists at creation): the
+        // complete default skeleton is constructed NOW,
+        // synchronously -- the standard avatar skeleton at neutral
+        // shape with no joint overrides, the state Firestorm's
+        // LLControlAvatar is born in. From this moment every prim
+        // of the linkset has its own determined skeleton to draw
+        // against; joint overrides layer onto it by continuous
+        // reconciliation (change 3) as mesh data arrives. Builds
+        // 45-52 manufactured the skeleton out of a trigger-gated
+        // fold, so "classified but no skeleton exists" was a
+        // durable state -- the freeze's fallback, Kathryn's
+        // wrong-skeleton deformation and the never-build floating
+        // all lived in it. That state no longer exists.
+        this.skeleton = createDefaultSkeleton();
+    }
+
+    /**
+     * The construction-time default skeleton: neutral shape, empty
+     * joint translations, no extended bones -- the same
+     * construction the old buildSkeleton performed for an empty
+     * fold, now performed unconditionally at creation.
+     *
+     * The catch is an environment guard, not a lifecycle state: on
+     * device the avatar asset set is bundled with the app and this
+     * very constructor builds every wearer skeleton, so a failure
+     * here would mean no skeleton in the app could exist at all.
+     * It fires only in asset-less environments (the rig's standard
+     * board), where it leaves the skeleton to reconciliation --
+     * which re-attempts construction on every pass while the
+     * skeleton is null -- instead of throwing out of a draw-time
+     * registry lookup and breaking classification/routing, the
+     * properties the asset-less suites exist to prove. No latch
+     * records the failure and nothing waits on it.
+     */
+    private static AvatarSkeleton createDefaultSkeleton() {
+        try {
+            return new AvatarSkeleton(defaultShapeParams(), new MeshJointTranslations(), false);
+        } catch (Throwable t) {
+            Debug.Printf("Animesh: default control skeleton construction failed (%s)", String.valueOf(t));
+            return null;
+        }
     }
 
     public SLObjectInfo getRootObject() {
@@ -160,6 +262,14 @@ public final class ControlAvatar {
      * Firestorm LLControlAvatar::getAnimatedVolumes membership: the
      * root volume always belongs to its control avatar; a child
      * volume belongs only when it carries the animated flag itself.
+     * BUILD 53: this per-volume test now governs ONLY the
+     * animation-signal set (getAnimatedVolumes). Skinning routing
+     * (ControlAvatars.forObject) and the override fold
+     * (refreshRiggedMeshes) are linkset-wide and no longer consult
+     * it -- the pre-53 fold's use of it is the leading explanation
+     * for the never-build pelvis linkset's empty polls (26 rigged
+     * prims, members=0: rigged children that did not carry their
+     * own flag bit were never collected).
      */
     public boolean managesPrim(SLObjectInfo obj) {
         return obj == this.rootObject || obj.isAnimatedObject();
@@ -266,9 +376,23 @@ public final class ControlAvatar {
 
     /**
      * Re-collect the linkset's rigged meshes; on any change, bump the
-     * version and schedule a skeleton rebuild (Firestorm's
+     * version and request a reconciliation (Firestorm's
      * updateVolumeGeom trigger, discovered by polling because world
      * drawables have no ready-callback into us).
+     * BUILD 53 (change 3 -- continuous reconciliation): collection
+     * membership is the WHOLE linkset: every rigged prim of the
+     * linkset contributes its overrides to the control skeleton,
+     * as Firestorm's addAttachmentOverridesForObject walks all the
+     * object's prims. The pre-53 managesPrim filter admitted only
+     * the root and self-flagged children, so a flagged root's
+     * unflagged rigged children were never collected -- the
+     * leading explanation for the never-build pelvis linkset's
+     * empty fold polls across the build-51/52 captures (26 rig=1
+     * prims, members=0 at every check). This poll runs on every
+     * runAnimations (every drawn frame) and on animation first
+     * play, so a mesh whose data lands late is collected at the
+     * next frame and starts contributing then -- Firestorm's
+     * mesh-loaded re-offer, in poll form.
      */
     public void refreshRiggedMeshes() {
         if (this.dead) {
@@ -276,9 +400,6 @@ public final class ControlAvatar {
         }
         List<DrawableObject> found = new ArrayList<>();
         for (SLObjectInfo obj : collectLinkset()) {
-            if (!managesPrim(obj)) {
-                continue;
-            }
             DrawableObject drawable = drawableOf(obj);
             if (drawable != null && drawable.isRiggedMesh()) {
                 found.add(drawable);
@@ -288,50 +409,111 @@ public final class ControlAvatar {
         if (found.size() != current.size() || !new HashSet<>(found).equals(new HashSet<>(current))) {
             this.riggedMeshes = found;
             this.riggedMeshesVersion.incrementAndGet();
-            requestSkeletonBuild();
+            requestReconcile();
         }
     }
 
-    private void requestSkeletonBuild() {
+    // BUILD 53 (change 3): ask for a reconciliation pass. Advisory
+    // only: the pending flag coalesces requests, it gates NOTHING
+    // -- the skeleton exists whether or not a pass is in flight,
+    // and a request whose task were somehow lost is re-issued by
+    // the next fold change or first play, because refreshRiggedMeshes
+    // re-polls the collection on every drawn frame. The task itself
+    // is the field-held reconcileTask below, never an inline
+    // allocation: PrimComputeExecutor's queue holds tasks WEAKLY,
+    // and build 52's unretained inline Runnable could be GC-
+    // collected while queued, stranding its pending latch forever
+    // (build-request-audit.md). A field-held Runnable cannot be
+    // collected while its owner lives.
+    private void requestReconcile() {
         if (this.dead) {
             return;
         }
-        if (this.skeletonBuildPending.compareAndSet(false, true)) {
-            PrimComputeExecutor.INSTANCE.getInstance().execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        buildSkeleton();
-                    } finally {
-                        skeletonBuildPending.set(false);
-                    }
-                }
-            });
+        if (this.reconcilePending.compareAndSet(false, true)) {
+            PrimComputeExecutor.INSTANCE.getInstance().execute(this.reconcileTask);
         }
     }
 
-    /** Mirrors DrawableAvatar.doShapeParamsUpdate. */
-    private void buildSkeleton() {
+    private final Runnable reconcileTask = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                reconcileSkeleton();
+            } finally {
+                reconcilePending.set(false);
+                // A fold change that landed while this pass ran
+                // had its own request CAS-swallowed (pending was
+                // true); if the applied version is behind the fold
+                // version, request again so the newer fold is
+                // applied too. The re-request submits the same
+                // field-held task, so it cannot be lost the way
+                // build 52's inline task was.
+                if (!dead && riggedMeshesVersion.get() != lastReconciledVersion) {
+                    requestReconcile();
+                }
+            }
+        }
+    };
+
+    /**
+     * One reconciliation pass: recompute the fold's joint
+     * translations from the currently collected rigged set and
+     * hand a replacement skeleton over through updatedSkeleton.
+     * The composition is EXACTLY the old buildSkeleton's -- a fresh
+     * MeshJointTranslations accumulated over the set (per-mesh-UUID
+     * winners, F1 lock-scale provenance, F3 per-mesh threshold
+     * admission, F4 pelvis alt-bind gate all live inside the
+     * accumulator and AvatarSkeleton, untouched) -- build 53
+     * changes WHEN and HOW OFTEN it runs, not WHAT it computes.
+     * Mirrors DrawableAvatar.doShapeParamsUpdate.
+     */
+    private void reconcileSkeleton() {
         int version = this.riggedMeshesVersion.get();
-        if (version == this.lastBuiltRiggedVersion && this.skeleton != null) {
+        List<DrawableObject> members = this.riggedMeshes;
+        if (this.skeleton != null && version == this.lastReconciledVersion) {
+            // Already applied: reconciliation is current. (When
+            // the skeleton is null -- the asset-less construction
+            // failure -- a pass always attempts construction.)
             return;
         }
         MeshJointTranslations translations = new MeshJointTranslations();
         boolean hasExtended = false;
-        for (DrawableObject drawable : this.riggedMeshes) {
+        for (DrawableObject drawable : members) {
             drawable.ApplyJointTranslations(translations);
             hasExtended |= drawable.hasExtendedBones();
         }
-        AvatarSkeleton built = new AvatarSkeleton(defaultShapeParams(), translations, hasExtended);
+        AvatarSkeleton built;
+        try {
+            built = new AvatarSkeleton(defaultShapeParams(), translations, hasExtended);
+        } catch (Throwable t) {
+            // Asset-less environment only (see
+            // createDefaultSkeleton): keep the current skeleton;
+            // the next fold change re-requests a pass.
+            Debug.Printf("Animesh: control skeleton reconciliation failed (%s)", String.valueOf(t));
+            return;
+        }
         this.updatedSkeleton.set(built);
-        this.lastBuiltRiggedVersion = version;
-        Debug.Printf("Animesh: control skeleton built for %s (%d rigged meshes)",
-                String.valueOf(this.rootObject.getId()), Integer.valueOf(this.riggedMeshes.size()));
+        this.lastReconciledVersion = version;
+        this.lastReconciledJointCount = translations.jointTranslations.size();
+        Debug.Printf("Animesh: control skeleton reconciled for %s (%d rigged meshes, %d joint overrides)",
+                String.valueOf(this.rootObject.getId()), Integer.valueOf(members.size()),
+                Integer.valueOf(this.lastReconciledJointCount));
     }
 
     public AvatarSkeleton getSkeleton() {
         AvatarSkeleton updated = this.updatedSkeleton.get();
         return updated != null ? updated : this.skeleton;
+    }
+
+    // Is a control skeleton available to draw with? BUILD 53: the
+    // skeleton exists from construction, so for a live control
+    // avatar this is true from the first ask -- the predicate
+    // survives as the draw paths' factual query (and the probes'
+    // built= field), not as a gate anything waits on. It is false
+    // only for a dead control avatar, or in the asset-less
+    // construction-failure environment (see createDefaultSkeleton).
+    public boolean isSkeletonBuilt() {
+        return !this.dead && getSkeleton() != null;
     }
 
     // ------------------------------------------------------------------
@@ -448,8 +630,13 @@ public final class ControlAvatar {
         if (firstPlay) {
             // Firestorm: the first play makes the volumes active and
             // rebuilds their geometry against the control skeleton.
+            // BUILD 53: animation consumption never depended on a
+            // build event and now cannot -- the skeleton exists
+            // from creation (invariant C); the fold poll and the
+            // reconciliation request below merely layer whatever
+            // overrides the newly active volumes carry.
             refreshRiggedMeshes();
-            requestSkeletonBuild();
+            requestReconcile();
             AvatarSkeleton skel = this.skeleton;
             if (skel != null) {
                 skel.setForceAnimate();
@@ -552,13 +739,31 @@ public final class ControlAvatar {
             // unconditionally below, in this same call.
         }
         maybeUpdateAnimations();
-        if (this.riggedMeshes.isEmpty()) {
-            refreshRiggedMeshes();
-        } else if (this.skeleton == null && this.updatedSkeleton.get() == null) {
-            requestSkeletonBuild();
-        }
+        // BUILD 47 (F2 -- CAV fold collects late prims, census-vs-
+        // build46-audit.md): refreshRiggedMeshes used to run only while
+        // the collected set was EMPTY (or on an animation's first play),
+        // so a control avatar whose first collection was partial kept
+        // that set forever -- a prim whose mesh data landed after the
+        // first collection never folded into the control skeleton and
+        // its joint overrides never applied. Firestorm's retry is
+        // load-bearing here (14,015 "mesh asset not loaded" tries in
+        // the census session later convert): the fold must re-collect
+        // continuously. refreshRiggedMeshes is already change-gated
+        // internally (it bumps the version and schedules a rebuild
+        // only when the found set actually differs), so calling it
+        // every runAnimations is a no-op in the steady state.
+        // BUILD 53: this per-frame poll IS the continuous
+        // reconciliation walk (change 3) -- a set change requests
+        // a reconciliation pass. There is no build request here
+        // any more, because there is no build: the skeleton
+        // exists from construction (change 2).
+        refreshRiggedMeshes();
         AvatarSkeleton skel = this.skeleton;
         if (skel == null) {
+            // The asset-less construction-failure environment
+            // only (see createDefaultSkeleton): nothing exists to
+            // compose; reconciliation re-attempts construction on
+            // its next pass.
             return;
         }
         AvatarAnimationList animList = this.runningAnimations;
@@ -575,6 +780,23 @@ public final class ControlAvatar {
             // not a representable state in Firestorm/Linden, whose
             // joints are persistent objects born at their bind
             // transforms.
+            composeSkeleton(skel, animList);
+            this.lastAnimationUpdateTimeMs = System.currentTimeMillis();
+            updateConstraintFixups(renderContext, skel);
+            return;
+        }
+        if (this.composedSkeleton != skel) {
+            // BUILD 53: compose-on-first-use. The construction
+            // skeleton is never swapped in, so compose-on-swap
+            // never fires for it; without this clause a linkset
+            // with no animation stream would reach its first draw
+            // with the creation skeleton still uncomposed (the
+            // drawPrim defence would catch it, but the palette
+            // would be composed by the draw path instead of the
+            // evaluation path). Compose it here -- with the
+            // current animation list if one exists, otherwise bind
+            // pose -- so the flat-fold guarantee covers the
+            // creation skeleton exactly as it covers swapped ones.
             composeSkeleton(skel, animList);
             this.lastAnimationUpdateTimeMs = System.currentTimeMillis();
             updateConstraintFixups(renderContext, skel);
@@ -757,6 +979,21 @@ public final class ControlAvatar {
     }
 
     /**
+     * Is this attachment point a HUD point? HUD points have no
+     * skeleton-space transform in this layer (AvatarSkeleton
+     * creates attachment points only for non-HUD ids), which is
+     * what keeps HUD-worn linksets out of the Phase 1 keep-last
+     * gate in composeModelMatrix.
+     */
+    private static boolean isHudAttachmentPoint(int attachmentID) {
+        if (attachmentID < 0 || attachmentID >= SLAttachmentPoint.attachmentPoints.length) {
+            return false;
+        }
+        SLAttachmentPoint point = SLAttachmentPoint.attachmentPoints[attachmentID];
+        return point != null && point.getIsHUD();
+    }
+
+    /**
      * Compose the model matrix mapping control-skeleton space to
      * world space, following matchVolumeTransform:
      *
@@ -772,11 +1009,51 @@ public final class ControlAvatar {
      * Attached: host world * host pelvis translate * attachment
      * point matrix * root local transform (no bind_rot, as in
      * Firestorm), scale fixup in skeleton space.
+     * BUILD 55: this is Firestorm's composition, restored after
+     * build 54 removed the attach * rootLocal factor on the
+     * draw-consumption audit's premise that the control palette
+     * lives in avatar space. The same-room paired capture
+     * (moose-cross-comparison.md) overturned that premise: the
+     * audit's "avatar-space" sample was the creation skeleton
+     * before the first fold applied; the CONVERGED palettes of
+     * the floating class are attachment-frame-authored (pelvis
+     * at the skeleton origin, z 0.167 / 0.083), and Firestorm
+     * composes those identical values (five-decimal match) and
+     * places them by the attachment frame -- mRoot at
+     * attachWorld * rootLocal (llcontrolavatar.cpp:182).
+     * rootLocal is authored placement data (the offset between
+     * the attachment point and the linkset's skeleton origin),
+     * not a double application; build 54 discarded it and the
+     * class's offsets stayed at 0.467-1.081 m on device.
+     * Firestorm uses this one composition for every worn
+     * linkset; a palette's space is carried by its bind data
+     * (palette * invBind), not by a per-class placement switch.
+     *
+     * BUILD 60 (Phase 1 of the fitting port): the attached
+     * composition's placement -- everything but the scale fixup
+     * -- is additionally written to the persistent root state
+     * (see rootWorldState), and a worn linkset whose host cannot
+     * be resolved at compose time KEEPS that state instead of
+     * falling through to the standalone composition below
+     * (Firestorm warns once and keeps the previous root
+     * transform, llcontrolavatar.cpp:201-204; the fall-through
+     * was build 53's guard, restored in build 55 with the
+     * composition, and is the one placement state Firestorm
+     * cannot express). Two paths still reach the standalone
+     * composition exactly as before: genuinely standalone
+     * linksets, and linksets worn on HUD attachment points --
+     * AvatarSkeleton creates no attachment matrix for HUD
+     * points, so no root placement was ever written for them in
+     * this layer (the port study's Phase 3 item); the keep-last
+     * gate deliberately does not cover them, and their
+     * behaviour is build 56's, unchanged.
      *
      * @param renderContext may be null off the render thread (the
-     *                      attached branch then cannot resolve and
-     *                      the standalone composition is used).
+     *                      attached branch then cannot resolve;
+     *                      a worn non-HUD linkset keeps its last
+     *                      root state, per above).
      */
+
     public void composeModelMatrix(RenderContext renderContext, float[] out) {
         SLObjectInfo root = this.rootObject;
         if (!isStandalone() && renderContext != null) {
@@ -790,6 +1067,15 @@ public final class ControlAvatar {
                     ? hostSkeleton.getAttachmentMatrix$app_debug(root.getAttachmentID())
                     : null;
             float[] rootLocal = root.getWorldMatrix();
+            // BUILD 55: build 53's guard restored with the
+            // composition (build 54's simplified guard -- host
+            // world + host skeleton only -- cannot be kept: with
+            // the attach * rootLocal factor back in the product,
+            // an unresolved attachment matrix or root local would
+            // have to be skipped or would NPE, either of which
+            // alters the restored composition's behaviour; build
+            // 53 fell through to the standalone composition in
+            // that case, and so does this branch again.)
             if (hostWorld != null && attachMatrix != null && rootLocal != null) {
                 System.arraycopy(hostWorld, 0, out, 0, 16);
                 // Host pelvis translate, recomputed exactly as
@@ -809,9 +1095,41 @@ public final class ControlAvatar {
                 System.arraycopy(this.scratchMatrix, 0, out, 0, 16);
                 Matrix.multiplyMM(this.scratchMatrix, 0, out, 0, rootLocal, 0);
                 System.arraycopy(this.scratchMatrix, 0, out, 0, 16);
+                // BUILD 60 (Phase 1): out now holds the attached
+                // placement without the scale fixup -- the root
+                // transform. Write it to the persistent root state
+                // before the fixup is applied over it, so a later
+                // composition whose host fails to resolve keeps
+                // exactly this placement.
+                System.arraycopy(out, 0, this.rootWorldState, 0, 16);
+                this.rootStateValid = true;
+                this.rootStateWarned = false;
                 Matrix.scaleM(out, 0, this.scaleFixup, this.scaleFixup, this.scaleFixup);
                 return;
             }
+        }
+        // BUILD 60 (Phase 1): a WORN linkset whose host could not
+        // be resolved above keeps its last root transform
+        // (Firestorm llcontrolavatar.cpp:201-204: warn once, keep
+        // the previous root transform -- no fallback composition
+        // exists there). Before this build the composition fell
+        // through to the standalone branch below, which reads the
+        // root's attachment-relative local matrix as a region
+        // placement: the piece teleported by roughly the wearer's
+        // whole region position on every unresolved frame
+        // (port-phase0-report.md S2.5: 113.64 m in the rig).
+        // HUD-worn linksets are NOT covered: no attachment matrix
+        // exists for HUD points in this layer, so they never had
+        // a root placement to keep -- they continue to the
+        // standalone composition exactly as in build 56 (the port
+        // study's Phase 3 carries their transform source).
+        if (!isStandalone() && !isHudAttachmentPoint(root.getAttachmentID())) {
+            if (!this.rootStateWarned) {
+                this.rootStateWarned = true;
+            }
+            System.arraycopy(this.rootWorldState, 0, out, 0, 16);
+            Matrix.scaleM(out, 0, this.scaleFixup, this.scaleFixup, this.scaleFixup);
+            return;
         }
         float[] world = root.getWorldMatrix();
         Matrix.setIdentityM(out, 0);
@@ -850,6 +1168,62 @@ public final class ControlAvatar {
     }
 
     // ------------------------------------------------------------------
+    // BUILD 68 (pelvis-anchor-audit.md S17): deliver the composed
+    // model matrix to the rigged program.
+    //
+    // The conviction: RenderContext.setupRiggedMeshProgram uploads
+    // uObjWorldMatrix from the objWorld stack top AT SETUP TIME, and
+    // DrawablePrim.DrawRigged30 never re-applies it. Every other
+    // GL30 rigged consumer is safe under that discipline because
+    // its model IS the setup-time top and never changes between
+    // setup and draw (the wearer passes run under the frame
+    // DrawableAvatar.drawParts leaves on the stack, and that frame
+    // is their model). drawPrim is the one caller that changes the
+    // stack top between setup and draw: it composes this.modelMatrix
+    // (host world * pelvis translate * attachment matrix * root
+    // local * scale fixup -- Firestorm's matchVolumeTransform
+    // composition) and pushes it, but until this build nothing
+    // uploaded the pushed value, so the shader skinned the control
+    // skeleton's palette under the SETUP-TIME frame instead. For a
+    // worn animesh that frame is the wearer's pelvis-translated
+    // placement (host world * pelvis translate -- the frame the
+    // attachments draw runs under), and the composed model differs
+    // from it by exactly the attachment matrix * root local: the
+    // attachment placement. Dropping that factor roots the
+    // animesh's skeleton at the wearer's ground point instead of
+    // hanging it on the attachment point ~0.92 m above: the whole
+    // body sits on the ground between the wearer's feet, its
+    // pelvis ~0.9 m below the anchor, however correct its pose and
+    // its composed placement were. The GEOM probe reads
+    // this.modelMatrix directly, which is why three sessions of
+    // probe readings said "seated" while the pixels sat on the
+    // floor (audit S14/S16).
+    // Firestorm has no such split to lose the term in: its
+    // placement is written into the control avatar's skeleton root
+    // itself (LLControlAvatar::matchVolumeTransform,
+    // llcontrolavatar.cpp:197-198), so its palette carries the
+    // attachment frame natively. This re-apply is the Phoenix-side
+    // equivalent: it makes the submitted data carry the same
+    // placement, at the one point where the composed model becomes
+    // the stack top. The GL20 path never had the fault --
+    // DrawablePrim.DrawFast20 applies uObjWorldMatrix at draw time,
+    // after the push.
+    //
+    // Called from drawPrim's GL30 passes immediately after the
+    // model push, before DrawRigged30. Returns the stack-top
+    // matrix it applied (the rig reads it; production ignores it).
+    // ------------------------------------------------------------------
+    public static float[] applyComposedModelToProgram$app_debug(RenderContext renderContext) {
+        float[] top = new float[16];
+        renderContext.objWorldMatrix.getMatrix(top, 0);
+        RiggedMeshProgram30 program = renderContext.currentRiggedMeshProgram;
+        if (program != null) {
+            renderContext.glObjWorldApplyMatrix(program.uObjWorldMatrix);
+        }
+        return top;
+    }
+
+    // ------------------------------------------------------------------
     // Draw integration. Called from DrawableObject.Draw for rigged
     // prims of a standalone animesh linkset, and from
     // DrawableAttachments.Draw for rigged prims of a WORN one (build
@@ -858,10 +1232,13 @@ public final class ControlAvatar {
     // passes with this control skeleton's joint buffer and the
     // composed model matrix.
     //
-    // Returns the prim's draw flags (>= 0), or -1 when the control
-    // skeleton is not built yet — the caller then falls through to
-    // the normal draw path (bind pose), so an animesh object renders
-    // exactly as on build 31 until its skeleton lands.
+    // Returns the prim's draw flags (>= 0), or -1 when this control
+    // avatar is dead (or, in the asset-less construction-failure
+    // environment only, when no skeleton could be constructed) —
+    // the caller then falls through to the normal draw path (bind
+    // pose). BUILD 53: the skeleton exists from construction, so
+    // the -1 "until its skeleton lands" wait of builds 31-52 is
+    // not a state this method can report for a live control avatar.
     // ------------------------------------------------------------------
 
     public int drawPrim(RenderContext renderContext, DrawableObject drawable, int pass) {
@@ -872,6 +1249,14 @@ public final class ControlAvatar {
         runAnimations(renderContext);
         AvatarSkeleton skel = this.skeleton;
         if (skel == null) {
+            // BUILD 53: reachable only for a dead control avatar
+            // (handled above) or the asset-less construction-
+            // failure environment (see createDefaultSkeleton) --
+            // there is no "skeleton not built yet" state in the
+            // lifecycle any more; the skeleton exists from
+            // construction. The rigid fall-through the caller takes
+            // on -1 is the build-37 wait state, retained for this
+            // impossible-on-device case only.
             return -1;
         }
         if (this.composedSkeleton != skel) {
@@ -905,6 +1290,9 @@ public final class ControlAvatar {
                 }
                 this.jointMatrixUpdated = false;
                 renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
+                // BUILD 68: deliver the composed model to the
+                // program (see applyComposedModelToProgram$app_debug).
+                applyComposedModelToProgram$app_debug(renderContext);
                 int flags = drawable.DrawRigged30(renderContext, 1);
                 renderContext.glObjWorldPopMatrix();
                 renderContext.clearRiggedMeshProgram();
@@ -918,6 +1306,9 @@ public final class ControlAvatar {
                     this.jointMatrixBuffer.BindUniformDynamic(renderContext, 1, false);
                 }
                 renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
+                // BUILD 68: as pass 1 -- the setup for this pass
+                // likewise snapshotted the pre-push stack top.
+                applyComposedModelToProgram$app_debug(renderContext);
                 int flags = drawable.DrawRigged30(renderContext, 2);
                 renderContext.glObjWorldPopMatrix();
                 renderContext.clearRiggedMeshProgram();
@@ -933,6 +1324,19 @@ public final class ControlAvatar {
             renderContext.glObjWorldPopMatrix();
         }
         return 0;
+    }
+
+    // Root state (Phase 1), exposed for the rig tests: the
+    // retained root transform (identity until the first
+    // successful attached composition writes it).
+    public float[] getRootWorldState() {
+        float[] copy = new float[16];
+        System.arraycopy(this.rootWorldState, 0, copy, 0, 16);
+        return copy;
+    }
+
+    public boolean hasRootWorldState() {
+        return this.rootStateValid;
     }
 
     // Constraint fixup state, exposed for the rig tests.

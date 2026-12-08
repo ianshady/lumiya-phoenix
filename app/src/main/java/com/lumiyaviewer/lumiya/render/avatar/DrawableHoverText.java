@@ -12,6 +12,7 @@ import com.lumiyaviewer.lumiya.render.glres.textures.GLTextTextureCache;
 import com.lumiyaviewer.lumiya.render.shaders.QuadProgram;
 import com.lumiyaviewer.lumiya.res.ResourceConsumer;
 import com.lumiyaviewer.lumiya.res.text.DrawableTextParams;
+import com.lumiyaviewer.lumiya.ui.render.RenderSettings;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
 
@@ -88,8 +89,19 @@ public final class DrawableHoverText implements ResourceConsumer, GLCleanable {
         if (texture == null) {
             return;
         }
-        float width = (texture.getWidth() * 2.0f) / renderContext.viewportRect[2];
-        float height = (texture.getHeight() * 2.0f) / renderContext.viewportRect[3];
+        /* BUILD 63: this is the single sizing point for every text
+         * texture drawn through this class -- avatar name tags and
+         * object floating/hover text (the only GLTextTextureCache
+         * consumers). The texture is rasterised at a fixed pixel
+         * size, so without compensation the quad spans a fixed
+         * number of SURFACE pixels and the compositor's
+         * magnification makes the presented text grow as the render
+         * scale drops. Multiplying the extent by the render-scale
+         * factor keeps the presented size constant; at 100% the
+         * factor is 1.0f and the arithmetic is the build 61/62
+         * expression exactly. */
+        float width = RenderSettings.textExtent(texture.getWidth(), renderContext.viewportRect[2], renderContext.textScaleFactor);
+        float height = RenderSettings.textExtent(texture.getHeight(), renderContext.viewportRect[3], renderContext.textScaleFactor);
         if (renderContext.getHasGL20()) {
             QuadProgram quadProgram = renderContext.getQuadProgram();
             Intrinsics.checkNotNull(quadProgram);

@@ -77,4 +77,5 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     public final DrawableTextureParams getDrawableTextureParams() {
         return this.drawableTextureParams;
     }
+
 }

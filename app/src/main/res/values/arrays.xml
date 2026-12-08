@@ -249,4 +249,37 @@
         <item>Restored transparent texture handling to the build 32 behaviour.</item>
         <item>Texture refresh button: reloads all textures around you, like the desktop viewer\'s texture refresh</item>
     </string-array>
+    <!-- BUILD 62: the texture-size and render-scale controls' arrays
+         (3D performance options; keys gl_texture_size /
+         gl_render_scale). zz_/zzz_ names sort last in aapt2's
+         alphabetical ID assignment, so these append at fresh IDs
+         and no pre-existing symbol moves (proven by the
+         symbols-71 vs symbols-70 diff at link time). The same four
+         arrays are compiled from build-tools/merged-res-71/values/
+         gl_perf_arrays.xml into the appended flat
+         values_gl_perf_arrays.arsc.flat in merged-71.zip. -->
+    <string-array name="zz_pref_gl_texture_size">
+        <item>256 × 256</item>
+        <item>512 × 512</item>
+        <item>1024 × 1024</item>
+    </string-array>
+    <string-array name="zz_pref_gl_texture_size_values">
+        <item>256</item>
+        <item>512</item>
+        <item>1024</item>
+    </string-array>
+    <string-array name="zzz_pref_gl_render_scale">
+        <item>100% (full resolution)</item>
+        <item>85%</item>
+        <item>75%</item>
+        <item>67%</item>
+        <item>50%</item>
+    </string-array>
+    <string-array name="zzz_pref_gl_render_scale_values">
+        <item>100</item>
+        <item>85</item>
+        <item>75</item>
+        <item>67</item>
+        <item>50</item>
+    </string-array>
 </resources>

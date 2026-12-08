@@ -12,6 +12,7 @@ import com.lumiyaviewer.lumiya.render.animesh.ControlAvatar;
 import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
 import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
+import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
@@ -131,11 +132,22 @@ public final class DrawableAttachments {
     // the wearer's skeleton build either: the doShapeParamsUpdate
     // exclusion in DrawableAvatar stays, and the translations fold
     // into the CONTROL skeleton (ControlAvatar.buildSkeleton).
+    //
+    // BUILD 51: builds 45/46 interposed a wearer-skeleton fallback
+    // for unbuilt control skeletons (see the Draw comments); build
+    // 51 removes it and restores the routing described above
+    // exactly -- an unbuilt CAV prim waits rigid through drawPrim,
+    // never on the wearer palette.
     static boolean isWornAnimesh(DrawableObject drawableObject) {
         SLObjectInfo objInfo = drawableObject.getObjInfo();
-        return objInfo != null
-                && (objInfo.isAnimatedObject()
-                    || objInfo.getRootPrim().isAnimatedObject());
+        // BUILD 53 (change 1 -- live root-level classification):
+        // the answer is the LINKSET's, read live from the root's
+        // own flag data at ask time (SLObjectInfo.
+        // isAnimatedLinkset) -- not the prim's own flag, and never
+        // pooled draw params. One answer per linkset at every
+        // instant, so the partition below can never split a
+        // linkset between the two skeletons (invariant A).
+        return objInfo != null && objInfo.isAnimatedLinkset();
     }
 
     /**
@@ -157,6 +169,22 @@ public final class DrawableAttachments {
         SLObjectInfo root = objInfo != null ? objInfo.getRootPrim() : null;
         return root != null ? ControlAvatars.forObject(root) : null;
     }
+
+    // BUILD 51: the Draw partition's routing decision, named so the
+    // rig can assert it directly. A rigged prim takes the CAV route
+    // iff it belongs to an animesh linkset (controlAvatarFor
+    // non-null) -- built state no longer enters the decision (that
+    // was build 45's fallback gate; see the partition comment in
+    // Draw). Everything else takes the ordinary wearer-skeleton
+    // route. Package-private as the harness seam, like
+    // controlAvatarFor.
+    static final int DRAW_ROUTE_WEARER = 0;
+    static final int DRAW_ROUTE_CAV = 1;
+
+    static int drawRouteFor(DrawableObject drawableObject) {
+        return controlAvatarFor(drawableObject) != null ? DRAW_ROUTE_CAV : DRAW_ROUTE_WEARER;
+    }
+
 
     public final void forEachObject(Consumer<DrawableObject> action) {
         Intrinsics.checkNotNullParameter(action, "action");
@@ -189,7 +217,41 @@ public final class DrawableAttachments {
             UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
             while (partition.hasNext()) {
                 DrawableObject obj = partition.next();
-                if (controlAvatarFor(obj) != null) {
+                ControlAvatar partitionCav = controlAvatarFor(obj);
+                // BUILD 51 (the wrong-skeleton fallback fix;
+                // f1-regression-audit.md): a CAV-classified prim
+                // takes the control-avatar passes BUILT OR NOT --
+                // build 37's routing, restored. Build 45 gated this
+                // on isSkeletonBuilt and sent unbuilt CAV prims to
+                // the ordinary wearer-skeleton passes "for this
+                // frame", skinning animesh vertices with the WRONG
+                // skeleton's palette; build 46 kept those pixels and
+                // only re-scheduled the build. For a remote avatar
+                // whose control skeleton never builds in the
+                // session, "this frame" never ends: the wrong-
+                // skeleton draw is permanent and smears the piece
+                // into sheets (the Kathryn screenshots; the
+                // whole-body form is the full-body animesh case).
+                // Now an unbuilt CAV prim goes through drawPrim
+                // like build 37: drawPrim returns -1, the prim
+                // takes the rigid draw for the frame, and the call
+                // itself drives runAnimations, which builds the
+                // skeleton. The accepted trade: during the build
+                // window a genuine animesh piece draws rigid
+                // instead of wrong-skeleton. The build-45 freeze
+                // cannot return through this path: classification
+                // is parse-time-stable (zero flips proven on
+                // device), and wearer items are cav=0 -- they never
+                // enter this partition branch at all.
+                // BUILD 53: build 46's liveness trigger
+                // (ensureSkeletonBuild) is GONE with the gated
+                // build lifecycle it served: a control avatar's
+                // skeleton exists from its construction (change
+                // 2), so there is no unbuilt state for the
+                // partition to trigger out of, and drawPrim's
+                // runAnimations poll keeps the fold reconciled
+                // continuously (change 3).
+                if (partitionCav != null) {
                     wornAnimesh.add(obj);
                 } else {
                     ordinary.add(obj);
@@ -248,10 +310,11 @@ public final class DrawableAttachments {
                         int flags = cav != null ? cav.drawPrim(renderContext, obj, 1) : -1;
                         if (flags < 0) {
                             // Control skeleton not built yet: rigid
-                            // bind-pose fallback for this frame, as
-                            // on the standalone path. The prim is NOT
-                            // added to cavDrawn, so pass 2 cannot draw
-                            // it a second time.
+                            // bind-pose draw for this frame, as on
+                            // the standalone path and on build 37 --
+                            // NEVER the wearer palette (build 51).
+                            // The prim is NOT added to cavDrawn, so
+                            // pass 2 cannot draw it a second time.
                             obj.Draw(renderContext, 3);
                         } else {
                             cavFlags |= flags;
@@ -274,13 +337,28 @@ public final class DrawableAttachments {
                     // BUILD 37: ordinary attachments skin to the
                     // wearer; worn-animesh prims go through their
                     // control avatar (drawPrim handles GL20 itself),
-                    // with the rigid fallback while its skeleton is
-                    // not built yet.
+                    // with the rigid draw while its skeleton is not
+                    // built yet.
                     ControlAvatar cav = controlAvatarFor(obj3);
-                    if (cav == null) {
+                    // BUILD 51: same fix as the GL30 partition --
+                    // build 45's wearer-skeleton fallback for unbuilt
+                    // CAVs is removed here too. An unbuilt CAV prim
+                    // goes through drawPrim (which drives the build),
+                    // drawPrim returns -1, and the prim takes the
+                    // rigid draw -- never DrawRigged on the wearer's
+                    // skeleton. The wearer draw below is reachable
+                    // only with cav == null (ordinary rigged
+                    // attachments), the same single decision point
+                    // the GL30 partition uses. BUILD 53: build 46's
+                    // liveness trigger is removed with the gated
+                    // build lifecycle (see the GL30 partition).
+                    if (cav != null) {
+                        if (cav.drawPrim(renderContext, obj3, 1) < 0) {
+                            obj3.Draw(renderContext, 3);
+                        } else {
+                        }
+                    } else {
                         obj3.DrawRigged(renderContext, avatarSkeleton, 3);
-                    } else if (cav.drawPrim(renderContext, obj3, 1) < 0) {
-                        obj3.Draw(renderContext, 3);
                     }
                 }
             }

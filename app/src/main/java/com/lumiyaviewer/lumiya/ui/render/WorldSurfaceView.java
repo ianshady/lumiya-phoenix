@@ -27,6 +27,17 @@ public final class WorldSurfaceView extends GLSurfaceView {
     private final WorldViewRenderer renderer;
     private final boolean supportsGL20;
     private boolean wantGL20;
+    /* BUILD 62: render scale (key gl_render_scale, pushed by
+     * WorldViewActivity.onResume through setRenderScale). The EGL
+     * surface is fixed at renderScalePercent of the view size and
+     * the compositor presents it at full size; the view itself —
+     * and every 2D UI element — keeps its full layout size.
+     * fixedSurfaceWidth/Height record the size actually set on the
+     * holder (-1 = no fixed size ever applied, the build-61
+     * default-surface behaviour). */
+    private int renderScalePercent = 100;
+    private int fixedSurfaceWidth = -1;
+    private int fixedSurfaceHeight = -1;
 
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public WorldSurfaceView(WorldViewActivity activity, UserManager userManager) {
@@ -132,7 +143,64 @@ public final class WorldSurfaceView extends GLSurfaceView {
     }
 
     public final void pickObjectHover$app_debug(float f, float f2) {
-        this.renderer.pickObject(f, f2, this.mHandler);
+        this.renderer.pickObject(toSurfaceX(f), toSurfaceY(f2), this.mHandler);
+    }
+
+    /* BUILD 62: the render-scale control's entry point, called from
+     * WorldViewActivity.onResume with the RenderSettings value, so
+     * a changed setting takes effect on entering the 3D view. Only
+     * stores and (if the view is already sized) re-applies the
+     * surface size; the renderer is told the percent for its
+     * surface/PIX staging line. */
+    public final void setRenderScale(int percent) {
+        this.renderScalePercent = percent;
+        this.renderer.setRenderScalePercent(percent);
+        applyRenderScaleSurfaceSize(getWidth(), getHeight());
+    }
+
+    @Override // android.view.View
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        applyRenderScaleSurfaceSize(w, h);
+    }
+
+    /* BUILD 62: fix the holder's surface at renderScalePercent of
+     * the view size (SurfaceHolder.setFixedSize — the surface is
+     * rendered at that size and presented scaled to the view).
+     * At 100% with no fixed size ever applied this is a no-op, so
+     * the default path is build 61's exactly; returning to 100%
+     * after a scaled session re-pins the surface at full size,
+     * which is the size the default surface would have anyway.
+     * The renderer sees the fixed size in onSurfaceChanged and
+     * sizes its viewport and FXAA buffers from it, unchanged. */
+    private void applyRenderScaleSurfaceSize(int viewW, int viewH) {
+        if (viewW <= 0 || viewH <= 0) {
+            return;
+        }
+        if (this.renderScalePercent >= 100 && this.fixedSurfaceWidth < 0) {
+            return;
+        }
+        int targetW = RenderSettings.scaledSurfaceSize(viewW, this.renderScalePercent);
+        int targetH = RenderSettings.scaledSurfaceSize(viewH, this.renderScalePercent);
+        if (targetW != this.fixedSurfaceWidth || targetH != this.fixedSurfaceHeight) {
+            this.fixedSurfaceWidth = targetW;
+            this.fixedSurfaceHeight = targetH;
+            getHolder().setFixedSize(targetW, targetH);
+        }
+    }
+
+    /* BUILD 62: pick and HUD-touch coordinates arrive in view
+     * pixels but the renderer unprojects against the (possibly
+     * scaled) surface viewport — scale them into surface pixels.
+     * Identity when no fixed size is in effect. */
+    private float toSurfaceX(float x) {
+        int vw = getWidth();
+        return (this.fixedSurfaceWidth > 0 && vw > 0) ? x * this.fixedSurfaceWidth / vw : x;
+    }
+
+    private float toSurfaceY(float y) {
+        int vh = getHeight();
+        return (this.fixedSurfaceHeight > 0 && vh > 0) ? y * this.fixedSurfaceHeight / vh : y;
     }
 
     public final void setAvatarCountLimit(int i) {
@@ -256,10 +324,15 @@ public final class WorldSurfaceView extends GLSurfaceView {
     }
 
     public final void touchHUD$app_debug(final float f, final float f2) {
+        /* BUILD 62: HUD touch coordinates are view pixels; the
+         * renderer's HUD unprojection runs in surface pixels (see
+         * toSurfaceX). Corrected here, before queueing. */
+        final float sx = toSurfaceX(f);
+        final float sy = toSurfaceY(f2);
         queueEvent(new Runnable() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldSurfaceView$$ExternalSyntheticLambda4
             @Override // java.lang.Runnable
             public final void run() {
-                WorldSurfaceView.touchHUD$lambda$7(WorldSurfaceView.this, f, f2);
+                WorldSurfaceView.touchHUD$lambda$7(WorldSurfaceView.this, sx, sy);
             }
         });
     }

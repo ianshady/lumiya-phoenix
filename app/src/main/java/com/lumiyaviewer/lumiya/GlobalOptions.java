@@ -62,6 +62,12 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public float forceDaylightHour;
     public boolean forceDaylightTime;
     public boolean highQualityTextures;
+    /* BUILD 62: the texture-size control's tier (3D performance
+     * options, key gl_texture_size; 256 / 512 / 1024, default 512),
+     * read in updateFromPreferences alongside highQualityTextures.
+     * TextureCache's decompress gate reads this field at decode
+     * time — the one gate for the whole 3D texture pipeline. */
+    public int textureSizeCap;
     public boolean hoverTextEnableHUDs;
     public boolean hoverTextEnableObjects;
     public boolean interfaceSoundEnabled;
@@ -99,6 +105,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.themeResourceId = com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light;
         this.showTimestamps = true;
         this.compressedTextures = true;
+        this.textureSizeCap = 512;
         this.maxTextureDownloads = 32;
         this.terrainTextures = true;
         this.meshRendering = MeshRendering.medium;
@@ -476,6 +483,21 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         }
     }
 
+    /* BUILD 62: parse the texture-size control's stored value and
+     * snap it to the control's tiers (256 / 512 / 1024); anything
+     * unparseable or off-tier falls back to the 512 default. The
+     * same snapping lives in RenderSettings.snapTextureSize for the
+     * session-start CONTROL line. */
+    private static int parseTextureSizeCap(String value) {
+        int v;
+        try {
+            v = Integer.parseInt(value == null ? "512" : value);
+        } catch (Exception e) {
+            return 512;
+        }
+        return (v == 256 || v == 512 || v == 1024) ? v : 512;
+    }
+
     public final void updateFromPreferences(Context context, SharedPreferences sharedPreferences) {
         int i;
         int iCoerceIn;
@@ -515,6 +537,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.showTimestamps = sharedPreferences.getBoolean("chatTimestamps", true);
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
         this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);
+        this.textureSizeCap = parseTextureSizeCap(sharedPreferences.getString("gl_texture_size", "512"));
         this.keepWifiOn = sharedPreferences.getBoolean("keep_wifi_on", true);
         this.cloudSyncEnabled = sharedPreferences.getBoolean("sync_to_gdrive", false);
         this.voiceEnabled = sharedPreferences.getBoolean("enableVoice", false);

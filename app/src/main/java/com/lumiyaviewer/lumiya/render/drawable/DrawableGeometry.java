@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.render.drawable;
 
+import android.opengl.GLES30;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
 import com.lumiyaviewer.lumiya.render.RenderContext;
@@ -65,6 +66,7 @@ public final class DrawableGeometry implements GLCleanable {
         MeshData data = this.meshData;
         return data != null ? data.getBindShapeMatrix() : null;
     }
+
 
     public final boolean getFacesCombined() {
         return this.facesCombined;
@@ -723,4 +725,5 @@ public final class DrawableGeometry implements GLCleanable {
         }
         return this.meshData.riggingFitsGL20();
     }
+
 }
