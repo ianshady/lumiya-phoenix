@@ -1,0 +1,9 @@
+PASS RenderSettings default (key absent) is OFF :: gl_materials absent -> materialsEnabled false
+PASS RenderSettings stored true still reads ON :: a stored choice is unaffected by the default
+PASS RenderSettings stored false reads OFF :: gl_materials=false -> materialsEnabled false
+PASS GlobalOptions field default is OFF :: materialsEnabled field initialiser false
+PASS site 1: preferences XML defaults gl_materials OFF :: the gl_materials element itself carries defaultValue=false
+PASS site 2: GlobalOptions load default is OFF :: updateFromPreferences reads gl_materials with default false
+PASS site 3: GlobalOptions field initialiser is false in source :: field declaration carries = false
+PASS site 4: RenderSettings read default is OFF in source :: RenderSettings reads gl_materials with default false
+ALL PASS

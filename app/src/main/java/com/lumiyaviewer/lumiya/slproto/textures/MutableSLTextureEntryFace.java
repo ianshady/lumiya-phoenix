@@ -16,6 +16,7 @@ public class MutableSLTextureEntryFace {
     private float glow;
     private int hasAttribute;
     private byte materialb;
+    private UUID materialID;
     private byte mediab;
     private float rotation;
     private UUID textureID;
@@ -31,6 +32,23 @@ public class MutableSLTextureEntryFace {
 
     public final void setHasAttribute(int i) {
         this.hasAttribute = i;
+    }
+
+    // BUILD 7.1 (materials-specular-audit.md S5 step 3): the
+    // legacy LLMaterial ID from TE field 11 (Linden
+    // LLTextureEntry::getMaterialID). Distinct from materialb,
+    // which is the bump/shiny byte.
+    public final UUID getMaterialID() {
+        return this.materialID;
+    }
+
+    public final void setMaterialIDDirect(UUID uuid) {
+        this.materialID = uuid;
+    }
+
+    public final void setMaterialID(UUID materialID) {
+        this.materialID = materialID;
+        this.hasAttribute |= 1024;
     }
 
     public final UUID getTextureID() {

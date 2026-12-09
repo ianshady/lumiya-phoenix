@@ -993,6 +993,20 @@ public final class ControlAvatar {
         return point != null && point.getIsHUD();
     }
 
+    // BUILD 7.1 (pelvis-anchor-audit.md S18): a boneless
+    // non-HUD attachment point -- in practice exactly one,
+    // Avatar Center (point 40). Its attachment matrix is
+    // built by AvatarSkeleton.updateAttachmentMatrix's
+    // bone-null branch from the root bone's bind position;
+    // see the correction in composeModelMatrix.
+    private static boolean isBonelessAttachmentPoint(int attachmentID) {
+        if (attachmentID < 0 || attachmentID >= SLAttachmentPoint.attachmentPoints.length) {
+            return false;
+        }
+        SLAttachmentPoint point = SLAttachmentPoint.attachmentPoints[attachmentID];
+        return point != null && !point.getIsHUD() && point.getBone() == null;
+    }
+
     /**
      * Compose the model matrix mapping control-skeleton space to
      * world space, following matchVolumeTransform:
@@ -1087,10 +1101,33 @@ public final class ControlAvatar {
                             + hostSkeleton.getPelvisOffset();
                 }
                 SLSkeletonBone rootBone = hostSkeleton.getRootBone();
+                // BUILD 7.1 (pelvis-anchor-audit.md S18): for a
+                // boneless point (Avatar Center), the attachment
+                // matrix carries the root bone's bind position,
+                // but the frame it must express is the avatar's
+                // own: in skeleton space the position agent sits
+                // at rootBone.z - pelvisTerm, not rootBone.z, so
+                // composing the matrix under the translate above
+                // Firestorm's term lifts a centre-attached
+                // animesh by exactly pelvisTerm (z only --
+                // rootBone.x/y are 0, x/y already match).
+                // Dropping pelvisTerm from the translate for
+                // boneless points makes the composed model
+                // hostWorld * rootLocal: Firestorm's
+                // matchVolumeTransform placement for mRoot
+                // (joint_pos = getPositionAgent()), exactly.
+                // The correction subtracts pelvisTerm itself,
+                // so a seated host (pelvisTerm == 0 in the block
+                // above) keeps today's already-exact value, and
+                // bone-bearing points are bit-identical.
+                float attachTranslateZ = -rootBone.getPositionZ() + pelvisTerm;
+                if (isBonelessAttachmentPoint(root.getAttachmentID())) {
+                    attachTranslateZ -= pelvisTerm;
+                }
                 Matrix.translateM(out, 0,
                         -rootBone.getPositionX(),
                         -rootBone.getPositionY(),
-                        -rootBone.getPositionZ() + pelvisTerm);
+                        attachTranslateZ);
                 Matrix.multiplyMM(this.scratchMatrix, 0, out, 0, attachMatrix, 0);
                 System.arraycopy(this.scratchMatrix, 0, out, 0, 16);
                 Matrix.multiplyMM(this.scratchMatrix, 0, out, 0, rootLocal, 0);

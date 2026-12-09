@@ -138,6 +138,13 @@ public final class RenderContext {
      * (RenderSettings.textScaleFactor). 1.0f at 100% -- the build
      * 61/62 behaviour exactly. */
     public float textScaleFactor;
+    /* BUILD 7.1 (materials): the gl_materials toggle staged
+     * into this context at creation from GlobalOptions (the
+     * same session-start staging the build-62 controls use).
+     * DrawablePrim's material stage reads it per face; false
+     * forces uMatMode 0 -- the pre-7.1 diffuse-only path -- for
+     * every face, whatever material records the params carry. */
+    public boolean materialsEnabled;
     private final WaterProgram waterProgram;
     private float waterTime;
     public final WindlightDay windlightDay;
@@ -191,6 +198,7 @@ public final class RenderContext {
         this.hasVBO = supportsVbo;
         this.useVBO = gl31 || this.gpuCapabilities.getSupportsEs3() || (reportsEs11 && supportsVbo);
         this.useFXAA = gl31 ? GlobalOptions.INSTANCE.getInstance().useFXAA : false;
+        this.materialsEnabled = GlobalOptions.INSTANCE.getInstance().materialsEnabled;
         if (gl31) {
             GPUDetection gpuDetection = new GPUDetection(this.glRenderer);
             Debug.AlwaysPrintf("Detected GPU family '%s', version '%s', numeric version %d", gpuDetection.detectedFamily.or(EnvironmentCompat.MEDIA_UNKNOWN), gpuDetection.detectedVersion.or(EnvironmentCompat.MEDIA_UNKNOWN), Integer.valueOf(gpuDetection.detectedNumericVersion));
@@ -199,6 +207,9 @@ public final class RenderContext {
             hashMap.put("__NUM_BASE_BONE_VECTORS__", "156");
             hashMap.put("__MAX_RIGGED_MESH_BONES__", String.valueOf(SLSkeletonBoneID.VALUES.length + 47));
             hashMap.put("__MAX_RIGGED_MESH_JOINTS__", String.valueOf(MeshData.INSTANCE.getMAX_RIGGED_MESH_JOINTS()));
+            if (gpuCapabilities.getGlExtensions() != null && gpuCapabilities.getGlExtensions().contains("GL_OES_standard_derivatives")) {
+                hashMap.put("__DERIVATIVES__", "");
+            }
             if (Intrinsics.areEqual(gpuDetection.detectedFamily.or(""), GPUDetection.GPU_FAMILY_ADRENO)) {
                 hashMap.put("__ADRENO__", "");
                 if (this.gpuCapabilities.getQuirkDisableEs3Shaders()) {

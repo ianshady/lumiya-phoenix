@@ -1,0 +1,12 @@
+JUnit version 4.13.2
+.CAVCENTER pelvis composition bit-identical OK
+.CAVCENTER seated host unchanged OK
+.CAVCENTER fixture values: rootBone=(0.0,0.0,1.067015) pelvisTerm=0.13457435 centreHeight=0.9324407
+CAVCENTER attachM(40) translation=(0.0,0.0,1.067015)
+CAVCENTER ground=(100.0,50.0,19.06756) baseFirestorm=(101.04152,50.64632,19.06756) baseProduction=(101.04152,50.64632,19.06756) delta=(0.0,0.0,0.0)
+CAVCENTER centre point lands where Firestorm puts it OK
+
+Time: 6.703
+
+OK (3 tests)
+

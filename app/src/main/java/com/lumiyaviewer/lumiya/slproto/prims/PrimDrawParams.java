@@ -17,15 +17,47 @@ public class PrimDrawParams {
     private final AvatarBakes bakes;
     private final SLTextureEntry textures;
     private final PrimVolumeParams volumeParams;
+    /* BUILD 7.1 (materials-specular-audit.md S5 step 1):
+     * the per-TE-face material records, parallel to the
+     * texture entry's faces (null array = no face has a
+     * material; null entries = that face has none). Built
+     * only by SLObjectInfo's application pass; pooled raw
+     * params never carry it. */
+    private final FaceMaterial[] faceMaterials;
 
     public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry) {
         this(primVolumeParams, sLTextureEntry, null);
     }
 
     public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry, AvatarBakes bakes) {
+        this(primVolumeParams, sLTextureEntry, bakes, null);
+    }
+
+    public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry, AvatarBakes bakes, FaceMaterial[] faceMaterials) {
         this.volumeParams = primVolumeParams;
         this.textures = sLTextureEntry;
         this.bakes = bakes;
+        this.faceMaterials = faceMaterials;
+    }
+
+    public final FaceMaterial[] getFaceMaterials() {
+        return this.faceMaterials;
+    }
+
+    /** The material record for one TE face, or null. */
+    public final FaceMaterial faceMaterial(int faceIndex) {
+        FaceMaterial[] fm = this.faceMaterials;
+        if (fm == null || faceIndex < 0 || faceIndex >= fm.length) {
+            return null;
+        }
+        return fm[faceIndex];
+    }
+
+    public final PrimDrawParams withFaceMaterials(FaceMaterial[] faceMaterials) {
+        if (this.faceMaterials == faceMaterials) {
+            return this;
+        }
+        return new PrimDrawParams(this.volumeParams, this.textures, this.bakes, faceMaterials);
     }
 
     public final boolean usesBakesOnMesh() {
@@ -72,7 +104,10 @@ public class PrimDrawParams {
         if (Intrinsics.areEqual(effective, this.bakes)) {
             return this;
         }
-        return new PrimDrawParams(this.volumeParams, this.textures, effective);
+        // BUILD 7.1: preserve the face materials across a
+        // bakes change (DrawableObject applies bakes to the
+        // already-material-applied params).
+        return new PrimDrawParams(this.volumeParams, this.textures, effective, this.faceMaterials);
     }
 
     public final AvatarBakes getBakes() {

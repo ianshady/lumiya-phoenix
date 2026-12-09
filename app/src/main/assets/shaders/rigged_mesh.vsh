@@ -22,6 +22,11 @@ uniform lowp vec3 LightDiffuseColor;
 
 varying lowp vec4 vLightColor;
 
+varying lowp vec4 vBaseColor;
+varying mediump vec3 vWorldNormal;
+varying mediump vec3 vWorldPosition;
+varying mediump vec2 vTexCoordRaw;
+
 void main() {
 
 	vec4 scaledPos = uBindShapeMatrix * vPosition;
@@ -42,7 +47,11 @@ void main() {
 	matSum += jointMatrix2 * vWeight[2];
 	matSum += jointMatrix3 * vWeight[3];
 
-	gl_Position = uMVPMatrix * uObjWorldMatrix * (scaledPos * matSum);
+	vec4 worldPos = uObjWorldMatrix * (scaledPos * matSum);
+	gl_Position = uMVPMatrix * worldPos;
+	vWorldPosition = worldPos.xyz;
+	vBaseColor = vColor;
+	vTexCoordRaw = vTexCoord;
 
     vTexCoordOut = vec2 (uTexMatrix * vec4 (vTexCoord, 0.0, 1.0));
 
@@ -53,5 +62,6 @@ void main() {
   	lowp vec3 lightColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0)
 							+ LightAmbientColor;
 
+	vWorldNormal = worldNormal;
 	vLightColor = vColor * vec4 (min (lightColor, 1.0), 1.0);
 }

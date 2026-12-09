@@ -1,0 +1,13 @@
+JUnit version 4.13.2
+..BUILD63 GEOM-B: GEOM path=cav branch=attached root=c2d76a2c-6604-4dd1-bff7-a2e7be8c56ee prim=b7954223-a9ac-4f0a-ae15-1cc4774631bd mesh=95e83c15-0b59-490b-aa7d-4348f52f9496 modelorg=0.000,0.000,0.000 gl=30 joint=mPelvis slot=0 w=1.000 face=0 vert=0 vbind=0.000,0.000,1.496 vland=0.000,0.000,1.067 jointland=0.000,0.000,1.067 hostjoint=0.000,0.000,1.067 delta=0.000,0.000,0.000 anchor=mPelvis ajw=0.000,0.000,1.067 ainvbind=0.000,0.000,-1.496 abind=0.000,0.000,1.496 abindshape=0.000,0.000,0.000
+BUILD63 BINDCENSUS: BINDCENSUS mesh=95e83c15-0b59-490b-aa7d-4348f52f9496 joints=2 names=2 ibm=2 alt=-1 altadm=0 unres=0 unres0=- lockscale=0 peloff=0.000 appelvis=0.000,0.000,1.496 invbindpelvis=0.000,0.000,-1.496 resid=0.000000 altgate=absent pelvisname=0 pelvisalt=absent
+.BUILD63 GEOM-A: GEOM path=cav branch=attached root=a53275b0-995b-41fa-aa05-7346e3665bad prim=2478234b-07ea-4516-ae94-f6a68661436d mesh=ea25db10-cc3e-4a54-840d-82a89344b911 modelorg=0.000,0.000,0.000 gl=30 joint=mPelvis slot=0 w=1.000 face=0 vert=0 vbind=0.000,0.000,1.067 vland=0.000,0.000,1.067 jointland=0.000,0.000,1.067 hostjoint=0.000,0.000,1.067 delta=0.000,0.000,0.000 anchor=mPelvis ajw=0.000,0.000,1.067 ainvbind=0.000,0.000,-1.067 abind=0.000,0.000,1.067 abindshape=0.000,0.000,0.000
+.BUILD63 CENSUS-MISMATCH: BINDCENSUS mesh=2f1a8260-8ca4-435e-b371-57a8c3298220 joints=2 names=2 ibm=2 alt=3 altadm=0 unres=0 unres0=- lockscale=0 peloff=0.000 appelvis=0.000,0.000,1.067 invbindpelvis=0.000,0.000,-1.067 resid=0.000000 altgate=countmismatch pelvisname=0 pelvisalt=rejected
+BUILD63 CENSUS-ADMITTED: BINDCENSUS mesh=b6a66308-7fe1-45cb-9673-5b1146988f85 joints=2 names=2 ibm=2 alt=2 altadm=1 unres=0 unres0=- lockscale=0 peloff=0.000 appelvis=0.000,0.000,1.067 invbindpelvis=0.000,0.000,-1.067 resid=0.000000 altgate=admitted pelvisname=0 pelvisalt=admitted pelvisaltval=0.010,0.000,1.200
+BUILD63 CENSUS-SUBTHRESHOLD: BINDCENSUS mesh=59ed2043-0ccb-4de6-a885-24065c179f54 joints=2 names=2 ibm=2 alt=2 altadm=1 unres=0 unres0=- lockscale=0 peloff=0.000 appelvis=0.000,0.000,1.067 invbindpelvis=0.000,0.000,-1.067 resid=0.000000 altgate=admitted pelvisname=0 pelvisalt=subthreshold
+BUILD63 CENSUS-NOTINNAMES: BINDCENSUS mesh=85ec30f2-31d8-43c5-b428-4876035e74df joints=2 names=2 ibm=2 alt=-1 altadm=0 unres=0 unres0=- lockscale=0 peloff=0.000 appelvis=0.000,0.000,1.067 invbindpelvis=0.000,0.000,-1.067 resid=0.000000 altgate=absent pelvisname=-1 pelvisalt=notinames
+..
+Time: 10.4
+
+OK (6 tests)
+

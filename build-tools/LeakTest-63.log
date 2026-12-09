@@ -1,0 +1,9 @@
+JUnit version 4.13.2
+.loadAll #1 -> 1
+loadAll #2 -> 1
+LEAKTEST PASS: cross-thread DAO access completed
+
+Time: 10.253
+
+OK (1 test)
+

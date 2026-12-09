@@ -460,4 +460,24 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
     }
 
+    /* BUILD 7.6 (F1): drop this object's cached DrawablePrim for
+     * the given params, under exactly the bakes-applied key
+     * setPrimDrawParams requests with, so the next request
+     * rebuilds the drawable instead of serving the stale one.
+     * Used by SLObjectInfo when a material-only params change
+     * arrives: PrimDrawParams.equals ignores faceMaterials, so
+     * the cached entry is keyed equal to the new params and
+     * would otherwise be served forever. */
+    public final void invalidatePrimCacheEntry(PrimDrawParams primDrawParams) {
+        if (primDrawParams == null) {
+            return;
+        }
+        PrimDrawParams params = primDrawParams;
+        AvatarBakes bakes = resolveWearerBakes();
+        if (bakes != null) {
+            params = params.withBakes(bakes);
+        }
+        this.drawableStore.primCache.InvalidateCachedResult(params);
+    }
+
 }

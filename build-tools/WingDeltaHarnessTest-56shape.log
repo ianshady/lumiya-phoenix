@@ -1,0 +1,58 @@
+JUnit version 4.13.2
+.WINGDELTA S2 shoulder W=1.0
+WINGDELTA S2 mShoulderLeft base=(0.00000, 0.07900, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(0.99988, 0.91392, 0.99988) world=(-0.03608, 0.25082, 1.47912)
+WINGDELTA S2 mElbowLeft base=(0.00000, 0.24800, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(0.99988, 1.01716, 0.99988) world=(-0.03608, 0.56885, 1.47912)
+WINGDELTA S2 mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.03608, 0.77721, 1.47912)
+.WINGDELTA S3a factor=0.5
+WINGDELTA S3a animMatrix mShoulderLeft basisNorms=(1.0000, 1.0000, 1.0000)
+WINGDELTA S3a animMatrix mElbowLeft basisNorms=(1.0000, 1.0000, 1.0000)
+WINGDELTA S3a mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.43352, 0.46554, 1.52161)
+WINGDELTA S3a mWristRight base=(-0.00000, -0.20500, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.43369, -0.46636, 1.52161)
+WINGDELTA span tipL=(y 0.6557, z 1.5216) tipR=(y -0.6565, z 1.5216) span=1.3122
+WINGDELTA S3b factors: fA=0.5 fB=1.0
+WINGDELTA S3b animMatrix mShoulderLeft basisNorms=(1.0000, 1.0000, 1.0000)
+WINGDELTA S3b animMatrix mElbowLeft basisNorms=(1.0000, 1.0000, 1.0000)
+WINGDELTA S3b mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.03608, 0.67001, 1.52161)
+WINGDELTA S3b mWristRight base=(-0.00000, -0.20500, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.03608, -0.67093, 1.52161)
+WINGDELTA span tipL=(y 1.1200, z 1.5216) tipR=(y -1.1209, z 1.5216) span=2.2409
+WINGDELTA S3d factors: fA=0.5 fB=1.0
+WINGDELTA S3d animMatrix mShoulderLeft basisNorms=(0.9966, 0.9931, 0.9966)
+WINGDELTA S3d animMatrix mElbowLeft basisNorms=(0.9995, 0.9989, 0.9995)
+WINGDELTA S3d mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.24441, 0.56645, 1.72994)
+WINGDELTA S3d mWristRight base=(-0.00000, -0.20500, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.24450, -0.56732, 1.31319)
+WINGDELTA span tipL=(y 0.8841, z 1.9518) tipR=(y -0.8849, z 1.0914) span=1.7690
+WINGDELTA S3c factor=1.0
+WINGDELTA S3c animMatrix mShoulderLeft basisNorms=(1.0000, 1.0000, 1.0000)
+WINGDELTA S3c animMatrix mElbowLeft basisNorms=(1.0000, 1.0000, 1.0000)
+WINGDELTA S3c mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.43352, 0.46554, 1.52161)
+WINGDELTA S3c mWristRight base=(-0.00000, -0.20500, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.43369, -0.46636, 1.52161)
+WINGDELTA span tipL=(y 0.6557, z 1.5216) tipR=(y -0.6565, z 1.5216) span=1.3122
+.WINGDELTA S1-default mChest base=(-0.01537, 0.00000, 0.20488) shape=(0.00000, 0.00000, 0.00000) scale=(0.98999, 0.96029, 0.99967) world=(-0.01537, 0.00000, 1.35627)
+WINGDELTA S1-default mCollarLeft base=(-0.02093, 0.08467, 0.16540) shape=(0.00000, -0.00990, 0.00000) scale=(1.00000, 0.99976, 1.00000) world=(-0.03608, 0.07180, 1.52161)
+WINGDELTA S1-default mShoulderLeft base=(0.00000, 0.07900, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(0.99988, 1.11940, 0.99988) world=(-0.03608, 0.15078, 1.52161)
+WINGDELTA S1-default mElbowLeft base=(0.00000, 0.24800, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(0.99988, 1.17953, 0.99988) world=(-0.03608, 0.42839, 1.52161)
+WINGDELTA S1-default mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.03608, 0.67001, 1.52161)
+WINGDELTA S1-default mWingsRoot base=(-0.01400, 0.00000, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.02923, 0.00000, 1.35627)
+WINGDELTA S1-default mWing1Left base=(-0.09900, 0.10500, 0.18100) shape=(0.00001, -0.00991, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.12821, 0.09509, 1.53727)
+WINGDELTA S1-default mWing2Left base=(-0.16800, 0.16900, 0.06700) shape=(0.00010, -0.00010, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.29611, 0.26399, 1.60427)
+WINGDELTA S1-default mWing3Left base=(-0.18100, 0.18300, 0.00000) shape=(0.00017, -0.00017, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.47695, 0.44682, 1.60427)
+WINGDELTA S1-default mWing4Left base=(-0.17100, 0.17300, 0.00000) shape=(0.00020, -0.00020, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.64775, 0.61962, 1.60427)
+WINGDELTA S1-default wristSpanY=1.34095
+WINGDELTA span tipL=(y 1.1200, z 1.5216) tipR=(y -1.1209, z 1.5216) span=2.2409
+WINGDELTA S1-childHeightMin mChest base=(-0.01537, 0.00000, 0.20488) shape=(0.00000, 0.00000, 0.00000) scale=(0.98999, 0.96029, 0.88500) world=(-0.01537, 0.00000, 1.33275)
+WINGDELTA S1-childHeightMin mCollarLeft base=(-0.02093, 0.08467, 0.16540) shape=(0.00000, -0.00990, 0.00000) scale=(1.00000, 0.99976, 1.00000) world=(-0.03608, 0.07180, 1.47912)
+WINGDELTA S1-childHeightMin mShoulderLeft base=(0.00000, 0.07900, -0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(0.99988, 0.91392, 0.99988) world=(-0.03608, 0.15078, 1.47912)
+WINGDELTA S1-childHeightMin mElbowLeft base=(0.00000, 0.24800, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(0.99988, 1.01716, 0.99988) world=(-0.03608, 0.37743, 1.47912)
+WINGDELTA S1-childHeightMin mWristLeft base=(-0.00000, 0.20485, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00118, 1.00118, 1.00118) world=(-0.03608, 0.58579, 1.47912)
+WINGDELTA S1-childHeightMin mWingsRoot base=(-0.01400, 0.00000, 0.00000) shape=(0.00000, 0.00000, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.02923, 0.00000, 1.33275)
+WINGDELTA S1-childHeightMin mWing1Left base=(-0.09900, 0.10500, 0.18100) shape=(0.00001, -0.00991, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.12821, 0.09509, 1.51375)
+WINGDELTA S1-childHeightMin mWing2Left base=(-0.16800, 0.16900, 0.06700) shape=(0.03450, -0.03450, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.26171, 0.22959, 1.58075)
+WINGDELTA S1-childHeightMin mWing3Left base=(-0.18100, 0.18300, 0.00000) shape=(0.05750, -0.05750, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.38521, 0.35509, 1.58075)
+WINGDELTA S1-childHeightMin mWing4Left base=(-0.17100, 0.17300, 0.00000) shape=(0.06900, -0.06900, 0.00000) scale=(1.00000, 1.00000, 1.00000) world=(-0.48721, 0.45909, 1.58075)
+WINGDELTA S1-childHeightMin wristSpanY=1.17248
+WINGDELTA span tipL=(y 1.0358, z 1.4791) tipR=(y -1.0367, z 1.4791) span=2.0725
+
+Time: 7.419
+
+OK (3 tests)
+

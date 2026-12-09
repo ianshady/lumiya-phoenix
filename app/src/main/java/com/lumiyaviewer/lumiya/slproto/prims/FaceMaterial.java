@@ -1,0 +1,213 @@
+package com.lumiyaviewer.lumiya.slproto.prims;
+
+import android.opengl.Matrix;
+import java.util.UUID;
+
+/**
+ * BUILD 7.1 (materials-specular-audit.md S5 step 1): the
+ * per-face material record that carries a face's material
+ * quantities past application to the draw.
+ *
+ * Until 7.1 a material died at application: SLObjectInfo's
+ * gltfFace forwarded only the glTF base colour (texture +
+ * tint) into the effective TE face, and the legacy
+ * LLMaterial was never ingested at all, so nothing
+ * downstream of application could shade specular, normal,
+ * metallic or emissive terms -- the shaders have none. A
+ * PrimDrawParams now carries one of these per TE face
+ * (sparse: null where the face has no material), built by
+ * SLObjectInfo's application pass from exactly one of three
+ * sources, in Firestorm's precedence:
+ *
+ *   1. a glTF PBR material (the RenderMaterialIDs volume
+ *      field) -- pbr == true;
+ *   2. a legacy LLMaterial (the TE field-11 material ID,
+ *      fetched through the RenderMaterials capability) --
+ *      pbr == false, fromLegacy == true;
+ *   3. the TE shiny byte, synthesised per Firestorm's
+ *      fallback (llvovolume.cpp, the draw-info fill: shiny
+ *      level {0,1,2,3} -> specular intensity
+ *      {0, 0.25, 0.5, 0.75} in a grey specular colour, and
+ *      mEnvIntensity = the same value) -- pbr == false,
+ *      fromLegacy == false. The Blinn exponent for the
+ *      synthesis is LLMaterial's own default
+ *      (DEFAULT_SPECULAR_LIGHT_EXPONENT, 0.2 * 255 = 51).
+ *
+ * The per-map UV matrices are composed at application time
+ * (the draw uploads them verbatim): for PBR, each map's own
+ * glTF texture transform in the same convention gltfFace
+ * applies to the base map; for legacy, the material's
+ * transform composed over the TE face's own transform, as
+ * Firestorm composes them. A null matrix means the map is
+ * absent; the base map keeps the face's own matrix.
+ */
+public final class FaceMaterial {
+    public final boolean pbr;
+    public final boolean fromLegacy;
+
+    // PBR quantities (pbr == true).
+    public final float metallicFactor;
+    public final float roughnessFactor;
+    public final UUID metallicRoughnessTexture;
+    public final float[] metallicRoughnessMatrix;
+    public final UUID emissiveTexture;
+    public final float[] emissiveMatrix;
+    public final float[] emissiveFactor; // rgb, linear
+    public final int alphaMode;          // GLTFMaterial.ALPHA_MODE_*
+    public final float alphaCutoff;
+    public final boolean doubleSided;
+
+    // Shared by both models: the tangent-space normal map.
+    public final UUID normalTexture;
+    public final float[] normalMatrix;
+    public final float normalScale;
+
+    // Legacy quantities (pbr == false).
+    public final UUID specularTexture;
+    public final float[] specularMatrix;
+    public final float[] specularColor;  // rgb, linear (LLColor4 specular light colour)
+    public final float specularExponent; // 0..255 wire value, as a float
+    public final float envIntensity;     // 0..1 (wire U8 / 255 for legacy materials;
+                                         // the shiny synthesis stores its intensity here too)
+    public final float specularIntensity; // shiny-byte synthesis only: {0, .25, .5, .75}
+
+    private FaceMaterial(boolean pbr, boolean fromLegacy,
+                         float metallicFactor, float roughnessFactor,
+                         UUID metallicRoughnessTexture, float[] metallicRoughnessMatrix,
+                         UUID emissiveTexture, float[] emissiveMatrix, float[] emissiveFactor,
+                         int alphaMode, float alphaCutoff, boolean doubleSided,
+                         UUID normalTexture, float[] normalMatrix, float normalScale,
+                         UUID specularTexture, float[] specularMatrix, float[] specularColor,
+                         float specularExponent, float envIntensity, float specularIntensity) {
+        this.pbr = pbr;
+        this.fromLegacy = fromLegacy;
+        this.metallicFactor = metallicFactor;
+        this.roughnessFactor = roughnessFactor;
+        this.metallicRoughnessTexture = metallicRoughnessTexture;
+        this.metallicRoughnessMatrix = metallicRoughnessMatrix;
+        this.emissiveTexture = emissiveTexture;
+        this.emissiveMatrix = emissiveMatrix;
+        this.emissiveFactor = emissiveFactor;
+        this.alphaMode = alphaMode;
+        this.alphaCutoff = alphaCutoff;
+        this.doubleSided = doubleSided;
+        this.normalTexture = normalTexture;
+        this.normalMatrix = normalMatrix;
+        this.normalScale = normalScale;
+        this.specularTexture = specularTexture;
+        this.specularMatrix = specularMatrix;
+        this.specularColor = specularColor;
+        this.specularExponent = specularExponent;
+        this.envIntensity = envIntensity;
+        this.specularIntensity = specularIntensity;
+    }
+
+    /**
+     * The UV matrix for one (repeat, offset, rotation) triple,
+     * built with exactly DrawablePrim.initFaceUVMatrix's
+     * operations: T(offset + 0.5) * S(repeat), rotated by
+     * -rotation about z, then T(-0.5). Rotation is in
+     * radians, as TE faces store it.
+     */
+    public static float[] uvMatrix(float repeatU, float repeatV,
+                                   float offsetU, float offsetV, float rotation) {
+        float[] inner = new float[16];
+        Matrix.setIdentityM(inner, 0);
+        Matrix.translateM(inner, 0, offsetU + 0.5f, offsetV + 0.5f, 0.0f);
+        Matrix.scaleM(inner, 0, repeatU, repeatV, 1.0f);
+        float[] out = new float[16];
+        Matrix.rotateM(out, 0, inner, 0, rotation / 0.017453292f, 0.0f, 0.0f, -1.0f);
+        Matrix.translateM(out, 0, -0.5f, -0.5f, 0.0f);
+        return out;
+    }
+
+    /** A glTF texture transform in gltfFace's convention. */
+    public static float[] uvMatrixForGLTF(GLTFMaterial.TextureTransform t) {
+        if (t == null) {
+            return uvMatrix(1.0f, 1.0f, 0.0f, 0.0f, 0.0f);
+        }
+        return uvMatrix(t.getScaleU(), t.getScaleV(),
+                t.getOffsetU(), (1.0f - t.getOffsetV()) - t.getScaleV(),
+                -t.getRotation());
+    }
+
+    /** outer composed over inner: uv' = outer * (inner * uv). */
+    public static float[] composeUV(float[] outer, float[] inner) {
+        float[] out = new float[16];
+        Matrix.multiplyMM(out, 0, outer, 0, inner, 0);
+        return out;
+    }
+
+    public static FaceMaterial fromPBR(GLTFMaterial m) {
+        return new FaceMaterial(true, false,
+                m.getMetallicFactor(), m.getRoughnessFactor(),
+                m.getMetallicRoughnessTexture(),
+                m.getMetallicRoughnessTexture() != null
+                        ? uvMatrixForGLTF(m.getMetallicRoughnessTransform()) : null,
+                m.getEmissiveTexture(),
+                m.getEmissiveTexture() != null
+                        ? uvMatrixForGLTF(m.getEmissiveTransform()) : null,
+                m.getEmissiveFactor().clone(),
+                m.getAlphaMode(), m.getAlphaCutoff(), m.getDoubleSided(),
+                m.getNormalTexture(),
+                m.getNormalTexture() != null
+                        ? uvMatrixForGLTF(m.getNormalTransform()) : null,
+                m.getNormalScale(),
+                null, null, null, 0.0f, 0.0f, 0.0f);
+    }
+
+    /**
+     * A legacy LLMaterial composed over its TE face.
+     * faceMatrix is the TE face's own UV matrix; the
+     * material's per-map transforms compose over it.
+     */
+    public static FaceMaterial fromLegacy(SLMaterial m, float[] faceMatrix) {
+        float[] normalMatrix = null;
+        if (m.normalID != null) {
+            normalMatrix = composeUV(
+                    uvMatrix(m.normalRepeatX, m.normalRepeatY,
+                            m.normalOffsetX, m.normalOffsetY, m.normalRotation),
+                    faceMatrix);
+        }
+        float[] specularMatrix = null;
+        if (m.specularID != null) {
+            specularMatrix = composeUV(
+                    uvMatrix(m.specularRepeatX, m.specularRepeatY,
+                            m.specularOffsetX, m.specularOffsetY, m.specularRotation),
+                    faceMatrix);
+        }
+        return new FaceMaterial(false, true,
+                0.0f, 1.0f,
+                null, null,
+                null, null, null,
+                m.diffuseAlphaMode, m.alphaMaskCutoff / 255.0f, false,
+                m.normalID, normalMatrix, 1.0f,
+                m.specularID, specularMatrix,
+                new float[]{m.specularColorR, m.specularColorG, m.specularColorB},
+                m.specularExponent, m.envIntensity / 255.0f, 0.0f);
+    }
+
+    /**
+     * The shiny-byte synthesis (Firestorm's fallback for a
+     * face with no material at all): specular intensity from
+     * the {0, 0.25, 0.5, 0.75} table in a grey specular
+     * colour, envIntensity = the same value, exponent =
+     * LLMaterial's default (51). Callers pass shinyLevel in
+     * 0..3; level 0 yields null (no specular at all,
+     * Firestorm's rule).
+     */
+    public static FaceMaterial fromShiny(int shinyLevel) {
+        if (shinyLevel <= 0) {
+            return null;
+        }
+        float intensity = 0.25f * shinyLevel;
+        return new FaceMaterial(false, false,
+                0.0f, 1.0f,
+                null, null,
+                null, null, null,
+                GLTFMaterial.ALPHA_MODE_OPAQUE, 0.5f, false,
+                null, null, 1.0f,
+                null, null, new float[]{intensity, intensity, intensity},
+                51.0f, intensity, intensity);
+    }
+}

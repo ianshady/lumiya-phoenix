@@ -1,0 +1,15 @@
+OpenJDK 64-Bit Server VM warning: Insufficient space for shared memory file:
+   9525
+Try using the -Djava.io.tmpdir= option to select an alternate temp location.
+
+JUnit version 4.13.2
+.BUILD53 live-class (b) stray child bit cannot hijack OK
+.BUILD53 live-class (c) root flip re-classifies at once OK
+.BUILD53 live-class (e) per-linkset consistency OK
+.BUILD53 live-class (a) unflagged child of flagged root OK
+.BUILD53 live-class (d) params churn inert (freeze scenario) OK
+
+Time: 7.756
+
+OK (5 tests)
+

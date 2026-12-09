@@ -1,0 +1,11 @@
+JUnit version 4.13.2
+.BUILD53 live-class (b) stray child bit cannot hijack OK
+.BUILD53 live-class (c) root flip re-classifies at once OK
+.BUILD53 live-class (e) per-linkset consistency OK
+.BUILD53 live-class (a) unflagged child of flagged root OK
+.BUILD53 live-class (d) params churn inert (freeze scenario) OK
+
+Time: 6.377
+
+OK (5 tests)
+

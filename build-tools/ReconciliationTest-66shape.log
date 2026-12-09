@@ -1,0 +1,14 @@
+JUnit version 4.13.2
+.E
+Time: 6.096
+There was 1 failure:
+1) lateMeshContributesAndDetachRemovesWithoutTriggers(ReconciliationTest)
+java.lang.NoSuchFieldException: diagCavEventHistory
+	at java.base/java.lang.Class.getDeclaredField(Class.java:2612)
+	at ReconciliationTest.eventHistory(ReconciliationTest.java:247)
+	at ReconciliationTest.appliedMemberCounts(ReconciliationTest.java:256)
+	at ReconciliationTest.lateMeshContributesAndDetachRemovesWithoutTriggers(ReconciliationTest.java:352)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+

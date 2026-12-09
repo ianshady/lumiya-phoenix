@@ -1,0 +1,24 @@
+JUnit version 4.13.2
+.ALTBIND-AUDIT name mPelvis -> resolves
+ALTBIND-AUDIT name mHead -> resolves
+ALTBIND-AUDIT name mFaceJaw -> resolves
+ALTBIND-AUDIT name mFaceTeethLower -> resolves
+ALTBIND-AUDIT name mTail1 -> resolves
+ALTBIND-AUDIT name mHindLimbsRoot -> resolves
+ALTBIND-AUDIT name mGroin -> resolves
+ALTBIND-AUDIT name mSpine1 -> resolves
+ALTBIND-AUDIT name avatar_mPelvis -> resolves
+ALTBIND-AUDIT name avatar_mHead -> resolves
+ALTBIND-AUDIT name avatar_mSpine1 -> UNRESOLVED
+ALTBIND-AUDIT name avatar_mTail1 -> UNRESOLVED
+ALTBIND-AUDIT name avatar_mFaceJaw -> UNRESOLVED
+ALTBIND-AUDIT name avatar_mGroin -> UNRESOLVED
+.ALTBIND-AUDIT well-formed alt block, floater-shaped joint set: offered 17 entries mPelvis=(0.000,0.000,0.130) mChest=(0.035,0.000,0.205) mNeck=(0.040,0.000,0.251) mHead=(0.050,-0.000,0.076) mSpine1=(0.050,0.000,0.084) mSpine2=(0.050,0.000,-0.084) mSpine3=(0.035,0.000,0.205) mSpine4=(0.065,0.000,-0.205) mFaceRoot=(0.075,0.000,0.045) mFaceJaw=(0.049,0.000,-0.015) mFaceTeethLower=(0.071,0.000,-0.039) mTail1=(-0.066,0.000,0.047) mTail2=(-0.147,0.000,0.000) mGroin=(0.114,0.000,-0.097) mHindLimbsRoot=(-0.150,0.000,0.084) mHindLimb1Left=(-0.154,0.129,-0.125) mHindLimb1Right=(-0.154,-0.129,-0.125)
+.ALTBIND-AUDIT no alt block (control): offered 0 entries
+.ALTBIND-AUDIT alt count 16 != joint count 17: offered 0 entries
+.ALTBIND-AUDIT deviant bind A(mPelvis)=1.496 + alt block: offered 17 entries mPelvis=(0.000,0.000,0.130) mChest=(0.035,0.000,0.205) mNeck=(0.040,0.000,0.251) mHead=(0.050,-0.000,0.076) mSpine1=(0.050,0.000,0.084) mSpine2=(0.050,0.000,-0.084) mSpine3=(0.035,0.000,0.205) mSpine4=(0.065,0.000,-0.205) mFaceRoot=(0.075,0.000,0.045) mFaceJaw=(0.049,0.000,-0.015) mFaceTeethLower=(0.071,0.000,-0.039) mTail1=(-0.066,0.000,0.047) mTail2=(-0.147,0.000,0.000) mGroin=(0.114,0.000,-0.097) mHindLimbsRoot=(-0.150,0.000,0.084) mHindLimb1Left=(-0.154,0.129,-0.125) mHindLimb1Right=(-0.154,-0.129,-0.125)
+
+Time: 7.186
+
+OK (5 tests)
+

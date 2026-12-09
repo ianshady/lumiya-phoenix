@@ -15,6 +15,9 @@ public abstract class SLTextureEntryFace {
     public static final int AttributeAll = -1;
     public static final int AttributeGlow = 512;
     public static final int AttributeMaterial = 128;
+    /* BUILD 7.1: the legacy material ID attribute (TE field
+     * 11). The next free bit after AttributeGlow. */
+    public static final int AttributeMaterialID = 1024;
     public static final int AttributeMedia = 256;
     public static final int AttributeOffsetU = 16;
     public static final int AttributeOffsetV = 32;
@@ -41,6 +44,11 @@ public abstract class SLTextureEntryFace {
 
     /* JADX INFO: renamed from: materialb */
     public abstract byte getMaterialb();
+
+    /* BUILD 7.1: the legacy LLMaterial ID value (TE field
+     * 11), null when the face carries none. Distinct from
+     * materialb (the bump/shiny byte). */
+    public abstract UUID getMaterialIDValue();
 
     /* JADX INFO: renamed from: mediab */
     public abstract byte getMediab();
@@ -74,6 +82,13 @@ public abstract class SLTextureEntryFace {
     public final byte getMaterial(SLTextureEntryFace defaultFace) {
         Intrinsics.checkNotNullParameter(defaultFace, "defaultFace");
         return (getHasAttribute() & 128) != 0 ? getMaterialb() : defaultFace.getMaterialb();
+    }
+
+    /* BUILD 7.1: the face's legacy material ID, resolved
+     * against the default face like every other attribute. */
+    public final UUID getMaterialID(SLTextureEntryFace defaultFace) {
+        Intrinsics.checkNotNullParameter(defaultFace, "defaultFace");
+        return (getHasAttribute() & 1024) != 0 ? getMaterialIDValue() : defaultFace.getMaterialIDValue();
     }
 
     public final byte getMedia(SLTextureEntryFace defaultFace) {
@@ -131,7 +146,7 @@ public abstract class SLTextureEntryFace {
             if (mutableFace == null) {
                 return null;
             }
-            return (SLTextureEntryFace) SLTextureEntryFace.pool.intern(new AutoValue_SLTextureEntryFace(mutableFace.getTextureID(), mutableFace.getRgba(), mutableFace.getRepeatU(), mutableFace.getRepeatV(), mutableFace.getOffsetU(), mutableFace.getOffsetV(), mutableFace.getRotation(), mutableFace.getGlow(), mutableFace.getMaterialb(), mutableFace.getMediab(), mutableFace.getHasAttribute()));
+            return (SLTextureEntryFace) SLTextureEntryFace.pool.intern(new AutoValue_SLTextureEntryFace(mutableFace.getTextureID(), mutableFace.getRgba(), mutableFace.getRepeatU(), mutableFace.getRepeatV(), mutableFace.getOffsetU(), mutableFace.getOffsetV(), mutableFace.getRotation(), mutableFace.getGlow(), mutableFace.getMaterialb(), mutableFace.getMediab(), mutableFace.getHasAttribute(), mutableFace.getMaterialID()));
         }
     }
 }

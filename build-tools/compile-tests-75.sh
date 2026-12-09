@@ -1,0 +1,61 @@
+#!/bin/bash
+# Build 39: compile the gate test sources into testclasses-75.
+# Source selection mirrors the build-37/38 boards: most classes from
+# lumiya-rebuild-work/robo/{src,tests}; Unified2FeaturesTest,
+# C31InternTest and ShapeAnimCompositionHarnessTest from the newer
+# unified12 build-tools copies (per build-38 notes); the animesh,
+# sound and what's-new tests from this tree's build-tools.
+cd $HOME/workspace/lumiya-port-line/build-tools
+JDK=$HOME/workspace/tools/jdk-17.0.21.1+2/bin
+W=$HOME/workspace/lumiya-rebuild-work
+U12=$HOME/workspace/lumiya-unified12-build/build-tools
+CP=$(cat robo-cp-75.txt)
+rm -rf testclasses-75; mkdir -p testclasses-75
+$JDK/javac -encoding UTF-8 -proc:none -cp "$CP" -d testclasses-75 \
+  $W/robo/src/LaunchTest.java \
+  $W/robo/src/WorldViewTest.java \
+  $W/robo/tests/LeakTest.java \
+  $W/robo/tests/OverrideProvenanceTest.java \
+  $W/robo/tests/OverrideWinnerFixtures.java \
+  $W/robo/tests/VaoLayoutGuardTest.java \
+  FaceMaterialMaskTest.java \
+  $W/robo/tests/WornMaterialUnpackerTest.java \
+  $W/robo/tests/WingDeltaHarnessTest.java \
+  $W/robo/tests/BlendUnitDisciplineTest.java \
+  $U12/Unified2FeaturesTest.java \
+  $U12/C31InternTest.java \
+  $U12/ShapeAnimCompositionHarnessTest.java \
+  AnimeshControlAvatarTest.java \
+  AnimatedClassificationStabilityTest.java \
+  AnimeshDrawLivenessTest.java \
+  SoundClassGateTest.java \
+  WhatsNewTest.java \
+  TextureRefreshTest.java \
+  CameraOffsetTest.java \
+  LockScaleAdmissionTest.java \
+  LockScaleSkeletonTest.java \
+  CavLateFoldTest.java \
+  SkeletonAtCreationTest.java \
+  LiveClassificationTest.java \
+  ReconciliationTest.java \
+  PlacementTest.java \
+  PortPhase0Test.java \
+  OpenJPEGFormatTest.java \
+  GlPerfControlsTest.java \
+  TextScaleCompensationTest.java \
+  GeomProbeTest.java \
+  DiagWornProbeTest.java \
+  FacingFlipHarness.java \
+  > javac-tests-75.log 2>&1
+echo "javac-tests exit:$? errors:$(grep -c 'error:' javac-tests-75.log)"
+# DiagLogDownloadsTest extends ContentProvider: compiled against the
+# plain SDK android.jar first, because the instrumented android-all
+# jar makes framework classes carry abstract $$robo$ methods that a
+# direct subclass cannot satisfy at compile time (the Aurora line's
+# treatment for AuroraLogDownloadsTest; Robolectric instruments it
+# at runtime like every other test class).
+AJ=$HOME/workspace/tools/android-sdk/platforms/android-34/android.jar
+$JDK/javac -encoding UTF-8 -proc:none -cp "$AJ:$CP" -d testclasses-75 \
+  DiagLogDownloadsTest.java \
+  > javac-diaglog-test-75.log 2>&1
+echo "javac-diaglog-test exit:$? errors:$(grep -c 'error:' javac-diaglog-test-75.log)"

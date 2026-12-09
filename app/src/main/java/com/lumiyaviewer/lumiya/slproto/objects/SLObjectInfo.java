@@ -25,8 +25,12 @@ import com.lumiyaviewer.lumiya.slproto.messages.ObjectAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectProperties;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCompressed;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMaterial;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.prims.PartSysData;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimParamsPool;
@@ -49,6 +53,7 @@ import java.nio.charset.Charset;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -67,7 +72,7 @@ import kotlin.text.StringsKt;
 /* JADX INFO: compiled from: SLObjectInfo.kt */
 /* JADX INFO: loaded from: classes20.dex */
 @Metadata(d1 = {"\u0000ü\u0001\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0010\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0002\b\u0010\n\u0002\u0010\t\n\u0002\b\u0005\n\u0002\u0010\u0007\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\"\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010\u0005\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0010\u0014\n\u0002\b\u0005\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0010\u0012\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u000b\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\n\n\u0002\u0010\u0015\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\f\n\u0002\u0018\u0002\n\u0002\b\u0005\b&\u0018\u0000 ¿\u00012\b\u0012\u0004\u0012\u00020\u00020\u00012\u00020\u0003:\u0002¿\u0001B\u0005¢\u0006\u0002\u0010\u0004J\u000e\u0010h\u001a\u00020i2\u0006\u0010j\u001a\u00020kJ\u000e\u0010l\u001a\u00020i2\u0006\u0010j\u001a\u00020mJ\u000e\u0010l\u001a\u00020i2\u0006\u0010j\u001a\u00020nJ\u000e\u0010o\u001a\u00020i2\u0006\u0010j\u001a\u00020pJ\u0010\u0010q\u001a\u00020i2\u0006\u0010r\u001a\u00020sH\u0002J\u000e\u0010t\u001a\u00020i2\u0006\u0010u\u001a\u00020\u0000J\u0012\u0010v\u001a\u00020i2\b\u0010\u001e\u001a\u0004\u0018\u00010\u001fH\u0002J\u0012\u0010w\u001a\u00020i2\b\u0010x\u001a\u0004\u0018\u00010yH\u0002J\u0010\u0010z\u001a\u00020\u00062\u0006\u0010{\u001a\u00020\u0006H\u0002J\u0012\u0010|\u001a\u0004\u0018\u00010c2\u0006\u0010}\u001a\u00020cH\u0002J\u0006\u0010~\u001a\u00020iJ\n\u0010\u007f\u001a\u0004\u0018\u00010\u001aH$J\b\u0010\u0080\u0001\u001a\u00030\u0081\u0001J\t\u0010\u0082\u0001\u001a\u0004\u0018\u00010\u0000J\u0007\u0010\u0083\u0001\u001a\u00020\u0017J\t\u0010\u0084\u0001\u001a\u0004\u0018\u00010\u001aJ\f\u0010\u0085\u0001\u001a\u0005\u0018\u00010\u0086\u0001H\u0002J\t\u0010\u0087\u0001\u001a\u0004\u0018\u00010\u001aJ\t\u0010\u0088\u0001\u001a\u0004\u0018\u00010\u001fJ\t\u0010\u0089\u0001\u001a\u00020\u0002H\u0016J\t\u0010\u008a\u0001\u001a\u00020\u0017H\u0016J\u0007\u0010\u008b\u0001\u001a\u00020>J.\u0010\u008c\u0001\u001a\u00020i2\b\u0010\u008d\u0001\u001a\u00030\u008e\u00012\u0007\u0010\u008f\u0001\u001a\u00020!2\b\u0010\u0090\u0001\u001a\u00030\u0081\u00012\b\u0010\u0091\u0001\u001a\u00030\u0081\u0001J\t\u0010\u0092\u0001\u001a\u0004\u0018\u00010\u0002J\t\u0010\u0093\u0001\u001a\u0004\u0018\u00010\u0000J\t\u0010\u0094\u0001\u001a\u0004\u0018\u00010GJ\t\u0010\u0095\u0001\u001a\u0004\u0018\u00010IJ\u0007\u0010\u0096\u0001\u001a\u00020\u0000J\t\u0010\u0097\u0001\u001a\u0004\u0018\u00010NJ\u0007\u0010\u0098\u0001\u001a\u00020\u0017J(\u0010\u0099\u0001\u001a\u00030\u009a\u00012\b\u0010\u009b\u0001\u001a\u00030\u009a\u00012\b\u0010\u009c\u0001\u001a\u00030\u009a\u00012\b\u0010\u009d\u0001\u001a\u00030\u009e\u0001H\u0002J\u0007\u0010\u009f\u0001\u001a\u00020!J\t\u0010 \u0001\u001a\u00020!H&J\u0007\u0010¡\u0001\u001a\u00020!J\u0007\u0010¢\u0001\u001a\u00020!J\u0007\u0010£\u0001\u001a\u00020!J\u0007\u0010¤\u0001\u001a\u00020!J/\u0010¥\u0001\u001a\u00020!2\u0007\u0010¦\u0001\u001a\u00020s2\u0007\u0010§\u0001\u001a\u00020\u00062\b\u0010¨\u0001\u001a\u00030©\u00012\u0007\u0010ª\u0001\u001a\u00020cH\u0082 J\t\u0010«\u0001\u001a\u00020iH\u0016J\u0015\u0010¬\u0001\u001a\u00020i2\n\u0010\u00ad\u0001\u001a\u0005\u0018\u00010®\u0001H\u0014J\u0012\u0010¯\u0001\u001a\u00020i2\u0007\u0010°\u0001\u001a\u00020\u0017H\u0002J\u000f\u0010±\u0001\u001a\u00020i2\u0006\u0010u\u001a\u00020\u0000J\u0007\u0010²\u0001\u001a\u00020iJ\u000f\u0010³\u0001\u001a\u00020i2\u0006\u0010 \u001a\u00020!J\u000f\u0010´\u0001\u001a\u00020i2\u0006\u0010F\u001a\u00020GJ\u001b\u0010µ\u0001\u001a\u00020\u00062\u0007\u0010¶\u0001\u001a\u00020\u00062\u0007\u0010·\u0001\u001a\u00020cH\u0002J\t\u0010¸\u0001\u001a\u00020iH\u0002J\u001e\u0010¹\u0001\u001a\u00020i2\n\u0010º\u0001\u001a\u0005\u0018\u00010»\u00012\u0007\u0010\u008f\u0001\u001a\u00020!H\u0002J\u0010\u0010¹\u0001\u001a\u00020i2\u0007\u0010\u008f\u0001\u001a\u00020!J\u0010\u0010¼\u0001\u001a\u00020i2\u0007\u0010\u008f\u0001\u001a\u00020!J\u0012\u0010½\u0001\u001a\u00020I2\u0007\u0010¾\u0001\u001a\u00020IH\u0002R\u001a\u0010\u0005\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0007\u0010\b\"\u0004\b\t\u0010\nR\u001c\u0010\u000b\u001a\u0004\u0018\u00010\u0002X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\f\u0010\r\"\u0004\b\u000e\u0010\u000fR\u001a\u0010\u0010\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0011\u0010\b\"\u0004\b\u0012\u0010\nR\u001c\u0010\u0013\u001a\u0004\u0018\u00010\u0002X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0014\u0010\r\"\u0004\b\u0015\u0010\u000fR\u0012\u0010\u0016\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0016\u0010\u0018\u001a\n\u0012\u0004\u0012\u00020\u001a\u0018\u00010\u0019X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u001b\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u001c\u0010\b\"\u0004\b\u001d\u0010\nR\u0010\u0010\u001e\u001a\u0004\u0018\u00010\u001fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010 \u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b \u0010\"\"\u0004\b#\u0010$R\u001a\u0010%\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b%\u0010\"\"\u0004\b&\u0010$R\u001a\u0010'\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b(\u0010\b\"\u0004\b)\u0010\nR\u0012\u0010*\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u001a\u0010+\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b,\u0010\"\"\u0004\b-\u0010$R\u001a\u0010.\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b/\u0010\"\"\u0004\b0\u0010$R\u001a\u00101\u001a\u000202X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b3\u00104\"\u0004\b5\u00106R\u001a\u00107\u001a\u000208X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b9\u0010:\"\u0004\b;\u0010<R\u000e\u0010=\u001a\u00020>X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010?\u001a\u0004\u0018\u00010\u00028\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u001a\u0010@\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bA\u0010\b\"\u0004\bB\u0010\nR\u0012\u0010C\u001a\u00020\u00068\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0014\u0010D\u001a\u0004\u0018\u00010E8\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0010\u0010F\u001a\u0004\u0018\u00010GX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010H\u001a\u0004\u0018\u00010IX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010J\u001a\u0004\u0018\u00010IX\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010K\u001a\b\u0012\u0004\u0012\u00020\u00020LX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010M\u001a\u0004\u0018\u00010NX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010O\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bP\u0010\b\"\u0004\bQ\u0010\nR\u001a\u0010R\u001a\u00020SX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bT\u0010U\"\u0004\bV\u0010WR\u0012\u0010X\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R \u0010Y\u001a\b\u0012\u0004\u0012\u00020\u00000ZX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b[\u0010\\\"\u0004\b]\u0010^R\u001c\u0010_\u001a\u0004\u0018\u00010\u0002X\u0084\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b`\u0010\r\"\u0004\ba\u0010\u000fR\u001c\u0010b\u001a\u0004\u0018\u00010cX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bd\u0010e\"\u0004\bf\u0010g¨\u0006À\u0001"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "Lcom/lumiyaviewer/lumiya/utils/Identifiable;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/prims/GLTFMaterialStore$MaterialListener;", "()V", "UpdateFlags", "", "getUpdateFlags", "()I", "setUpdateFlags", "(I)V", "attachedToUUID", "getAttachedToUUID", "()Ljava/util/UUID;", "setAttachedToUUID", "(Ljava/util/UUID;)V", "attachmentID", "getAttachmentID", "setAttachmentID", "creatorUUID", "getCreatorUUID", "setCreatorUUID", "description", "", "drawListEntry", "Ljava/lang/ref/WeakReference;", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListObjectEntry;", "hierLevel", "getHierLevel", "setHierLevel", "hoverText", "Lcom/lumiyaviewer/lumiya/slproto/objects/HoverText;", "isAttachment", "", "()Z", "setAttachment", "(Z)V", "isDead", "setDead", "localID", "getLocalID", "setLocalID", "name", "nameKnown", "getNameKnown", "setNameKnown", "nameRequested", "getNameRequested", "setNameRequested", "nameRequestedAt", "", "getNameRequestedAt", "()J", "setNameRequestedAt", "(J)V", "objRadius", "", "getObjRadius", "()F", "setObjRadius", "(F)V", "objectCoords", "Lcom/lumiyaviewer/lumiya/slproto/types/Vector3Array;", "ownerUUID", "parentID", "getParentID", "setParentID", "particleBlockCRC", "particleData", "Lcom/lumiyaviewer/lumiya/slproto/prims/PartSysData;", "payInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/PayInfo;", "primDrawParams", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimDrawParams;", "rawDrawParams", "registeredMaterialIDs", "", Key.ROTATION, "Lcom/lumiyaviewer/lumiya/slproto/types/LLQuaternion;", "salePrice", "getSalePrice", "setSalePrice", "saleType", "", "getSaleType", "()B", "setSaleType", "(B)V", "touchName", "treeNode", "Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "getTreeNode", "()Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "setTreeNode", "(Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;)V", "uuid", "getUuid", "setUuid", "worldMatrix", "", "getWorldMatrix", "()[F", "setWorldMatrix", "([F)V", "ApplyObjectProperties", "", "objectData", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectProperties$ObjectData;", "ApplyObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdate$ObjectData;", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdateCompressed$ObjectData;", "ApplyTerseObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ImprovedTerseObjectUpdate$ObjectData;", "ParseObjectData", "byteBuffer", "Ljava/nio/ByteBuffer;", "addChild", "objectInfo", "applyHoverText", "applyParticleBlock", "psBlock", "", "attachmentIDFromState", "i", "calculateWorldMatrix", "floats3", "clearDrawListEntry", "createDrawListEntry", "getAbsolutePosition", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "getAttachedTo", "getDescription", "getDrawListEntry", "getDrawableObject", "Lcom/lumiyaviewer/lumiya/render/DrawableObject;", "getExistingDrawListEntry", "getHoverText", "getId", "getName", "getObjectCoords", "getObjectExtents", "matrixStack", "Lcom/lumiyaviewer/lumiya/render/MatrixStack;", "z", "vector3", "vector33", "getOwnerUUID", "getParentObject", "getPayInfo", "getPrimDrawParams", "getRootPrim", "getRotation", "getTouchName", "gltfFace", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;", "source", "defaultFace", "material", "Lcom/lumiyaviewer/lumiya/slproto/prims/GLTFMaterial;", "hasTouchableChildren", "isAvatar", "isAvatarSittingOn", "isMyAttachment", "isPayable", "isTouchable", "nativeApplyObjectUpdate", "dataBuffer", "length", "outInts", "", "outFloats", "onGLTFMaterialChanged", "onTexturesUpdate", "textureEntry", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;", "parseNameValuePairs", "str", "removeChild", "removeFromSpatialIndex", "setIsAttachmentAll", "setPayInfo", "tintRGBA", "stored", "factor", "updateAttachments", "updateSpatialIndex", "spatialObjectIndex", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;", "updateWorldMatrix", "withGLTFMaterials", "raw", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialStore.MaterialListener {
+public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialStore.MaterialListener, SLMaterialStore.MaterialListener {
     private static int OBJ_COORD_POSITION;
     private static boolean isNativeLoaded;
     private int UpdateFlags;
@@ -150,6 +155,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     private static int PAY_DEFAULT = -2;
     private static int PAY_HIDE = -1;
     private Set<UUID> registeredMaterialIDs = SetsKt.emptySet();
+    // BUILD 7.1: the TE field-11 legacy material IDs this
+    // object has registered with SLMaterialStore (the
+    // legacy twin of registeredMaterialIDs).
+    private Set<UUID> registeredLegacyMaterialIDs = SetsKt.emptySet();
     // ANIMESH (unified4): the object's currently signaled animations
     // (animID -> sequence ID), as last reported by an ObjectAnimation
     // message for THIS object. This is Firestorm's
@@ -1316,15 +1325,13 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         Intrinsics.checkNotNull(bArr2);
         PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length)));
         onTexturesUpdate(rawDrawParams.getTextures());
-        PrimDrawParams primDrawParams = withGLTFMaterials(rawDrawParams);
-        if (!Objects.equal(this.primDrawParams, primDrawParams)) {
-            this.primDrawParams = primDrawParams;
-            DrawableObject drawableObject = getDrawableObject();
-            if (drawableObject != null) {
-                drawableObject.setPrimDrawParams(this.primDrawParams, "full");
-            }
-        }
-        this.primDrawParams = PrimParamsPool.INSTANCE.get(primDrawParams);
+        PrimDrawParams primDrawParams = withMaterials(rawDrawParams);
+        deliverPrimDrawParams(primDrawParams, "full");
+        // BUILD 7.6 (F1): canonicalise through the material-aware
+        // rule, not a bare pool get -- the pooled twin of a
+        // material-carrying delivery is material-less (equals
+        // ignores faceMaterials) and must not overwrite it.
+        this.primDrawParams = canonicalPrimDrawParams(primDrawParams);
         parseNameValuePairs(SLMessage.INSTANCE.stringFromVariableUTF(objectData.NameValue));
         updateSpatialIndex(false);
     }
@@ -1461,14 +1468,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             fromPackedData.unpackExtraParams(byteBuffer);
         }
         recordAnimatedObjectFlag(fromPackedData);
-        PrimDrawParams primDrawParams = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
-        if (!Objects.equal(this.primDrawParams, primDrawParams)) {
-            this.primDrawParams = primDrawParams;
-            DrawableObject drawableObject = getDrawableObject();
-            if (drawableObject != null) {
-                drawableObject.setPrimDrawParams(this.primDrawParams, "full");
-            }
-        }
+        PrimDrawParams primDrawParams = withMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
+        deliverPrimDrawParams(primDrawParams, "full");
         updateSpatialIndex(false);
     }
 
@@ -1502,15 +1503,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             SLTextureEntry create = companion2.create(byteBuffer, byteBuffer.remaining());
             onTexturesUpdate(create);
             PrimDrawParams currentPrimDrawParams = this.primDrawParams;
-            if (currentPrimDrawParams != null && !create.equals(currentPrimDrawParams.getTextures())) {
-                PrimDrawParams primDrawParams2 = withGLTFMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)));
-                if (!Objects.equal(this.primDrawParams, primDrawParams2)) {
-                    this.primDrawParams = primDrawParams2;
-                    DrawableObject drawableObject = getDrawableObject();
-                    if (drawableObject != null) {
-                        drawableObject.setPrimDrawParams(this.primDrawParams, "terse");
-                    }
-                }
+            if (currentPrimDrawParams != null && (!create.equals(currentPrimDrawParams.getTextures())
+                    || textureMaterialIDsChanged(currentPrimDrawParams.getTextures(), create))) {
+                PrimDrawParams primDrawParams2 = withMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)));
+                deliverPrimDrawParams(primDrawParams2, "terse");
             }
         }
         updateSpatialIndex(false);
@@ -1678,6 +1674,128 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return this.primDrawParams;
     }
 
+    // BUILD 7.6 (F1, build7.5-draw-audit.md): material-aware
+    // delivery. PrimDrawParams.equals/hashCode ignore the
+    // faceMaterials array, so every delivery gate that keyed on
+    // equals() alone swallowed exactly the updates that change
+    // only material records: the legacy-material poke could
+    // never deliver, the full-parse interning restored the
+    // material-less pooled twin over the delivered instance,
+    // and PrimCache kept serving the first-built material-less
+    // DrawablePrim for the equal key. The helpers below compare
+    // material records directly (record presence per face, then
+    // field-by-field) WITHOUT touching equals/hashCode, keep a
+    // material-carrying instance canonical over its pooled
+    // twin, and invalidate the stale cache entry on a
+    // material-only delivery. Rebuild churn stays bounded:
+    // invalidation fires only when records actually appear,
+    // disappear, or change for this object.
+    private static boolean faceMaterialRecordsEqual(FaceMaterial a, FaceMaterial b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.pbr == b.pbr
+                && a.fromLegacy == b.fromLegacy
+                && Float.compare(a.metallicFactor, b.metallicFactor) == 0
+                && Float.compare(a.roughnessFactor, b.roughnessFactor) == 0
+                && Intrinsics.areEqual(a.metallicRoughnessTexture, b.metallicRoughnessTexture)
+                && Arrays.equals(a.metallicRoughnessMatrix, b.metallicRoughnessMatrix)
+                && Intrinsics.areEqual(a.emissiveTexture, b.emissiveTexture)
+                && Arrays.equals(a.emissiveMatrix, b.emissiveMatrix)
+                && Arrays.equals(a.emissiveFactor, b.emissiveFactor)
+                && a.alphaMode == b.alphaMode
+                && Float.compare(a.alphaCutoff, b.alphaCutoff) == 0
+                && a.doubleSided == b.doubleSided
+                && Intrinsics.areEqual(a.normalTexture, b.normalTexture)
+                && Arrays.equals(a.normalMatrix, b.normalMatrix)
+                && Float.compare(a.normalScale, b.normalScale) == 0
+                && Intrinsics.areEqual(a.specularTexture, b.specularTexture)
+                && Arrays.equals(a.specularMatrix, b.specularMatrix)
+                && Arrays.equals(a.specularColor, b.specularColor)
+                && Float.compare(a.specularExponent, b.specularExponent) == 0
+                && Float.compare(a.envIntensity, b.envIntensity) == 0
+                && Float.compare(a.specularIntensity, b.specularIntensity) == 0;
+    }
+
+    private static boolean faceMaterialsChanged(PrimDrawParams current, PrimDrawParams next) {
+        if (current == next) {
+            return false;
+        }
+        FaceMaterial[] a = current != null ? current.getFaceMaterials() : null;
+        FaceMaterial[] b = next != null ? next.getFaceMaterials() : null;
+        if (a == b) {
+            return false;
+        }
+        int n = Math.max(a != null ? a.length : 0, b != null ? b.length : 0);
+        for (int i = 0; i < n; i++) {
+            FaceMaterial x = a != null && i < a.length ? a[i] : null;
+            FaceMaterial y = b != null && i < b.length ? b[i] : null;
+            if (!faceMaterialRecordsEqual(x, y)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* The instance this object's field must hold for candidate:
+     * the pooled canonical instance, UNLESS the candidate
+     * carries material records the pooled twin lacks or holds
+     * differently -- then the candidate itself stays canonical,
+     * so later DrawableObject creation reads the records from
+     * getPrimDrawParams() instead of the material-less twin. */
+    private final PrimDrawParams canonicalPrimDrawParams(PrimDrawParams candidate) {
+        if (candidate == null) {
+            return null;
+        }
+        PrimDrawParams pooled = PrimParamsPool.INSTANCE.get(candidate);
+        return faceMaterialsChanged(pooled, candidate) ? candidate : pooled;
+    }
+
+    /* Deliver next if it differs by equals() OR by material
+     * records; on a material change, invalidate the cached
+     * DrawablePrim (under the same key the delivery is about
+     * to request with) BEFORE delivering, so the request
+     * rebuilds from the material-carrying params. */
+    private final boolean deliverPrimDrawParams(PrimDrawParams next, String callerTag) {
+        boolean materialChanged = faceMaterialsChanged(this.primDrawParams, next);
+        if (!materialChanged && Objects.equal(this.primDrawParams, next)) {
+            return false;
+        }
+        this.primDrawParams = next;
+        DrawableObject drawableObject = getDrawableObject();
+        if (drawableObject != null) {
+            if (materialChanged) {
+                drawableObject.invalidatePrimCacheEntry(next);
+            }
+            drawableObject.setPrimDrawParams(next, callerTag);
+        }
+        return true;
+    }
+
+    /* Terse updates carry a fresh TE but no volume data; the
+     * only material-relevant change they can introduce is a
+     * per-face material ID change, which the TE-equality gate
+     * alone must not be trusted to see. */
+    private static boolean textureMaterialIDsChanged(SLTextureEntry current, SLTextureEntry next) {
+        if (current == next || current == null || next == null) {
+            return false;
+        }
+        SLTextureEntryFace currentDefault = current.getDefaultTexture();
+        SLTextureEntryFace nextDefault = next.getDefaultTexture();
+        for (int f = 0; f < 32; f++) {
+            SLTextureEntryFace currentFace = current.GetFace(f);
+            SLTextureEntryFace nextFace = next.GetFace(f);
+            UUID currentID = currentFace != null ? currentFace.getMaterialID(currentDefault) : null;
+            UUID nextID = nextFace != null ? nextFace.getMaterialID(nextDefault) : null;
+            if (!Intrinsics.areEqual(currentID, nextID)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private final PrimDrawParams withGLTFMaterials(PrimDrawParams raw) {
         GLTFMaterial material;
@@ -1731,6 +1849,85 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return Intrinsics.areEqual(effective, textures) ? raw : new PrimDrawParams(raw.getVolumeParams(), effective, raw.getBakes());
     }
 
+    // BUILD 7.1 (materials-specular-audit.md S5): the unified
+    // material application pass, wrapping withGLTFMaterials.
+    // It attaches the per-face FaceMaterial records (step 1)
+    // that carry the PBR quantities past application, the
+    // legacy LLMaterial records (step 3) and the shiny-byte
+    // synthesis (step 2) to the draw.
+    //
+    // Precedence per face is Firestorm's: a glTF material
+    // (the volume's RenderMaterialIDs) wins; else the face's
+    // legacy material (TE field 11) if it has one; else the
+    // shiny byte. A face whose material is still unresolved
+    // gets no record yet -- the store's listener re-runs this
+    // pass when it lands.
+    //
+    // Toggle OFF (step 0, audit gate 1): the raw params,
+    // untouched -- no store registration, no gltfFace, no
+    // records.
+    private final PrimDrawParams withMaterials(PrimDrawParams raw) {
+        if (!GlobalOptions.INSTANCE.getInstance().materialsEnabled) {
+            this.rawDrawParams = raw;
+            return raw;
+        }
+        PrimDrawParams effective = withGLTFMaterials(raw);
+        SLTextureEntry textures = raw.getTextures();
+        if (textures == null) {
+            return effective;
+        }
+        SLTextureEntryFace defaultFace = textures.getDefaultTexture();
+        PrimVolumeParams volumeParams = raw.getVolumeParams();
+        HashMap<Integer, UUID> pbrIDs = volumeParams != null ? volumeParams.RenderMaterialIDs : null;
+        HashSet<UUID> legacyIDs = new HashSet<>();
+        for (int f = 0; f < 32; f++) {
+            UUID mid = textures.GetFace(f).getMaterialID(defaultFace);
+            if (mid != null && !Intrinsics.areEqual(mid, UUIDPool.ZeroUUID)) {
+                legacyIDs.add(mid);
+            }
+        }
+        if (!legacyIDs.isEmpty() && !Intrinsics.areEqual(legacyIDs, this.registeredLegacyMaterialIDs)) {
+            this.registeredLegacyMaterialIDs = legacyIDs;
+            SLMaterialStore.INSTANCE.registerObject(this, legacyIDs);
+        }
+        FaceMaterial[] faceMaterials = null;
+        for (int f = 0; f < 32; f++) {
+            FaceMaterial fm = null;
+            UUID pbrID = pbrIDs != null ? pbrIDs.get(Integer.valueOf(f)) : null;
+            SLTextureEntryFace face = textures.GetFace(f);
+            if (pbrID != null) {
+                GLTFMaterial m = GLTFMaterialStore.INSTANCE.effectiveMaterial(getId(), f, pbrID);
+                if (m != null) {
+                    fm = FaceMaterial.fromPBR(m);
+                }
+            } else {
+                UUID mid = face.getMaterialID(defaultFace);
+                if (mid != null && !Intrinsics.areEqual(mid, UUIDPool.ZeroUUID)) {
+                    SLMaterial legacy = SLMaterialStore.INSTANCE.material(mid);
+                    if (legacy != null) {
+                        fm = FaceMaterial.fromLegacy(legacy, FaceMaterial.uvMatrix(
+                                face.getRepeatU(defaultFace), face.getRepeatV(defaultFace),
+                                face.getOffsetU(defaultFace), face.getOffsetV(defaultFace),
+                                face.getRotation(defaultFace)));
+                    }
+                } else {
+                    int shiny = (face.getMaterial(defaultFace) >> 6) & 3;
+                    fm = FaceMaterial.fromShiny(shiny);
+                }
+            }
+            if (fm != null) {
+                if (faceMaterials == null) {
+                    faceMaterials = new FaceMaterial[32];
+                }
+                faceMaterials[f] = fm;
+            }
+        }
+        if (faceMaterials == null) {
+            return effective;
+        }
+        return effective.withFaceMaterials(faceMaterials);
+    }
+
     private final SLTextureEntryFace gltfFace(SLTextureEntryFace source, SLTextureEntryFace defaultFace, GLTFMaterial material) {
         MutableSLTextureEntryFace mutable = new MutableSLTextureEntryFace(-1);
         if (material.getHasBaseColorTexture()) {
@@ -1772,6 +1969,13 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         mutable.setGlow(source.getGlow(defaultFace));
         mutable.setMaterial(source.getMaterial(defaultFace));
         mutable.setMedia(source.getMedia(defaultFace));
+        // BUILD 7.1: carry the face's legacy material ID
+        // into the effective face, so the effective TE stays
+        // truthful about the face's material assignment.
+        UUID legacyMaterialID = source.getMaterialID(defaultFace);
+        if (legacyMaterialID != null) {
+            mutable.setMaterialID(legacyMaterialID);
+        }
         SLTextureEntryFace sLTextureEntryFaceCreate = SLTextureEntryFace.INSTANCE.create(mutable);
         Intrinsics.checkNotNull(sLTextureEntryFaceCreate);
         return sLTextureEntryFaceCreate;
@@ -1797,12 +2001,52 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if (raw == null) {
             return;
         }
-        PrimDrawParams effective = withGLTFMaterials(raw);
+        PrimDrawParams effective = withMaterials(raw);
         synchronized (this) {
-            if (!Objects.equal(this.primDrawParams, effective)) {
-                this.primDrawParams = PrimParamsPool.INSTANCE.get(effective);
+            // BUILD 7.6 (F1): deliver on a material-record change
+            // even when equals() sees none, and keep the
+            // material-carrying instance canonical (the bare
+            // pool get used here WAS the interning trap).
+            boolean materialChanged = faceMaterialsChanged(this.primDrawParams, effective);
+            if (materialChanged || !Objects.equal(this.primDrawParams, effective)) {
+                this.primDrawParams = canonicalPrimDrawParams(effective);
                 DrawableObject drawableObject = getDrawableObject();
                 if (drawableObject != null) {
+                    if (materialChanged) {
+                        drawableObject.invalidatePrimCacheEntry(this.primDrawParams);
+                    }
+                    drawableObject.setPrimDrawParams(this.primDrawParams, "poke");
+                }
+            }
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    // BUILD 7.1: the legacy twin of onGLTFMaterialChanged --
+    // a RenderMaterials fetch landed; re-run the unified
+    // application pass against the stored raw params.
+    @Override // com.lumiyaviewer.lumiya.slproto.prims.SLMaterialStore.MaterialListener
+    public void onLegacyMaterialChanged() {
+        PrimDrawParams raw = this.rawDrawParams;
+        if (raw == null) {
+            return;
+        }
+        PrimDrawParams effective = withMaterials(raw);
+        synchronized (this) {
+            // BUILD 7.6 (F1): as in onGLTFMaterialChanged above --
+            // a legacy material changes ONLY faceMaterials, so
+            // the old equals-only gate made this poke a permanent
+            // no-op; it now delivers, invalidates the stale
+            // cached drawable, and keeps the record-carrying
+            // instance canonical.
+            boolean materialChanged = faceMaterialsChanged(this.primDrawParams, effective);
+            if (materialChanged || !Objects.equal(this.primDrawParams, effective)) {
+                this.primDrawParams = canonicalPrimDrawParams(effective);
+                DrawableObject drawableObject = getDrawableObject();
+                if (drawableObject != null) {
+                    if (materialChanged) {
+                        drawableObject.invalidatePrimCacheEntry(this.primDrawParams);
+                    }
                     drawableObject.setPrimDrawParams(this.primDrawParams, "poke");
                 }
             }

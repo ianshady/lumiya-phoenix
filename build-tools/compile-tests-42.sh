@@ -1,0 +1,34 @@
+#!/bin/bash
+# Build 39: compile the gate test sources into testclasses-42.
+# Source selection mirrors the build-37/38 boards: most classes from
+# lumiya-rebuild-work/robo/{src,tests}; Unified2FeaturesTest,
+# C31InternTest and ShapeAnimCompositionHarnessTest from the newer
+# unified12 build-tools copies (per build-38 notes); the animesh,
+# sound and what's-new tests from this tree's build-tools.
+cd $HOME/workspace/lumiya-build42/build-tools
+JDK=$HOME/workspace/tools/jdk-17.0.21.1+2/bin
+W=$HOME/workspace/lumiya-rebuild-work
+U12=$HOME/workspace/lumiya-unified12-build/build-tools
+CP=$(cat robo-cp-42.txt)
+rm -rf testclasses-42; mkdir -p testclasses-42
+$JDK/javac -encoding UTF-8 -proc:none -cp "$CP" -d testclasses-42 \
+  $W/robo/src/LaunchTest.java \
+  $W/robo/src/WorldViewTest.java \
+  $W/robo/tests/LeakTest.java \
+  $W/robo/tests/OverrideProvenanceTest.java \
+  $W/robo/tests/OverrideWinnerFixtures.java \
+  $W/robo/tests/VaoLayoutGuardTest.java \
+  $W/robo/tests/FaceMaterialMaskTest.java \
+  $W/robo/tests/WornMaterialUnpackerTest.java \
+  $W/robo/tests/WingDeltaHarnessTest.java \
+  $W/robo/tests/BlendUnitDisciplineTest.java \
+  $U12/Unified2FeaturesTest.java \
+  $U12/C31InternTest.java \
+  $U12/ShapeAnimCompositionHarnessTest.java \
+  AnimeshControlAvatarTest.java \
+  SoundClassGateTest.java \
+  WhatsNewTest.java \
+  CameraOffsetTest.java \
+  FacingFlipHarness.java \
+  > javac-tests-42.log 2>&1
+echo "javac-tests exit:$? errors:$(grep -c 'error:' javac-tests-42.log)"

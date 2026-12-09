@@ -20,6 +20,9 @@ public final class AutoValue_SLTextureEntryFace extends SLTextureEntryFace {
     /* JADX INFO: renamed from: materialbValue, reason: from kotlin metadata and from toString */
     private final byte materialb;
 
+    /* BUILD 7.1: legacy material ID (TE field 11). */
+    private final UUID materialIDValue;
+
     /* JADX INFO: renamed from: mediabValue, reason: from kotlin metadata and from toString */
     private final byte mediab;
 
@@ -43,6 +46,10 @@ public final class AutoValue_SLTextureEntryFace extends SLTextureEntryFace {
     private final UUID textureIDValue;
 
     public AutoValue_SLTextureEntryFace(UUID uuid, int rgba, float repeatU, float repeatV, float offsetU, float offsetV, float rotation, float glow, byte materialb, byte mediab, int hasAttribute) {
+        this(uuid, rgba, repeatU, repeatV, offsetU, offsetV, rotation, glow, materialb, mediab, hasAttribute, null);
+    }
+
+    public AutoValue_SLTextureEntryFace(UUID uuid, int rgba, float repeatU, float repeatV, float offsetU, float offsetV, float rotation, float glow, byte materialb, byte mediab, int hasAttribute, UUID materialID) {
         this.textureIDValue = uuid;
         this.rgba = rgba;
         this.repeatU = repeatU;
@@ -54,6 +61,7 @@ public final class AutoValue_SLTextureEntryFace extends SLTextureEntryFace {
         this.materialb = materialb;
         this.mediab = mediab;
         this.hasAttribute = hasAttribute;
+        this.materialIDValue = materialID;
     }
 
     public boolean equals(Object obj) {
@@ -69,7 +77,7 @@ public final class AutoValue_SLTextureEntryFace extends SLTextureEntryFace {
         } else {
             zAreEqual = ((SLTextureEntryFace) obj).getTextureIDValue() == null;
         }
-        return zAreEqual && this.rgba == ((SLTextureEntryFace) obj).getRgba() && Float.floatToIntBits(this.repeatU) == Float.floatToIntBits(((SLTextureEntryFace) obj).getRepeatU()) && Float.floatToIntBits(this.repeatV) == Float.floatToIntBits(((SLTextureEntryFace) obj).getRepeatV()) && Float.floatToIntBits(this.offsetU) == Float.floatToIntBits(((SLTextureEntryFace) obj).getOffsetU()) && Float.floatToIntBits(this.offsetV) == Float.floatToIntBits(((SLTextureEntryFace) obj).getOffsetV()) && Float.floatToIntBits(this.rotation) == Float.floatToIntBits(((SLTextureEntryFace) obj).getRotation()) && Float.floatToIntBits(this.glow) == Float.floatToIntBits(((SLTextureEntryFace) obj).getGlow()) && this.materialb == ((SLTextureEntryFace) obj).getMaterialb() && this.mediab == ((SLTextureEntryFace) obj).getMediab() && this.hasAttribute == ((SLTextureEntryFace) obj).getHasAttribute();
+        return zAreEqual && this.rgba == ((SLTextureEntryFace) obj).getRgba() && Float.floatToIntBits(this.repeatU) == Float.floatToIntBits(((SLTextureEntryFace) obj).getRepeatU()) && Float.floatToIntBits(this.repeatV) == Float.floatToIntBits(((SLTextureEntryFace) obj).getRepeatV()) && Float.floatToIntBits(this.offsetU) == Float.floatToIntBits(((SLTextureEntryFace) obj).getOffsetU()) && Float.floatToIntBits(this.offsetV) == Float.floatToIntBits(((SLTextureEntryFace) obj).getOffsetV()) && Float.floatToIntBits(this.rotation) == Float.floatToIntBits(((SLTextureEntryFace) obj).getRotation()) && Float.floatToIntBits(this.glow) == Float.floatToIntBits(((SLTextureEntryFace) obj).getGlow()) && this.materialb == ((SLTextureEntryFace) obj).getMaterialb() && this.mediab == ((SLTextureEntryFace) obj).getMediab() && this.hasAttribute == ((SLTextureEntryFace) obj).getHasAttribute() && Intrinsics.areEqual(this.materialIDValue, ((SLTextureEntryFace) obj).getMaterialIDValue());
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace
@@ -85,7 +93,29 @@ public final class AutoValue_SLTextureEntryFace extends SLTextureEntryFace {
     }
 
     public int hashCode() {
-        return (((((((((((((((((((((this.textureIDValue == null ? 0 : this.textureIDValue.hashCode()) ^ AutoValue_DrawableTextureParams.HASH_SEED) * AutoValue_DrawableTextureParams.HASH_SEED) ^ this.rgba) * AutoValue_DrawableTextureParams.HASH_SEED) ^ Float.floatToIntBits(this.repeatU)) * AutoValue_DrawableTextureParams.HASH_SEED) ^ Float.floatToIntBits(this.repeatV)) * AutoValue_DrawableTextureParams.HASH_SEED) ^ Float.floatToIntBits(this.offsetU)) * AutoValue_DrawableTextureParams.HASH_SEED) ^ Float.floatToIntBits(this.offsetV)) * AutoValue_DrawableTextureParams.HASH_SEED) ^ Float.floatToIntBits(this.rotation)) * AutoValue_DrawableTextureParams.HASH_SEED) ^ Float.floatToIntBits(this.glow)) * AutoValue_DrawableTextureParams.HASH_SEED) ^ this.materialb) * AutoValue_DrawableTextureParams.HASH_SEED) ^ this.mediab) * AutoValue_DrawableTextureParams.HASH_SEED) ^ this.hasAttribute;
+        // BUILD 7.1: rewritten in expanded form when the
+        // materialID property was added; mixes exactly the
+        // fields equals() compares, in the same order, with
+        // the same seed discipline as the generated original.
+        int h = this.textureIDValue == null ? 0 : this.textureIDValue.hashCode();
+        h = (h ^ AutoValue_DrawableTextureParams.HASH_SEED) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ this.rgba) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ Float.floatToIntBits(this.repeatU)) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ Float.floatToIntBits(this.repeatV)) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ Float.floatToIntBits(this.offsetU)) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ Float.floatToIntBits(this.offsetV)) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ Float.floatToIntBits(this.rotation)) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ Float.floatToIntBits(this.glow)) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ this.materialb) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ this.mediab) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = (h ^ this.hasAttribute) * AutoValue_DrawableTextureParams.HASH_SEED;
+        h = h ^ (this.materialIDValue == null ? 0 : this.materialIDValue.hashCode());
+        return h;
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace
+    public UUID getMaterialIDValue() {
+        return this.materialIDValue;
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace
@@ -144,7 +174,7 @@ public final class AutoValue_SLTextureEntryFace extends SLTextureEntryFace {
 
     public String toString() {
         StringBuilder sb = new StringBuilder();
-        sb.append("SLTextureEntryFace{textureID=").append(this.textureIDValue).append(", rgba=").append(this.rgba).append(", repeatU=").append(this.repeatU).append(", repeatV=").append(this.repeatV).append(", offsetU=").append(this.offsetU).append(", offsetV=").append(this.offsetV).append(", rotation=").append(this.rotation).append(", glow=").append(this.glow).append(", materialb=").append((int) this.materialb).append(", mediab=").append((int) this.mediab).append(", hasAttribute=").append(this.hasAttribute).append('}');
+        sb.append("SLTextureEntryFace{textureID=").append(this.textureIDValue).append(", rgba=").append(this.rgba).append(", repeatU=").append(this.repeatU).append(", repeatV=").append(this.repeatV).append(", offsetU=").append(this.offsetU).append(", offsetV=").append(this.offsetV).append(", rotation=").append(this.rotation).append(", glow=").append(this.glow).append(", materialb=").append((int) this.materialb).append(", mediab=").append((int) this.mediab).append(", hasAttribute=").append(this.hasAttribute).append(", materialID=").append(this.materialIDValue).append('}');
         return sb.toString();
     }
 }

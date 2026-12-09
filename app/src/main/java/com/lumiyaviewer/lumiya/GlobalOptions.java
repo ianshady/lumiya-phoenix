@@ -68,6 +68,11 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * TextureCache's decompress gate reads this field at decode
      * time — the one gate for the whole 3D texture pipeline. */
     public int textureSizeCap;
+    /* BUILD 7.1: the materials toggle (key gl_materials,
+     * default OFF since build 7.6), read in updateFromPreferences
+     * alongside textureSizeCap. SLObjectInfo's application gate
+     * and the renderer's material stage read this field. */
+    public boolean materialsEnabled = false;
     public boolean hoverTextEnableHUDs;
     public boolean hoverTextEnableObjects;
     public boolean interfaceSoundEnabled;
@@ -538,6 +543,13 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
         this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);
         this.textureSizeCap = parseTextureSizeCap(sharedPreferences.getString("gl_texture_size", "512"));
+        // BUILD 7.1: the materials toggle (3D performance
+        // options, key gl_materials, default OFF since build
+        // 7.6). When OFF, SLObjectInfo's application pass
+        // returns the raw params untouched and the renderer's
+        // material stage stays dark: rendering is builds
+        // <= 7.0 exactly.
+        this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
         this.keepWifiOn = sharedPreferences.getBoolean("keep_wifi_on", true);
         this.cloudSyncEnabled = sharedPreferences.getBoolean("sync_to_gdrive", false);
         this.voiceEnabled = sharedPreferences.getBoolean("enableVoice", false);

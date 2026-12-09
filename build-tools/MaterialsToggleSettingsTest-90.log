@@ -1,0 +1,7 @@
+PASS RenderSettings default (key absent) is OFF :: gl_materials absent -> materialsEnabled false
+PASS RenderSettings stored false is OFF :: gl_materials=false -> materialsEnabled false
+PASS RenderSettings stored true is ON :: gl_materials=true -> materialsEnabled true
+PASS GlobalOptions field default is OFF :: materialsEnabled field initialiser false
+PASS preferences_3d_perf.xml carries the gl_materials control :: key present in /home/hatch/workspace/lumiya-port-line/app/src/main/res/xml/preferences_3d_perf.xml
+PASS the control defaults OFF in XML :: defaultValue=false follows the gl_materials key
+ALL PASS

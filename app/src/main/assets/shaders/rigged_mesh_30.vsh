@@ -30,6 +30,11 @@ in vec3 vNormal;
 out mediump vec2 vTexCoordOut;
 out lowp vec4 vLightColor;
 
+out lowp vec4 vBaseColor;
+out mediump vec3 vWorldNormal;
+out mediump vec3 vWorldPosition;
+out mediump vec2 vTexCoordRaw;
+
 void main() {
 
 #ifdef __ADRENO__
@@ -53,7 +58,11 @@ void main() {
 
     mat4 finalMatrix = uObjWorldMatrix * matSum * uBindShapeMatrix;
 
-    gl_Position = uMVPMatrix * finalMatrix * vPosition;
+    vec4 worldPos = finalMatrix * vPosition;
+    gl_Position = uMVPMatrix * worldPos;
+    vWorldPosition = worldPos.xyz;
+    vBaseColor = vColor;
+    vTexCoordRaw = vTexCoord;
 
     mat4 normalMatrix = transpose (inverse (finalMatrix));
 	vec3 worldNormal = normalize (vec3 (normalMatrix * vec4 (vNormal, 0.0)));
@@ -61,6 +70,7 @@ void main() {
     vTexCoordOut = vec2 (uTexMatrix * vec4 (vTexCoord, 0.0, 1.0));
 
   	lowp vec3 lightColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0) + LightAmbientColor;
+	vWorldNormal = worldNormal;
 	vLightColor = vColor * vec4 (min (lightColor, 1.0), 1.0);
 
 }

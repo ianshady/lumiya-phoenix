@@ -112,6 +112,7 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectProfileData;
 import com.lumiyaviewer.lumiya.slproto.objects.UnsupportedObjectTypeException;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
 import com.lumiyaviewer.lumiya.slproto.types.EDeRezDestination;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
@@ -288,6 +289,9 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         if (!sLAuthReply.isTemporary && this.userManager != null) {
             this.userManager.setActiveAgentCircuit(this);
             GLTFMaterialStore.INSTANCE.install(this.userManager);
+            // BUILD 7.1: the legacy-material store installs
+            // beside the glTF one.
+            SLMaterialStore.INSTANCE.install(this.userManager);
         }
         if (sLTempCircuit == null) {
             return;

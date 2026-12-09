@@ -29,6 +29,12 @@ public final class RenderSettings {
      * gl_render_scale; 100 / 85 / 75 / 67 / 50, default 75). */
     public final int renderScale;
     public final int textureSize;
+    /* BUILD 7.1: the materials toggle (key gl_materials,
+     * default OFF since build 7.6), read from the same
+     * preferences as the build-62 controls and pushed into
+     * the GL view beside them. GlobalOptions.materialsEnabled
+     * mirrors it for the slproto-side application gate. */
+    public final boolean materialsEnabled;
 
     @JvmStatic
     public static final int parseIntSetting(String str, int i) {
@@ -41,6 +47,7 @@ public final class RenderSettings {
         this.avatarCountLimit = INSTANCE.parseIntSetting(sharedPreferences.getString("avatarCountLimit", "5"), 5);
         this.textureSize = snapTextureSize(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_texture_size", "512"), 512));
         this.renderScale = snapRenderScale(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_render_scale", "75"), 75));
+        this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
     }
 
     /* BUILD 62: snap a stored texture-size value to the control's

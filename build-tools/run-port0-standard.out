@@ -1,0 +1,22 @@
+== LockScaleAdmissionTest exit:0 : OK (8 tests)
+== AnimatedClassificationStabilityTest exit:0 : OK (6 tests)
+== LiveClassificationTest exit:0 : OK (5 tests)
+== LaunchTest exit:0 : OK (2 tests)
+== LeakTest exit:0 : OK (1 test)
+== WhatsNewTest exit:0 : OK (1 test)
+== TextureRefreshTest exit:0 : OK (2 tests)
+== CameraOffsetTest exit:0 : OK (5 tests)
+== SoundClassGateTest exit:0 : OK (2 tests)
+== AnimeshControlAvatarTest exit:1 : FAILURES!!!
+== OverrideProvenanceTest exit:0 : OK (7 tests)
+== VaoLayoutGuardTest exit:0 : OK (12 tests)
+== FaceMaterialMaskTest exit:0 : OK (3 tests)
+== Unified2FeaturesTest exit:0 : OK (12 tests)
+== WingDeltaHarnessTest exit:1 : FAILURES!!!
+== ShapeAnimCompositionHarnessTest exit:1 : FAILURES!!!
+== BlendUnitDisciplineTest exit:1 : FAILURES!!!
+== WornMaterialUnpackerTest exit:0 : OK (6 tests)
+== WorldViewTest exit:0 : OK (1 test)
+== C31InternTest exit:0 : d == e (same flag+content, must be true) : true
+== FacingFlipHarness exit:0 : ALL PASS
+== OpenJPEGFormatTest exit:0 : OpenJPEGFormatTest: ALL PASS

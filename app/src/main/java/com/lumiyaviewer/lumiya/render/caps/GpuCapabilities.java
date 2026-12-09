@@ -336,11 +336,21 @@ public final class GpuCapabilities {
 
         @JvmStatic
         public final CompatibilityTier chooseTier(boolean requestGl20, boolean supportsEs3, boolean isAngleRenderer, boolean supportsUbo, int maxTextureSize, CompatibilityTier persistedTier, boolean quirkDisableEs3Shaders) {
-            if (persistedTier != null) {
-                return persistedTier;
-            }
+            // BUILD 7.2: an explicit Advanced-rendering setting beats the
+            // persisted probe tier in BOTH directions. requestGl20=false
+            // (user turned Advanced off, or the shader-error remedy did)
+            // must land on TIER_C even when a capable tier was persisted --
+            // before 7.2 the persisted tier was returned first, so the
+            // rendererShaderCompileError remedy (advanced_rendering=false)
+            // was nullified and the same failing shaders recompiled on
+            // every 3D-view entry. Symmetrically, a persisted TIER_C must
+            // not short-circuit an explicit ON: it falls through to the
+            // capability computation below and re-probes.
             if (!requestGl20) {
                 return CompatibilityTier.TIER_C;
+            }
+            if (persistedTier != null && persistedTier != CompatibilityTier.TIER_C) {
+                return persistedTier;
             }
             if (!supportsEs3 || (!isAngleRenderer && (quirkDisableEs3Shaders || !supportsUbo || maxTextureSize < 4096))) {
                 return supportsEs3 ? CompatibilityTier.TIER_B : CompatibilityTier.TIER_C;

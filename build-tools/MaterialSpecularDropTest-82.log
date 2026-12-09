@@ -1,0 +1,16 @@
+JUnit version 4.13.2
+.SPEC-FIX control: base colour crossed, face tex = aaaaaaaa-0000-0000-0000-000000000001
+SPEC-FIX: metallic/roughness/MR/normal/emissive all carried in faceMaterial(0)
+SPEC-FIX: TE faces unchanged in shape; maps travel in the record only
+.E
+Time: 6.106
+There was 1 failure:
+1) shippedShadersContainTheMaterialStage(MaterialSpecularDropTest)
+java.lang.AssertionError: prim.fsh must carry the material stage (uMatMode)
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at MaterialSpecularDropTest.shippedShadersContainTheMaterialStage(MaterialSpecularDropTest.java:193)
+
+FAILURES!!!
+Tests run: 2,  Failures: 1
+

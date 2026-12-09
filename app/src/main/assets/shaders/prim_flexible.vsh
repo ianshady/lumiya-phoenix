@@ -16,6 +16,11 @@ uniform lowp vec3 LightDiffuseColor;
 
 varying lowp vec4 vLightColor;
 
+varying lowp vec4 vBaseColor;
+varying mediump vec3 vWorldNormal;
+varying mediump vec3 vWorldPosition;
+varying mediump vec2 vTexCoordRaw;
+
 uniform mat4 uSectionMatrices[9];
 uniform int uNumSectionMatrices;
 
@@ -32,12 +37,17 @@ void main() {
 
 	mat4 sectionMatrix = uSectionMatrices[section];
 
-    gl_Position = uMVPMatrix * uObjWorldMatrix * ((sectionMatrix * vPosition) * uObjCoordScale);
+    vec4 worldPos = uObjWorldMatrix * ((sectionMatrix * vPosition) * uObjCoordScale);
+    gl_Position = uMVPMatrix * worldPos;
+    vWorldPosition = worldPos.xyz;
+    vBaseColor = vColor;
+    vTexCoordRaw = vTexCoord;
     vTexCoordOut = vec2 (uTexMatrix * vec4 (vTexCoord, 0.0, 1.0));
 
     vec3 worldNormal = normalize (vec3 (uObjWorldMatrix * (sectionMatrix * vec4 (vNormal, 0.0))));
     lowp vec3 lightColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0)
 							+ LightAmbientColor;
 
+    vWorldNormal = worldNormal;
     vLightColor = vColor * vec4 (min (lightColor, 1.0), 1.0);
 }

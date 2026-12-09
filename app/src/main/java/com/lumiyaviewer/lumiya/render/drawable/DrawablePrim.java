@@ -20,6 +20,8 @@ import com.lumiyaviewer.lumiya.slproto.avatar.AvatarTextureFaceIndex;
 import com.lumiyaviewer.lumiya.slproto.avatar.BakesOnMesh;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
 import com.lumiyaviewer.lumiya.slproto.prims.AvatarBakes;
+import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
@@ -55,6 +57,32 @@ public final class DrawablePrim {
     private final float[] singleFaceMatrix;
     private final DrawableFaceTexture singleFaceTexture;
     private final DrawableGeometry volumeGeometry;
+    /* BUILD 7.1 (materials): per-geometry-face material draw
+     * state built from PrimDrawParams.faceMaterial(faceID);
+     * null array (and null entries) where the prim carries no
+     * material records -- the pre-7.1 state of every prim. */
+    private final FaceMaterialDraw[] faceMaterialDraws;
+    private final FaceMaterialDraw singleFaceMaterialDraw;
+
+    /* BUILD 7.1 (materials): one face's material record plus
+     * the texture holders for its maps. Unit assignment in the
+     * shader stage: unit 1 = metallic-roughness (PBR) or the
+     * legacy specular map, unit 2 = normal map, unit 3 =
+     * emissive map; unit 0 stays the diffuse face texture. */
+    private static final class FaceMaterialDraw {
+        final FaceMaterial material;
+        final DrawableFaceTexture mapUnit1;
+        final DrawableFaceTexture normalMap;
+        final DrawableFaceTexture emissiveMap;
+
+        FaceMaterialDraw(FaceMaterial material, AvatarBakes bakes) {
+            this.material = material;
+            UUID map1 = material.pbr ? material.metallicRoughnessTexture : material.specularTexture;
+            this.mapUnit1 = map1 != null ? new DrawableFaceTexture(faceTextureParams(map1, bakes)) : null;
+            this.normalMap = material.normalTexture != null ? new DrawableFaceTexture(faceTextureParams(material.normalTexture, bakes)) : null;
+            this.emissiveMap = material.emissiveTexture != null ? new DrawableFaceTexture(faceTextureParams(material.emissiveTexture, bakes)) : null;
+        }
+    }
     public static final DrawableTextureParams faceTextureParams(UUID uuid, AvatarBakes avatarBakes) {
         return INSTANCE.faceTextureParams(uuid, avatarBakes);
     }
@@ -77,6 +105,8 @@ public final class DrawablePrim {
             this.FaceColorsIDs = new int[this.FaceCount * 2];
             this.FaceTextures = new DrawableFaceTexture[this.FaceCount];
             this.FaceUVMatrices = new float[this.FaceCount * 16];
+            this.faceMaterialDraws = null;
+            this.singleFaceMaterialDraw = null;
             return;
         }
         SLTextureEntryFace textureEntryFace = textures.getDefaultTexture();
@@ -101,6 +131,9 @@ public final class DrawablePrim {
             this.FaceColorsIDs = null;
             this.FaceTextures = null;
             this.FaceUVMatrices = null;
+            FaceMaterial singleMaterial = primDrawParams.faceMaterial(0);
+            this.singleFaceMaterialDraw = singleMaterial != null ? new FaceMaterialDraw(singleMaterial, primDrawParams.getBakes()) : null;
+            this.faceMaterialDraws = null;
             return;
         }
         this.isSingleFace = false;
@@ -110,6 +143,8 @@ public final class DrawablePrim {
         this.FaceColorsIDs = new int[this.FaceCount * 2];
         this.FaceTextures = new DrawableFaceTexture[this.FaceCount];
         this.FaceUVMatrices = new float[this.FaceCount * 16];
+        this.faceMaterialDraws = new FaceMaterialDraw[this.FaceCount];
+        this.singleFaceMaterialDraw = null;
         int i = 0;
         int i2 = this.FaceCount;
         for (int j = 0; j < i2; j++) {
@@ -122,6 +157,10 @@ public final class DrawablePrim {
                     this.FaceTextures[j] = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID2, primDrawParams.getBakes()));
                 }
                 initFaceUVMatrix(textureEntryFace, textureEntryFace3, this.FaceUVMatrices, j * 16);
+            }
+            FaceMaterial faceMaterial = primDrawParams.faceMaterial(drawableGeometry.getFaceID(j));
+            if (faceMaterial != null) {
+                this.faceMaterialDraws[j] = new FaceMaterialDraw(faceMaterial, primDrawParams.getBakes());
             }
             i += 2;
         }
@@ -143,6 +182,129 @@ public final class DrawablePrim {
                 }
             }
         }
+        FaceMaterialDraw singleMat = this.singleFaceMaterialDraw;
+        if (singleMat != null) {
+            collectMaterialTextures(out, singleMat);
+        }
+        FaceMaterialDraw[] matFaces = this.faceMaterialDraws;
+        if (matFaces != null) {
+            for (FaceMaterialDraw matFace : matFaces) {
+                if (matFace != null) {
+                    collectMaterialTextures(out, matFace);
+                }
+            }
+        }
+    }
+
+    private static void collectMaterialTextures(java.util.Collection<DrawableFaceTexture> out, FaceMaterialDraw draw) {
+        if (draw.mapUnit1 != null) {
+            out.add(draw.mapUnit1);
+        }
+        if (draw.normalMap != null) {
+            out.add(draw.normalMap);
+        }
+        if (draw.emissiveMap != null) {
+            out.add(draw.emissiveMap);
+        }
+    }
+
+    /* BUILD 7.1 (materials): bind one material map on its
+     * texture unit, leaving unit 0 (the diffuse face texture
+     * and RenderContext's binding bookkeeping) untouched.
+     * Returns false when the texture is not loaded yet -- the
+     * holder has requested it and the face shades factor-only
+     * until it lands. */
+    private static boolean bindMaterialTexture(RenderContext renderContext, int unit, DrawableFaceTexture holder) {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit);
+        boolean bound = holder.GLDraw(renderContext);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        return bound;
+    }
+
+    /* BUILD 7.1 (materials): stage one face's material state
+     * into the current prim program before its draw. Called
+     * for EVERY face in the GL20 draw paths, so the program
+     * never carries a previous face's mode: a null draw, the
+     * highlight pass, or the gl_materials toggle being off all
+     * reset uMatMode to 0 -- the pre-7.1 diffuse-only path,
+     * which the classic shader branch reproduces verbatim. */
+    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight) {
+        PrimProgram prog = renderContext.getCurPrimProgram();
+        if (prog == null) {
+            return;
+        }
+        /* BUILD 7.3 (safe harbour): a program linked from
+         * shaders without the material stage (the restored
+         * pre-7.1 shader set) has NO material uniforms --
+         * uMatMode and every sibling location are -1. Skip
+         * ALL staging in that case: the glUniform calls would
+         * be inert, but the unit 1-3 texture binds in
+         * bindMaterialTexture are real GL state and must not
+         * happen when the program has no such samplers.
+         * With no staging at all, the draw is exactly the
+         * pre-7.1 path. (When the material shaders return,
+         * uMatMode != -1 and this guard is transparent.) */
+        if (prog.uMatMode == -1) {
+            return;
+        }
+        if (draw == null || highlight || !renderContext.materialsEnabled) {
+            GLES20.glUniform1i(prog.uMatMode, 0);
+            return;
+        }
+        FaceMaterial m = draw.material;
+        GLES20.glUniform1i(prog.uMatMode, m.pbr ? 1 : 2);
+        LLVector3 cam = renderContext.frameCamera;
+        GLES20.glUniform3f(prog.uCameraPosition, cam.getX(), cam.getY(), cam.getZ());
+        GLES20.glUniform1i(prog.sMRTexture, 1);
+        GLES20.glUniform1i(prog.sNormalTexture, 2);
+        GLES20.glUniform1i(prog.sEmissiveTexture, 3);
+        boolean useMR = false;
+        boolean useSpec = false;
+        if (m.pbr) {
+            GLES20.glUniform1f(prog.uMetallic, m.metallicFactor);
+            GLES20.glUniform1f(prog.uRoughness, m.roughnessFactor);
+            GLES20.glUniform3f(prog.uEmissiveFactor, m.emissiveFactor[0], m.emissiveFactor[1], m.emissiveFactor[2]);
+            GLES20.glUniform1f(prog.uAlphaCutoff, m.alphaMode == GLTFMaterial.ALPHA_MODE_MASK ? m.alphaCutoff : -1.0f);
+            if (draw.mapUnit1 != null) {
+                useMR = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
+                if (m.metallicRoughnessMatrix != null) {
+                    GLES20.glUniformMatrix4fv(prog.uTexMatrixMR, 1, false, m.metallicRoughnessMatrix, 0);
+                }
+            }
+        } else {
+            GLES20.glUniform3f(prog.uSpecColor, m.specularColor[0], m.specularColor[1], m.specularColor[2]);
+            GLES20.glUniform1f(prog.uSpecExponent, m.specularExponent);
+            GLES20.glUniform1f(prog.uEnvIntensity, m.envIntensity);
+            GLES20.glUniform3f(prog.uEmissiveFactor, 0.0f, 0.0f, 0.0f);
+            /* Legacy alphaMode carries Linden's
+             * DiffuseAlphaMode enum (MASK == 2), not glTF's. */
+            GLES20.glUniform1f(prog.uAlphaCutoff, m.alphaMode == 2 ? m.alphaCutoff : -1.0f);
+            if (draw.mapUnit1 != null) {
+                useSpec = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
+                if (m.specularMatrix != null) {
+                    GLES20.glUniformMatrix4fv(prog.uTexMatrixMR, 1, false, m.specularMatrix, 0);
+                }
+            }
+        }
+        GLES20.glUniform1i(prog.uUseMRTexture, useMR ? 1 : 0);
+        GLES20.glUniform1i(prog.uUseSpecTexture, useSpec ? 1 : 0);
+        boolean useNormal = false;
+        if (draw.normalMap != null) {
+            useNormal = bindMaterialTexture(renderContext, 2, draw.normalMap);
+            if (m.normalMatrix != null) {
+                GLES20.glUniformMatrix4fv(prog.uTexMatrixNormal, 1, false, m.normalMatrix, 0);
+            }
+        }
+        GLES20.glUniform1i(prog.uUseNormalTexture, useNormal ? 1 : 0);
+        GLES20.glUniform1f(prog.uNormalScale, m.normalScale);
+        boolean useEmissive = false;
+        if (draw.emissiveMap != null) {
+            useEmissive = bindMaterialTexture(renderContext, 3, draw.emissiveMap);
+            if (m.emissiveMatrix != null) {
+                GLES20.glUniformMatrix4fv(prog.uTexMatrixEmissive, 1, false, m.emissiveMatrix, 0);
+            }
+        }
+        GLES20.glUniform1i(prog.uUseEmissiveTexture, useEmissive ? 1 : 0);
     }
 
     /* JADX INFO: renamed from: isRiggedMesh, reason: from getter */
@@ -157,7 +319,7 @@ public final class DrawablePrim {
     }
 
 
-    private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4) {
+    private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw) {
         int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
@@ -204,6 +366,7 @@ public final class DrawablePrim {
             this.firstFace = false;
         }
         if (renderContext.getHasGL20()) {
+            applyFaceMaterial(renderContext, matDraw, z);
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
             GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
@@ -228,7 +391,7 @@ public final class DrawablePrim {
         return faceRenderMask;
     }
 
-    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4) {
+    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw) {
         int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
@@ -240,6 +403,7 @@ public final class DrawablePrim {
         PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
         Intrinsics.checkNotNull(curPrimProgram2);
         GLES20.glUniformMatrix4fv(curPrimProgram2.uTexMatrix, 1, false, floats, i3);
+        applyFaceMaterial(renderContext, matDraw, false);
         if (i == -1) {
             drawableGeometry.GLDrawAll20(renderContext);
         } else {
@@ -311,7 +475,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i);
+            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw);
         }
         int drawFace = 0;
         int i3 = 0;
@@ -324,7 +488,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i);
+            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null);
             i3++;
         }
         return drawFace;
@@ -370,7 +534,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i);
+            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw);
         }
         int drawFaceFast = 0;
         int i3 = 0;
@@ -383,7 +547,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i);
+            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null);
             i3++;
         }
         return drawFaceFast;
@@ -419,6 +583,7 @@ public final class DrawablePrim {
                 float[] fArr = this.FaceUVMatrices;
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
+                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false);
                 drawableGeometry.GLDrawRiggedFace30(renderContext, j);
             } else {
             }

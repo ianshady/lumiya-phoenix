@@ -3071,6 +3071,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         worldSurfaceView62.setRenderScale(renderSettings.renderScale);
         Debug.Printf("CONTROL TEXTURE SIZE (TEXTURE SIZE, KEY gl_texture_size): %d - CAPS THE GL TEXTURE PIPELINE'S FULL DECODE AT %d ON EITHER AXIS (TEXTURECACHE DECODE GATE VIA GLOBALOPTIONS.TEXTURESIZECAP)", Integer.valueOf(renderSettings.textureSize), Integer.valueOf(renderSettings.textureSize));
         Debug.Printf("CONTROL RENDER SCALE (RENDER SCALE, KEY gl_render_scale): %d%% - THE 3D SURFACE RENDERS AT %d%% OF THE VIEW SIZE AND IS PRESENTED AT FULL SIZE; THE RENDERER STAGES THE SURFACE SIZE AND PIX AT SURFACE CREATION", Integer.valueOf(renderSettings.renderScale), Integer.valueOf(renderSettings.renderScale));
+        /* BUILD 7.1: stage the materials toggle the same way --
+         * the value in force at session start, its key, and what
+         * it drives (the application pass in SLObjectInfo and
+         * the shader stage staged into RenderContext, both of
+         * which read the same key through GlobalOptions). */
+        Debug.Printf("CONTROL MATERIALS (MATERIALS, KEY gl_materials): %s - PER-FACE PBR AND LEGACY MATERIAL SHADING (SPECULAR, NORMAL MAPS, EMISSIVE, MASK CUTOFF) IN THE 3D VIEW; OFF FORCES THE PRE-7.1 DIFFUSE-ONLY PATH FOR EVERY FACE", renderSettings.materialsEnabled ? "ON" : "OFF");
         WorldSurfaceView worldSurfaceView4 = this.mGLView;
         if (worldSurfaceView4 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("mGLView");

@@ -1,0 +1,11 @@
+JUnit version 4.13.2
+.BUILD50 CAVEVT create:    CAVEVT cav=22a1dbc1 root=bc278cdf-2071-4a0e-a1fd-dc8be6efaea0 local=9502 wearer=e97e7d90-bad9-49be-ae36-c1571920dde6 evt=create foldver=0 appliedver=0 members=0 skel=78b7f7ce
+BUILD50 CAVEVT history:   CAVEVT cav=22a1dbc1 root=bc278cdf-2071-4a0e-a1fd-dc8be6efaea0 local=9502 wearer=e97e7d90-bad9-49be-ae36-c1571920dde6 evt=create foldver=0 appliedver=0 members=0 skel=78b7f7ce
+BUILD50 CAVEVT history:   CAVEVT cav=22a1dbc1 root=bc278cdf-2071-4a0e-a1fd-dc8be6efaea0 local=9502 wearer=e97e7d90-bad9-49be-ae36-c1571920dde6 evt=fold foldver=1 appliedver=0 members=2 skel=78b7f7ce
+BUILD50 CAVEVT history:   CAVEVT cav=22a1dbc1 root=bc278cdf-2071-4a0e-a1fd-dc8be6efaea0 local=9502 wearer=e97e7d90-bad9-49be-ae36-c1571920dde6 evt=applied foldver=1 appliedver=1 members=2 skel=16654c81 joints=0
+BUILD50 CAVSNAP composed: CAVSNAP cav=22a1dbc1 root=bc278cdf-2071-4a0e-a1fd-dc8be6efaea0 local=9502 wearer=e97e7d90-bad9-49be-ae36-c1571920dde6 skel=16654c81 built=1 members=2 fold=0 foldver=1 appliedver=1 comp=1 changed=1 bufnew=0 load=1 pelvis=0.00,0.00,1.07 pelvisS=1.000,1.000,1.002 chest=-0.02,0.00,1.36 chestS=0.990,0.960,1.000 head=-0.02,0.00,1.68 headS=0.926,0.926,0.926 spine1=0.00,0.00,1.15 spine1S=1.000,1.000,1.002 spine2=0.00,0.00,1.07 spine2S=1.000,1.000,1.002 spine3=-0.02,0.00,1.36 spine3S=1.000,1.000,1.001 spine4=0.00,0.00,1.15 spine4S=1.000,1.000,1.001 kneeL=0.03,0.08,0.54 kneeLS=1.000,1.000,1.000 kneeR=0.03,-0.08,0.54 kneeRS=1.000,1.000,1.000 tail1=-0.12,0.00,1.11 tail1S=1.000,1.000,1.000 tail2=-0.31,0.00,1.11 tail2S=1.000,1.000,1.000 wing1L=-0.13,0.10,1.54 wing1LS=1.000,1.000,1.000 wing1R=-0.13,-0.10,1.54 wing1RS=1.000,1.000,1.000 ear1L=-0.00,0.08,1.73 ear1LS=1.000,1.000,1.000 ear2L=-0.02,0.09,1.75 ear2LS=1.000,1.000,1.000 ear1R=-0.00,-0.08,1.73 ear1RS=1.000,1.000,1.000 ear2R=-0.02,-0.09,1.75 ear2RS=1.000,1.000,1.000 hindRoot=-0.20,0.00,1.15 hindRootS=1.000,1.000,1.002 hind1L=-0.40,0.13,1.03 hind1LS=1.000,1.000,1.000 hind1R=-0.40,-0.13,1.03 hind1RS=1.000,1.000,1.000
+
+Time: 5.589
+
+OK (1 test)
+

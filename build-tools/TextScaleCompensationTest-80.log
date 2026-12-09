@@ -1,0 +1,140 @@
+PASS presented-constant view=1080 tex=64 p=100 :: presented=63.99999886751175 want=64.0 bound=0.059359259259259264 surface=1080
+PASS presented-constant view=1080 tex=64 p=85 :: presented=64.00000289082527 want=64.0 bound=0.06981677559912855 surface=918
+PASS presented-constant view=1080 tex=64 p=75 :: presented=63.99999886751175 want=64.0 bound=0.07911234567901235 surface=810
+PASS presented-constant view=1080 tex=64 p=67 :: presented=63.964641988277435 want=64.0 bound=0.08849779005524862 surface=724
+PASS presented-constant view=1080 tex=64 p=50 :: presented=63.99999886751175 want=64.0 bound=0.11861851851851853 surface=540
+PASS presented-constant view=1080 tex=128 p=100 :: presented=127.9999977350235 want=128.0 bound=0.11861851851851853 surface=1080
+PASS presented-constant view=1080 tex=128 p=85 :: presented=128.00000578165054 want=128.0 bound=0.13953355119825708 surface=918
+PASS presented-constant view=1080 tex=128 p=75 :: presented=127.9999977350235 want=128.0 bound=0.15812469135802468 surface=810
+PASS presented-constant view=1080 tex=128 p=67 :: presented=127.92928397655487 want=128.0 bound=0.17689558011049722 surface=724
+PASS presented-constant view=1080 tex=128 p=50 :: presented=127.9999977350235 want=128.0 bound=0.23713703703703704 surface=540
+PASS presented-constant view=1080 tex=200 p=100 :: presented=199.99999344348907 want=200.0 bound=0.1852851851851852 surface=1080
+PASS presented-constant view=1080 tex=200 p=85 :: presented=199.99999344348907 want=200.0 bound=0.2179649237472767 surface=918
+PASS presented-constant view=1080 tex=200 p=75 :: presented=199.99999344348907 want=200.0 bound=0.24701358024691356 surface=810
+PASS presented-constant view=1080 tex=200 p=67 :: presented=199.88949716091156 want=200.0 bound=0.2763430939226519 surface=724
+PASS presented-constant view=1080 tex=200 p=50 :: presented=199.99999344348907 want=200.0 bound=0.3704703703703704 surface=540
+PASS presented-constant view=1080 tex=256 p=100 :: presented=255.999995470047 want=256.0 bound=0.23713703703703704 surface=1080
+PASS presented-constant view=1080 tex=256 p=85 :: presented=256.0000115633011 want=256.0 bound=0.2789671023965142 surface=918
+PASS presented-constant view=1080 tex=256 p=75 :: presented=255.999995470047 want=256.0 bound=0.31614938271604937 surface=810
+PASS presented-constant view=1080 tex=256 p=67 :: presented=255.85856795310974 want=256.0 bound=0.35369116022099445 surface=724
+PASS presented-constant view=1080 tex=256 p=50 :: presented=255.999995470047 want=256.0 bound=0.4741740740740741 surface=540
+PASS presented-constant view=2243 tex=64 p=100 :: presented=64.00000057928264 want=64.0 bound=0.02863321444493981 surface=2243
+PASS presented-constant view=2243 tex=64 p=85 :: presented=63.984901601448655 want=64.0 bound=0.0336605663345569 surface=1907
+PASS presented-constant view=2243 tex=64 p=75 :: presented=64.0095136873424 want=64.0 bound=0.038149940546967895 surface=1682
+PASS presented-constant view=2243 tex=64 p=67 :: presented=63.991912139579654 want=64.0 bound=0.042681503659347975 surface=1503
+PASS presented-constant view=2243 tex=64 p=50 :: presented=63.97147796675563 want=64.0 bound=0.057140998217468805 surface=1122
+PASS presented-constant view=2243 tex=128 p=100 :: presented=128.00000115856528 want=128.0 bound=0.05716642888987963 surface=2243
+PASS presented-constant view=2243 tex=128 p=85 :: presented=127.96980320289731 want=128.0 bound=0.0672211326691138 surface=1907
+PASS presented-constant view=2243 tex=128 p=75 :: presented=128.0190273746848 want=128.0 bound=0.07619988109393579 surface=1682
+PASS presented-constant view=2243 tex=128 p=67 :: presented=127.98382427915931 want=128.0 bound=0.08526300731869595 surface=1503
+PASS presented-constant view=2243 tex=128 p=50 :: presented=127.94295593351126 want=128.0 bound=0.11418199643493761 surface=1122
+PASS presented-constant view=2243 tex=200 p=100 :: presented=200.00000755488873 want=200.0 bound=0.08926629514043692 surface=2243
+PASS presented-constant view=2243 tex=200 p=85 :: presented=199.95279713720083 want=200.0 bound=0.1049767697954903 surface=1907
+PASS presented-constant view=2243 tex=200 p=75 :: presented=200.0297208726406 want=200.0 bound=0.11900606420927466 surface=1682
+PASS presented-constant view=2243 tex=200 p=67 :: presented=199.97472282499075 want=200.0 bound=0.1331671989354624 surface=1503
+PASS presented-constant view=2243 tex=200 p=50 :: presented=199.91086760163307 want=200.0 bound=0.17835311942959 surface=1122
+PASS presented-constant view=2243 tex=256 p=100 :: presented=256.00000231713057 want=256.0 bound=0.11423285777975925 surface=2243
+PASS presented-constant view=2243 tex=256 p=85 :: presented=255.93960640579462 want=256.0 bound=0.13434226533822757 surface=1907
+PASS presented-constant view=2243 tex=256 p=75 :: presented=256.0380547493696 want=256.0 bound=0.15229976218787156 surface=1682
+PASS presented-constant view=2243 tex=256 p=67 :: presented=255.96764855831861 want=256.0 bound=0.17042601463739188 surface=1503
+PASS presented-constant view=2243 tex=256 p=50 :: presented=255.88591186702251 want=256.0 bound=0.2282639928698752 surface=1122
+PASS presented-constant view=1440 tex=64 p=100 :: presented=64.00000154972076 want=64.0 bound=0.04454444444444445 surface=1440
+PASS presented-constant view=1440 tex=64 p=85 :: presented=64.00000154972076 want=64.0 bound=0.05238758169934641 surface=1224
+PASS presented-constant view=1440 tex=64 p=75 :: presented=64.00000154972076 want=64.0 bound=0.059359259259259264 surface=1080
+PASS presented-constant view=1440 tex=64 p=67 :: presented=63.986735343933105 want=64.0 bound=0.06642124352331606 surface=965
+PASS presented-constant view=1440 tex=64 p=50 :: presented=64.00000154972076 want=64.0 bound=0.0889888888888889 surface=720
+PASS presented-constant view=1440 tex=128 p=100 :: presented=128.00000309944153 want=128.0 bound=0.0889888888888889 surface=1440
+PASS presented-constant view=1440 tex=128 p=85 :: presented=128.00000309944153 want=128.0 bound=0.10467516339869282 surface=1224
+PASS presented-constant view=1440 tex=128 p=75 :: presented=128.00000309944153 want=128.0 bound=0.11861851851851853 surface=1080
+PASS presented-constant view=1440 tex=128 p=67 :: presented=127.97347068786621 want=128.0 bound=0.1327424870466321 surface=965
+PASS presented-constant view=1440 tex=128 p=50 :: presented=128.00000309944153 want=128.0 bound=0.17787777777777777 surface=720
+PASS presented-constant view=1440 tex=200 p=100 :: presented=200.00000953674316 want=200.0 bound=0.13898888888888888 surface=1440
+PASS presented-constant view=1440 tex=200 p=85 :: presented=200.00000953674316 want=200.0 bound=0.1634986928104575 surface=1224
+PASS presented-constant view=1440 tex=200 p=75 :: presented=200.00000953674316 want=200.0 bound=0.1852851851851852 surface=1080
+PASS presented-constant view=1440 tex=200 p=67 :: presented=199.95855331420898 want=200.0 bound=0.20735388601036267 surface=965
+PASS presented-constant view=1440 tex=200 p=50 :: presented=200.00000953674316 want=200.0 bound=0.2778777777777778 surface=720
+PASS presented-constant view=1440 tex=256 p=100 :: presented=256.00000619888306 want=256.0 bound=0.17787777777777777 surface=1440
+PASS presented-constant view=1440 tex=256 p=85 :: presented=256.00000619888306 want=256.0 bound=0.20925032679738562 surface=1224
+PASS presented-constant view=1440 tex=256 p=75 :: presented=256.00000619888306 want=256.0 bound=0.23713703703703704 surface=1080
+PASS presented-constant view=1440 tex=256 p=67 :: presented=255.94694137573242 want=256.0 bound=0.2653849740932642 surface=965
+PASS presented-constant view=1440 tex=256 p=50 :: presented=256.00000619888306 want=256.0 bound=0.35565555555555556 surface=720
+PASS presented-constant view=3120 tex=64 p=100 :: presented=64.0000019967556 want=64.0 bound=0.020612820512820512 surface=3120
+PASS presented-constant view=3120 tex=64 p=85 :: presented=64.0000019967556 want=64.0 bound=0.024232730015082957 surface=2652
+PASS presented-constant view=3120 tex=64 p=75 :: presented=64.0000019967556 want=64.0 bound=0.02745042735042735 surface=2340
+PASS presented-constant view=3120 tex=64 p=67 :: presented=64.01225253939629 want=64.0 bound=0.03072200956937799 surface=2090
+PASS presented-constant view=3120 tex=64 p=50 :: presented=64.0000019967556 want=64.0 bound=0.04112564102564103 surface=1560
+PASS presented-constant view=3120 tex=128 p=100 :: presented=128.0000039935112 want=128.0 bound=0.04112564102564103 surface=3120
+PASS presented-constant view=3120 tex=128 p=85 :: presented=128.0000039935112 want=128.0 bound=0.04836546003016592 surface=2652
+PASS presented-constant view=3120 tex=128 p=75 :: presented=128.0000039935112 want=128.0 bound=0.054800854700854704 surface=2340
+PASS presented-constant view=3120 tex=128 p=67 :: presented=128.02450507879257 want=128.0 bound=0.061344019138755985 surface=2090
+PASS presented-constant view=3120 tex=128 p=50 :: presented=128.0000039935112 want=128.0 bound=0.08215128205128205 surface=1560
+PASS presented-constant view=3120 tex=200 p=100 :: presented=200.0000113248825 want=200.0 bound=0.0642025641025641 surface=3120
+PASS presented-constant view=3120 tex=200 p=85 :: presented=200.0000113248825 want=200.0 bound=0.07551478129713425 surface=2652
+PASS presented-constant view=3120 tex=200 p=75 :: presented=200.0000113248825 want=200.0 bound=0.08557008547008547 surface=2340
+PASS presented-constant view=3120 tex=200 p=67 :: presented=200.03827393054962 want=200.0 bound=0.09579377990430622 surface=2090
+PASS presented-constant view=3120 tex=200 p=50 :: presented=200.0000113248825 want=200.0 bound=0.12830512820512818 surface=1560
+PASS presented-constant view=3120 tex=256 p=100 :: presented=256.0000079870224 want=256.0 bound=0.08215128205128205 surface=3120
+PASS presented-constant view=3120 tex=256 p=85 :: presented=256.0000079870224 want=256.0 bound=0.09663092006033183 surface=2652
+PASS presented-constant view=3120 tex=256 p=75 :: presented=256.0000079870224 want=256.0 bound=0.1095017094017094 surface=2340
+PASS presented-constant view=3120 tex=256 p=67 :: presented=256.04901015758514 want=256.0 bound=0.12258803827751197 surface=2090
+PASS presented-constant view=3120 tex=256 p=50 :: presented=256.0000079870224 want=256.0 bound=0.1642025641025641 surface=1560
+PASS presented-constant view=720 tex=64 p=100 :: presented=64.00000154972076 want=64.0 bound=0.0889888888888889 surface=720
+PASS presented-constant view=720 tex=64 p=85 :: presented=64.00000154972076 want=64.0 bound=0.10467516339869282 surface=612
+PASS presented-constant view=720 tex=64 p=75 :: presented=64.00000154972076 want=64.0 bound=0.11861851851851853 surface=540
+PASS presented-constant view=720 tex=64 p=67 :: presented=64.05311465263367 want=64.0 bound=0.13288008298755186 surface=482
+PASS presented-constant view=720 tex=64 p=50 :: presented=64.00000154972076 want=64.0 bound=0.17787777777777777 surface=360
+PASS presented-constant view=720 tex=128 p=100 :: presented=128.00000309944153 want=128.0 bound=0.17787777777777777 surface=720
+PASS presented-constant view=720 tex=128 p=85 :: presented=128.00000309944153 want=128.0 bound=0.20925032679738562 surface=612
+PASS presented-constant view=720 tex=128 p=75 :: presented=128.00000309944153 want=128.0 bound=0.23713703703703704 surface=540
+PASS presented-constant view=720 tex=128 p=67 :: presented=128.10622930526733 want=128.0 bound=0.2656601659751037 surface=482
+PASS presented-constant view=720 tex=128 p=50 :: presented=128.00000309944153 want=128.0 bound=0.35565555555555556 surface=360
+PASS presented-constant view=720 tex=200 p=100 :: presented=200.00000953674316 want=200.0 bound=0.2778777777777778 surface=720
+PASS presented-constant view=720 tex=200 p=85 :: presented=200.00000953674316 want=200.0 bound=0.326897385620915 surface=612
+PASS presented-constant view=720 tex=200 p=75 :: presented=200.00000953674316 want=200.0 bound=0.3704703703703704 surface=540
+PASS presented-constant view=720 tex=200 p=67 :: presented=200.16598463058472 want=200.0 bound=0.4150377593360996 surface=482
+PASS presented-constant view=720 tex=200 p=50 :: presented=200.00000953674316 want=200.0 bound=0.5556555555555556 surface=360
+PASS presented-constant view=720 tex=256 p=100 :: presented=256.00000619888306 want=256.0 bound=0.35565555555555556 surface=720
+PASS presented-constant view=720 tex=256 p=85 :: presented=256.00000619888306 want=256.0 bound=0.41840065359477124 surface=612
+PASS presented-constant view=720 tex=256 p=75 :: presented=256.00000619888306 want=256.0 bound=0.4741740740740741 surface=540
+PASS presented-constant view=720 tex=256 p=67 :: presented=256.21245861053467 want=256.0 bound=0.5312203319502075 surface=482
+PASS presented-constant view=720 tex=256 p=50 :: presented=256.00000619888306 want=256.0 bound=0.7112111111111111 surface=360
+PASS presented-constant view=1280 tex=64 p=100 :: presented=64.00000095367432 want=64.0 bound=0.050100000000000006 surface=1280
+PASS presented-constant view=1280 tex=64 p=85 :: presented=64.00000095367432 want=64.0 bound=0.05892352941176471 surface=1088
+PASS presented-constant view=1280 tex=64 p=75 :: presented=64.00000095367432 want=64.0 bound=0.06676666666666667 surface=960
+PASS presented-constant view=1280 tex=64 p=67 :: presented=63.97016525268555 want=64.0 bound=0.0746920745920746 surface=858
+PASS presented-constant view=1280 tex=64 p=50 :: presented=64.00000095367432 want=64.0 bound=0.10010000000000001 surface=640
+PASS presented-constant view=1280 tex=128 p=100 :: presented=128.00000190734863 want=128.0 bound=0.10010000000000001 surface=1280
+PASS presented-constant view=1280 tex=128 p=85 :: presented=128.00000190734863 want=128.0 bound=0.11774705882352941 surface=1088
+PASS presented-constant view=1280 tex=128 p=75 :: presented=128.00000190734863 want=128.0 bound=0.13343333333333332 surface=960
+PASS presented-constant view=1280 tex=128 p=67 :: presented=127.9403305053711 want=128.0 bound=0.14928414918414917 surface=858
+PASS presented-constant view=1280 tex=128 p=50 :: presented=128.00000190734863 want=128.0 bound=0.2001 surface=640
+PASS presented-constant view=1280 tex=200 p=100 :: presented=200.0 want=200.0 bound=0.15635 surface=1280
+PASS presented-constant view=1280 tex=200 p=85 :: presented=200.0 want=200.0 bound=0.18392352941176468 surface=1088
+PASS presented-constant view=1280 tex=200 p=75 :: presented=200.0 want=200.0 bound=0.20843333333333333 surface=960
+PASS presented-constant view=1280 tex=200 p=67 :: presented=199.90676879882812 want=200.0 bound=0.23320023310023308 surface=858
+PASS presented-constant view=1280 tex=200 p=50 :: presented=200.0 want=200.0 bound=0.3126 surface=640
+PASS presented-constant view=1280 tex=256 p=100 :: presented=256.00000381469727 want=256.0 bound=0.2001 surface=1280
+PASS presented-constant view=1280 tex=256 p=85 :: presented=256.00000381469727 want=256.0 bound=0.2353941176470588 surface=1088
+PASS presented-constant view=1280 tex=256 p=75 :: presented=256.00000381469727 want=256.0 bound=0.26676666666666665 surface=960
+PASS presented-constant view=1280 tex=256 p=67 :: presented=255.8806610107422 want=256.0 bound=0.29846829836829836 surface=858
+PASS presented-constant view=1280 tex=256 p=50 :: presented=256.00000381469727 want=256.0 bound=0.4001 surface=640
+PASS exact-100 tex=64 vp=810 :: old=0.1580247 new=0.1580247
+PASS exact-100 tex=64 vp=1080 :: old=0.11851852 new=0.11851852
+PASS exact-100 tex=64 vp=1682 :: old=0.07609988 new=0.07609988
+PASS exact-100 tex=64 vp=2243 :: old=0.05706643 new=0.05706643
+PASS exact-100 tex=128 vp=810 :: old=0.3160494 new=0.3160494
+PASS exact-100 tex=128 vp=1080 :: old=0.23703703 new=0.23703703
+PASS exact-100 tex=128 vp=1682 :: old=0.15219976 new=0.15219976
+PASS exact-100 tex=128 vp=2243 :: old=0.11413286 new=0.11413286
+PASS exact-100 tex=200 vp=810 :: old=0.49382716 new=0.49382716
+PASS exact-100 tex=200 vp=1080 :: old=0.37037036 new=0.37037036
+PASS exact-100 tex=200 vp=1682 :: old=0.23781213 new=0.23781213
+PASS exact-100 tex=200 vp=2243 :: old=0.1783326 new=0.1783326
+PASS exact-100 tex=256 vp=810 :: old=0.6320988 new=0.6320988
+PASS exact-100 tex=256 vp=1080 :: old=0.47407407 new=0.47407407
+PASS exact-100 tex=256 vp=1682 :: old=0.30439952 new=0.30439952
+PASS exact-100 tex=256 vp=2243 :: old=0.22826572 new=0.22826572
+PASS factor-100 :: factor=1.0
+PASS factor-75 :: factor=0.75
+PASS factor-50 :: factor=0.5
+TextScaleCompensationTest: 139 checks, 0 failures

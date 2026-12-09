@@ -1,0 +1,144 @@
+PASS validator-present :: /home/hatch/workspace/tools/glslang/bin/glslangValidator (a missing validator FAILS this gate by design)
+PASS varying[adreno+derivatives] PrimProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex prim.vsh has vec2
+PASS varying[adreno+derivatives] PrimProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex prim.vsh has vec4
+PASS varying[adreno+derivatives] PrimProgramOpaque vTexCoordOut :: fragment prim_opaque.fsh declares vec2 vTexCoordOut; vertex prim.vsh has vec2
+PASS varying[adreno+derivatives] PrimProgramOpaque vLightColor :: fragment prim_opaque.fsh declares vec4 vLightColor; vertex prim.vsh has vec4
+PASS varying[adreno+derivatives] FlexiPrimProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex prim_flexible.vsh has vec2
+PASS varying[adreno+derivatives] FlexiPrimProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex prim_flexible.vsh has vec4
+PASS varying[adreno+derivatives] FlexiPrimProgramOpaque vTexCoordOut :: fragment prim_opaque.fsh declares vec2 vTexCoordOut; vertex prim_flexible.vsh has vec2
+PASS varying[adreno+derivatives] FlexiPrimProgramOpaque vLightColor :: fragment prim_opaque.fsh declares vec4 vLightColor; vertex prim_flexible.vsh has vec4
+PASS varying[adreno+derivatives] RiggedMeshProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex rigged_mesh.vsh has vec2
+PASS varying[adreno+derivatives] RiggedMeshProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex rigged_mesh.vsh has vec4
+PASS varying[adreno+derivatives] RiggedMeshProgramOpaque vTexCoordOut :: fragment prim_opaque.fsh declares vec2 vTexCoordOut; vertex rigged_mesh.vsh has vec2
+PASS varying[adreno+derivatives] RiggedMeshProgramOpaque vLightColor :: fragment prim_opaque.fsh declares vec4 vLightColor; vertex rigged_mesh.vsh has vec4
+PASS varying[adreno+derivatives] AvatarProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex avatar.vsh has vec2
+PASS varying[adreno+derivatives] AvatarProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex avatar.vsh has vec4
+PASS varying[adreno+derivatives] WaterProgram vWaterXY :: fragment water.fsh declares vec2 vWaterXY; vertex water.vsh has vec2
+PASS varying[adreno+derivatives] WaterProgram vBumpUV0 :: fragment water.fsh declares vec2 vBumpUV0; vertex water.vsh has vec2
+PASS varying[adreno+derivatives] WaterProgram vBumpUV1 :: fragment water.fsh declares vec2 vBumpUV1; vertex water.vsh has vec2
+PASS varying[adreno+derivatives] FXAAProgram vTexCoordOut :: fragment fxaa.fsh declares vec2 vTexCoordOut; vertex fxaa.vsh has vec2
+PASS varying[adreno+derivatives] SkyProgram planarCoord :: fragment sky_no_clouds.fsh declares vec3 planarCoord; vertex sky.vsh has vec3
+PASS varying[adreno+derivatives] SkyCloudsProgram planarCoord :: fragment sky.fsh declares vec3 planarCoord; vertex sky.vsh has vec3
+PASS varying[adreno+derivatives] QuadProgram vTexCoordOut :: fragment quad.fsh declares vec2 vTexCoordOut; vertex quad.vsh has vec2
+PASS varying[adreno+derivatives] ExtTextureProgram vTexCoordOut :: fragment external_texture.fsh declares vec2 vTexCoordOut; vertex external_texture.vsh has vec2
+PASS varying[adreno+derivatives] RawProgram vTexCoordOut :: fragment raw.fsh declares vec2 vTexCoordOut; vertex raw.vsh has vec2
+PASS varying[adreno+derivatives] RiggedMeshProgram30 vTexCoordOut :: fragment prim_30.fsh declares vec2 vTexCoordOut; vertex rigged_mesh_30.vsh has vec2
+PASS varying[adreno+derivatives] RiggedMeshProgram30 vLightColor :: fragment prim_30.fsh declares vec4 vLightColor; vertex rigged_mesh_30.vsh has vec4
+PASS varying[adreno+derivatives] RiggedMeshProgramOpaque30 vTexCoordOut :: fragment prim_opaque_30.fsh declares vec2 vTexCoordOut; vertex rigged_mesh_30.vsh has vec2
+PASS varying[adreno+derivatives] RiggedMeshProgramOpaque30 vLightColor :: fragment prim_opaque_30.fsh declares vec4 vLightColor; vertex rigged_mesh_30.vsh has vec4
+PASS glslang-compile[adreno+derivatives] avatar.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] bounding_box_30.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] bounding_box_30.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] external_texture.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] external_texture.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] fxaa.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] fxaa.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] prim.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] prim.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] prim_30.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] prim_flexible.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] prim_opaque.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] prim_opaque_30.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] quad.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] quad.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] raw.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] raw.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] rigged_mesh.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] rigged_mesh_30.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] sky.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] sky.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] sky_no_clouds.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] stars.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] stars.vsh :: exit 0
+PASS glslang-compile[adreno+derivatives] water.fsh :: exit 0
+PASS glslang-compile[adreno+derivatives] water.vsh :: exit 0
+PASS glslang-link[adreno+derivatives] PrimProgram :: exit 0
+PASS glslang-link[adreno+derivatives] PrimProgramOpaque :: exit 0
+PASS glslang-link[adreno+derivatives] FlexiPrimProgram :: exit 0
+PASS glslang-link[adreno+derivatives] FlexiPrimProgramOpaque :: exit 0
+PASS glslang-link[adreno+derivatives] RiggedMeshProgram :: exit 0
+PASS glslang-link[adreno+derivatives] RiggedMeshProgramOpaque :: exit 0
+PASS glslang-link[adreno+derivatives] AvatarProgram :: exit 0
+PASS glslang-link[adreno+derivatives] WaterProgram :: exit 0
+PASS glslang-link[adreno+derivatives] FXAAProgram :: exit 0
+PASS glslang-link[adreno+derivatives] SkyProgram :: exit 0
+PASS glslang-link[adreno+derivatives] SkyCloudsProgram :: exit 0
+PASS glslang-link[adreno+derivatives] StarsProgram :: exit 0
+PASS glslang-link[adreno+derivatives] QuadProgram :: exit 0
+PASS glslang-link[adreno+derivatives] ExtTextureProgram :: exit 0
+PASS glslang-link[adreno+derivatives] RawProgram :: exit 0
+PASS glslang-link[adreno+derivatives] RiggedMeshProgram30 :: exit 0
+PASS glslang-link[adreno+derivatives] RiggedMeshProgramOpaque30 :: exit 0
+PASS glslang-link[adreno+derivatives] BoundingBoxProgram :: exit 0
+PASS varying[bare] PrimProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex prim.vsh has vec2
+PASS varying[bare] PrimProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex prim.vsh has vec4
+PASS varying[bare] PrimProgramOpaque vTexCoordOut :: fragment prim_opaque.fsh declares vec2 vTexCoordOut; vertex prim.vsh has vec2
+PASS varying[bare] PrimProgramOpaque vLightColor :: fragment prim_opaque.fsh declares vec4 vLightColor; vertex prim.vsh has vec4
+PASS varying[bare] FlexiPrimProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex prim_flexible.vsh has vec2
+PASS varying[bare] FlexiPrimProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex prim_flexible.vsh has vec4
+PASS varying[bare] FlexiPrimProgramOpaque vTexCoordOut :: fragment prim_opaque.fsh declares vec2 vTexCoordOut; vertex prim_flexible.vsh has vec2
+PASS varying[bare] FlexiPrimProgramOpaque vLightColor :: fragment prim_opaque.fsh declares vec4 vLightColor; vertex prim_flexible.vsh has vec4
+PASS varying[bare] RiggedMeshProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex rigged_mesh.vsh has vec2
+PASS varying[bare] RiggedMeshProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex rigged_mesh.vsh has vec4
+PASS varying[bare] RiggedMeshProgramOpaque vTexCoordOut :: fragment prim_opaque.fsh declares vec2 vTexCoordOut; vertex rigged_mesh.vsh has vec2
+PASS varying[bare] RiggedMeshProgramOpaque vLightColor :: fragment prim_opaque.fsh declares vec4 vLightColor; vertex rigged_mesh.vsh has vec4
+PASS varying[bare] AvatarProgram vTexCoordOut :: fragment prim.fsh declares vec2 vTexCoordOut; vertex avatar.vsh has vec2
+PASS varying[bare] AvatarProgram vLightColor :: fragment prim.fsh declares vec4 vLightColor; vertex avatar.vsh has vec4
+PASS varying[bare] WaterProgram vWaterXY :: fragment water.fsh declares vec2 vWaterXY; vertex water.vsh has vec2
+PASS varying[bare] WaterProgram vBumpUV0 :: fragment water.fsh declares vec2 vBumpUV0; vertex water.vsh has vec2
+PASS varying[bare] WaterProgram vBumpUV1 :: fragment water.fsh declares vec2 vBumpUV1; vertex water.vsh has vec2
+PASS varying[bare] FXAAProgram vTexCoordOut :: fragment fxaa.fsh declares vec2 vTexCoordOut; vertex fxaa.vsh has vec2
+PASS varying[bare] SkyProgram planarCoord :: fragment sky_no_clouds.fsh declares vec3 planarCoord; vertex sky.vsh has vec3
+PASS varying[bare] SkyCloudsProgram planarCoord :: fragment sky.fsh declares vec3 planarCoord; vertex sky.vsh has vec3
+PASS varying[bare] QuadProgram vTexCoordOut :: fragment quad.fsh declares vec2 vTexCoordOut; vertex quad.vsh has vec2
+PASS varying[bare] ExtTextureProgram vTexCoordOut :: fragment external_texture.fsh declares vec2 vTexCoordOut; vertex external_texture.vsh has vec2
+PASS varying[bare] RawProgram vTexCoordOut :: fragment raw.fsh declares vec2 vTexCoordOut; vertex raw.vsh has vec2
+PASS varying[bare] RiggedMeshProgram30 vTexCoordOut :: fragment prim_30.fsh declares vec2 vTexCoordOut; vertex rigged_mesh_30.vsh has vec2
+PASS varying[bare] RiggedMeshProgram30 vLightColor :: fragment prim_30.fsh declares vec4 vLightColor; vertex rigged_mesh_30.vsh has vec4
+PASS varying[bare] RiggedMeshProgramOpaque30 vTexCoordOut :: fragment prim_opaque_30.fsh declares vec2 vTexCoordOut; vertex rigged_mesh_30.vsh has vec2
+PASS varying[bare] RiggedMeshProgramOpaque30 vLightColor :: fragment prim_opaque_30.fsh declares vec4 vLightColor; vertex rigged_mesh_30.vsh has vec4
+PASS glslang-compile[bare] avatar.vsh :: exit 0
+PASS glslang-compile[bare] bounding_box_30.fsh :: exit 0
+PASS glslang-compile[bare] bounding_box_30.vsh :: exit 0
+PASS glslang-compile[bare] external_texture.fsh :: exit 0
+PASS glslang-compile[bare] external_texture.vsh :: exit 0
+PASS glslang-compile[bare] fxaa.fsh :: exit 0
+PASS glslang-compile[bare] fxaa.vsh :: exit 0
+PASS glslang-compile[bare] prim.fsh :: exit 0
+PASS glslang-compile[bare] prim.vsh :: exit 0
+PASS glslang-compile[bare] prim_30.fsh :: exit 0
+PASS glslang-compile[bare] prim_flexible.vsh :: exit 0
+PASS glslang-compile[bare] prim_opaque.fsh :: exit 0
+PASS glslang-compile[bare] prim_opaque_30.fsh :: exit 0
+PASS glslang-compile[bare] quad.fsh :: exit 0
+PASS glslang-compile[bare] quad.vsh :: exit 0
+PASS glslang-compile[bare] raw.fsh :: exit 0
+PASS glslang-compile[bare] raw.vsh :: exit 0
+PASS glslang-compile[bare] rigged_mesh.vsh :: exit 0
+PASS glslang-compile[bare] rigged_mesh_30.vsh :: exit 0
+PASS glslang-compile[bare] sky.fsh :: exit 0
+PASS glslang-compile[bare] sky.vsh :: exit 0
+PASS glslang-compile[bare] sky_no_clouds.fsh :: exit 0
+PASS glslang-compile[bare] stars.fsh :: exit 0
+PASS glslang-compile[bare] stars.vsh :: exit 0
+PASS glslang-compile[bare] water.fsh :: exit 0
+PASS glslang-compile[bare] water.vsh :: exit 0
+PASS glslang-link[bare] PrimProgram :: exit 0
+PASS glslang-link[bare] PrimProgramOpaque :: exit 0
+PASS glslang-link[bare] FlexiPrimProgram :: exit 0
+PASS glslang-link[bare] FlexiPrimProgramOpaque :: exit 0
+PASS glslang-link[bare] RiggedMeshProgram :: exit 0
+PASS glslang-link[bare] RiggedMeshProgramOpaque :: exit 0
+PASS glslang-link[bare] AvatarProgram :: exit 0
+PASS glslang-link[bare] WaterProgram :: exit 0
+PASS glslang-link[bare] FXAAProgram :: exit 0
+PASS glslang-link[bare] SkyProgram :: exit 0
+PASS glslang-link[bare] SkyCloudsProgram :: exit 0
+PASS glslang-link[bare] StarsProgram :: exit 0
+PASS glslang-link[bare] QuadProgram :: exit 0
+PASS glslang-link[bare] ExtTextureProgram :: exit 0
+PASS glslang-link[bare] RawProgram :: exit 0
+PASS glslang-link[bare] RiggedMeshProgram30 :: exit 0
+PASS glslang-link[bare] RiggedMeshProgramOpaque30 :: exit 0
+PASS glslang-link[bare] BoundingBoxProgram :: exit 0
+ShaderCompileGateTest: ALL PASS

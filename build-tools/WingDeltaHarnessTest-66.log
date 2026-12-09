@@ -1,0 +1,23 @@
+JUnit version 4.13.2
+.E.E.E
+Time: 7.943
+There were 3 failures:
+1) s2PosClaimBound(WingDeltaHarnessTest)
+java.lang.AssertionError: param set not found: Height
+	at WingDeltaHarnessTest.paramIndex(WingDeltaHarnessTest.java:121)
+	at WingDeltaHarnessTest.childBytes(WingDeltaHarnessTest.java:147)
+	at WingDeltaHarnessTest.s2PosClaimBound(WingDeltaHarnessTest.java:251)
+2) s3BlendRegimes(WingDeltaHarnessTest)
+java.lang.NullPointerException
+	at com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton.<init>(AvatarSkeleton.java:84)
+	at WingDeltaHarnessTest.buildSkeleton(WingDeltaHarnessTest.java:141)
+	at WingDeltaHarnessTest.s3BlendRegimes(WingDeltaHarnessTest.java:293)
+3) s1StaticChains(WingDeltaHarnessTest)
+java.lang.NullPointerException
+	at com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton.<init>(AvatarSkeleton.java:84)
+	at WingDeltaHarnessTest.buildSkeleton(WingDeltaHarnessTest.java:141)
+	at WingDeltaHarnessTest.s1StaticChains(WingDeltaHarnessTest.java:231)
+
+FAILURES!!!
+Tests run: 3,  Failures: 3
+

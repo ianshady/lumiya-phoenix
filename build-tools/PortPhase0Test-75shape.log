@@ -1,0 +1,39 @@
+JUnit version 4.13.2
+.PORT0 standalone case 0 landed=(11.067015,20.0,30.0)
+PORT0 standalone case 1 landed=(-40.078224,4.9426217,100.15719)
+PORT0 fixture 4 (standalone animesh) OK
+.PORT0 scalefix twins-class: current=(-0.062579766,0.0,0.003867209) ported=(-0.0782247,0.0,0.03733401) delta=0.036943074
+PORT0 scalefix bind-held: current=(0.0,0.0,0.72360003) ported=(0.0,0.0,0.93700004) delta=0.2134
+PORT0 scalefix child joint: delta=0.21339998 (same anchor term; the child offset itself scales identically)
+PORT0 scale-fixup site difference OK
+.PORT0 twins v=(0.0,0.0,1.067) landed=(100.01331,49.966755,20.20628) wearerPelvis=(100.04614,50.0,20.126415) offset=0.092527494
+PORT0 twins v=(0.1,0.0,0.767) landed=(100.00626,50.02645,19.895365) wearerPelvis=(100.04614,50.0,20.126415) offset=0.23595405
+PORT0 twins-2 landed=(99.98506,49.98346,20.128878) offset=0.063328765
+PORT0 fixture 1 (twins) OK
+.PORT0 hostfail Phase 1 production jump on resolution failure = 0.0 m (Phase 0 measured 113.64 m for this call pre-Phase 1)
+PORT0 hostfail ported-algebra jump = 0 (keep-last-root)
+PORT0 fixture 5 (host-resolution failure) OK
+.PORT0 hud landed (permanent fallback placement)=(0.05,0.05,1.067015) -- no attachWorld exists for either algebra to consume; ported treatment is a phase-3 question, not a phase-0 number
+PORT0 fixture 6 (HUD variant) OK
+.PORT0 bindheld v=(0.0,0.0,1.067) landed=(100.36736,50.0,21.006401) offsetFromWearerPelvis=0.93678045
+PORT0 bindheld v=(0.0,0.0,0.16700006) landed=(100.05827,50.0,20.15964) offsetFromWearerPelvis=0.035369422
+PORT0 fixture 2 (bind-held, rig instance) OK
+.PORT0 skull headLanded=(100.60939,49.975224,21.680458) wearerHead=(100.23411,50.0,20.71361) headOffset=1.037423 pelvisOffset=1.0369217
+PORT0 fixture 3 (skull/head class, rig instance) OK
+.PORT0 captured twinA landed=(-0.0782247,0.0,0.037334025) offset=0.08667718
+PORT0 captured twinB landed=(-0.0782247,0.0,-0.046738625) offset=0.09112411
+PORT0 captured floaterA landed=(0.0,0.0,0.937) offset=0.937 (captured 0.937)
+PORT0 captured floaterB landed=(0.0,0.0,0.964) offset=0.964 (captured 0.964)
+PORT0 captured floaters: required p* for on-wearer landing = (0,0,0.130)/(0,0,0.103); delta from bind = -0.937/-0.964 in z
+PORT0 captured deviant landed(joint origin)=(0.0,0.0,0.93700004) landed(A-0.40)=(0.0,0.0,0.53700006)
+PORT0 captured deviant sensitivity: p=0.167 -> landed=(0.0,0.0,0.03700006); p=1.496 (=A) -> landed=(0.0,0.0,1.366); p=1.067 (as captured) -> landed=(0.0,0.0,0.93700004)
+PORT0 captured skull landed=(-0.441,0.126,0.98) (captured d = (-0.439,0.123,0.980))
+PORT0 captured Jade landed=(0.066,-0.226,0.43700004) |land|=0.496388 (captured |d| = 0.523; residual is the unrecorded frame rotation)
+PORT0 captured-input cases OK
+.PORT0 hostfail never-resolved landing = (-0.0782247,0.0,0.16733402) (identity root state)
+PORT0 fixture 5b (host never resolved) OK
+
+Time: 6.884
+
+OK (9 tests)
+

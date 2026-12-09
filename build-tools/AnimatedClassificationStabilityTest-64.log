@@ -1,0 +1,12 @@
+JUnit version 4.13.2
+.BUILD45 (a) full-update provenance + stability OK
+.BUILD53 (d) control avatar + built-predicate contract OK
+.BUILD46 (f) worn flip routing OK
+.BUILD46 (e) flag persistence OK
+.BUILD45 (b) compressed-update provenance OK
+.BUILD45 (c) linkset routing stability OK
+
+Time: 7.007
+
+OK (6 tests)
+

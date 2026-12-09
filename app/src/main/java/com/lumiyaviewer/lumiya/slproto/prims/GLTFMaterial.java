@@ -51,6 +51,17 @@ public final class GLTFMaterial {
     private boolean hasRoughnessFactor;
     private UUID metallicRoughnessTexture;
     private UUID normalTexture;
+    /* BUILD 7.1 (materials-specular-audit.md S5 step 1): the
+     * normal scale (glTF normalTexture.scale, default 1) and
+     * the per-map texture transforms for the metallic-
+     * roughness, normal and emissive maps. Until 7.1 the
+     * parser dropped all of these at the same point it
+     * dropped the factors (see FaceMaterial). */
+    private float normalScale = 1.0f;
+    private boolean hasNormalScale;
+    private TextureTransform metallicRoughnessTransform;
+    private TextureTransform normalTransform;
+    private TextureTransform emissiveTransform;
     private final float[] baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
     private final float[] emissiveFactor = {0.0f, 0.0f, 0.0f};
     private float metallicFactor = 1.0f;
@@ -87,6 +98,47 @@ public final class GLTFMaterial {
 
     public final UUID getNormalTexture() {
         return this.normalTexture;
+    }
+
+    /* BUILD 7.1: normal scale + per-map transforms. */
+    public final float getNormalScale() {
+        return this.normalScale;
+    }
+
+    public final void setNormalScale(float f) {
+        this.normalScale = f;
+    }
+
+    public final boolean getHasNormalScale() {
+        return this.hasNormalScale;
+    }
+
+    public final void setHasNormalScale(boolean z) {
+        this.hasNormalScale = z;
+    }
+
+    public final TextureTransform getMetallicRoughnessTransform() {
+        return this.metallicRoughnessTransform;
+    }
+
+    public final void setMetallicRoughnessTransform(TextureTransform t) {
+        this.metallicRoughnessTransform = t;
+    }
+
+    public final TextureTransform getNormalTransform() {
+        return this.normalTransform;
+    }
+
+    public final void setNormalTransform(TextureTransform t) {
+        this.normalTransform = t;
+    }
+
+    public final TextureTransform getEmissiveTransform() {
+        return this.emissiveTransform;
+    }
+
+    public final void setEmissiveTransform(TextureTransform t) {
+        this.emissiveTransform = t;
     }
 
     public final void setNormalTexture(UUID uuid) {
@@ -263,6 +315,19 @@ public final class GLTFMaterial {
         if (o.normalTexture != null) {
             out.normalTexture = o.normalTexture;
         }
+        if (o.hasNormalScale) {
+            out.normalScale = o.normalScale;
+            out.hasNormalScale = true;
+        }
+        if (o.metallicRoughnessTransform != null) {
+            out.metallicRoughnessTransform = o.metallicRoughnessTransform;
+        }
+        if (o.normalTransform != null) {
+            out.normalTransform = o.normalTransform;
+        }
+        if (o.emissiveTransform != null) {
+            out.emissiveTransform = o.emissiveTransform;
+        }
         if (o.metallicRoughnessTexture != null) {
             out.metallicRoughnessTexture = o.metallicRoughnessTexture;
         }
@@ -309,6 +374,11 @@ public final class GLTFMaterial {
         KtCollectionsDefaults.copyInto$default(o.baseColorFactor, this.baseColorFactor, 0, 0, 0, 14, (Object) null);
         this.hasBaseColorFactor = o.hasBaseColorFactor;
         this.normalTexture = o.normalTexture;
+        this.normalScale = o.normalScale;
+        this.hasNormalScale = o.hasNormalScale;
+        this.metallicRoughnessTransform = o.metallicRoughnessTransform;
+        this.normalTransform = o.normalTransform;
+        this.emissiveTransform = o.emissiveTransform;
         this.metallicRoughnessTexture = o.metallicRoughnessTexture;
         this.emissiveTexture = o.emissiveTexture;
         KtCollectionsDefaults.copyInto$default(o.emissiveFactor, this.emissiveFactor, 0, 0, 0, 14, (Object) null);
@@ -370,14 +440,24 @@ public final class GLTFMaterial {
                         }
                         out.setHasBaseColorFactor(true);
                     }
-                    out.setMetallicRoughnessTexture(fromAssetJSON$textureUUID(textures, images, pbr.optJSONObject("metallicRoughnessTexture")));
+                    JSONObject mrTex = pbr.optJSONObject("metallicRoughnessTexture");
+                    out.setMetallicRoughnessTexture(fromAssetJSON$textureUUID(textures, images, mrTex));
+                    out.setMetallicRoughnessTransform(fromAssetJSON$transformOf(mrTex));
                     out.setMetallicFactor((float) pbr.optDouble("metallicFactor", 1.0d));
                     out.setRoughnessFactor((float) pbr.optDouble("roughnessFactor", 1.0d));
                     out.setHasMetallicFactor(true);
                     out.setHasRoughnessFactor(true);
                 }
-                out.setNormalTexture(fromAssetJSON$textureUUID(textures, images, mat.optJSONObject("normalTexture")));
-                out.setEmissiveTexture(fromAssetJSON$textureUUID(textures, images, mat.optJSONObject("emissiveTexture")));
+                JSONObject nTex = mat.optJSONObject("normalTexture");
+                out.setNormalTexture(fromAssetJSON$textureUUID(textures, images, nTex));
+                out.setNormalTransform(fromAssetJSON$transformOf(nTex));
+                if (nTex != null && nTex.has("scale")) {
+                    out.setNormalScale((float) nTex.optDouble("scale", 1.0d));
+                    out.setHasNormalScale(true);
+                }
+                JSONObject eTex = mat.optJSONObject("emissiveTexture");
+                out.setEmissiveTexture(fromAssetJSON$textureUUID(textures, images, eTex));
+                out.setEmissiveTransform(fromAssetJSON$transformOf(eTex));
                 JSONArray emissive = mat.optJSONArray("emissiveFactor");
                 if (emissive != null) {
                     int iMin2 = Math.min(3, emissive.length());
@@ -508,16 +588,37 @@ public final class GLTFMaterial {
                 }
                 LLSDNode ti = fromOverrideLLSD$arrayOf(node, "ti");
                 if (ti != null && ti.getCount() > 0) {
-                    LLSDNode info = ti.byIndex(0);
-                    if (info instanceof LLSDMap) {
-                        Pair<Float, Float> pairFromOverrideLLSD$vec2 = fromOverrideLLSD$vec2(info, "o", 0.0f, 0.0f);
-                        float ou = pairFromOverrideLLSD$vec2.component1().floatValue();
-                        float ov = pairFromOverrideLLSD$vec2.component2().floatValue();
-                        Pair<Float, Float> pairFromOverrideLLSD$vec3 = fromOverrideLLSD$vec2(info, "s", 1.0f, 1.0f);
-                        float su = pairFromOverrideLLSD$vec3.component1().floatValue();
-                        float sv = pairFromOverrideLLSD$vec3.component2().floatValue();
-                        float r = info.keyExists("r") ? (float) info.byKey("r").asDouble() : 0.0f;
-                        out.setBaseColorTransform(new TextureTransform(ou, ov, su, sv, r));
+                    // BUILD 7.1: the ti array is parallel to
+                    // the tex array (0 base, 1 metallic-
+                    // roughness, 2 normal, 3 emissive); 7.0
+                    // read only index 0.
+                    int tiCount = Math.min(4, ti.getCount());
+                    for (int tii = 0; tii < tiCount; tii++) {
+                        LLSDNode info = ti.byIndex(tii);
+                        if (info instanceof LLSDMap) {
+                            Pair<Float, Float> pairFromOverrideLLSD$vec2 = fromOverrideLLSD$vec2(info, "o", 0.0f, 0.0f);
+                            float ou = pairFromOverrideLLSD$vec2.component1().floatValue();
+                            float ov = pairFromOverrideLLSD$vec2.component2().floatValue();
+                            Pair<Float, Float> pairFromOverrideLLSD$vec3 = fromOverrideLLSD$vec2(info, "s", 1.0f, 1.0f);
+                            float su = pairFromOverrideLLSD$vec3.component1().floatValue();
+                            float sv = pairFromOverrideLLSD$vec3.component2().floatValue();
+                            float r = info.keyExists("r") ? (float) info.byKey("r").asDouble() : 0.0f;
+                            TextureTransform tt = new TextureTransform(ou, ov, su, sv, r);
+                            switch (tii) {
+                                case 0:
+                                    out.setBaseColorTransform(tt);
+                                    break;
+                                case 1:
+                                    out.setMetallicRoughnessTransform(tt);
+                                    break;
+                                case 2:
+                                    out.setNormalTransform(tt);
+                                    break;
+                                case 3:
+                                    out.setEmissiveTransform(tt);
+                                    break;
+                            }
+                        }
                     }
                 }
                 return out;

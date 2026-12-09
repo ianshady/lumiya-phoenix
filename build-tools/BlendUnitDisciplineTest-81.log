@@ -1,0 +1,25 @@
+JUnit version 4.13.2
+.BLEND F factor: f=1.0
+E.E.BLEND P factors: fA=0.5 fB=0.5
+E
+Time: 6.489
+There were 3 failures:
+1) fullWeightControlUnchanged(BlendUnitDisciplineTest)
+java.lang.NullPointerException
+	at com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton.<init>(AvatarSkeleton.java:84)
+	at BlendUnitDisciplineTest.skeleton(BlendUnitDisciplineTest.java:153)
+	at BlendUnitDisciplineTest.fullWeightControlUnchanged(BlendUnitDisciplineTest.java:271)
+2) noAnimationReleaseZeroAccumulator(BlendUnitDisciplineTest)
+java.lang.NullPointerException
+	at com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton.<init>(AvatarSkeleton.java:84)
+	at BlendUnitDisciplineTest.skeleton(BlendUnitDisciplineTest.java:153)
+	at BlendUnitDisciplineTest.noAnimationReleaseZeroAccumulator(BlendUnitDisciplineTest.java:288)
+3) partialBlendReleaseRescale(BlendUnitDisciplineTest)
+java.lang.NullPointerException
+	at com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton.<init>(AvatarSkeleton.java:84)
+	at BlendUnitDisciplineTest.skeleton(BlendUnitDisciplineTest.java:153)
+	at BlendUnitDisciplineTest.partialBlendReleaseRescale(BlendUnitDisciplineTest.java:225)
+
+FAILURES!!!
+Tests run: 3,  Failures: 3
+

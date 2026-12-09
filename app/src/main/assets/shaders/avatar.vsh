@@ -21,6 +21,11 @@ uniform lowp vec3 LightDiffuseColor;
 
 varying lowp vec4 vLightColor;
 
+varying lowp vec4 vBaseColor;
+varying mediump vec3 vWorldNormal;
+varying mediump vec3 vWorldPosition;
+varying mediump vec2 vTexCoordRaw;
+
 void main() {
 
     float fIndex = floor (vWeight);
@@ -32,10 +37,15 @@ void main() {
 
     mat4 blendMatrix = uUseWeight ? (uJointMatrix[bone1_id] * (1.0 - vertexWeight) + uJointMatrix[bone2_id] * vertexWeight) : mat4 (1.0);
 
-	gl_Position = uMVPMatrix * uObjWorldMatrix * blendMatrix * vPosition;
+	vec4 worldPos = uObjWorldMatrix * blendMatrix * vPosition;
+	gl_Position = uMVPMatrix * worldPos;
+	vWorldPosition = worldPos.xyz;
+	vBaseColor = vColor;
+	vTexCoordRaw = vTexCoord;
     vTexCoordOut = vTexCoord;
 
     vec3 worldNormal = normalize (vec3 (uObjWorldMatrix * blendMatrix * vec4 (vNormal, 0.0)));
+    vWorldNormal = worldNormal;
     lowp vec3 lightColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0)
 							+ LightAmbientColor;
 

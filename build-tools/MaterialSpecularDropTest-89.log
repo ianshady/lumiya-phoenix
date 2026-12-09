@@ -1,0 +1,18 @@
+OpenJDK 64-Bit Server VM warning: Insufficient space for shared memory file:
+   10833
+Try using the -Djava.io.tmpdir= option to select an alternate temp location.
+
+JUnit version 4.13.2
+.SPEC-FIX control: base colour crossed, face tex = aaaaaaaa-0000-0000-0000-000000000001
+SPEC-FIX: metallic/roughness/MR/normal/emissive all carried in faceMaterial(0)
+SPEC-FIX: TE faces unchanged in shape; maps travel in the record only
+.SPEC-FIX shader: prim.fsh -- material stage present, classic branch kept
+SPEC-FIX shader: prim_opaque.fsh -- material stage present, classic branch kept
+SPEC-FIX shader: prim_30.fsh -- material stage present, classic branch kept
+SPEC-FIX shader: prim_opaque_30.fsh -- material stage present, classic branch kept
+SPEC-FIX shader: water.fsh specular intact
+
+Time: 7.753
+
+OK (2 tests)
+

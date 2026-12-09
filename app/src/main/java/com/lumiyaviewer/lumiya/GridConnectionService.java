@@ -39,6 +39,7 @@ import com.lumiyaviewer.lumiya.react.Subscription;
 import com.lumiyaviewer.lumiya.react.SubscriptionData;
 import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.SLGridConnection;
 import com.lumiyaviewer.lumiya.slproto.auth.SLAuthParams;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
@@ -46,6 +47,8 @@ import com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent;
 import com.lumiyaviewer.lumiya.slproto.events.SLConnectionStateChangedEvent;
 import com.lumiyaviewer.lumiya.slproto.events.SLDisconnectEvent;
 import com.lumiyaviewer.lumiya.slproto.events.SLLoginResultEvent;
+import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
+import com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
 import com.lumiyaviewer.lumiya.slproto.users.manager.CurrentLocationInfo;
@@ -65,8 +68,10 @@ import com.lumiyaviewer.lumiya.ui.notify.OnlineNotificationInfo;
 import com.lumiyaviewer.lumiya.ui.settings.NotificationSettings;
 import com.lumiyaviewer.lumiya.ui.settings.NotificationType;
 import com.lumiyaviewer.lumiya.utils.LEDAction;
+import com.lumiyaviewer.lumiya.voice.common.messages.VoiceChannelStatus;
 import com.lumiyaviewer.lumiya.voice.common.model.VoiceLoginInfo;
 import com.lumiyaviewer.lumiya.voice.webrtc.WebRTCVoiceClient;
+import com.lumiyaviewer.lumiya.voice.webrtc.WebRTCVoiceClientListener;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.Collections;
@@ -413,6 +418,56 @@ public final class GridConnectionService extends Service implements SharedPrefer
         }
     }
 
+    /* Build 7.0: the listener bridge the original author never wrote.
+       WebRTCVoiceClient reports its login result only to a registered
+       WebRTCVoiceClientListener; in every build through 6.9 (and in the
+       original APK) nothing ever registered one and nothing ever called
+       UserManager.setVoiceLoggedIn, so SLVoice never learned that voice
+       had logged in, never received the client reference, and every
+       channel-join entry point early-returned forever. This bridge
+       propagates both client callbacks: the logged-in flag goes to the
+       UserManager (whose voiceLoggedIn pool SLVoice subscribes to), and
+       both callbacks are forwarded to the ACTIVE circuit's voice module,
+       resolved at callback time (not capture time) so region/circuit
+       changes land on the live module. Null-safe throughout: with no
+       active circuit the flag is still set and the forward is a no-op.
+       On stopVoice, the client's logout() drives onVoiceLoggedIn(false)
+       through this same bridge, unwinding both the flag and SLVoice's
+       client reference. */
+    public static final class VoiceListenerBridge implements WebRTCVoiceClientListener {
+        private final UserManager userManager;
+
+        public VoiceListenerBridge(UserManager userManager) {
+            this.userManager = userManager;
+        }
+
+        private SLVoice resolveVoice() {
+            SLAgentCircuit circuit = this.userManager.getActiveAgentCircuit();
+            if (circuit == null) {
+                return null;
+            }
+            SLModules modules = circuit.getModules();
+            return modules != null ? modules.getVoice() : null;
+        }
+
+        @Override
+        public void onVoiceLoggedIn(WebRTCVoiceClient client, boolean loggedIn) {
+            this.userManager.setVoiceLoggedIn(loggedIn);
+            SLVoice voice = resolveVoice();
+            if (voice != null) {
+                voice.onVoiceLoggedIn(client, loggedIn);
+            }
+        }
+
+        @Override
+        public void onVoiceChannelStatus(VoiceChannelStatus status) {
+            SLVoice voice = resolveVoice();
+            if (voice != null) {
+                voice.onVoiceChannelStatus(status);
+            }
+        }
+    }
+
     private final void connectToWebRTC(VoiceLoginInfo voiceLoginInfo, UserManager userManager) {
         if (this.webRTCVoiceClient == null) {
             this.webRTCVoiceClient = new WebRTCVoiceClient(this);
@@ -425,6 +480,9 @@ public final class GridConnectionService extends Service implements SharedPrefer
         WebRTCVoiceClient webRTCVoiceClient2 = this.webRTCVoiceClient;
         Intrinsics.checkNotNull(webRTCVoiceClient2);
         webRTCVoiceClient2.setUserManager(userManager);
+        WebRTCVoiceClient webRTCVoiceClient4 = this.webRTCVoiceClient;
+        Intrinsics.checkNotNull(webRTCVoiceClient4);
+        webRTCVoiceClient4.setListener(new VoiceListenerBridge(userManager));
         WebRTCVoiceClient webRTCVoiceClient3 = this.webRTCVoiceClient;
         Intrinsics.checkNotNull(webRTCVoiceClient3);
         webRTCVoiceClient3.login();

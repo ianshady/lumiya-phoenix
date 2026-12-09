@@ -156,6 +156,15 @@ public final class TerrainPatchGeometry {
         PrimProgram primProgram = context.getPrimProgram();
         Intrinsics.checkNotNull(primProgram);
         GLES20.glUseProgram(primProgram.getHandle());
+        /* BUILD 7.1 (materials): terrain shares the prim
+         * program with DrawablePrim but has no material stage;
+         * clear any per-face material mode a prim left staged.
+         * BUILD 7.3: location-guarded -- with the restored
+         * pre-7.1 shaders the uniform does not exist (-1) and
+         * there is no staged mode to clear. */
+        if (primProgram.uMatMode != -1) {
+            GLES20.glUniform1i(primProgram.uMatMode, 0);
+        }
         GLLoadableBuffer gLLoadableBuffer = this.vertexBuffer;
         PrimProgram primProgram2 = context.getPrimProgram();
         Intrinsics.checkNotNull(primProgram2);

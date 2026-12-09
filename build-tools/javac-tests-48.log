@@ -1,0 +1,39 @@
+/home/hatch/workspace/lumiya-rebuild-work/robo/tests/OverrideProvenanceTest.java:165: warning: Unsafe is internal proprietary API and may be removed in a future release
+        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+                                  ^
+/home/hatch/workspace/lumiya-rebuild-work/robo/tests/OverrideProvenanceTest.java:167: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) theUnsafe.get(null);
+                ^
+/home/hatch/workspace/lumiya-rebuild-work/robo/tests/OverrideProvenanceTest.java:167: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) theUnsafe.get(null);
+                                          ^
+AnimeshControlAvatarTest.java:731: warning: Unsafe is internal proprietary API and may be removed in a future release
+    static sun.misc.Unsafe unsafe() throws Exception {
+                   ^
+AnimeshControlAvatarTest.java:732: warning: Unsafe is internal proprietary API and may be removed in a future release
+        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+                          ^
+AnimeshControlAvatarTest.java:734: warning: Unsafe is internal proprietary API and may be removed in a future release
+        return (sun.misc.Unsafe) f.get(null);
+                        ^
+AnimeshControlAvatarTest.java:751: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe u = unsafe();
+                ^
+AnimeshControlAvatarTest.java:936: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe u = unsafe();
+                ^
+AnimeshControlAvatarTest.java:946: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe u = unsafe();
+                ^
+SoundClassGateTest.java:42: warning: Unsafe is internal proprietary API and may be removed in a future release
+        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+                          ^
+SoundClassGateTest.java:44: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
+                ^
+SoundClassGateTest.java:44: warning: Unsafe is internal proprietary API and may be removed in a future release
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
+                                          ^
+Note: SoundClassGateTest.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+12 warnings

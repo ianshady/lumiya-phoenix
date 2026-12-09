@@ -1,0 +1,15 @@
+JUnit version 4.13.2
+.PLACEMENT (ii) palette pelvis=(0.0,0.0,1.067015)
+PLACEMENT (ii) mPelvis joint-level offset from wearer under the restored composition = 1.8430836
+PLACEMENT (ii) mKneeLeft joint-level offset from wearer under the restored composition = 1.9660665
+PLACEMENT (ii) avatar-space palette under restored composition OK
+.PLACEMENT (c) standalone composition unchanged OK
+.PLACEMENT (i) palette pelvis=(-0.0782247,0.0,0.167334)
+PLACEMENT (i) pelvis landed=(100.01331,49.966755,20.20628) wearer=(100.04614,50.0,20.126415) offset=0.092527494
+PLACEMENT (i) build-54 composition offset=0.9030761
+PLACEMENT (i) attachment-frame palette lands at wearer anchor OK
+
+Time: 6.969
+
+OK (3 tests)
+

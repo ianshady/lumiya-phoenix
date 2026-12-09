@@ -254,6 +254,37 @@ public final class SLTextureEntry {
                 bit10 <<= 1;
             }
         }
+        // BUILD 7.1 (materials-specular-audit.md S5 step 3a):
+        // TE field 11, the per-face legacy material IDs
+        // (Linden llprimitive.cpp parseTEMessage: the fields
+        // are packed in order and material_data is LAST; the
+        // packer writes no terminating zero bitfield for it --
+        // Linden appends its own 0x00 before unpacking -- and
+        // the field is absent entirely when the blob ends
+        // after glow, in which case every ID is zero). Guard
+        // on remaining bytes, read the default UUID, then the
+        // per-face groups until the buffer ends or a zero
+        // bitfield appears.
+        if (byteBuffer.hasRemaining()) {
+            mutableDefault.setMaterialID(INSTANCE.getUUID(byteBuffer));
+            while (byteBuffer.hasRemaining()) {
+                long faceBits11 = ReadFaceBitfield(byteBuffer, bitCount);
+                if (faceBits11 == 0) {
+                    break;
+                }
+                UUID materialID = INSTANCE.getUUID(byteBuffer);
+                long bit11 = 1;
+                int i24 = 0;
+                while (i24 < bitCount[0]) {
+                    MutableSLTextureEntryFace face11;
+                    if ((faceBits11 & bit11) != 0 && (face11 = INSTANCE.CreateFace(mutableFaces, i24, faceMaskAcc)) != null) {
+                        face11.setMaterialID(materialID);
+                    }
+                    i24++;
+                    bit11 <<= 1;
+                }
+            }
+        }
         this.faceMask = faceMaskAcc[0];
         int faceCount = 0;
         int maskShift = -1;
@@ -519,6 +550,40 @@ public final class SLTextureEntry {
             }
         }
         WriteFaceBitfield(allocate, 0);
+        // BUILD 7.1: TE field 11 (legacy material IDs), the
+        // last field, written exactly like the others; the
+        // parser above reads it back with or without the
+        // terminating zero bitfield (the wire form has none).
+        // Written only when some face actually carries an ID,
+        // so a material-less TE serialises byte-identically
+        // to builds <= 7.0.
+        boolean anyMaterialID = this.DefaultTexture.getMaterialIDValue() != null
+                && !Intrinsics.areEqual(this.DefaultTexture.getMaterialIDValue(), UUIDPool.ZeroUUID);
+        if (!anyMaterialID) {
+            int length11 = this.FaceTextures.length;
+            for (int i11 = 0; i11 < length11; i11++) {
+                SLTextureEntryFace face11 = this.FaceTextures[i11];
+                if (face11 != null) {
+                    UUID mid = face11.getMaterialID(this.DefaultTexture);
+                    if (mid != null && !Intrinsics.areEqual(mid, UUIDPool.ZeroUUID)) {
+                        anyMaterialID = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (anyMaterialID) {
+            INSTANCE.putUUID(allocate, this.DefaultTexture.getMaterialIDValue());
+            int length11 = this.FaceTextures.length;
+            for (int i11 = 0; i11 < length11; i11++) {
+                SLTextureEntryFace face11 = this.FaceTextures[i11];
+                if (face11 != null && !Intrinsics.areEqual(face11.getMaterialID(this.DefaultTexture), this.DefaultTexture.getMaterialIDValue())) {
+                    WriteFaceBitfield(allocate, 1 << i11);
+                    INSTANCE.putUUID(allocate, face11.getMaterialID(this.DefaultTexture));
+                }
+            }
+            WriteFaceBitfield(allocate, 0);
+        }
         byte[] bArr = new byte[allocate.position()];
         allocate.position(0);
         allocate.get(bArr);

@@ -1,0 +1,10 @@
+JUnit version 4.13.2
+.CAVSUBMIT diag hostJW pelvis=(0.0,0.0,1.067015) placeT=(99.68027,50.0,19.12409) hostWorldT=(100.0,50.0,20.0) anchorUnderHostWorld=(100.365875,50.0,21.002325)
+CAVSUBMIT pre-fix pelvis landed=(99.66416,50.0,19.308102) dist-to-wearer-anchor=0.9030761
+CAVSUBMIT post-fix pelvis landed=(100.01331,49.966755,20.20628) dist-to-wearer-anchor=0.092527494 skeleton-origin-lift=0.96698856
+CAVSUBMIT composed model is what the draw submits OK
+
+Time: 7.301
+
+OK (1 test)
+

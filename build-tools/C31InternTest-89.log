@@ -1,0 +1,13 @@
+OpenJDK 64-Bit Server VM warning: Insufficient space for shared memory file:
+   10879
+Try using the -Djava.io.tmpdir= option to select an alternate temp location.
+
+equals(a,b)      : true
+a.hashCode()     : 0
+a == b (interned): true
+a == c (distinct content, must be false): false
+equals(a,d) (flag differs, must be false): false
+a == d (flag differs, must be false)     : false
+d.getHasExtendedBones() (must be true)   : true
+d == e (same flag+content, must be true) : true
+C31-INTERN: PASS

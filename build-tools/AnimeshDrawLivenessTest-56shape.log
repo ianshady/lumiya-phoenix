@@ -1,0 +1,7 @@
+JUnit version 4.13.2
+.BUILD46 liveness: unbuilt CAV -> trigger -> built -> CAV passes OK
+
+Time: 6.052
+
+OK (1 test)
+
