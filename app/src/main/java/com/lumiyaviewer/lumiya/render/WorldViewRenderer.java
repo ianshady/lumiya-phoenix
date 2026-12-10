@@ -377,6 +377,28 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         Intrinsics.checkNotNullParameter(eglDisplay, "eglDisplay");
         Intrinsics.checkNotNullParameter(eglConfig, "eglConfig");
         Debug.Printf("EGL: createContext called.", new Object[0]);
+        if (!GpuCapabilities.shouldAttemptEs3Context(this.requestGL20)) {
+            // BUILD 7.9: basic-rendering sessions (requestGL20=false) must
+            // be given an OpenGL ES 1.x context. The basic (TIER_C) renderer
+            // is written entirely against the ES 1.x fixed-function pipeline
+            // (glMatrixMode/glLoadMatrixf projection setup, client vertex
+            // arrays, glTexEnvf/glAlphaFunc); an ES 3.0 context has no
+            // fixed-function pipeline, so under the previous unconditional
+            // 3.0 creation every basic session could do nothing but clear
+            // the frame -- the 3D view showed only the clear colour.
+            // GpuCapabilities.shouldAttemptEs3Context has always encoded
+            // exactly this decision (attempt ES3 only when GL20 is
+            // requested); createContext simply never consulted it. If the
+            // 1.x attempt fails, fall through to the 3.0 attempt below so
+            // behaviour is never worse than before this fix.
+            Debug.Printf("EGL: creating basic 1.x context.", new Object[0]);
+            EGLContext basicContext = egl10.eglCreateContext(eglDisplay, eglConfig, EGL10.EGL_NO_CONTEXT, new int[]{EGL_CONTEXT_CLIENT_VERSION, 1, 12344});
+            if (basicContext != null && !Intrinsics.areEqual(basicContext, EGL10.EGL_NO_CONTEXT)) {
+                this.createdGL30 = false;
+                return basicContext;
+            }
+            Debug.Printf("EGL: 1.x context creation failed (EGL error %d); falling back to 3.0 attempt.", Integer.valueOf(egl10.eglGetError()));
+        }
         Debug.Printf("EGL: creating required 3.0 context.", new Object[0]);
         EGLContext context = egl10.eglCreateContext(eglDisplay, eglConfig, EGL10.EGL_NO_CONTEXT, new int[]{EGL_CONTEXT_CLIENT_VERSION, 3, 12344});
         if (context != null && !Intrinsics.areEqual(context, EGL10.EGL_NO_CONTEXT)) {
