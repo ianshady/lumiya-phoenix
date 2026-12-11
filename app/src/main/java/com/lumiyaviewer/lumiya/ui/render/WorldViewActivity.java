@@ -29,6 +29,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
@@ -1053,7 +1054,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // reach it -- see neutralizeContentInsets.
         neutralizeContentInsets(worldViewBinding.insetsBackground);
         installImeInsets(worldViewBinding);
-        setSupportActionBar((Toolbar) findViewById(R.id.toolbar));
+        Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+        applyCompactTopBar(toolbar);
         WorldViewBinding worldViewBinding3 = this.binding;
         if (worldViewBinding3 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -2505,7 +2508,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     }
 
     private final void applyImmersiveFullscreen() {
-        getWindow().getDecorView().setSystemUiVisibility(5124);
+        getWindow().getDecorView().setSystemUiVisibility(immersiveSystemUiVisibility());
         // BUILD 9.2-diag (landscape fix): opt the window
         // into the display cutout on short edges. The
         // default cutout mode letterboxes a fullscreen
@@ -2541,6 +2544,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // never reserved decor space for hidden bars.
         if (usesDecorFitsCall(android.os.Build.VERSION.SDK_INT)) {
             getWindow().setDecorFitsSystemWindows(false);
+            // BUILD 9.12: hide the navigation-bar shelf too
+            // (see compactTopBarHeight). Transient-by-swipe
+            // keeps the bars reachable with an edge swipe
+            // without reserving the bottom strip.
+            android.view.WindowInsetsController controller =
+                    getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                        android.view.WindowInsetsController
+                                .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(android.view.WindowInsets.Type.statusBars()
+                        | android.view.WindowInsets.Type.navigationBars());
+            }
         }
     }
 
@@ -2603,6 +2619,151 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * every other dispatch behaves as before. */
     public static int imeBottomPadding(int imeBottom) {
         return Math.max(0, imeBottom);
+    }
+
+    /* BUILD 9.12 (Nessa 2026-12-11 11:39 MST): top bar at
+     * 75% of its current height, and the bottom shelf bar
+     * removed. Desk: world_view.xml declares the Toolbar
+     * wrap_content with minHeight ?actionBarSize (56dp in
+     * portrait), so the bar's height is the theme action-bar
+     * size; resources are frozen, so the 75% height is
+     * applied in code. Title text (20sp -> 15sp), subtitle
+     * (16sp -> 12sp), content insets and icon padding are
+     * scaled to match so nothing clips; icon buttons keep a
+     * 48dp-wide touch target and the full 75% bar height.
+     * The "bottom shelf" is the system navigation bar: the
+     * immersive flags hid the status bar (FULLSCREEN) but
+     * never the navigation bar, so its translucent shelf
+     * and gesture pill sat over the movement buttons at
+     * the bottom edge. HIDE_NAVIGATION +
+     * LAYOUT_HIDE_NAVIGATION (and, on API 30+, the
+     * WindowInsetsController hide with transient-by-swipe
+     * behaviour) remove it; the layout already extends
+     * behind it (decorFitsSystemWindows false), so the
+     * buttons are simply uncovered, and the 9.10 IME
+     * insets listener is untouched. */
+    public static int compactTopBarHeight(int actionBarSizePx) {
+        return Math.max(1, Math.round(actionBarSizePx * 0.75f));
+    }
+
+    public static int immersiveSystemUiVisibility() {
+        // IMMERSIVE_STICKY | LAYOUT_FULLSCREEN | FULLSCREEN
+        // (the previous 5124) plus LAYOUT_HIDE_NAVIGATION |
+        // HIDE_NAVIGATION for the bottom shelf.
+        return 5124 | 512 | 2;
+    }
+
+    private void postCompactTopBar() {
+        final Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
+        if (toolbar == null) {
+            return;
+        }
+        toolbar.post(new Runnable() {
+            @Override
+            public void run() {
+                applyCompactTopBar(toolbar);
+            }
+        });
+    }
+
+    private void applyCompactTopBar(Toolbar toolbar) {
+        if (toolbar == null) {
+            return;
+        }
+        TypedValue tv = new TypedValue();
+        int actionBarSize = 0;
+        if (getTheme().resolveAttribute(
+                androidx.appcompat.R.attr.actionBarSize, tv, true)) {
+            actionBarSize = TypedValue.complexToDimensionPixelSize(
+                    tv.data, getResources().getDisplayMetrics());
+        }
+        if (actionBarSize <= 0) {
+            actionBarSize = (int) TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, 56.0f,
+                    getResources().getDisplayMetrics());
+        }
+        int height = compactTopBarHeight(actionBarSize);
+        ViewGroup.LayoutParams lp = toolbar.getLayoutParams();
+        if (lp != null && lp.height != height) {
+            lp.height = height;
+            toolbar.setLayoutParams(lp);
+        }
+        toolbar.setMinimumHeight(height);
+        toolbar.setPadding(0, 0, 0, 0);
+        int inset = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 12.0f,
+                getResources().getDisplayMetrics());
+        toolbar.setContentInsetsRelative(inset, inset);
+        int touchWidth = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 48.0f,
+                getResources().getDisplayMetrics());
+        // 24dp icons at 75% = 18dp of glyph inside the
+        // 42dp (portrait) bar: pad to centre the glyph.
+        int iconPadV = Math.max(0, (height
+                - (int) TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 18.0f,
+                        getResources().getDisplayMetrics())) / 2);
+        int iconPadH = Math.max(0, (touchWidth
+                - (int) TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 18.0f,
+                        getResources().getDisplayMetrics())) / 2);
+        int iconSize = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 18.0f,
+                getResources().getDisplayMetrics());
+        compactTopBarChildren(toolbar, toolbar, height,
+                touchWidth, iconPadH, iconPadV, iconSize);
+    }
+
+    private void compactTopBarChildren(Toolbar toolbar, ViewGroup group,
+            int height, int touchWidth, int iconPadH, int iconPadV,
+            int iconSize) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            boolean menuItem = "ActionMenuView".equals(
+                    group.getClass().getSimpleName());
+            if (child instanceof TextView
+                    && !(child instanceof Button) && !menuItem) {
+                TextView text = (TextView) child;
+                CharSequence subtitle = toolbar.getSubtitle();
+                boolean isSubtitle = subtitle != null
+                        && subtitle.equals(text.getText());
+                text.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                        isSubtitle ? 12.0f : 15.0f);
+                text.setIncludeFontPadding(false);
+            } else if (child instanceof ImageButton || menuItem) {
+                if (child instanceof TextView) {
+                    // ActionMenuItemView: the icon is a compound
+                    // drawable, so padding alone would not shrink
+                    // the glyph; bound it to the 75% icon size.
+                    TextView item = (TextView) child;
+                    android.graphics.drawable.Drawable[] icons =
+                            item.getCompoundDrawables();
+                    for (android.graphics.drawable.Drawable icon : icons) {
+                        if (icon != null) {
+                            icon.setBounds(0, 0, iconSize, iconSize);
+                        }
+                    }
+                    item.setCompoundDrawables(icons[0], icons[1],
+                            icons[2], icons[3]);
+                    item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.0f);
+                }
+                ViewGroup.LayoutParams lp = child.getLayoutParams();
+                if (lp != null) {
+                    lp.height = height;
+                    if (lp.width > 0 && lp.width < touchWidth) {
+                        lp.width = touchWidth;
+                    }
+                    child.setLayoutParams(lp);
+                }
+                child.setMinimumWidth(touchWidth);
+                child.setMinimumHeight(height);
+                child.setPadding(iconPadH, iconPadV,
+                        iconPadH, iconPadV);
+            } else if (child instanceof ViewGroup) {
+                compactTopBarChildren(toolbar, (ViewGroup) child,
+                        height, touchWidth, iconPadH, iconPadV, iconSize);
+            }
+        }
     }
 
     private void installImeInsets(WorldViewBinding b) {
@@ -3756,6 +3917,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         super.onConfigurationChanged(newConfig);
         this.isSplitScreen = LumiyaApp.INSTANCE.isSplitScreenNeeded(this);
         updateSplitScreenLayout();
+        Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
+        if (toolbar != null) {
+            applyCompactTopBar(toolbar);
+        }
         if (this.chatPanelOpen) {
             WorldViewBinding worldViewBinding = this.binding;
             if (worldViewBinding == null) {
@@ -3841,6 +4006,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         getMenuInflater().inflate(R.menu.world_view_menu, menu);
         menu.add(Menu.NONE, MENU_ITEM_RESET_SKELETON, 100, "Reset Skeleton")
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        postCompactTopBar();
         return true;
     }
 
@@ -4252,6 +4418,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (findItem != null) {
             findItem.setVisible(true);
         }
+        postCompactTopBar();
         return super.onPrepareOptionsMenu(menu);
     }
 

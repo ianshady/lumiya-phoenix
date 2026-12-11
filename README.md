@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.11** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.12** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.11** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.12** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -36,7 +36,10 @@ profiles, and search, which are Lumiya's own.
   size (256 / 512 / 1024, default 512) and render scale (100% / 85% / 75% /
   67% / 50%, default 75%), so the world view can be tuned to the phone.
 - **Full-screen world view** — The 3D view and in-world media use the full
-  screen in both portrait and landscape, with no letterbox bands.
+  screen in both portrait and landscape, with no letterbox bands. The top bar
+  is compact (75% height), and the system navigation bar is hidden in the 3D
+  view so it no longer covers the movement buttons (an edge swipe reveals it
+  transiently).
 - **Basic rendering fallback** — With Advanced rendering off (or unavailable),
   basic sessions now create a true OpenGL ES 1.x context on an ES 1.x-renderable
   EGL config, instead of running the fixed-function basic path inside an ES 3.0
@@ -209,13 +212,15 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.11** is the current release, and the first since 7.9. It brings in
-the whole 8.x–9.x development line: WebRTC voice rebuilt end-to-end with a
-Talk button and voice indicator, in-world web media with video, conference
-chat, Reset Skeleton, single-tap interaction, full-screen world view, the
-basic-rendering fixes for issue #4, and the chat keyboard resize fix. See the
-release notes for details and known gaps.
+**Build 9.12** is the current release. It compacts the 3D view's top bar to
+75% height and hides the system navigation bar in the 3D view so it no longer
+covers the movement buttons. Build 9.11 before it brought in the whole
+8.x–9.x development line: WebRTC voice rebuilt end-to-end with a Talk button
+and voice indicator, in-world web media with video, conference chat, Reset
+Skeleton, single-tap interaction, full-screen world view, the basic-rendering
+fixes for issue #4, and the chat keyboard resize fix. See the release notes
+for details and known gaps.
 
-Earlier releases (7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.
