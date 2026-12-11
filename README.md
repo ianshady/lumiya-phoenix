@@ -5,15 +5,16 @@ and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). The current build logs in,
-> renders the world, and chats — see the Releases page for the latest test build.
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.11** is the
+> current release — see the
+> [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
 ## What Phoenix adds over stock Lumiya
 
 Everything in this list was verified by comparing this source against stock
 Lumiya 3.4.2 feature by feature. If it isn't listed here, Phoenix behaves like
-stock — that includes the full RLV implementation, WebRTC voice, inventory and
-outfits, profiles, and search, which are Lumiya's own.
+stock — that includes the full RLV implementation, inventory and outfits,
+profiles, and search, which are Lumiya's own.
 
 ### World rendering
 
@@ -28,7 +29,54 @@ outfits, profiles, and search, which are Lumiya's own.
   (`GLTFMaterialStore`), models the full glTF 2.0 material (base color,
   metallic-roughness, normal, emissive, alpha mode/cutoff, double-sided, texture
   transforms), and applies per-face material overrides delivered over
-  GenericMessage / LargeGenericMessage. PBR surfaces render as PBR.
+  GenericMessage / LargeGenericMessage. PBR surfaces render as PBR. Materials
+  are controlled by their own toggle, separate from Advanced rendering, and
+  default **off**.
+- **Texture size tiers and render scale** — 3D performance settings for texture
+  size (256 / 512 / 1024, default 512) and render scale (100% / 85% / 75% /
+  67% / 50%, default 75%), so the world view can be tuned to the phone.
+- **Full-screen world view** — The 3D view and in-world media use the full
+  screen in both portrait and landscape, with no letterbox bands.
+- **Basic rendering fallback** — With Advanced rendering off (or unavailable),
+  basic sessions now create a true OpenGL ES 1.x context on an ES 1.x-renderable
+  EGL config, instead of running the fixed-function basic path inside an ES 3.0
+  context where it drew nothing but the clear colour. A crash when toggling
+  Advanced off is also fixed. This addresses
+  [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4); it is still
+  unproven on the Galaxy A54 class of hardware that reported it — if you are on
+  such a device, please test and report on the issue.
+
+### Voice
+
+Voice was **non-functional in the recovered Phoenix** — the voice login wiring
+was dead, so no channel was ever joined. It has been rebuilt end-to-end on
+Second Life's modern WebRTC voice stack:
+
+- **Parcel and estate voice channels** join automatically, with hearing and
+  transmitting working in-world.
+- **Talk button** — A latched Talk button in the 3D view, beside the chat
+  button and shown only while voice is on.
+- **Voice indicator** — A dot above the head of avatars in your voice channel,
+  with speaking waves that grow with volume (grey quiet, green loud, red at
+  overdrive). The indicator has not yet been tested with other participants in
+  the channel; reports welcome.
+
+### Web media
+
+Stock Lumiya has no in-world web media: the media data in object updates is
+parsed and dropped. Phoenix implements it:
+
+- **Media surfaces** — Media faces and parcel media render on their in-world
+  surfaces, including video playback, with a controls overlay
+  (pause/back/forward/home and more). Media plays on the surface it is on.
+- **Floating tools panel** — The media controls float over the world view, can
+  be dragged out of the way and minimized, and are laid out in a 2×4 button
+  grid with Done below.
+- **Floating keyboard** — Type into a live media page (search boxes, forms)
+  with an on-screen keyboard built for the media surface.
+- **Media toggle** — Web media can be switched off in both the in-world sound
+  panel and the sound settings (default on). Signing out or closing the app
+  stops all media.
 
 ### Sound
 
@@ -37,9 +85,12 @@ outfits, profiles, and search, which are Lumiya's own.
   positional sound engine (`SLSoundPlayer` + `SoundManager`): attached sounds
   with distance falloff, gain changes, preloaded sounds, sound triggers, loop
   and cadence handling, plus gesture and IM sounds — classified into
-  master / world / ambient / media / interface sound classes.
+  master / world / ambient / media / interface sound classes. Small sounds not
+  connected to an avatar are treated as ambient, and ambient and world sounds
+  fade with distance.
 - **Sound settings page** — A dedicated preferences screen (per-class enable
-  toggles and volumes, music and media volume) that stock doesn't have.
+  toggles and volumes, music and media volume, and the media toggle) that
+  stock doesn't have.
 - **In-world volume panel** — Quick toggles and sliders for the sound classes
   from inside the 3D view, without opening settings.
 - **Media-playback notification channel** for the streaming media service.
@@ -58,30 +109,51 @@ outfits, profiles, and search, which are Lumiya's own.
 - **In-world chat panel** — A full two-way chat panel embedded in the world
   view: read and send nearby chat without leaving the 3D view. Stock only
   overlays transient chat text in-world; real chat lives on a separate screen.
+  The chat shrinks above the on-screen keyboard instead of being covered by it.
+- **Conference chat** — Add another person (or several) to a current chat:
+  **Add person to chat…** from a 1:1 conversation, invite-more inside a
+  conference, a Participants roster, Leave group chat, and New group chat to
+  start fresh. Incoming conference invites arrive as a Join/Decline card
+  instead of being dropped. The participant picker lists online friends first
+  and has search-as-you-type. Known gaps: the picker covers friends only (no
+  people search yet), and there is no conference voice or typing indicators.
 - **Clickable SLURLs** — `secondlife://` links and SLURL/map links in chat
   messages become tappable links (`SLURLLinkifier`). Stock shows them as
   plain text.
-- **Clickable profile links** (build 34) — Web links in profile text
-  (about, picks, and First Life) are tappable and open in the browser.
-  Stock shows them as plain text.
+- **Clickable profile links** — Web links in profile text (about, picks, and
+  First Life) are tappable and open in the browser. Stock shows them as
+  plain text.
+
+### Touch and selection
+
+- **Single-tap interaction** — A single tap interacts with objects in the
+  world instead of requiring a touch-hold; touch-hold still works for
+  interacting with avatars, including your own. Tapping a media face focuses
+  it for interaction, and the red selection highlight no longer covers media
+  faces.
+- **Deselect button** — Appears beside the ground-sit button whenever
+  something is selected; tap to clear the selection.
 
 ### Avatar controls
 
 - **Ground sit** — Sit on the ground from the world view, with proper state
   tracking (stock has no ground sit).
-- **Run toggle** (build 32) — A persistent Run button in the world view's
-  move controls, directly above the Ground Sit button. Stock has no run
-  control: its `SetAlwaysRun` message class exists in the code but is never
-  sent, so the avatar can only ever walk. The toggle drives the simulator's
-  AlwaysRun flag through that message — on, and the avatar runs whenever it
-  moves, until toggled off. The on state shows as a filled accent circle.
+- **Run toggle** — A persistent Run button in the world view's move controls,
+  directly above the Ground Sit button. Stock has no run control: its
+  `SetAlwaysRun` message class exists in the code but is never sent, so the
+  avatar can only ever walk. The toggle drives the simulator's AlwaysRun flag
+  through that message — on, and the avatar runs whenever it moves, until
+  toggled off. The on state shows as a filled accent circle.
 - **AnimSync** — A world-view button that manually resyncs avatar animations
   and reports how many it repaired, for stuck or desynced animations.
-- **Worn items panel** (build 34) — Long-press your own avatar in the world
-  view to open an Inventory panel listing everything you are wearing;
-  attachments and wearables can be removed in-world from that panel.
+- **Reset Skeleton** — In the three-dot menu in the 3D view: resets your own
+  avatar's skeleton joint overrides to fix deforming, without relogging. It
+  does not yet broadcast the reset to other viewers.
+- **Worn items panel** — Long-press your own avatar in the world view to open
+  an Inventory panel listing everything you are wearing; attachments and
+  wearables can be removed in-world from that panel.
 
-### Animated mesh and rendering fixes (build 34)
+### Animated mesh and rendering fixes
 
 - **Animesh** — Animated mesh objects (animesh) are supported: objects
   flagged as animated are driven by their own skeleton and play their
@@ -99,25 +171,30 @@ outfits, profiles, and search, which are Lumiya's own.
 ### Identity
 
 - Package `com.lumiyaviewer.lumiya.phoenix`, app name "Lumiya Phoenix",
-  plus `ACCESS_NETWORK_STATE` and `DUMP` permissions. No new activities or
-  screens at the manifest level — the additions above live inside the
-  existing world view and settings.
+  plus `ACCESS_NETWORK_STATE` and `DUMP` permissions.
 
 ## Summary
 
 | Area | Phoenix | Stock Lumiya 3.4.2 |
 |---|---|---|
 | Particles | Full simulation + rendering, with a settings cap | Ignored entirely |
-| PBR materials | Material assets resolved and applied, per-face overrides | Data received, never applied |
+| PBR materials | Material assets resolved and applied, per-face overrides; toggle defaults off | Data received, never applied |
+| Voice | WebRTC voice rebuilt end-to-end, Talk button, voice indicator | Non-functional in the recovered build |
+| Web media | In-world media surfaces with video, floating keyboard and tools panel | Media data parsed and dropped |
 | In-world sound | Positional sound engine with sound classes | Silent (handlers are stubs) |
 | Sound settings | Dedicated settings page + in-world volume panel | None |
 | Gestures | Full playback engine + in-world panel | Wire messages only, never play |
 | Chat | Two-way chat panel inside the 3D view | Separate chat screen only |
-| Chat links | SLURLs are tappable | Plain text |
+| Conference chat | Add people to a chat, roster, invite cards, picker with search | 1:1 and group IM only; invites dropped |
+| Chat links | SLURLs and profile web links are tappable | Plain text |
+| Touch | Single tap interacts with objects; deselect button | Touch-hold to interact |
 | Sitting | Ground sit | No ground sit |
 | Running | Run toggle (AlwaysRun) | No run control |
 | Animations | AnimSync manual resync button | No resync |
+| Skeleton | Reset Skeleton in the three-dot menu | No reset |
 | Animated mesh | Animesh support | None |
+| Performance settings | Texture size tiers and render scale | None |
+| Basic rendering | ES 1.x context + renderable config; toggle crash fixed | Blank blue world in basic fallback |
 
 ## Building
 
@@ -128,13 +205,17 @@ manual build pipeline used to produce the recovery test builds.
 
 ## Releases
 
-Test builds signed with the recovery test key are attached to the Releases
-page. They install over earlier recovery builds, not over an original
-store build.
+Builds signed with the recovery test key are attached to the
+[Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
+install over earlier recovery builds, not over an original store build.
 
-**Build 34** is the current release: build 32 plus clickable profile
-links, the worn items panel, animesh support, and the rendering fixes
-described above.
+**Build 9.11** is the current release, and the first since 7.9. It brings in
+the whole 8.x–9.x development line: WebRTC voice rebuilt end-to-end with a
+Talk button and voice indicator, in-world web media with video, conference
+chat, Reset Skeleton, single-tap interaction, full-screen world view, the
+basic-rendering fixes for issue #4, and the chat keyboard resize fix. See the
+release notes for details and known gaps.
 
-**Build 32** is build 31 plus the Run toggle described under Avatar
-controls — no other changes.
+Earlier releases (7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+for reference; 6.9 is the fallback if basic rendering still fails on your
+device.
