@@ -1,8 +1,0 @@
-PASS seam pair is antipodal (dot < -0.98) :: dot=-0.98480785
-PASS decoded keys carry w >= 0 (asset representation) :: w1=0.08715547 w2=0.08715547
-PASS seam mid-segment |yaw| > 170 (true value 180) :: yaw=180.0 raw=(0.00, 1.00, 0.00, 0.00)
-PASS seam mid-segment inverse matrix m[0] < -0.9 (not near-identity) :: m[0]=-0.98480785
-PASS seam sweep |yaw| > 160 at every t in (0,1) :: t=0.1 yaw=172.0; t=0.2 yaw=174.0; t=0.3 yaw=176.0; t=0.4 yaw=178.0; t=0.5 yaw=180.0; t=0.6 yaw=182.0; t=0.7 yaw=184.0; t=0.8 yaw=186.0; t=0.9 yaw=188.0; 
-PASS non-seam pairs bit-identical to the original plain lerp :: 
-PASS seam pair equals plain lerp against -q2 (bit-exact) :: 
-ALL PASS

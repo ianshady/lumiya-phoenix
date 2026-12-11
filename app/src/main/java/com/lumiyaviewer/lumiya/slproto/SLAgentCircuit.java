@@ -19,6 +19,7 @@ import com.lumiyaviewer.lumiya.slproto.auth.SLAuthReply;
 import com.lumiyaviewer.lumiya.slproto.caps.SLCapEventQueue;
 import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatBalanceChangedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatConferenceInvitationEvent;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatFriendshipOfferedEvent;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatFriendshipResultEvent;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatGroupInvitationEvent;
@@ -41,6 +42,7 @@ import com.lumiyaviewer.lumiya.slproto.inventory.SLAssetType;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
+import com.lumiyaviewer.lumiya.slproto.https.LLSDXMLAsyncRequest;
 import com.lumiyaviewer.lumiya.slproto.llsd.types.LLSDMap;
 import com.lumiyaviewer.lumiya.slproto.messages.AcceptFriendship;
 import com.lumiyaviewer.lumiya.slproto.messages.AgentFOV;
@@ -111,15 +113,22 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectProfileData;
 import com.lumiyaviewer.lumiya.slproto.objects.UnsupportedObjectTypeException;
+import com.lumiyaviewer.lumiya.LumiyaApp;
+import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
+import com.lumiyaviewer.lumiya.media.ParcelMediaState;
+import com.lumiyaviewer.lumiya.slproto.messages.ParcelMediaUpdate;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMediaDataClient;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
 import com.lumiyaviewer.lumiya.slproto.types.EDeRezDestination;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3d;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
+import com.lumiyaviewer.lumiya.slproto.users.ConferenceSessions;
 import com.lumiyaviewer.lumiya.slproto.users.ParcelData;
 import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSource;
+import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceConference;
 import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceObject;
 import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceUnknown;
 import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceUser;
@@ -222,6 +231,10 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 iArr[SLCapEventQueue.CapsEventType.TeleportFinish.ordinal()] = 5;
             } catch (NoSuchFieldError e5) {
             }
+            try {
+                iArr[SLCapEventQueue.CapsEventType.ChatterBoxSessionAgentListUpdates.ordinal()] = 6;
+            } catch (NoSuchFieldError e6) {
+            }
             $EnumSwitchMapping$0 = iArr;
             int[] iArr2 = new int[ChatterID.ChatterType.values().length];
             try {
@@ -235,6 +248,10 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             try {
                 iArr2[ChatterID.ChatterType.User.ordinal()] = 3;
             } catch (NoSuchFieldError e8) {
+            }
+            try {
+                iArr2[ChatterID.ChatterType.Conference.ordinal()] = 4;
+            } catch (NoSuchFieldError e9) {
             }
             $EnumSwitchMapping$1 = iArr2;
         }
@@ -292,6 +309,12 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             // BUILD 7.1: the legacy-material store installs
             // beside the glTF one.
             SLMaterialStore.INSTANCE.install(this.userManager);
+            // BUILD 8.0-diag (web media): the ObjectMedia
+            // data client and the surface manager install
+            // beside the material stores.
+            SLMediaDataClient.INSTANCE.install(this.userManager);
+            MediaSurfaceManager.INSTANCE.install(
+                    LumiyaApp.INSTANCE.getContext(), this.userManager);
         }
         if (sLTempCircuit == null) {
             return;
@@ -342,6 +365,9 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             case 5:
                 HandleTeleportFinish(capsEvent.eventBody);
                 break;
+            case 6:
+                HandleChatterBoxSessionAgentListUpdates(capsEvent.eventBody);
+                break;
             default:
                 DefaultEventQueueHandler(capsEvent.eventType, capsEvent.eventBody);
                 break;
@@ -349,38 +375,132 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     private final void HandleChatterBoxInvitation(LLSDNode lLSDNode) {
-        ImmutableMap<UUID, AvatarGroupList.AvatarGroupEntry> immutableMap;
-        ImmutableMap<UUID, AvatarGroupList.AvatarGroupEntry> immutableMap2;
-        ChatterList chatterList;
-        GroupManager groupManager;
         try {
             Debug.Log("ChatterBoxInvitation: event = " + lLSDNode.serializeToXML());
         } catch (IOException e) {
             e.printStackTrace();
         }
         try {
-            UUID fromString = UUID.fromString(lLSDNode.byKey("session_id").asString());
-            UserManager userManager = this.userManager;
-            AvatarGroupList.AvatarGroupEntry avatarGroupEntry = null;
-            AvatarGroupList avatarGroupList = (userManager == null || (chatterList = userManager.getChatterList()) == null || (groupManager = chatterList.getGroupManager()) == null) ? null : groupManager.getAvatarGroupList();
-            AvatarGroupList.AvatarGroupEntry avatarGroupEntry2 = (avatarGroupList == null || (immutableMap2 = avatarGroupList.Groups) == null) ? null : immutableMap2.get(fromString);
-            LLSDNode byKey = lLSDNode.byKey("instantmessage").byKey("message_params");
-            UUID asUUID = byKey.keyExists("from_id") ? byKey.byKey("from_id").asUUID() : null;
-            UUID asUUID2 = byKey.byKey("to_id").asUUID();
-            String asString = byKey.byKey("message").asString();
-            if (avatarGroupEntry2 == null) {
-                if (avatarGroupList != null && (immutableMap = avatarGroupList.Groups) != null) {
-                    avatarGroupEntry = immutableMap.get(asUUID2);
+            UUID sessionID = UUID.fromString(lLSDNode.byKey("session_id").asString());
+            // BUILD 9.8-diag: three invitation shapes (Firestorm
+            // LLViewerChatterBoxInvitation::post): "instantmessage"
+            // (text invite, message_params), "immediate" and
+            // "voice" (session_name/from_id/from_name at top level).
+            UUID fromID = null;
+            String fromName = null;
+            String sessionName = null;
+            String message = null;
+            if (lLSDNode.keyExists("instantmessage")) {
+                LLSDNode byKey = lLSDNode.byKey("instantmessage").byKey("message_params");
+                fromID = byKey.keyExists("from_id") ? byKey.byKey("from_id").asUUID() : null;
+                if (byKey.keyExists("from_name")) {
+                    fromName = byKey.byKey("from_name").asString();
                 }
-                avatarGroupEntry2 = avatarGroupEntry;
+                if (byKey.keyExists("message")) {
+                    message = byKey.byKey("message").asString();
+                }
+                if (byKey.keyExists("id")) {
+                    sessionID = byKey.byKey("id").asUUID();
+                }
+            } else {
+                if (lLSDNode.keyExists("from_id")) {
+                    fromID = lLSDNode.byKey("from_id").asUUID();
+                }
+                if (lLSDNode.keyExists("from_name")) {
+                    fromName = lLSDNode.byKey("from_name").asString();
+                }
+                if (lLSDNode.keyExists("session_name")) {
+                    sessionName = lLSDNode.byKey("session_name").asString();
+                }
             }
-            if (avatarGroupEntry2 != null && asUUID != null) {
-                HandleChatEvent(ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, avatarGroupEntry2.GroupID), new SLChatTextEvent(new ChatMessageSourceUser(asUUID), this.agentUUID, asString), true);
+            if (fromID != null && Intrinsics.areEqual(fromID, this.agentUUID)) {
                 return;
             }
-            Debug.Log("ChatterBoxInvitation: chat from unknown group (" + fromString + "), to_id = " + asUUID2);
+            AvatarGroupList.AvatarGroupEntry groupEntry = knownGroupEntry(sessionID);
+            boolean persistedGroup = groupEntry == null
+                    && persistedChatterExists(ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, sessionID));
+            ConferenceSessions.Route route = ConferenceSessions.classify(
+                    groupEntry != null, persistedGroup,
+                    ConferenceSessions.isKnown(this.agentUUID, sessionID),
+                    persistedChatterExists(ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, sessionID)));
+            if (route == ConferenceSessions.Route.GROUP) {
+                // Existing group behaviour, unchanged: the invite
+                // text lands in the group chat.
+                UUID groupID = groupEntry != null ? groupEntry.GroupID : sessionID;
+                if (fromID != null) {
+                    HandleChatEvent(ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, groupID),
+                            new SLChatTextEvent(new ChatMessageSourceUser(fromID), this.agentUUID,
+                                    message != null ? message : ""), true);
+                }
+                return;
+            }
+            // Ad-hoc conference invite: register the session and
+            // surface an accept/decline card in its chat. Joining
+            // is the user's tap (Firestorm auto-accepts text
+            // invites; Nessa's commission asks for accept/decline).
+            ConferenceSessions.noteInvite(this.agentUUID, sessionID, fromID, sessionName);
+            ChatterID.ChatterIDConference conferenceID =
+                    ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, sessionID);
+            ChatMessageSource source = fromID != null
+                    ? new ChatMessageSourceUser(fromID)
+                    : new ChatMessageSourceConference(sessionID, sessionName);
+            String text = message;
+            if (text == null || text.length() == 0) {
+                text = (fromName != null && fromName.length() > 0 ? fromName : "Someone")
+                        + " invited you to a group chat.";
+            }
+            HandleChatEvent(conferenceID,
+                    new SLChatConferenceInvitationEvent(source, this.agentUUID, sessionID, text),
+                    true);
         } catch (LLSDException e2) {
             Debug.Log("ChatterBoxInvitation: LLSDException " + e2.getMessage());
+            e2.printStackTrace();
+        }
+    }
+
+    private final AvatarGroupList.AvatarGroupEntry knownGroupEntry(UUID sessionID) {
+        UserManager userManager = this.userManager;
+        if (userManager == null || userManager.getChatterList() == null
+                || userManager.getChatterList().getGroupManager() == null) {
+            return null;
+        }
+        AvatarGroupList avatarGroupList =
+                userManager.getChatterList().getGroupManager().getAvatarGroupList();
+        if (avatarGroupList == null || avatarGroupList.Groups == null) {
+            return null;
+        }
+        return avatarGroupList.Groups.get(sessionID);
+    }
+
+    private final boolean persistedChatterExists(ChatterID chatterID) {
+        UserManager userManager = this.userManager;
+        if (userManager == null || userManager.getChatterList() == null) {
+            return false;
+        }
+        try {
+            return userManager.getChatterList().getActiveChattersManager()
+                    .getChatter(chatterID) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private final void HandleChatterBoxSessionAgentListUpdates(LLSDNode lLSDNode) {
+        try {
+            Debug.Log("ChatterBoxSessionAgentListUpdates: event = " + lLSDNode.serializeToXML());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        try {
+            UUID sessionID = lLSDNode.byKey("session_id").asUUID();
+            // Roster updates also arrive for group sessions; only
+            // conference sessions are tracked here.
+            if (knownGroupEntry(sessionID) != null) {
+                return;
+            }
+            ConferenceSessions.applyRosterUpdate(this.agentUUID, sessionID, lLSDNode);
+        } catch (LLSDException e2) {
+            Debug.Log("ChatterBoxSessionAgentListUpdates: LLSDException " + e2.getMessage());
             e2.printStackTrace();
         }
     }
@@ -394,6 +514,27 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         }
         try {
             UUID asUUID = lLSDNode.byKey("session_id").asUUID();
+            // BUILD 9.8-diag: conference start replies carry the
+            // temp id we generated and a success flag (Firestorm
+            // LLViewerChatterBoxSessionStartReply). Group replies
+            // have neither a known temp session nor this shape;
+            // the group path below runs exactly as before.
+            UUID tempSessionID = lLSDNode.keyExists("temp_session_id")
+                    ? lLSDNode.byKey("temp_session_id").asUUID() : null;
+            boolean success = !lLSDNode.keyExists("success")
+                    || lLSDNode.byKey("success").asBoolean();
+            ConferenceSessions.Session conference = ConferenceSessions.noteStartReply(
+                    this.agentUUID, tempSessionID, asUUID, success);
+            if (conference != null && success) {
+                ConferenceSessions.applyRosterBase(this.agentUUID, asUUID, lLSDNode);
+                HandleChatEvent(
+                        ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, asUUID),
+                        new SLChatSystemMessageEvent(
+                                new ChatMessageSourceConference(asUUID,
+                                        ConferenceSessions.sessionName(this.agentUUID, asUUID)),
+                                this.agentUUID, "Group chat started."),
+                        false);
+            }
             SLModules sLModules = this.modules;
             if (sLModules != null && (voice = sLModules.getVoice()) != null) {
                 voice.onGroupSessionReady(asUUID);
@@ -406,6 +547,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     if (Intrinsics.areEqual(next.MessageBlock_Field.ID, asUUID)) {
                         it.remove();
                         SendMessage(next);
+                    } else if (conference != null && tempSessionID != null
+                            && Intrinsics.areEqual(next.MessageBlock_Field.ID, tempSessionID)) {
+                        // Queued under the temp conference id:
+                        // re-key to the real session and send.
+                        it.remove();
+                        if (success) {
+                            next.MessageBlock_Field.ID = asUUID;
+                            next.MessageBlock_Field.ToAgentID = asUUID;
+                            SendMessage(next);
+                        }
                     }
                 }
                 Unit unit = Unit.INSTANCE;
@@ -636,12 +787,26 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     private final void HandleSessionIM(ImprovedInstantMessage improvedInstantMessage, ChatMessageSource chatMessageSource) {
-        ChatterID.ChatterIDGroup groupChatterID = ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, improvedInstantMessage.MessageBlock_Field.ID);
+        // BUILD 9.8-diag: dialog 17 carries both group and
+        // conference sessions, keyed by session id. A known or
+        // persisted group always wins (group IM cannot regress);
+        // a known/persisted conference routes to the conference
+        // chatter; an unknown session keeps the legacy group
+        // keying exactly as before this build.
+        UUID sessionID = improvedInstantMessage.MessageBlock_Field.ID;
+        ConferenceSessions.Route route = ConferenceSessions.classify(
+                knownGroupEntry(sessionID) != null,
+                persistedChatterExists(ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, sessionID)),
+                ConferenceSessions.isKnown(this.agentUUID, sessionID),
+                persistedChatterExists(ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, sessionID)));
+        ChatterID chatterID = route == ConferenceSessions.Route.CONFERENCE
+                ? ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, sessionID)
+                : ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, sessionID);
         UUID uuid = this.agentUUID;
         SLMessage.Companion companion = SLMessage.INSTANCE;
         byte[] bArr = improvedInstantMessage.MessageBlock_Field.Message;
         Intrinsics.checkNotNull(bArr);
-        HandleChatEvent(groupChatterID, new SLChatTextEvent(chatMessageSource, uuid, improvedInstantMessage, companion.stringFromVariableUTF(bArr)), true);
+        HandleChatEvent(chatterID, new SLChatTextEvent(chatMessageSource, uuid, improvedInstantMessage, companion.stringFromVariableUTF(bArr)), true);
     }
 
     private final void HandleTeleportFailed(LLSDNode lLSDNode) {
@@ -1131,6 +1296,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         this.modules.getAvatarAppearance().SendAgentWearablesRequest();
         SendRetrieveInstantMessages();
         this.modules.getAvatarControl().setEnableAgentUpdates(true);
+    }
+
+    // BUILD 8.0-diag (web media, Phase 0): the base handler
+    // dropped ParcelMediaUpdate on the floor; the parcel's
+    // web media now lands in the parcel media state, which
+    // binds the parcel surface by its MediaID.
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleParcelMediaUpdate(ParcelMediaUpdate parcelMediaUpdate) {
+        Intrinsics.checkNotNullParameter(parcelMediaUpdate, "parcelMediaUpdate");
+        ParcelMediaState.applyUpdate(parcelMediaUpdate);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
@@ -2119,6 +2294,11 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 Intrinsics.checkNotNull(optionalChatterUUID2);
                 SendInstantMessage(optionalChatterUUID2, str);
                 break;
+            case 4:
+                UUID optionalChatterUUID3 = chatterID.getOptionalChatterUUID();
+                Intrinsics.checkNotNull(optionalChatterUUID3);
+                SendConferenceInstantMessage(optionalChatterUUID3, str);
+                break;
         }
     }
 
@@ -2171,6 +2351,177 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 Boolean.valueOf(this.pendingGroupMessages.add(improvedInstantMessage));
             }
         }
+    }
+
+    // ==========================================================
+    // BUILD 9.8-diag: ad-hoc conference IM.
+    //
+    // Shapes verified against Firestorm llimview.cpp /
+    // llfloaterimsession.cpp (see ConferenceSessions): start /
+    // invite / accept / decline are ChatSessionRequest POSTs;
+    // messages are dialog 17 keyed by session id (the group
+    // send path); leave is dialog 18. The ChatSessionRequest
+    // capability URL comes from the same caps table voice uses.
+    // ==========================================================
+
+    private final String chatSessionRequestURL() {
+        SLCaps caps = getCaps();
+        return caps != null ? caps.getCapability(SLCaps.SLCapability.ChatSessionRequest) : null;
+    }
+
+    private final void postChatSessionRequest(LLSDMap body, String what,
+            LLSDXMLAsyncRequest.LLSDXMLResultListener listener) {
+        String url = chatSessionRequestURL();
+        if (url == null) {
+            if (listener != null) {
+                listener.onLLSDXMLResult(null);
+            }
+            return;
+        }
+        new LLSDXMLAsyncRequest(url, body, listener != null ? listener
+                : new LLSDXMLAsyncRequest.LLSDXMLResultListener() {
+                    @Override
+                    public void onLLSDXMLResult(LLSDNode result) {
+                    }
+                });
+    }
+
+    /**
+     * Start a conference with the given participants (not
+     * including ourselves). Returns the temp session id; the
+     * real id arrives via ChatterBoxSessionStartReply and the
+     * registry re-keys (ConferenceSessions.Listener fires).
+     */
+    public final UUID startConferenceChat(Collection<UUID> participants) {
+        Intrinsics.checkNotNullParameter(participants, "participants");
+        UUID tempSessionID = UUID.randomUUID();
+        ConferenceSessions.noteCreateRequested(this.agentUUID, tempSessionID, participants);
+        postChatSessionRequest(
+                ConferenceSessions.startConferenceBody(tempSessionID, participants, "webrtc"),
+                "start-conference", null);
+        return tempSessionID;
+    }
+
+    /** Invite more participants into a joined conference. */
+    public final void inviteToConference(UUID sessionID, Collection<UUID> invitees) {
+        Intrinsics.checkNotNullParameter(sessionID, "sessionID");
+        Intrinsics.checkNotNullParameter(invitees, "invitees");
+        ConferenceSessions.noteInviteSent(this.agentUUID, sessionID, invitees);
+        postChatSessionRequest(ConferenceSessions.inviteBody(sessionID, invitees),
+                "invite", null);
+    }
+
+    public final void acceptConferenceInvitation(final UUID sessionID) {
+        Intrinsics.checkNotNullParameter(sessionID, "sessionID");
+        ConferenceSessions.noteAccepted(this.agentUUID, sessionID);
+        postChatSessionRequest(ConferenceSessions.acceptBody(sessionID), "accept",
+                new LLSDXMLAsyncRequest.LLSDXMLResultListener() {
+                    @Override
+                    public void onLLSDXMLResult(LLSDNode result) {
+                        // The accept reply carries the roster base
+                        // (Firestorm chatterBoxInvitationCoro).
+                        if (result != null) {
+                            ConferenceSessions.applyRosterBase(
+                                    SLAgentCircuit.this.agentUUID, sessionID, result);
+                        }
+                        synchronized (SLAgentCircuit.this.startedGroupSessions) {
+                            SLAgentCircuit.this.startedGroupSessions.add(sessionID);
+                            Iterator<ImprovedInstantMessage> it =
+                                    SLAgentCircuit.this.pendingGroupMessages.iterator();
+                            while (it.hasNext()) {
+                                ImprovedInstantMessage next = it.next();
+                                if (Intrinsics.areEqual(next.MessageBlock_Field.ID, sessionID)) {
+                                    it.remove();
+                                    SLAgentCircuit.this.SendMessage(next);
+                                }
+                            }
+                        }
+                    }
+                });
+    }
+
+    public final void declineConferenceInvitation(UUID sessionID) {
+        Intrinsics.checkNotNullParameter(sessionID, "sessionID");
+        ConferenceSessions.noteDeclined(this.agentUUID, sessionID);
+        postChatSessionRequest(ConferenceSessions.declineBody(sessionID), "decline", null);
+        UserManager userManager = this.userManager;
+        if (userManager != null && userManager.getChatterList() != null) {
+            userManager.getChatterList().getActiveChattersManager().markChatterInactive(
+                    ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, sessionID), false);
+        }
+    }
+
+    /** Leave a conference: dialog 18, ID = session id. */
+    public final void leaveConferenceChat(UUID sessionID) {
+        Intrinsics.checkNotNullParameter(sessionID, "sessionID");
+        ConferenceSessions.noteLeft(this.agentUUID, sessionID);
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = sessionID;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        improvedInstantMessage.MessageBlock_Field.Position = new LLVector3();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = 18;
+        improvedInstantMessage.MessageBlock_Field.ID = sessionID;
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF("");
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[1];
+        improvedInstantMessage.setReliable(true);
+        SendMessage(improvedInstantMessage);
+        synchronized (this.startedGroupSessions) {
+            this.startedGroupSessions.remove(sessionID);
+        }
+        UserManager userManager = this.userManager;
+        if (userManager != null && userManager.getChatterList() != null) {
+            userManager.getChatterList().getActiveChattersManager().markChatterInactive(
+                    ChatterID.INSTANCE.getConferenceChatterID(this.agentUUID, sessionID), false);
+        }
+    }
+
+    /**
+     * Send to a conference: dialog 17, ToAgentID = ID = session
+     * id, reusing the group pending queue until the session is
+     * joined (start reply / accept). Unlike the group path this
+     * never sends a dialog-15 session start.
+     */
+    public final void SendConferenceInstantMessage(UUID sessionID, String str) {
+        Intrinsics.checkNotNullParameter(sessionID, "sessionID");
+        Intrinsics.checkNotNullParameter(str, "str");
+        ImprovedInstantMessage improvedInstantMessage = new ImprovedInstantMessage();
+        improvedInstantMessage.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        improvedInstantMessage.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+        improvedInstantMessage.MessageBlock_Field.FromGroup = false;
+        improvedInstantMessage.MessageBlock_Field.ToAgentID = sessionID;
+        improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
+        improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
+        ImprovedInstantMessage.MessageBlock messageBlock = improvedInstantMessage.MessageBlock_Field;
+        SLModules sLModules = this.modules;
+        messageBlock.Position = sLModules != null
+                ? sLModules.getAvatarControl().getAgentPosition().getPosition()
+                : new LLVector3();
+        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        improvedInstantMessage.MessageBlock_Field.Dialog = 17;
+        improvedInstantMessage.MessageBlock_Field.ID = sessionID;
+        improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
+        improvedInstantMessage.MessageBlock_Field.FromAgentName = SLMessage.INSTANCE.stringToVariableOEM("todo");
+        improvedInstantMessage.MessageBlock_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
+        improvedInstantMessage.MessageBlock_Field.BinaryBucket = new byte[1];
+        improvedInstantMessage.setReliable(true);
+        ConferenceSessions.Session session = ConferenceSessions.get(this.agentUUID, sessionID);
+        boolean joined = session != null && session.joined;
+        synchronized (this.startedGroupSessions) {
+            if (joined || this.startedGroupSessions.contains(sessionID)) {
+                SendMessage(improvedInstantMessage);
+            } else {
+                this.pendingGroupMessages.add(improvedInstantMessage);
+            }
+        }
+        // No local echo: like the group path, the session service
+        // echoes our own dialog-17 message back.
     }
 
     public final boolean SendInstantMessage(UUID uuid, String str) {
@@ -2624,6 +2975,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     public final String getRegionName() {
         return this.regionName;
+    }
+
+    /* Build 8.2-diag (voice parity audit round 2): the region ID
+       itself, set from RegionHandshake above. SLVoice's spatial
+       channel derivation needs it for the reference's test
+       (channel_uri == regionID means the estate channel); until now
+       the field had no accessor, which is how the any-bare-UUID-is-
+       estate derivation shipped in 7.9. */
+    public final UUID getRegionID() {
+        return this.regionID;
     }
 
     public final UUID getSessionID() {

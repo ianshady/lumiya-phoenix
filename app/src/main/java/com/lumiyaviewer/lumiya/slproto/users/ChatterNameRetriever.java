@@ -12,6 +12,13 @@ import com.lumiyaviewer.lumiya.slproto.users.manager.CurrentLocationInfo;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.common.ChatterFragment;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import kotlin.Metadata;
 import kotlin.jvm.internal.DefaultConstructorMarker;
@@ -111,6 +118,155 @@ public class ChatterNameRetriever {
         if (subscription != null) {
             subscription.unsubscribe();
         }
+        if (this.conferenceListener != null) {
+            ConferenceSessions.removeListener(this.conferenceListener);
+            this.conferenceListener = null;
+        }
+        List<Subscription<?, ?>> nameSubscriptions;
+        synchronized (this.conferenceNameLock) {
+            nameSubscriptions = new ArrayList<>(
+                    this.conferenceNameSubscriptions.values());
+            this.conferenceNameSubscriptions.clear();
+            this.conferenceNameRequested.clear();
+        }
+        for (Subscription<?, ?> nameSubscription : nameSubscriptions) {
+            if (nameSubscription != null) {
+                nameSubscription.unsubscribe();
+            }
+        }
+    }
+
+    // BUILD 9.8-diag: conference display name comes from the
+    // session registry (server session name, else roster names).
+    private ConferenceSessions.Listener conferenceListener;
+
+    // BUILD 9.9-diag freeze fix: participant-name subscriptions
+    // are requested once per participant and retained until
+    // dispose. In 9.8 every name build subscribed again and
+    // discarded the Subscription; SubscriptionPool delivers a
+    // cached name synchronously through UIThreadExecutor's
+    // inline-on-main path, so onConferenceName re-entered
+    // itself forever (the equality check sat after the name
+    // build that recursed). Marking the request before
+    // subscribing makes the synchronous callback terminate;
+    // the in-progress guard bounds any other re-entrant call
+    // to one coalesced re-run.
+    private final Object conferenceNameLock = new Object();
+    private final Set<UUID> conferenceNameRequested = new HashSet<>();
+    private final Map<UUID, Subscription<?, ?>> conferenceNameSubscriptions =
+            new HashMap<>();
+    private boolean conferenceNameUpdating;
+    private boolean conferenceNameUpdatePending;
+
+    public final void onConferenceName() {
+        if (!(this.chatterID instanceof ChatterID.ChatterIDConference)) {
+            return;
+        }
+        synchronized (this.conferenceNameLock) {
+            if (this.conferenceNameUpdating) {
+                this.conferenceNameUpdatePending = true;
+                return;
+            }
+            this.conferenceNameUpdating = true;
+        }
+        try {
+            while (true) {
+                synchronized (this.conferenceNameLock) {
+                    this.conferenceNameUpdatePending = false;
+                }
+                UUID sessionID =
+                        ((ChatterID.ChatterIDConference) this.chatterID).getUuid();
+                List<UUID> roster = ConferenceSessions.roster(
+                        this.chatterID.getAgentUUID(), sessionID);
+                String name = ConferenceSessions.buildDisplayName(
+                        ConferenceSessions.sessionName(
+                                this.chatterID.getAgentUUID(), sessionID),
+                        conferenceParticipantNames(roster));
+                if (!Objects.equal(this.resolvedName, name)) {
+                    this.resolvedName = name;
+                    this.resolvedSecondaryName = name;
+                    OnChatterNameUpdated onChatterNameUpdated = this.listener.get();
+                    if (onChatterNameUpdated != null) {
+                        onChatterNameUpdated.onChatterNameUpdated(this);
+                    }
+                }
+                synchronized (this.conferenceNameLock) {
+                    if (!this.conferenceNameUpdatePending) {
+                        break;
+                    }
+                }
+            }
+        } finally {
+            synchronized (this.conferenceNameLock) {
+                this.conferenceNameUpdating = false;
+                this.conferenceNameUpdatePending = false;
+            }
+        }
+    }
+
+    private final int conferenceNameSubscriptionCount() {
+        synchronized (this.conferenceNameLock) {
+            return this.conferenceNameRequested.size();
+        }
+    }
+
+    /** Test seam: participant-name requests issued so far. */
+    public final int conferenceNameRequestCountForTest() {
+        return conferenceNameSubscriptionCount();
+    }
+
+    private final List<String> conferenceParticipantNames(List<UUID> roster) {
+        List<String> names = new ArrayList<>();
+        UserManager userManager = this.chatterID.getUserManager();
+        for (UUID participant : roster) {
+            if (participant.equals(this.chatterID.getAgentUUID())) {
+                continue;
+            }
+            String name = null;
+            if (userManager != null) {
+                com.lumiyaviewer.lumiya.dao.UserName userName =
+                        userManager.getDaoSession().getUserNameDao().load(participant);
+                if (userName != null) {
+                    name = userName.getDisplayName();
+                    if (name == null || name.length() == 0) {
+                        name = userName.getUserName();
+                    }
+                }
+                // Ask for the name once so a later name update
+                // can refine the title. The request is marked
+                // before subscribing: a cached name is delivered
+                // synchronously and re-enters onConferenceName,
+                // which must find this participant already
+                // requested instead of subscribing again.
+                boolean firstRequest;
+                synchronized (this.conferenceNameLock) {
+                    firstRequest = this.conferenceNameRequested.add(participant);
+                }
+                if (firstRequest) {
+                    Subscription<?, ?> nameSubscription =
+                            userManager.getUserNames().subscribe(
+                                    participant, this.executor,
+                                    new Subscription.OnData() {
+                                        @Override
+                                        public final void onData(Object obj) {
+                                            ChatterNameRetriever.this.onConferenceName();
+                                        }
+                                    });
+                    synchronized (this.conferenceNameLock) {
+                        if (this.conferenceNameRequested.contains(participant)) {
+                            this.conferenceNameSubscriptions.put(
+                                    participant, nameSubscription);
+                        } else if (nameSubscription != null) {
+                            // Disposed during synchronous delivery.
+                            nameSubscription.unsubscribe();
+                        }
+                    }
+                }
+            }
+            names.add(name != null && name.length() > 0
+                    ? name : participant.toString().substring(0, 8));
+        }
+        return names;
     }
 
     public final String getResolvedName() {
@@ -145,6 +301,30 @@ public class ChatterNameRetriever {
                     ChatterNameRetriever.subscribe$lambda$1(ChatterNameRetriever.this, (UserName) obj);
                 }
             });
+        } else if (this.chatterID instanceof ChatterID.ChatterIDConference) {
+            final UUID sessionID = ((ChatterID.ChatterIDConference) this.chatterID).getUuid();
+            final UUID agentUUID = this.chatterID.getAgentUUID();
+            this.conferenceListener = new ConferenceSessions.Listener() {
+                @Override
+                public void onConferenceChanged(UUID agent, UUID session) {
+                    if (agentUUID.equals(agent) && sessionID.equals(session)) {
+                        Executor executor = ChatterNameRetriever.this.executor;
+                        if (executor != null) {
+                            executor.execute(new Runnable() {
+                                @Override
+                                public void run() {
+                                    ChatterNameRetriever.this.onConferenceName();
+                                }
+                            });
+                        } else {
+                            ChatterNameRetriever.this.onConferenceName();
+                        }
+                    }
+                }
+            };
+            ConferenceSessions.addListener(this.conferenceListener);
+            this.subscription = null;
+            onConferenceName();
         } else if (this.chatterID instanceof ChatterID.ChatterIDGroup) {
             this.subscription = userManager.getCachedGroupProfiles().getPool().subscribe(((ChatterID.ChatterIDGroup) this.chatterID).getUuid(), this.executor, new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever$$ExternalSyntheticLambda2
                 @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData

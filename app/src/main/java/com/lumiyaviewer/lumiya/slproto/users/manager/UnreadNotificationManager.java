@@ -378,6 +378,10 @@ public class UnreadNotificationManager implements ChatterNameRetriever.OnChatter
             }
             if ((i & 2) != 0) {
                 arrayList.add(Integer.valueOf(ChatterID.ChatterType.Group.ordinal()));
+                // BUILD 9.8-diag: conference notifications ride the
+                // group settings, like ChatterType.Conference's
+                // NotificationType.Group.
+                arrayList.add(Integer.valueOf(ChatterID.ChatterType.Conference.ordinal()));
             }
             if ((i & 4) != 0) {
                 arrayList.add(Integer.valueOf(ChatterID.ChatterType.User.ordinal()));
@@ -442,7 +446,7 @@ public class UnreadNotificationManager implements ChatterNameRetriever.OnChatter
             int i = this.maskEnabled.get();
             if (i == 0) {
                 z = false;
-            } else if (i != 7 && (((chatterType = ChatterID.ChatterType.VALUES[chatter.getType()]) != ChatterID.ChatterType.User || (i & 4) == 0) && ((chatterType != ChatterID.ChatterType.Group || (i & 2) == 0) && (chatterType != ChatterID.ChatterType.Local || (i & 1) == 0)))) {
+            } else if (i != 7 && (((chatterType = ChatterID.ChatterType.VALUES[chatter.getType()]) != ChatterID.ChatterType.User || (i & 4) == 0) && (((chatterType != ChatterID.ChatterType.Group && chatterType != ChatterID.ChatterType.Conference) || (i & 2) == 0) && (chatterType != ChatterID.ChatterType.Local || (i & 1) == 0)))) {
                 z = false;
             }
             if (!z) {

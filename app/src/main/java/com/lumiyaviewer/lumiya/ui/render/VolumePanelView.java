@@ -143,6 +143,9 @@ public final class VolumePanelView extends FrameLayout {
         this.binding.musicEnabledCheck.setOnCheckedChangeListener(this.checkChangeListener);
         this.binding.interfaceSoundCheck.setOnCheckedChangeListener(this.checkChangeListener);
         this.binding.voiceEnabledCheck.setOnCheckedChangeListener(this.checkChangeListener);
+        if (this.binding.mediaEnabledCheck != null) {
+            this.binding.mediaEnabledCheck.setOnCheckedChangeListener(this.checkChangeListener);
+        }
         this.binding.masterVolumeSeek.setOnSeekBarChangeListener(this.seekChangeListener);
         this.binding.worldVolumeSeek.setOnSeekBarChangeListener(this.seekChangeListener);
         this.binding.ambientVolumeSeek.setOnSeekBarChangeListener(this.seekChangeListener);
@@ -200,6 +203,12 @@ public final class VolumePanelView extends FrameLayout {
                 break;
             case R.id.master_sound_check /* com.lumiyaviewer.lumiya.R.id.master_sound_check */:
                 key = "master_sound_enabled";
+                break;
+            case R.id.media_enabled_check /* com.lumiyaviewer.lumiya.R.id.media_enabled_check */:
+                // BUILD 8.0-diag: the master web-media toggle
+                // (Nessa's addendum) -- one preference, this
+                // panel and the sound settings page.
+                key = "enableMedia";
                 break;
             case R.id.music_enabled_check /* com.lumiyaviewer.lumiya.R.id.music_enabled_check */:
                 key = "music_enabled";
@@ -272,6 +281,12 @@ public final class VolumePanelView extends FrameLayout {
         this.binding.musicVolumeSeek.setProgress(percentOf(prefs.getString("media_volume", "100")));
         this.binding.interfaceSoundCheck.setChecked(prefs.getBoolean("soundOnNotify", true));
         this.binding.voiceEnabledCheck.setChecked(prefs.getBoolean("enableVoice", false));
+        // BUILD 8.0-diag: the web-media toggle (default ON).
+        // Null-guarded: resource sets older than this build
+        // (the rig's) have no media row.
+        if (this.binding.mediaEnabledCheck != null) {
+            this.binding.mediaEnabledCheck.setChecked(prefs.getBoolean("enableMedia", true));
+        }
         this.updating = false;
         updateMusicButtons();
     }

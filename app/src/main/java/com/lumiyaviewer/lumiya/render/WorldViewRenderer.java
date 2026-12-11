@@ -40,6 +40,7 @@ import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
 import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
 import com.lumiyaviewer.lumiya.slproto.modules.SLParticleSim;
+import com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.types.CameraParams;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
@@ -95,6 +96,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
      * the holder's surface size); the renderer only records the
      * percent it was told. */
     private int renderScalePercent = 100;
+    /* BUILD 9.6-diag seam: the framebuffer restore at the
+     * empty-first-frame return is an ES2-only call and must
+     * never run in a true ES1 basic context. */
+    static boolean shouldRestoreFramebuffer(boolean hasGL20) {
+        return hasGL20;
+    }
     private final CameraParams cameraParams;
     private int[] colorbuffers;
     private boolean createdGL30;
@@ -133,8 +140,17 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private boolean needPickObject;
     private float needPickX;
     private float needPickY;
+    /* BUILD 9.1-diag (touch model): the pending pick is a
+     * single-tap pick. Tap picks always deliver their
+     * result (message 6), including a miss (null), because
+     * the tap's routing decision -- object interacts,
+     * avatar/miss deselects -- needs the negative answer
+     * the long-press pick never sends. Guarded by pickLock. */
+    private boolean pickForTap;
     private boolean ownAvatarHidden;
     private SLParcelInfo parcelInfo;
+    private SLVoice voiceModule;
+    private float voiceIndicatorDtSeconds = 0.033f;
     private final ParticleRenderer particleRenderer;
     private SLParticleSim particleSim;
     private Handler pickHandler;
@@ -231,6 +247,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             this.avatarControl = null;
             this.parcelInfo = null;
             this.particleSim = null;
+            this.voiceModule = null;
             return;
         }
         Debug.Printf("WorldViewRenderer: got new agentCircuit.", new Object[0]);
@@ -238,6 +255,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         SLModules modules = agentCircuit.getModules();
         Intrinsics.checkNotNull(modules);
         this.avatarControl = modules.getAvatarControl();
+        this.voiceModule = modules.getVoice();
         SLModules modules2 = agentCircuit.getModules();
         Intrinsics.checkNotNull(modules2);
         this.particleSim = modules2.getParticleSim();
@@ -260,12 +278,15 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         float pickX;
         float pickY = Float.NaN;
         boolean doPick = false;
+        boolean forTap = false;
         synchronized (this.pickLock) {
             if (this.needPickObject) {
                 this.needPickObject = false;
                 pickX = this.needPickX;
                 pickY = this.needPickY;
                 handler = this.pickHandler;
+                forTap = this.pickForTap;
+                this.pickForTap = false;
                 doPick = true;
             } else {
                 handler = null;
@@ -294,7 +315,19 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         } catch (Exception e) {
             Debug.Warning(e);
         }
-        if (best != null && handler != null) {
+        if (handler == null) {
+            return;
+        }
+        if (forTap) {
+            // BUILD 9.1-diag: a tap pick reports EVERY
+            // outcome on message 6, miss included (obj is
+            // null) -- the tap routing in WorldViewActivity
+            // decides interact vs deselect from it. (When
+            // the draw list was unavailable above, best is
+            // null and the tap reads as a miss: deselect,
+            // the pre-9.1 tap outcome.)
+            handler.sendMessage(handler.obtainMessage(6, best));
+        } else if (best != null) {
             handler.sendMessage(handler.obtainMessage(1, best));
         }
     }
@@ -377,27 +410,24 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         Intrinsics.checkNotNullParameter(eglDisplay, "eglDisplay");
         Intrinsics.checkNotNullParameter(eglConfig, "eglConfig");
         Debug.Printf("EGL: createContext called.", new Object[0]);
+        /* BUILD 9.5-diag (Desk A): port of the published 7.9 fix
+         * (repo commit 46fe179), which the diag line never had --
+         * this method unconditionally created an ES 3.0 context,
+         * so a basic (TIER_C, ES 1.x fixed-function) session drew
+         * into a context with no fixed-function pipeline and only
+         * the dark-blue clear colour rendered (Nessa 2026-12-10:
+         * Advanced OFF = blue/blank; same signature as Marcus's
+         * issue #4). Basic sessions first attempt an ES 1.x
+         * context via the GpuCapabilities seam; on failure they
+         * fall through to the previous ES3 attempt (never worse
+         * than before). The Advanced path is unchanged. */
         if (!GpuCapabilities.shouldAttemptEs3Context(this.requestGL20)) {
-            // BUILD 7.9: basic-rendering sessions (requestGL20=false) must
-            // be given an OpenGL ES 1.x context. The basic (TIER_C) renderer
-            // is written entirely against the ES 1.x fixed-function pipeline
-            // (glMatrixMode/glLoadMatrixf projection setup, client vertex
-            // arrays, glTexEnvf/glAlphaFunc); an ES 3.0 context has no
-            // fixed-function pipeline, so under the previous unconditional
-            // 3.0 creation every basic session could do nothing but clear
-            // the frame -- the 3D view showed only the clear colour.
-            // GpuCapabilities.shouldAttemptEs3Context has always encoded
-            // exactly this decision (attempt ES3 only when GL20 is
-            // requested); createContext simply never consulted it. If the
-            // 1.x attempt fails, fall through to the 3.0 attempt below so
-            // behaviour is never worse than before this fix.
             Debug.Printf("EGL: creating basic 1.x context.", new Object[0]);
             EGLContext basicContext = egl10.eglCreateContext(eglDisplay, eglConfig, EGL10.EGL_NO_CONTEXT, new int[]{EGL_CONTEXT_CLIENT_VERSION, 1, 12344});
             if (basicContext != null && !Intrinsics.areEqual(basicContext, EGL10.EGL_NO_CONTEXT)) {
                 this.createdGL30 = false;
                 return basicContext;
             }
-            Debug.Printf("EGL: 1.x context creation failed (EGL error %d); falling back to 3.0 attempt.", Integer.valueOf(egl10.eglGetError()));
         }
         Debug.Printf("EGL: creating required 3.0 context.", new Object[0]);
         EGLContext context = egl10.eglCreateContext(eglDisplay, eglConfig, EGL10.EGL_NO_CONTEXT, new int[]{EGL_CONTEXT_CLIENT_VERSION, 3, 12344});
@@ -671,7 +701,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 GLES10.glClear(16640);
                 GLES10.glTexEnvf(8960, 8704, 8448.0f);
                 if (viewport != null) {
-                    GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+                    GLES10.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
                 }
             }
             int i3 = this.firstFrameCount.get();
@@ -683,8 +713,18 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 z = true;
             }
             if (this.parcelInfo == null || !z) {
-                int i4 = 36160;
-                GLES20.glBindFramebuffer(i4, this.systemFramebuffer[0]);
+                /* BUILD 9.6-diag (Advanced-off crash): this
+                 * restore was unconditional. In the pre-9.5
+                 * line a basic session still ran in an ES3
+                 * context, so glBindFramebuffer existed; 9.5
+                 * made basic a true ES1 context, where this
+                 * ES2 entry point is the first native call
+                 * after the TIER_C session/surface lines in
+                 * log _10 and the process died with no Java
+                 * marker. Restore only in GL20 sessions. */
+                if (shouldRestoreFramebuffer(renderContext.getHasGL20())) {
+                    GLES20.glBindFramebuffer(36160, this.systemFramebuffer[0]);
+                }
                 renderContext.getRenderBackend().endFrame(renderContext);
                 return;
             }
@@ -1033,6 +1073,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     }
                                 }
                                 renderContext.getQuad().PrepareDrawQuads(renderContext);
+                                SLVoice voiceIndicatorVoice1 = this.voiceModule;
+                                boolean voiceIndicatorOn1 = voiceIndicatorVoice1 != null && GlobalOptions.INSTANCE.getInstance().voiceIndicatorEnabled;
                                 for (DrawableAvatar drawableAvatar3 : drawList.avatars) {
                                     if (Intrinsics.areEqual(drawableAvatar3, drawList.myAvatar) || !this.ownAvatarHidden) {
                                         z11 = false;
@@ -1041,11 +1083,18 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     }
                                     if (!z11) {
                                         drawableAvatar3.DrawNameTag(renderContext);
+                                        if (voiceIndicatorOn1) {
+                                            drawableAvatar3.DrawVoiceIndicator(renderContext, voiceIndicatorVoice1, this.voiceIndicatorDtSeconds);
+                                        }
                                     }
                                 }
                                 it2 = drawList.avatarStubs.iterator();
                                 while (it2.hasNext()) {
-                                    it2.next().DrawNameTag(renderContext);
+                                    DrawableAvatarStub voiceIndicatorStub1 = it2.next();
+                                    voiceIndicatorStub1.DrawNameTag(renderContext);
+                                    if (voiceIndicatorOn1) {
+                                        voiceIndicatorStub1.DrawVoiceIndicator(renderContext, voiceIndicatorVoice1, this.voiceIndicatorDtSeconds);
+                                    }
                                 }
                                 if (this.hoverTextEnableObjects) {
                                     it3 = drawList.objects.iterator();
@@ -1385,6 +1434,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             }
                         }
                         renderContext.getQuad().PrepareDrawQuads(renderContext);
+                        SLVoice voiceIndicatorVoice2 = this.voiceModule;
+                        boolean voiceIndicatorOn2 = voiceIndicatorVoice2 != null && GlobalOptions.INSTANCE.getInstance().voiceIndicatorEnabled;
                         for (DrawableAvatar drawableAvatar3 : drawList.avatars) {
                             if (Intrinsics.areEqual(drawableAvatar3, drawList.myAvatar)) {
                                 z11 = false;
@@ -1393,11 +1444,18 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             }
                             if (!z11) {
                                 drawableAvatar3.DrawNameTag(renderContext);
+                                if (voiceIndicatorOn2) {
+                                    drawableAvatar3.DrawVoiceIndicator(renderContext, voiceIndicatorVoice2, this.voiceIndicatorDtSeconds);
+                                }
                             }
                         }
                         it2 = drawList.avatarStubs.iterator();
                         while (it2.hasNext()) {
-                            it2.next().DrawNameTag(renderContext);
+                            DrawableAvatarStub voiceIndicatorStub2 = it2.next();
+                            voiceIndicatorStub2.DrawNameTag(renderContext);
+                            if (voiceIndicatorOn2) {
+                                voiceIndicatorStub2.DrawVoiceIndicator(renderContext, voiceIndicatorVoice2, this.voiceIndicatorDtSeconds);
+                            }
                         }
                         if (this.hoverTextEnableObjects) {
                             it3 = drawList.objects.iterator();
@@ -1643,6 +1701,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 }
             }
             this.previousFrameTime = currentTimeMillis;
+            this.voiceIndicatorDtSeconds = elapsed <= 0 || elapsed > 1000 ? 0.033f : Math.min(elapsed, 250L) / 1000.0f;
             this.thisFrameTime = currentTimeMillis - this.firstFrameTime;
             this.fpsFrameCount++;
             if (this.fpsFrameCount >= 10) {
@@ -1809,6 +1868,14 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         rc.viewportRect[1] = 0;
         rc.viewportRect[2] = width;
         rc.viewportRect[3] = height;
+        /* BUILD 9.2-diag (landscape staging): the size
+         * the renderer was actually handed, with the
+         * aspect it derives below, into the DiagLog file
+         * -- the build-62 scale line is Debug.Printf and
+         * never reaches the file Nessa can send, so the
+         * 9.1 log carried no surface geometry at all.
+         * Fires on surface (re)creation only, including
+         * the landscape size after a rotation. */
         /* BUILD 63: keep the text compensation factor in step with
          * the surface size it was just given (see RenderContext). */
         rc.textScaleFactor = RenderSettings.textScaleFactor(this.renderScalePercent);
@@ -1968,9 +2035,20 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         Intrinsics.checkNotNull(gpuCapabilities6);
         RenderContext rc = new RenderContext(eglConfig, gpuCapabilities6, this.avatarCountLimit, GlobalOptions.INSTANCE.getInstance().terrainTextures, this.fontSize, useExternalTextures, this);
         Debug.AlwaysPrintf("Renderer: created context, GL30 %b, GL20 %b", Boolean.valueOf(rc.getHasGL30()), Boolean.valueOf(rc.getHasGL20()));
+        /* BUILD 9.5-diag: tier + context staging at session
+         * start (and after every Advanced toggle, which
+         * restarts the activity into a fresh surface), so the
+         * log proves which tier/context each session ran. */
         if (rc.getHasGL20()) {
             if (rc.getShaderCompileErrors()) {
                 Debug.Printf("Renderer: Shaders did not compile well.", new Object[0]);
+                /* BUILD 9.5-diag: launch-fallback staging --
+                 * this is the capability verdict behind
+                 * "Advanced rendering is not available"
+                 * (Marcus, Mali-G68): shaders failed to
+                 * compile/link in an ES3 session, so the
+                 * activity auto-unchecks Advanced and
+                 * restarts basic. */
                 this.stateHandler.sendEmptyMessage(4);
                 this.drawingEnabled.set(false);
             }
@@ -2012,6 +2090,24 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             this.needPickX = pickX;
             this.needPickY = pickY;
             this.needPickObject = true;
+            this.pickForTap = false;
+            this.pickHandler = handler;
+            Unit unit = Unit.INSTANCE;
+        }
+    }
+
+    /* BUILD 9.1-diag (touch model): the single-tap pick.
+     * Same raycast as pickObject, but the result is always
+     * delivered (message 6, null on a miss) so the tap
+     * routing can tell an object (interact) from an avatar
+     * or empty ground (deselect). */
+    public final void pickObjectForTap(float pickX, float pickY, Handler handler) {
+        Intrinsics.checkNotNullParameter(handler, "handler");
+        synchronized (this.pickLock) {
+            this.needPickX = pickX;
+            this.needPickY = pickY;
+            this.needPickObject = true;
+            this.pickForTap = true;
             this.pickHandler = handler;
             Unit unit = Unit.INSTANCE;
         }

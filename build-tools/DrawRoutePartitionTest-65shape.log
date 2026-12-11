@@ -1,9 +1,0 @@
-JUnit version 4.13.2
-.BUILD51 drawsrc: fallback records are never deduped OK
-.BUILD53 route: path=cav built=1 from first draw; reconciliation changes neither route nor signature; fb:0 throughout OK
-.BUILD51 route: ordinary rigged attachment -> wearer route OK
-
-Time: 7.199
-
-OK (3 tests)
-

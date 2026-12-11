@@ -166,7 +166,7 @@ public class SyncManager {
     /* JADX WARN: Code duplicated, block: B:12:0x003a  */
     /* JADX WARN: Code duplicated, block: B:14:0x003e  */
     private final String resolveChatterName(Chatter chatter) {
-        if (chatter.getType() != ChatterID.ChatterType.User.ordinal() && chatter.getType() != ChatterID.ChatterType.Group.ordinal()) {
+        if (chatter.getType() != ChatterID.ChatterType.User.ordinal() && chatter.getType() != ChatterID.ChatterType.Group.ordinal() && chatter.getType() != ChatterID.ChatterType.Conference.ordinal()) {
             return this.localChatName;
         }
         ChatterID fromDatabaseObject = ChatterID.INSTANCE.fromDatabaseObject(this.userManager.getUserID(), chatter);

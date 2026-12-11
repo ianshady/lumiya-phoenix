@@ -1,8 +1,0 @@
-JUnit version 4.13.2
-.BUILD49 OBJSIZE world: OBJSIZE obj=19f84e2e-45f7-4571-9364-672cdc3ce1d2 local=9502 parent=9501 scale=57.0,57.0,57.0 pos=5.0,5.0,5.0 abs=105.0,55.0,1005.0 prof=1 path=16 sculpt=0 BIG=1
-BUILD49 OBJSIZE worn:  OBJSIZE obj=19f84e2e-45f7-4571-9364-672cdc3ce1d2 local=9502 parent=9501 scale=57.0,57.0,57.0 pos=5.0,5.0,5.0 att=10 BIG=1
-
-Time: 6.213
-
-OK (1 test)
-

@@ -46,11 +46,36 @@ public final class SpatialIndex {
         }
     }
 
+    /* BUILD 9.5-diag (Desk B): may a shutting-down renderer
+     * clear the singleton index? Only when it is the current
+     * holder (or the holder is already gone). Factored out
+     * for the rig; mirrors TextureMemoryTracker
+     * .clearActiveRenderer's identity guard. */
+    static boolean shouldClearIndex(Object heldObject, Object caller) {
+        return heldObject == caller || heldObject == null;
+    }
+
     public final synchronized void DisableObjectIndex(Object obj) {
         SpatialObjectIndex currentObjectIndex = this.objectIndex;
         WeakReference<Object> weakReference = this.indexHolder;
         Object heldObject = weakReference != null ? weakReference.get() : null;
-        if (currentObjectIndex != null && (heldObject == obj || heldObject == null)) {
+        /* BUILD 9.5-diag (Desk B conviction): this used to null
+         * indexHolder/objectIndex UNCONDITIONALLY. An Advanced
+         * toggle restarts the activity (finish + startActivity);
+         * the new activity's surface enables its index, and only
+         * afterwards is the superseded activity destroyed, whose
+         * renderer shutdown then nulled the LIVE session's index
+         * routing (SLObjectInfo.updateSpatialIndex reads
+         * getObjectIndex()) while leaving the index itself
+         * enabled -- object/avatar updates stopped reaching the
+         * new session's draw list, the surviving-state fault
+         * behind the shredded scene after re-enabling Advanced
+         * (Nessa 2026-12-10). A superseded renderer's shutdown
+         * must not touch the live index. */
+        if (!shouldClearIndex(heldObject, obj)) {
+            return;
+        }
+        if (currentObjectIndex != null) {
             currentObjectIndex.disableIndex();
         }
         this.indexHolder = null;

@@ -73,6 +73,26 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * alongside textureSizeCap. SLObjectInfo's application gate
      * and the renderer's material stage read this field. */
     public boolean materialsEnabled = false;
+    /* BUILD 8.0-diag (web media, Nessa's addendum
+     * 2026-12-09): the master web-media toggle (key
+     * enableMedia), surfaced in BOTH the in-world sound
+     * panel and the sound settings page -- the Voice chat
+     * toggle's pattern. Default ON (Firestorm parity: the
+     * reference's media stack runs unless turned off).
+     * Unticked, MediaSurfaceManager never starts a surface
+     * and stops any live one; faces keep their placeholder
+     * textures. MediaPolicy.masterEnabled() reads this
+     * field; updateFromPreferences reloads it on every
+     * preference change, so both surfaces take effect live. */
+    public boolean mediaEnabled = true;
+    /* BUILD 9.0-diag (voice-indicator-spec.md SS3.4/5.5):
+     * the Firestorm VoiceVisualizerEnabled mirror -- the
+     * overhead voice indicator (dot + speaking waves above
+     * channel participants' name tags) draws only while
+     * this is on. Default ON, reference parity. Plumbed
+     * like the media toggle's pref; no settings UI in v1.
+     * WorldViewRenderer reads it once per frame. */
+    public boolean voiceIndicatorEnabled = true;
     public boolean hoverTextEnableHUDs;
     public boolean hoverTextEnableObjects;
     public boolean interfaceSoundEnabled;
@@ -550,6 +570,12 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         // material stage stays dark: rendering is builds
         // <= 7.0 exactly.
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
+        // BUILD 8.0-diag: the master web-media toggle (see
+        // the field). Default ON, Firestorm parity.
+        this.mediaEnabled = sharedPreferences.getBoolean("enableMedia", true);
+        // BUILD 9.0-diag: the voice indicator pref (see the
+        // field). Default ON, Firestorm parity.
+        this.voiceIndicatorEnabled = sharedPreferences.getBoolean("voiceVisualizerEnabled", true);
         this.keepWifiOn = sharedPreferences.getBoolean("keep_wifi_on", true);
         this.cloudSyncEnabled = sharedPreferences.getBoolean("sync_to_gdrive", false);
         this.voiceEnabled = sharedPreferences.getBoolean("enableVoice", false);

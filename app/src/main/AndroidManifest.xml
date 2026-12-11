@@ -37,7 +37,7 @@
         <activity android:exported="false" android:label="@string/objects_activity_title" android:name="com.lumiyaviewer.lumiya.ui.objects.ObjectListNewActivity"/>
         <activity android:exported="false" android:label="Lumiya Viewer settings" android:name="com.lumiyaviewer.lumiya.ui.settings.SettingsActivity"/>
         <activity android:exported="false" android:label="Lumiya Viewer: Streaming media" android:name="com.lumiyaviewer.lumiya.ui.media.StreamingMediaActivity" android:theme="@style/Theme.AppCompat.Dialog"/>
-        <activity android:exported="false" android:label="World View" android:name="com.lumiyaviewer.lumiya.ui.render.WorldViewActivity" android:theme="@style/Theme.Lumiya.NoActionBar"/>
+        <activity android:exported="false" android:label="World View" android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize" android:name="com.lumiyaviewer.lumiya.ui.render.WorldViewActivity" android:theme="@style/Theme.Lumiya.NoActionBar"/>
         <activity android:enableVrMode="@string/gvr_vr_mode_component" android:exported="false" android:label="VR View" android:name="com.lumiyaviewer.lumiya.ui.render.CardboardActivity" android:screenOrientation="landscape" android:theme="@style/Theme.Lumiya.NoActionBar"/>
         <activity-alias android:exported="true" android:label="VR View" android:name="com.lumiyaviewer.lumiya.ui.render.VrActivity" android:targetActivity="com.lumiyaviewer.lumiya.ui.render.CardboardActivity">
             <intent-filter>

@@ -74,7 +74,11 @@ public class SLCapEventQueue implements Runnable {
         TeleportFinish,
         BulkUpdateInventory,
         EstablishAgentCommunication,
-        UnknownCapsEvent;
+        UnknownCapsEvent,
+        // BUILD 9.8-diag: appended after UnknownCapsEvent so the
+        // existing ordinals (used by SLAgentCircuit.WhenMappings)
+        // do not move. Matched by name via CapsEventType.valueOf.
+        ChatterBoxSessionAgentListUpdates;
 
         private static final /* synthetic */ CapsEventType[] $VALUES = values();
         private static final /* synthetic */ EnumEntries $ENTRIES = EnumEntriesKt.enumEntries($VALUES);

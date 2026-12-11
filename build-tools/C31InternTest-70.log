@@ -1,9 +1,0 @@
-equals(a,b)      : true
-a.hashCode()     : 0
-a == b (interned): true
-a == c (distinct content, must be false): false
-equals(a,d) (flag differs, must be false): false
-a == d (flag differs, must be false)     : false
-d.getHasExtendedBones() (must be true)   : true
-d == e (same flag+content, must be true) : true
-C31-INTERN: PASS

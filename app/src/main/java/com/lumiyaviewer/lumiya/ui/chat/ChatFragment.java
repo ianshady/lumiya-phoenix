@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
@@ -31,6 +32,7 @@ import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
+import com.lumiyaviewer.lumiya.slproto.users.ConferenceSessions;
 import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSource;
 import com.lumiyaviewer.lumiya.slproto.users.chatsrc.ChatMessageSourceObject;
 import com.lumiyaviewer.lumiya.slproto.users.manager.CurrentLocationInfo;
@@ -42,6 +44,9 @@ import com.lumiyaviewer.lumiya.ui.objects.ObjectDetailsFragment;
 import com.lumiyaviewer.lumiya.ui.render.CardboardActivity;
 import com.lumiyaviewer.lumiya.ui.voice.VoiceStatusView;
 import com.lumiyaviewer.lumiya.voice.common.model.VoiceChatInfo;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import kotlin.Lazy;
 import kotlin.LazyKt;
@@ -495,6 +500,16 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
         menuInflater.inflate(R.menu.chat_history_menu, menu);
         this.exportChatHistoryMenuItem = menu.findItem(R.id.item_chat_history_export);
         this.clearChatHistoryMenuItem = menu.findItem(R.id.item_chat_history_clear);
+        // BUILD 9.8-diag: conference items added programmatically
+        // (resources frozen; ids cannot collide with 0x7f... ids,
+        // the Reset Skeleton 970001 pattern). Visibility is set in
+        // onPrepareOptionsMenu by chatter type.
+        menu.add(Menu.NONE, 980001, 90, "Add person to chat…")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        menu.add(Menu.NONE, 980002, 91, "Participants")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        menu.add(Menu.NONE, 980003, 92, "Leave group chat")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         updateChatHistoryExists();
     }
 
@@ -556,6 +571,19 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
     @Override // com.lumiyaviewer.lumiya.ui.common.UserFunctionsFragment, androidx.fragment.app.Fragment
     public boolean onOptionsItemSelected(MenuItem menuItem) {
         Intrinsics.checkNotNullParameter(menuItem, "menuItem");
+        // BUILD 9.8-diag conference menu items (programmatic ids).
+        if (menuItem.getItemId() == 980001) {
+            addPersonToChat();
+            return true;
+        }
+        if (menuItem.getItemId() == 980002) {
+            showConferenceParticipants();
+            return true;
+        }
+        if (menuItem.getItemId() == 980003) {
+            leaveConferenceChat();
+            return true;
+        }
         switch (menuItem.getItemId()) {
             case R.id.item_chat_history_clear /* com.lumiyaviewer.lumiya.R.id.item_chat_history_clear */:
                 clearChatHistory();
@@ -587,6 +615,112 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
         Intrinsics.checkNotNullParameter(menu, "menu");
         super.onPrepareOptionsMenu(menu);
         updateChatHistoryExists();
+        // BUILD 9.8-diag: add-person from a 1:1 chat (starts a
+        // conference) or from inside a conference (invite more);
+        // participants/leave only inside a conference.
+        ChatterID chatterID = getChatterID();
+        boolean isUser = chatterID instanceof ChatterID.ChatterIDUser;
+        boolean isConference = chatterID instanceof ChatterID.ChatterIDConference;
+        MenuItem addPerson = menu.findItem(980001);
+        if (addPerson != null) {
+            addPerson.setVisible(isUser || isConference);
+        }
+        MenuItem participants = menu.findItem(980002);
+        if (participants != null) {
+            participants.setVisible(isConference);
+        }
+        MenuItem leave = menu.findItem(980003);
+        if (leave != null) {
+            leave.setVisible(isConference);
+        }
+    }
+
+    // BUILD 9.8-diag conference actions.
+    private final void addPersonToChat() {
+        final ChatterID chatterID = getChatterID();
+        if (chatterID == null || getActivity() == null) {
+            return;
+        }
+        final UserManager userManager = chatterID.getUserManager();
+        if (userManager == null) {
+            return;
+        }
+        List<UUID> exclude = new ArrayList<>();
+        if (chatterID instanceof ChatterID.ChatterIDUser) {
+            exclude.add(((ChatterID.ChatterIDUser) chatterID).getUuid());
+        } else if (chatterID instanceof ChatterID.ChatterIDConference) {
+            exclude.addAll(ConferenceSessions.roster(userManager.getUserID(),
+                    ((ChatterID.ChatterIDConference) chatterID).getUuid()));
+        } else {
+            return;
+        }
+        ConferencePicker.pickParticipants(requireContext(), userManager,
+                "Add person to chat", exclude, new ConferencePicker.OnPicked() {
+                    @Override
+                    public void onPicked(List<UUID> selected) {
+                        if (selected.isEmpty()) {
+                            return;
+                        }
+                        SLAgentCircuit circuit = userManager.getActiveAgentCircuit();
+                        if (circuit == null) {
+                            Toast.makeText(requireContext(), "Not connected",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (chatterID instanceof ChatterID.ChatterIDUser) {
+                            // 1:1 + added people = new conference.
+                            List<UUID> participants = new ArrayList<>();
+                            participants.add(((ChatterID.ChatterIDUser) chatterID).getUuid());
+                            participants.addAll(selected);
+                            ConferencePicker.startAndOpen(requireActivity(),
+                                    userManager, participants);
+                        } else if (chatterID instanceof ChatterID.ChatterIDConference) {
+                            circuit.inviteToConference(
+                                    ((ChatterID.ChatterIDConference) chatterID).getUuid(),
+                                    selected);
+                            Toast.makeText(requireContext(), "Invitation sent",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+    }
+
+    private final void showConferenceParticipants() {
+        ChatterID chatterID = getChatterID();
+        if (!(chatterID instanceof ChatterID.ChatterIDConference)) {
+            return;
+        }
+        UserManager userManager = chatterID.getUserManager();
+        if (userManager == null) {
+            return;
+        }
+        ConferencePicker.showParticipants(requireContext(), userManager,
+                ((ChatterID.ChatterIDConference) chatterID).getUuid());
+    }
+
+    private final void leaveConferenceChat() {
+        final ChatterID chatterID = getChatterID();
+        if (!(chatterID instanceof ChatterID.ChatterIDConference)) {
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setMessage("Leave this group chat?")
+                .setCancelable(true)
+                .setPositiveButton("Leave", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        UserManager userManager = chatterID.getUserManager();
+                        SLAgentCircuit circuit = userManager != null
+                                ? userManager.getActiveAgentCircuit() : null;
+                        if (circuit != null) {
+                            circuit.leaveConferenceChat(
+                                    ((ChatterID.ChatterIDConference) chatterID).getUuid());
+                        }
+                        dialog.dismiss();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create().show();
     }
 
     @Override // androidx.fragment.app.Fragment

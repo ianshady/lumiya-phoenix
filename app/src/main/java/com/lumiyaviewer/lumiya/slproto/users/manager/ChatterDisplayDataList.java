@@ -64,6 +64,9 @@ public abstract class ChatterDisplayDataList {
                     chatterGroupSubscription = new ChatterUserSubscription(this.chatters, (ChatterID.ChatterIDUser) chatterID, this.userManager);
                 } else if (chatterID instanceof ChatterID.ChatterIDGroup) {
                     chatterGroupSubscription = new ChatterGroupSubscription(this.chatters, (ChatterID.ChatterIDGroup) chatterID, this.userManager);
+                } else if (chatterID instanceof ChatterID.ChatterIDConference) {
+                    // BUILD 9.8-diag
+                    chatterGroupSubscription = new ChatterConferenceSubscription(this.chatters, (ChatterID.ChatterIDConference) chatterID, this.userManager);
                 } else {
                     chatterGroupSubscription = null;
                 }

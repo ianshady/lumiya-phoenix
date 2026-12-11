@@ -25,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AbsoluteLayout;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -43,6 +44,7 @@ import com.google.common.base.Strings;
 import com.google.common.eventbus.Subscribe;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.GridConnectionService;
 import com.lumiyaviewer.lumiya.LumiyaApp;
 import com.lumiyaviewer.lumiya.StreamingMediaService;
 import com.lumiyaviewer.lumiya.databinding.WorldViewBinding;
@@ -52,6 +54,7 @@ import com.lumiyaviewer.lumiya.react.Subscription;
 import com.lumiyaviewer.lumiya.react.SubscriptionData;
 import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
 import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
@@ -87,6 +90,7 @@ import com.lumiyaviewer.lumiya.ui.objects.ObjectPayDialog;
 import com.lumiyaviewer.lumiya.ui.objects.TouchableObjectsFragment;
 import com.lumiyaviewer.lumiya.ui.outfits.OutfitsFragment;
 import com.lumiyaviewer.lumiya.voice.common.model.VoiceChatInfo;
+import com.lumiyaviewer.lumiya.voice.webrtc.WebRTCVoiceClient;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
@@ -116,6 +120,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private static final String FROM_NOTIFICATION_TAG = "fromNotification";
     private static final long OBJECT_DESELECT_TIMEOUT_MILLIS = 6000;
     private static final int PERMISSION_AUDIO_REQUEST_CODE = 100;
+    /* Build 7.9 (Talk toggle): RECORD_AUDIO request code for the
+       Talk button's permission flow (100 above is the VR flow's). */
+    private static final int TALK_PERMISSION_REQUEST_CODE = 101;
     private static final float TURNING_SPEED = 50.0f;
     private boolean arrowsToTurn;
     private SLAvatarControl avatarControl;
@@ -196,6 +203,70 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
     }, null, 4, null);
     private final ChatEventHandler chatEventHandler = new ChatEventHandler();
+    /* Build 7.9 (Talk toggle): the Talk button from world_view.xml,
+       looked up by ID in initContentView (the generated
+       WorldViewBinding predates the button and is not regenerated
+       for a single added view; findViewById is the same mechanism
+       this activity already uses for the toolbar). talkEnablePending
+       is true while a RECORD_AUDIO request issued by the Talk button
+       is outstanding, so the permission result can complete the
+       toggle -- and a denial leaves the toggle unlatched. */
+    private Button talkButton;
+    private boolean talkEnablePending;
+
+    // BUILD 8.1-diag (web media, Phase 2): the media
+    // controls overlay, built programmatically (no layout
+    // or binding changes, so older resource sets still
+    // inflate the world view in the rig).
+    private android.widget.LinearLayout mediaControlsBar;
+    private android.widget.Button mediaPlayPauseButton;
+    private android.widget.Button mediaBackButton;
+    private android.widget.Button mediaForwardButton;
+    private android.widget.Button mediaHomeButton;
+    private android.widget.Button mediaReloadButton;
+    private android.widget.Button mediaStopButton;
+    private android.widget.Button mediaZoomButton;
+    private android.widget.Button mediaKeyboardButton;
+    /* BUILD 9.2-diag: staging latch for the controls bar
+     * (see refreshMediaOverlay): the MEDIA controls line
+     * is written once per hidden->shown transition so the
+     * device log proves which bar mode a focused surface
+     * actually presented. */
+    private boolean mediaControlsStageShown;
+    /* BUILD 9.1-diag (floating media keyboard): the panel
+     * and its state. Built in code like the controls bar;
+     * keys dispatch KeyEvents into the focused surface
+     * (MediaKeyboard) because the system IME never appears
+     * for this app's off-screen surface WebView. */
+    private android.widget.LinearLayout mediaKeyboardPanel;
+    private boolean mediaKeyboardShift;
+    private boolean mediaKeyboardSymbols;
+    /* BUILD 9.3-diag (scopes B+D): the media controls are
+     * a floating panel now -- a header strip (drag grip +
+     * minimize toggle) over a 2x4 button grid with Done
+     * below it (Nessa's layout spec), draggable by the
+     * grip and minimizable to the header strip. Panel
+     * position/minimized state live in these fields: they
+     * persist while a surface stays focused and across
+     * focus changes within the session (a fresh activity
+     * starts at the default bottom-centre placement). */
+    private android.widget.LinearLayout mediaGridRow1;
+    private android.widget.LinearLayout mediaGridRow2;
+    private android.widget.Button mediaDoneButton;
+    private android.widget.Button mediaMinimizeButton;
+    private boolean mediaPanelMinimized;
+    private boolean mediaPanelPlaced;
+    private boolean mediaDragActive;
+    private float mediaDragDownRawX;
+    private float mediaDragDownRawY;
+    private int mediaDragStartLeft;
+    private int mediaDragStartTop;
+    /* BUILD 9.3-diag (scope E): the explicit Deselect
+     * button, built in code (frozen resources) and inserted
+     * into the bottom control row immediately left of the
+     * run/ground-sit stack; visible only while something
+     * is picked (see updateObjectPanel). */
+    private android.widget.ImageButton deselectButton;
 
     /* JADX INFO: renamed from: objectDeselectTimerTask$delegate, reason: from kotlin metadata */
     private final Lazy objectDeselectTimerTask = LazyKt.lazy(new Function0<Runnable>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$objectDeselectTimerTask$2
@@ -282,6 +353,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     break;
                 case 1:
                     WorldViewActivity.this.isInteracting = false;
+                    // BUILD 8.1-diag: a media scroll gesture
+                    // ends with the finger.
+                    MediaSurfaceManager.INSTANCE.onMediaGestureEnd();
                     z = true;
                     break;
             }
@@ -382,6 +456,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         @Override // android.view.GestureDetector.SimpleOnGestureListener, android.view.GestureDetector.OnGestureListener
         public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
             Intrinsics.checkNotNullParameter(e2, "e2");
+            // BUILD 8.1-diag (web media, Phase 2): while a
+            // media surface is focused, world drags scroll
+            // the page (modal focus; the controls bar signals
+            // the mode) instead of orbiting the camera.
+            if (!WorldViewActivity.this.isDragging) {
+                WorldSurfaceView glView = WorldViewActivity.this.mGLView;
+                int vw = glView != null ? glView.getWidth() : 0;
+                int vh = glView != null ? glView.getHeight() : 0;
+                if (MediaSurfaceManager.INSTANCE.onFocusedScroll(
+                        distanceX, distanceY, vw, vh)) {
+                    return true;
+                }
+            }
             WorldViewBinding worldViewBinding = null;
             WorldViewBinding worldViewBinding2 = null;
             WorldSurfaceView worldSurfaceView = null;
@@ -502,8 +589,70 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         worldSurfaceView = worldSurfaceView2;
                     }
                     worldSurfaceView.touchHUD$app_debug(e.getRawX() - location[0], e.getRawY() - location[1]);
+                } else if (MediaSurfaceManager.INSTANCE.singleTapShouldPick()) {
+                    // BUILD 9.0-diag (media interaction fix):
+                    // a media surface is focused, so a single
+                    // tap is a page interaction, not a
+                    // deselect. Route it through a pick at the
+                    // tap point -- the same seam onLongPress
+                    // uses -- and the async pick result lands
+                    // in handlePickedObject, whose media hook
+                    // turns a hit on the focused face into
+                    // MediaSurfaceManager.onFaceTapped (the
+                    // click) and any other hit into the normal
+                    // focus release + selection. Through 8.9
+                    // this branch called handlePickedObject(
+                    // null) unconditionally (the original
+                    // viewer's tap = deselect, smali-verified),
+                    // so a focused surface could never receive
+                    // a click: onFaceTapped was reachable only
+                    // from long-press picks. With nothing
+                    // focused, singleTapShouldPick() is false
+                    // and the tap keeps its original meaning.
+                    int[] location = new int[2];
+                    WorldViewBinding worldViewBinding = WorldViewActivity.this.binding;
+                    if (worldViewBinding == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding = null;
+                    }
+                    worldViewBinding.worldViewHolder.getLocationOnScreen(location);
+                    WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+                    if (worldSurfaceView2 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                    } else {
+                        worldSurfaceView = worldSurfaceView2;
+                    }
+                    worldSurfaceView.pickObjectHover$app_debug(e.getRawX() - location[0], e.getRawY() - location[1]);
                 } else {
-                    WorldViewActivity.this.handlePickedObject(null);
+                    // BUILD 9.1-diag (touch model, Nessa
+                    // 2026-12-09): a single tap now INTERACTS
+                    // with objects in world, the interaction
+                    // the long-press object path performs;
+                    // avatars (others and her own) keep
+                    // hold-to-interact exactly as-is, and a
+                    // tap on an avatar or on empty ground
+                    // keeps today's meaning (deselect). The
+                    // decision needs the pick outcome --
+                    // object vs avatar vs miss -- so the tap
+                    // routes through a tap pick whose result
+                    // (message 6) always arrives, in
+                    // handleTapPickResult. Through 9.0 this
+                    // branch deselected unconditionally.
+                    int[] location = new int[2];
+                    WorldViewBinding worldViewBinding = WorldViewActivity.this.binding;
+                    if (worldViewBinding == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("binding");
+                        worldViewBinding = null;
+                    }
+                    worldViewBinding.worldViewHolder.getLocationOnScreen(location);
+                    WorldSurfaceView worldSurfaceView2 = WorldViewActivity.this.mGLView;
+                    if (worldSurfaceView2 == null) {
+                        Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+                    } else {
+                        worldSurfaceView = worldSurfaceView2;
+                    }
+                    worldSurfaceView.pickObjectForTap$app_debug(
+                            e.getRawX() - location[0], e.getRawY() - location[1]);
                 }
             } else {
                 WorldViewActivity.this.dragSelectorSetRawPosition((int) e.getRawX(), (int) e.getRawY());
@@ -898,6 +1047,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBinding = null;
         }
         setContentView(worldViewBinding.getRoot());
+        // BUILD 9.3-diag (scope A, full-screen fill):
+        // neutralize the content column's fitsSystemWindows
+        // NOW, before the first window-insets dispatch can
+        // reach it -- see neutralizeContentInsets.
+        neutralizeContentInsets(worldViewBinding.insetsBackground);
+        installImeInsets(worldViewBinding);
         setSupportActionBar((Toolbar) findViewById(R.id.toolbar));
         WorldViewBinding worldViewBinding3 = this.binding;
         if (worldViewBinding3 == null) {
@@ -1018,6 +1173,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 WorldViewActivity.initContentView$lambda$11(WorldViewActivity.this, view);
             }
         });
+        // Build 7.9 (Talk toggle): wire the Talk button that sits
+        // next to the chat button in the bottom controls column.
+        this.talkButton = (Button) findViewById(R.id.button_talk);
+        Button talkButtonLocal = this.talkButton;
+        if (talkButtonLocal != null) {
+            talkButtonLocal.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$$ExternalSyntheticLambdaTalk
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    WorldViewActivity.this.onTalkButton();
+                }
+            });
+        }
+        updateTalkButton();
         WorldViewBinding worldViewBinding12 = this.binding;
         if (worldViewBinding12 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -1313,6 +1481,788 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             int padding = (int) TypedValue.applyDimension(1, 10.0f, getResources().getDisplayMetrics());
             offlineLayout.setPadding(padding, padding, padding, padding);
         }
+        // BUILD 9.3-diag (scope E): the Deselect button
+        // joins the bottom control row here (its visibility
+        // is driven by updateObjectPanel from then on).
+        setupDeselectButton();
+        setupMediaOverlay();
+    }
+
+    /** BUILD 8.1-diag (web media, Phase 2): build the media
+     *  controls bar into the overlays container, register as
+     *  the media focus listener, and offer the view root as
+     *  the IME host. The bar is the Phoenix analogue of the
+     *  reference's prim media controls: play/pause, back,
+     *  forward, home, reload, stop, zoom -- shown while a
+     *  media face is focused and the agent holds the entry's
+     *  control permission; the entry's MINI control set shows
+     *  only play/pause + back/forward/home. */
+    private void setupMediaOverlay() {
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return;
+        }
+        MediaSurfaceManager.INSTANCE.setFocusHost(b.worldViewHolder);
+        MediaSurfaceManager.INSTANCE.setMediaFocusListener(
+                new MediaSurfaceManager.MediaFocusListener() {
+                    @Override
+                    public void onMediaFocusChanged() {
+                        refreshMediaOverlay();
+                    }
+                });
+        int pad = (int) TypedValue.applyDimension(1, 6.0f, getResources().getDisplayMetrics());
+        // BUILD 9.3-diag (scopes B+D): the controls bar is
+        // now the floating media panel -- header strip
+        // (drag grip + minimize), the 2x4 grid, Done below
+        // -- built by buildMediaPanel from the grid seam
+        // (mediaBarGridLabels), so the layout the rig
+        // grades is the layout the activity shows.
+        MediaPanelViews panelViews = buildMediaPanel(this, new MediaPanelCallbacks() {
+            @Override
+            public void onCell(int index) {
+                onMediaPanelCell(index);
+            }
+
+            @Override
+            public void onDone() {
+                MediaSurfaceManager.INSTANCE.clearFocus();
+            }
+
+            @Override
+            public void onToggleMinimize() {
+                toggleMediaPanelMinimized();
+            }
+        });
+        android.widget.LinearLayout bar = panelViews.panel;
+        this.mediaGridRow1 = panelViews.row1;
+        this.mediaGridRow2 = panelViews.row2;
+        this.mediaDoneButton = panelViews.doneButton;
+        this.mediaMinimizeButton = panelViews.minimizeButton;
+        this.mediaPlayPauseButton = panelViews.cells[0];
+        this.mediaBackButton = panelViews.cells[1];
+        this.mediaForwardButton = panelViews.cells[2];
+        this.mediaHomeButton = panelViews.cells[3];
+        this.mediaReloadButton = panelViews.cells[4];
+        this.mediaStopButton = panelViews.cells[5];
+        this.mediaZoomButton = panelViews.cells[6];
+        this.mediaKeyboardButton = panelViews.cells[7];
+        // BUILD 9.3-diag (scope D): the panel drags by its
+        // header -- the grip label and the header's empty
+        // area both carry the drag listener. The minimize
+        // button and every grid/Done button are clickable
+        // children and consume their own touches, so
+        // buttons still tap normally and only the header
+        // strip starts a drag.
+        View.OnTouchListener dragListener = new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent event) {
+                return onMediaPanelGripTouch(event);
+            }
+        };
+        panelViews.grip.setOnTouchListener(dragListener);
+        panelViews.header.setOnTouchListener(dragListener);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
+        lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+        lp.bottomMargin = (int) TypedValue.applyDimension(1, 96.0f, getResources().getDisplayMetrics());
+        int barSideMargin = (int) TypedValue.applyDimension(1, 8.0f, getResources().getDisplayMetrics());
+        lp.leftMargin = barSideMargin;
+        lp.rightMargin = barSideMargin;
+        bar.setLayoutParams(lp);
+        bar.setVisibility(View.GONE);
+        b.worldOverlaysContainer.addView(bar);
+        this.mediaControlsBar = bar;
+        // BUILD 9.1-diag: the floating keyboard panel,
+        // anchored above the controls bar, full width so
+        // the ten-key rows stay tappable. Hidden until the
+        // Keyboard button opens it; refreshMediaOverlay
+        // closes it whenever media focus (and with it the
+        // bar) goes away.
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setBackgroundColor(Color.argb(178, 24, 24, 24));
+        panel.setPadding(pad, pad, pad, pad);
+        android.widget.FrameLayout.LayoutParams panelLp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
+        panelLp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+        panelLp.bottomMargin = (int) TypedValue.applyDimension(1, 148.0f, getResources().getDisplayMetrics());
+        int sideMargin = (int) TypedValue.applyDimension(1, 8.0f, getResources().getDisplayMetrics());
+        panelLp.leftMargin = sideMargin;
+        panelLp.rightMargin = sideMargin;
+        panel.setLayoutParams(panelLp);
+        panel.setVisibility(View.GONE);
+        b.worldOverlaysContainer.addView(panel);
+        this.mediaKeyboardPanel = panel;
+        rebuildMediaKeyboardPanel();
+    }
+
+    /** BUILD 9.1-diag: (re)build the keyboard panel's rows
+     *  from MediaKeyboard's layer data for the current
+     *  shift/symbol state. Keys are non-focusable for the
+     *  same reason as the controls buttons (addMediaButton):
+     *  a focusable key would steal Android view focus from
+     *  the surface WebView the keys are dispatched into. */
+    private void rebuildMediaKeyboardPanel() {
+        android.widget.LinearLayout panel = this.mediaKeyboardPanel;
+        if (panel == null) {
+            return;
+        }
+        panel.removeAllViews();
+        com.lumiyaviewer.lumiya.media.MediaKeyboard.KeySpec[][] rows =
+                this.mediaKeyboardSymbols
+                        ? com.lumiyaviewer.lumiya.media.MediaKeyboard.SYMBOL_ROWS
+                        : com.lumiyaviewer.lumiya.media.MediaKeyboard.LETTER_ROWS;
+        for (com.lumiyaviewer.lumiya.media.MediaKeyboard.KeySpec[] rowSpecs : rows) {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            for (final com.lumiyaviewer.lumiya.media.MediaKeyboard.KeySpec spec : rowSpecs) {
+                android.widget.Button key = new android.widget.Button(this);
+                String label = spec.label;
+                if (spec.action == com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_NONE
+                        && this.mediaKeyboardShift && !this.mediaKeyboardSymbols
+                        && spec.ch >= 'a' && spec.ch <= 'z') {
+                    label = String.valueOf(Character.toUpperCase(spec.ch));
+                }
+                if (spec.action == com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_NONE
+                        && spec.ch == ' ') {
+                    label = "Space";
+                }
+                key.setText(label);
+                key.setTextSize(13.0f);
+                key.setAllCaps(false);
+                key.setFocusable(false);
+                key.setMinWidth(0);
+                key.setMinimumWidth(0);
+                key.setPadding(0, 0, 0, 0);
+                android.widget.LinearLayout.LayoutParams klp =
+                        new android.widget.LinearLayout.LayoutParams(
+                                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                                spec.ch == ' ' ? 3.0f : 1.0f);
+                key.setLayoutParams(klp);
+                key.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        onMediaKeyboardKey(spec);
+                    }
+                });
+                row.addView(key);
+            }
+            panel.addView(row);
+        }
+    }
+
+    private void toggleMediaKeyboard() {
+        android.widget.LinearLayout panel = this.mediaKeyboardPanel;
+        if (panel == null) {
+            return;
+        }
+        if (panel.getVisibility() == View.VISIBLE) {
+            panel.setVisibility(View.GONE);
+        } else {
+            rebuildMediaKeyboardPanel();
+            // BUILD 9.3-diag: the keyboard panel anchors
+            // above the media panel, which is taller than
+            // the pre-9.3 single row (and may have been
+            // dragged) -- compute its bottom margin from
+            // the panel's live geometry instead of 9.1's
+            // fixed 148dp.
+            android.widget.FrameLayout.LayoutParams panelLp =
+                    (android.widget.FrameLayout.LayoutParams) panel.getLayoutParams();
+            panelLp.bottomMargin = mediaKeyboardBottomMarginPx();
+            panel.setLayoutParams(panelLp);
+            panel.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideMediaKeyboard() {
+        android.widget.LinearLayout panel = this.mediaKeyboardPanel;
+        if (panel != null && panel.getVisibility() == View.VISIBLE) {
+            panel.setVisibility(View.GONE);
+        }
+    }
+
+    /** BUILD 9.1-diag: one panel key press. Character keys
+     *  resolve through MediaKeyboard.keyForChar (the shift
+     *  state uppercases letters first; shifted symbols
+     *  carry their own shift meta from the mapping) and go
+     *  to the focused surface via the manager; with no
+     *  field focused in the page the dispatched events are
+     *  harmless. Shift is one-shot on the letter layer. */
+    private void onMediaKeyboardKey(com.lumiyaviewer.lumiya.media.MediaKeyboard.KeySpec spec) {
+        switch (spec.action) {
+            case com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_SHIFT:
+                this.mediaKeyboardShift = !this.mediaKeyboardShift;
+                rebuildMediaKeyboardPanel();
+                return;
+            case com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_SYMBOLS:
+                this.mediaKeyboardSymbols = true;
+                rebuildMediaKeyboardPanel();
+                return;
+            case com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_LETTERS:
+                this.mediaKeyboardSymbols = false;
+                rebuildMediaKeyboardPanel();
+                return;
+            case com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_HIDE:
+                hideMediaKeyboard();
+                return;
+            case com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_BACKSPACE:
+                MediaSurfaceManager.INSTANCE.focusedKeyboardKey(KeyEvent.KEYCODE_DEL, 0);
+                return;
+            case com.lumiyaviewer.lumiya.media.MediaKeyboard.ACTION_ENTER:
+                MediaSurfaceManager.INSTANCE.focusedKeyboardKey(KeyEvent.KEYCODE_ENTER, 0);
+                return;
+            default:
+                break;
+        }
+        char c = spec.ch;
+        if (this.mediaKeyboardShift && !this.mediaKeyboardSymbols
+                && c >= 'a' && c <= 'z') {
+            c = Character.toUpperCase(c);
+        }
+        int[] mapping = com.lumiyaviewer.lumiya.media.MediaKeyboard.keyForChar(c);
+        if (mapping != null) {
+            MediaSurfaceManager.INSTANCE.focusedKeyboardKey(mapping[0], mapping[1]);
+        }
+        if (this.mediaKeyboardShift) {
+            this.mediaKeyboardShift = false;
+            rebuildMediaKeyboardPanel();
+        }
+    }
+
+    /* BUILD 9.3-diag (scopes B+D): the media panel's
+     * callbacks, addressed by grid index in
+     * mediaBarGridLabels order (0=Play .. 7=Keyboard). */
+    public interface MediaPanelCallbacks {
+        void onCell(int index);
+
+        void onDone();
+
+        void onToggleMinimize();
+    }
+
+    /* BUILD 9.3-diag: the built media panel's parts, so
+     * setupMediaOverlay can wire the activity's button
+     * fields and the rig can grade the real view tree. */
+    public static final class MediaPanelViews {
+        public android.widget.LinearLayout panel;
+        public android.widget.LinearLayout header;
+        public android.view.View grip;
+        public android.widget.Button minimizeButton;
+        public android.widget.LinearLayout row1;
+        public android.widget.LinearLayout row2;
+        public android.widget.Button[] cells;
+        public android.widget.Button doneButton;
+    }
+
+    /* BUILD 9.3-diag: one media panel button, with the
+     * properties the pre-9.3 bar's addMediaButton set. */
+    private static android.widget.Button mediaPanelButton(android.content.Context ctx,
+                                                          String label) {
+        android.widget.Button button = new android.widget.Button(ctx);
+        button.setText(label);
+        button.setTextSize(13.0f);
+        button.setAllCaps(false);
+        // BUILD 9.0-diag (media interaction fix): the
+        // overlay buttons must not take Android view focus.
+        // A focused Button becomes the window's input
+        // target, and the media surface's WebView then has
+        // no live input connection -- no on-screen keyboard
+        // can ever appear for a page text field after any
+        // overlay press (the movement buttons in
+        // initContentView are set non-focusable for the
+        // same reason). Clicks still fire; focus stays
+        // with the surface WebView.
+        button.setFocusable(false);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        return button;
+    }
+
+    /* BUILD 9.3-diag (scope B): Nessa's controls layout --
+     * "rows of 2 x 4 buttons each and the done button
+     * below them". The grid's labels and order, factored
+     * out: buildMediaPanel builds exactly this, and the
+     * rig grades it. Row 1 is the always-present set;
+     * row 2 carries the mode-dependent cells (see
+     * mediaBarCellVisibility). */
+    public static String[][] mediaBarGridLabels() {
+        return new String[][]{
+                {"Play", "Back", "Fwd", "Home"},
+                {"Reload", "Stop", "Zoom", "Keyboard"}};
+    }
+
+    /* BUILD 9.3-diag (scope B): per-cell visibility in
+     * grid order, derived from mediaBarOptionalButtons so
+     * the 9.2 mode rule stays the single source of truth.
+     * A hidden cell is INVISIBLE, never GONE: the grid
+     * keeps its 2x4 shape in MINI mode (Reload/Stop/Zoom
+     * leave empty cells; Keyboard keeps its own cell --
+     * in the pre-9.3 single row, the mini set's buttons
+     * each carried a ~88dp default minimum width, so six
+     * of them overflowed portrait width and Keyboard, the
+     * last cell, was clipped off the row's right edge;
+     * the weight-1 grid cells cannot overflow). */
+    public static int[] mediaBarCellVisibility(boolean mini) {
+        boolean[] optional = mediaBarOptionalButtons(mini);
+        return new int[]{
+                View.VISIBLE, View.VISIBLE, View.VISIBLE, View.VISIBLE,
+                optional[0] ? View.VISIBLE : View.INVISIBLE,
+                optional[1] ? View.VISIBLE : View.INVISIBLE,
+                optional[2] ? View.VISIBLE : View.INVISIBLE,
+                optional[3] ? View.VISIBLE : View.INVISIBLE};
+    }
+
+    /* BUILD 9.3-diag (scopes B+D): build the floating
+     * media panel: a header strip (grip label + minimize
+     * toggle) over the 2x4 grid with Done full-width
+     * below it. The panel is a vertical LinearLayout;
+     * grid cells are weight-1 within their rows, so the
+     * panel fits any portrait width without horizontal
+     * clipping in either mode. The grip is a plain label
+     * (not clickable), so touches on it land on the
+     * header, where setupMediaOverlay puts the drag
+     * listener. Static and context-driven so the rig can
+     * build and measure the real tree. */
+    public static MediaPanelViews buildMediaPanel(android.content.Context ctx,
+                                           final MediaPanelCallbacks callbacks) {
+        MediaPanelViews views = new MediaPanelViews();
+        float density = ctx.getResources().getDisplayMetrics().density;
+        int pad = (int) (6.0f * density);
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(ctx);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setBackgroundColor(Color.argb(178, 24, 24, 24));
+        panel.setPadding(pad, pad, pad, pad);
+        android.widget.LinearLayout header = new android.widget.LinearLayout(ctx);
+        header.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.widget.TextView grip = new android.widget.TextView(ctx);
+        grip.setText("≡ Media");
+        grip.setTextColor(Color.WHITE);
+        grip.setTextSize(12.0f);
+        grip.setPadding(pad, pad / 2, pad, pad / 2);
+        header.addView(grip, new android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        android.widget.Button minimize = mediaPanelButton(ctx, "–");
+        minimize.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                callbacks.onToggleMinimize();
+            }
+        });
+        header.addView(minimize);
+        panel.addView(header);
+        String[][] labels = mediaBarGridLabels();
+        views.cells = new android.widget.Button[8];
+        android.widget.LinearLayout[] rows = new android.widget.LinearLayout[2];
+        int idx = 0;
+        for (int r = 0; r < labels.length; r++) {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(ctx);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            for (int c = 0; c < labels[r].length; c++) {
+                final int cellIndex = idx;
+                android.widget.Button cell = mediaPanelButton(ctx, labels[r][c]);
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        callbacks.onCell(cellIndex);
+                    }
+                });
+                row.addView(cell, new android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+                views.cells[idx] = cell;
+                idx++;
+            }
+            panel.addView(row, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+            rows[r] = row;
+        }
+        android.widget.Button done = mediaPanelButton(ctx, "Done");
+        done.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                callbacks.onDone();
+            }
+        });
+        panel.addView(done, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+        views.panel = panel;
+        views.header = header;
+        views.grip = grip;
+        views.minimizeButton = minimize;
+        views.row1 = rows[0];
+        views.row2 = rows[1];
+        views.doneButton = done;
+        return views;
+    }
+
+    /** BUILD 9.2-diag: visibility of the controls bar's
+     *  optional buttons, as {reload, stop, zoom,
+     *  keyboard}. Reload/Stop/Zoom stay hidden in MINI
+     *  mode (the 9.1 behaviour, unchanged). The Keyboard
+     *  button is visible in BOTH modes: 9.1 hid it in
+     *  MINI, but the MINI bar (play/pause + back/fwd/
+     *  home) is the bar the device actually presents for
+     *  a focused surface (Nessa's 9.1 screenshot: the
+     *  Gremlins Inc YouTube entry is CONTROLS_MINI), so
+     *  the floating keyboard was unreachable and the
+     *  device log carried zero keyboard staging. */
+    static boolean[] mediaBarOptionalButtons(boolean mini) {
+        return new boolean[] {!mini, !mini, !mini, true};
+    }
+
+    /** Recompute the controls bar from the manager's focus
+     *  state. Called on the main thread (focus changes
+     *  originate in picks and button clicks). */
+    private void refreshMediaOverlay() {
+        if (this.mediaControlsBar == null) {
+            return;
+        }
+        MediaSurfaceManager manager = MediaSurfaceManager.INSTANCE;
+        boolean show = manager.focusedTextureID() != null && manager.mayControlFocused();
+        this.mediaControlsBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) {
+            this.mediaControlsStageShown = false;
+            // BUILD 9.1-diag: the floating keyboard belongs
+            // to the focused surface; it closes with the bar.
+            hideMediaKeyboard();
+            return;
+        }
+        boolean mini = manager.focusedControlsMode()
+                == com.lumiyaviewer.lumiya.slproto.prims.SLMediaEntry.CONTROLS_MINI;
+        // BUILD 9.3-diag (scope B): cell visibilities come
+        // from the grid seam -- hidden cells go INVISIBLE
+        // so the 2x4 grid holds its shape in MINI mode.
+        int[] cells = mediaBarCellVisibility(mini);
+        this.mediaReloadButton.setVisibility(cells[4]);
+        this.mediaStopButton.setVisibility(cells[5]);
+        this.mediaZoomButton.setVisibility(cells[6]);
+        if (this.mediaKeyboardButton != null) {
+            this.mediaKeyboardButton.setVisibility(cells[7]);
+        }
+        // BUILD 9.3-diag (scope D): the panel's minimized
+        // state and any dragged position persist across
+        // focus changes; re-assert both on every show, and
+        // clamp the dragged position into the (possibly
+        // rotated) parent once it has been laid out.
+        applyMediaPanelMinimized();
+        if (this.mediaPanelPlaced) {
+            final android.widget.LinearLayout barNow = this.mediaControlsBar;
+            barNow.post(new Runnable() {
+                @Override
+                public void run() {
+                    clampMediaPanelIntoParent();
+                }
+            });
+        }
+        if (!this.mediaControlsStageShown) {
+            // BUILD 9.2-diag staging, extended by 9.3: one
+            // line per focus gain, so the next device log
+            // proves which bar mode was presented (and that
+            // the Keyboard button was in it, in the grid).
+            this.mediaControlsStageShown = true;
+        }
+        com.lumiyaviewer.lumiya.media.MediaSurface surface = manager.focusedSurface();
+        this.mediaPlayPauseButton.setText(
+                surface != null && surface.isPlaying() ? "Pause" : "Play");
+        this.mediaBackButton.setEnabled(surface != null && surface.canGoBack());
+        this.mediaForwardButton.setEnabled(surface != null && surface.canGoForward());
+    }
+
+    /* BUILD 9.3-diag (scopes B+D): one grid cell press,
+     * by grid index -- the same manager calls the pre-9.3
+     * row's per-button listeners made. */
+    private void onMediaPanelCell(int index) {
+        MediaSurfaceManager manager = MediaSurfaceManager.INSTANCE;
+        switch (index) {
+            case 0:
+                manager.focusedPlayPause();
+                break;
+            case 1:
+                manager.focusedBack();
+                break;
+            case 2:
+                manager.focusedForward();
+                break;
+            case 3:
+                manager.focusedHome();
+                break;
+            case 4:
+                manager.focusedReload();
+                break;
+            case 5:
+                manager.focusedStop();
+                break;
+            case 6:
+                manager.focusedZoom();
+                break;
+            case 7:
+                toggleMediaKeyboard();
+                break;
+            default:
+                break;
+        }
+    }
+
+    /* BUILD 9.3-diag (scope D): minimize/restore the
+     * media panel. Minimized, only the header strip (grip
+     * + restore toggle) remains -- still draggable, still
+     * in the overlays container, so touches outside the
+     * strip keep reaching the world. Staged once per
+     * toggle. */
+    private void toggleMediaPanelMinimized() {
+        this.mediaPanelMinimized = !this.mediaPanelMinimized;
+        applyMediaPanelMinimized();
+    }
+
+    /* BUILD 9.3-diag (scope D): the panel body's
+     * visibility for a minimized state -- GONE, so the
+     * collapsed panel is exactly its header strip.
+     * Factored out for the rig. */
+    public static int mediaPanelBodyVisibility(boolean minimized) {
+        return minimized ? View.GONE : View.VISIBLE;
+    }
+
+    /* BUILD 9.3-diag (scope D): apply the minimized state
+     * to the panel's body (grid rows + Done). The floating
+     * keyboard belongs to the expanded panel and closes
+     * with it. */
+    private void applyMediaPanelMinimized() {
+        int bodyVisibility = mediaPanelBodyVisibility(this.mediaPanelMinimized);
+        if (this.mediaGridRow1 != null) {
+            this.mediaGridRow1.setVisibility(bodyVisibility);
+        }
+        if (this.mediaGridRow2 != null) {
+            this.mediaGridRow2.setVisibility(bodyVisibility);
+        }
+        if (this.mediaDoneButton != null) {
+            this.mediaDoneButton.setVisibility(bodyVisibility);
+        }
+        if (this.mediaMinimizeButton != null) {
+            this.mediaMinimizeButton.setText(this.mediaPanelMinimized ? "+" : "–");
+        }
+        if (this.mediaPanelMinimized) {
+            hideMediaKeyboard();
+        }
+    }
+
+    /* BUILD 9.3-diag (scope D): the drag clamp -- a panel
+     * margin stays within [0, parent - panel] on its axis
+     * (and at 0 when the panel is the larger of the two).
+     * Factored out for the rig. */
+    public static int clampPanelMargin(int proposed, int parentSize, int panelSize) {
+        int max = Math.max(0, parentSize - panelSize);
+        return Math.max(0, Math.min(proposed, max));
+    }
+
+    /* BUILD 9.3-diag (scope D): convert the panel from
+     * its default bottom-centre placement to explicit
+     * top-left margins at its current on-screen position,
+     * the first time a drag starts. The width is pinned
+     * to the measured width so margins can actually move
+     * it (a MATCH_PARENT panel has nowhere to go). */
+    private void ensureMediaPanelPlaced() {
+        android.widget.LinearLayout bar = this.mediaControlsBar;
+        if (bar == null || this.mediaPanelPlaced) {
+            return;
+        }
+        android.widget.FrameLayout.LayoutParams lp =
+                (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+        int w = bar.getWidth();
+        if (w > 0) {
+            lp.width = w;
+        }
+        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+        lp.leftMargin = bar.getLeft();
+        lp.topMargin = bar.getTop();
+        lp.rightMargin = 0;
+        lp.bottomMargin = 0;
+        bar.setLayoutParams(lp);
+        this.mediaPanelPlaced = true;
+    }
+
+    /* BUILD 9.3-diag (scope D): clamp a placed panel back
+     * inside its parent (rotation can leave a dragged
+     * position outside the new bounds). */
+    private void clampMediaPanelIntoParent() {
+        android.widget.LinearLayout bar = this.mediaControlsBar;
+        if (bar == null || !this.mediaPanelPlaced) {
+            return;
+        }
+        android.view.View parent = (android.view.View) bar.getParent();
+        if (parent == null || parent.getWidth() <= 0 || parent.getHeight() <= 0) {
+            return;
+        }
+        android.widget.FrameLayout.LayoutParams lp =
+                (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+        int left = clampPanelMargin(lp.leftMargin, parent.getWidth(), bar.getWidth());
+        int top = clampPanelMargin(lp.topMargin, parent.getHeight(), bar.getHeight());
+        if (left != lp.leftMargin || top != lp.topMargin) {
+            lp.leftMargin = left;
+            lp.topMargin = top;
+            bar.setLayoutParams(lp);
+        }
+    }
+
+    /* BUILD 9.3-diag (scope D): the header drag. Moves
+     * are applied live through the panel's margins
+     * (clamped to the parent); only the DROP is staged,
+     * so a long drag costs one log line. Returns true for
+     * every event it is offered -- the listener sits only
+     * on the grip and the header's non-button area, so
+     * consuming there can never eat a button press. */
+    private boolean onMediaPanelGripTouch(android.view.MotionEvent event) {
+        android.widget.LinearLayout bar = this.mediaControlsBar;
+        if (bar == null) {
+            return false;
+        }
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                ensureMediaPanelPlaced();
+                android.widget.FrameLayout.LayoutParams downLp =
+                        (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+                this.mediaDragStartLeft = downLp.leftMargin;
+                this.mediaDragStartTop = downLp.topMargin;
+                this.mediaDragDownRawX = event.getRawX();
+                this.mediaDragDownRawY = event.getRawY();
+                this.mediaDragActive = true;
+                return true;
+            case android.view.MotionEvent.ACTION_MOVE:
+                if (!this.mediaDragActive) {
+                    return false;
+                }
+                android.view.View parent = (android.view.View) bar.getParent();
+                int parentW = parent != null ? parent.getWidth() : 0;
+                int parentH = parent != null ? parent.getHeight() : 0;
+                android.widget.FrameLayout.LayoutParams moveLp =
+                        (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+                moveLp.leftMargin = clampPanelMargin(
+                        this.mediaDragStartLeft + (int) (event.getRawX() - this.mediaDragDownRawX),
+                        parentW, bar.getWidth());
+                moveLp.topMargin = clampPanelMargin(
+                        this.mediaDragStartTop + (int) (event.getRawY() - this.mediaDragDownRawY),
+                        parentH, bar.getHeight());
+                bar.setLayoutParams(moveLp);
+                return true;
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL:
+                if (this.mediaDragActive) {
+                    this.mediaDragActive = false;
+                    android.widget.FrameLayout.LayoutParams upLp =
+                            (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /* BUILD 9.3-diag: the floating keyboard's bottom
+     * margin -- it anchors above the media panel. With
+     * the panel dragged, that is the space above the
+     * panel's current top edge; at the default placement
+     * it is the panel's bottom margin plus its height. */
+    private int mediaKeyboardBottomMarginPx() {
+        float density = getResources().getDisplayMetrics().density;
+        int fallback = (int) (264.0f * density);
+        android.widget.LinearLayout bar = this.mediaControlsBar;
+        if (bar == null) {
+            return fallback;
+        }
+        if (this.mediaPanelPlaced) {
+            android.view.View parent = (android.view.View) bar.getParent();
+            int parentH = parent != null ? parent.getHeight() : 0;
+            int top = bar.getTop();
+            if (parentH > 0 && top > 0) {
+                return Math.max((int) (8.0f * density),
+                        parentH - top + (int) (8.0f * density));
+            }
+            return fallback;
+        }
+        int barHeight = bar.getHeight();
+        return (int) (96.0f * density)
+                + (barHeight > 0 ? barHeight : (int) (170.0f * density))
+                + (int) (8.0f * density);
+    }
+
+    /* BUILD 9.3-diag (scope E): the Deselect visibility
+     * rule -- shown exactly while a pick is held, with a
+     * live circuit, outside a drag-selection. Factored
+     * out for the rig (TouchModelTest). */
+    public static boolean deselectButtonVisible(boolean hasPicked, boolean hasCircuit,
+                                                boolean isDragging) {
+        return hasPicked && hasCircuit && !isDragging;
+    }
+
+    /* BUILD 9.3-diag (scope E): build the explicit
+     * Deselect button into the bottom control row,
+     * immediately LEFT of the run/ground-sit stack: the
+     * stack's parent row gets the button at the stack's
+     * own index, bottom-aligned like its neighbours.
+     * Resources are frozen, so the button is code-built
+     * in the cluster's own idiom (world_view.xml: the
+     * move-control background attr, fab diameter, 14dp
+     * padding, fitCenter) with the existing close icon.
+     * The row's weighted spacer absorbs the added width,
+     * so the right-anchored run/sit/stand buttons do not
+     * move when the button appears. */
+    private void setupDeselectButton() {
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return;
+        }
+        android.widget.ImageButton sitButton = b.buttonGroundSit;
+        android.view.ViewGroup stack =
+                (android.view.ViewGroup) sitButton.getParent();
+        android.view.ViewGroup row = stack != null
+                ? (android.view.ViewGroup) stack.getParent() : null;
+        if (row == null) {
+            return;
+        }
+        android.widget.ImageButton button = new android.widget.ImageButton(this);
+        android.util.TypedValue themeValue = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(R.attr.buttonShapeMoveControl,
+                themeValue, true) && themeValue.resourceId != 0) {
+            button.setBackgroundResource(themeValue.resourceId);
+        }
+        button.setImageResource(R.drawable.icon_material_close);
+        button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int pad = (int) TypedValue.applyDimension(1, 14.0f,
+                getResources().getDisplayMetrics());
+        button.setPadding(pad, pad, pad, pad);
+        button.setContentDescription("Deselect");
+        button.setFocusable(false);
+        int size = (int) TypedValue.applyDimension(1, 56.0f,
+                getResources().getDisplayMetrics());
+        android.widget.LinearLayout.LayoutParams lp =
+                new android.widget.LinearLayout.LayoutParams(size, size);
+        lp.gravity = android.view.Gravity.BOTTOM;
+        button.setLayoutParams(lp);
+        button.setVisibility(View.GONE);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onDeselectButton();
+            }
+        });
+        row.addView(button, row.indexOfChild(stack));
+        this.deselectButton = button;
+    }
+
+    /* BUILD 9.3-diag (scope E): the Deselect press --
+     * exactly the existing deselect end state: the null
+     * pick (selection, highlight, object panel and the
+     * deselect timer's basis all clear through
+     * handlePickedObject) plus the media-focus release a
+     * non-media pick performs, so a focused media surface
+     * is let go too. The tap-empty-space and avatar
+     * deselect routes are untouched. */
+    private void onDeselectButton() {
+        handlePickedObject(null);
+        MediaSurfaceManager.INSTANCE.onNonMediaPicked();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1556,6 +2506,129 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
 
     private final void applyImmersiveFullscreen() {
         getWindow().getDecorView().setSystemUiVisibility(5124);
+        // BUILD 9.2-diag (landscape fix): opt the window
+        // into the display cutout on short edges. The
+        // default cutout mode letterboxes a fullscreen
+        // window beside the punch-hole camera in
+        // landscape -- on device the 3D view started
+        // ~84 px in from the left edge with a full-height
+        // black bar (9.1 landscape screenshot), i.e. the
+        // layout did not fill the screen. SHORT_EDGES
+        // lets the window extend under the cutout in
+        // both orientations, the standard fullscreen-game
+        // behaviour; portrait rendering is unchanged in
+        // practice (the status bar is already hidden by
+        // the immersive flags above).
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams attrs = getWindow().getAttributes();
+            attrs.layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams
+                            .LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(attrs);
+        }
+        // BUILD 9.3-diag (scope A, full-screen fill): hand
+        // the window's layout to the app entirely -- the
+        // decor must not fit the content inside the system
+        // bars. Together with the content column's
+        // neutralized fitsSystemWindows (initContentView),
+        // nothing insets the content any more: the GL
+        // surface and the UI extend to all four display
+        // edges and InsetColoringLayout has no padding
+        // strips left to paint its primary-dark bands
+        // from. API 30+ only (the call does not exist
+        // below); on 26-29 the immersive flags above carry
+        // the layout, since the legacy visibility path
+        // never reserved decor space for hidden bars.
+        if (usesDecorFitsCall(android.os.Build.VERSION.SDK_INT)) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+    }
+
+    /* BUILD 9.3-diag (scope A): whether the API-30
+     * setDecorFitsSystemWindows call is available.
+     * Factored out for the rig. */
+    public static boolean usesDecorFitsCall(int sdkInt) {
+        return sdkInt >= 30;
+    }
+
+    /* BUILD 9.3-diag (scope A): strip the content column
+     * of its fitsSystemWindows inset padding. The column
+     * is child 0 of the InsetColoringLayout (world_view
+     * .xml): the layout declares it fitsSystemWindows=
+     * "true", so every insets dispatch padded it by the
+     * status-bar height (portrait AND landscape top band)
+     * and, since 9.2 let the window into the cutout, by
+     * the cutout depth on the cutout side (the landscape
+     * left band) -- and InsetColoringLayout paints exactly
+     * those paddings primary-dark over the GL surface,
+     * which already fills the whole window behind it.
+     * Resources are frozen, so the neutralization is done
+     * in code at content-view install, before the first
+     * dispatch: flag off (later dispatches then leave the
+     * padding alone) and any padding already applied
+     * zeroed. Returns false when there is no column to
+     * neutralize. Factored out for the rig. */
+    public static boolean neutralizeContentInsets(android.view.ViewGroup insetsBackground) {
+        if (insetsBackground == null || insetsBackground.getChildCount() == 0) {
+            return false;
+        }
+        android.view.View column = insetsBackground.getChildAt(0);
+        column.setFitsSystemWindows(false);
+        if (column.getPaddingLeft() != 0 || column.getPaddingTop() != 0
+                || column.getPaddingRight() != 0 || column.getPaddingBottom() != 0) {
+            column.setPadding(0, 0, 0, 0);
+        }
+        return true;
+    }
+
+    /* BUILD 9.10-diag (chat keyboard resize, Nessa
+     * 2026-12-10 20:38 MST): the 9.3 full-screen change
+     * (setDecorFitsSystemWindows(false) + the content
+     * column's fitsSystemWindows neutralization) removed
+     * ALL inset handling from this window, IME included,
+     * and the manifest declares no windowSoftInputMode
+     * for WorldViewActivity -- so the keyboard overlays
+     * the chat-over-3D input line and messages instead
+     * of resizing the content above it (her screenshots:
+     * input visible, then covered whole). ChatNewActivity
+     * is a different surface and keeps its manifest
+     * adjustResize. The fix restores exactly the IME
+     * part by hand: an insets listener on the root pads
+     * the content column's bottom by the IME inset, so
+     * toolbar/drawer/chat shrink above the keyboard
+     * (adjustResize semantics) while system-bar insets
+     * stay ignored and the GL surface behind (a sibling
+     * of the column) keeps the full screen in both
+     * orientations. Insets are returned unconsumed, so
+     * every other dispatch behaves as before. */
+    public static int imeBottomPadding(int imeBottom) {
+        return Math.max(0, imeBottom);
+    }
+
+    private void installImeInsets(WorldViewBinding b) {
+        if (b == null || b.getRoot() == null || b.insetsBackground == null
+                || b.insetsBackground.getChildCount() == 0) {
+            return;
+        }
+        final android.view.View column = b.insetsBackground.getChildAt(0);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
+                b.getRoot(),
+                new androidx.core.view.OnApplyWindowInsetsListener() {
+                    @Override
+                    public androidx.core.view.WindowInsetsCompat onApplyWindowInsets(
+                            android.view.View v,
+                            androidx.core.view.WindowInsetsCompat insets) {
+                        int ime = insets.getInsets(
+                                androidx.core.view.WindowInsetsCompat.Type.ime()).bottom;
+                        int pad = imeBottomPadding(ime);
+                        if (column.getPaddingBottom() != pad) {
+                            column.setPadding(column.getPaddingLeft(),
+                                    column.getPaddingTop(),
+                                    column.getPaddingRight(), pad);
+                        }
+                        return insets;
+                    }
+                });
     }
 
     @Override // android.app.Activity, android.view.Window.Callback
@@ -1857,6 +2930,39 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         this.mHandler.postDelayed(getButtonsFadeTask(), BUTTONS_FADE_TIMEOUT_MILLIS);
     }
 
+    /* BUILD 9.7-diag: Reset Skeleton menu item (Nessa). Added
+       programmatically after inflation: resources are frozen
+       (merged-96 / stable IDs), and a non-resource item ID
+       cannot collide with the 0x7f...... resource ID space.
+       Overflow-only, ordered after Stop Animations. Own
+       avatar only, Firestorm parity; animations keep running
+       (Reset Skeleton & Animations is a separate Firestorm
+       item, not commissioned here). */
+    private static final int MENU_ITEM_RESET_SKELETON = 970001;
+
+    private final void resetOwnSkeleton() {
+        WorldSurfaceView glView = this.mGLView;
+        com.lumiyaviewer.lumiya.render.DrawableStore store =
+                glView != null ? glView.getDrawableStore() : null;
+        com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar own = null;
+        if (store != null) {
+            for (com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar avatar
+                    : new java.util.ArrayList<>(
+                            store.drawableAvatarCache.asMap().values())) {
+                if (avatar != null && avatar.avatarObject != null
+                        && avatar.avatarObject.getIsMyAvatarField()) {
+                    own = avatar;
+                    break;
+                }
+            }
+        }
+        if (own == null) {
+            return;
+        }
+        own.resetSkeleton();
+        Toast.makeText(this, "Reset Skeleton", 0).show();
+    }
+
     private final void stopAvatarAnimations() {
         SLAvatarControl sLAvatarControl = this.avatarControl;
         if (sLAvatarControl != null) {
@@ -1963,6 +3069,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             canSit = false;
         }
         boolean hasPicked = this.pickedObject != null;
+        // Build 7.9: the Talk button's visibility/selected state is
+        // refreshed with the rest of the 3D controls (the run toggle
+        // is refreshed in this same method, below).
+        updateTalkButton();
         Debug.Printf("isSitting %b, isFlying %b, hasHUDs %b, isDragging %b", Boolean.valueOf(isSitting), Boolean.valueOf(isFlying), Boolean.valueOf(hasHUDs), Boolean.valueOf(this.isDragging));
         WorldViewBinding worldViewBinding8 = this.binding;
         if (worldViewBinding8 == null) {
@@ -2019,6 +3129,16 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBinding13 = null;
         }
         worldViewBinding13.buttonGroundSit.setVisibility((!hasCircuit || this.isDragging || (!groundSitting && (!canSit || isSitting))) ? 8 : 0);
+        // BUILD 9.3-diag (scope E): the Deselect button
+        // tracks selection state in this same pass, so it
+        // appears and disappears with the pick however the
+        // pick was made or cleared (tap routes, the
+        // deselect timer, this button itself).
+        if (this.deselectButton != null) {
+            this.deselectButton.setVisibility(
+                    deselectButtonVisible(hasPicked, hasCircuit, this.isDragging)
+                            ? 0 : 8);
+        }
         if (groundSitting) {
             WorldViewBinding worldViewBinding14 = this.binding;
             if (worldViewBinding14 == null) {
@@ -2373,10 +3493,62 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         fadingTextViewLog.handleChatEvent(chatMessageEvent);
     }
 
+    /* BUILD 9.1-diag (touch model): the single-tap routing
+     * decision, factored pure so the rig grades the table.
+     * A tap interacts only with an OBJECT pick; an avatar
+     * pick (another avatar or her own -- hold-to-interact
+     * is unchanged for both) and a miss both resolve to
+     * the pre-9.1 tap outcome, deselect. */
+    public static boolean tapPickShouldInteract(ObjectIntersectInfo info) {
+        return info != null && info.objInfo != null && !info.objInfo.isAvatar();
+    }
+
+    /* BUILD 9.1-diag (touch model): a single-tap pick
+     * result (WorldSurfaceView handler message 6; null =
+     * the tap hit nothing). Object picks take the full
+     * handlePickedObject path -- the identical end state
+     * the long-press object path produces, media hook
+     * included, so an unfocused media face's tap focuses
+     * it per first_click_interact. Avatar picks and misses
+     * take handlePickedObject(null): exactly what a single
+     * tap did through 9.0. Long-press is untouched. */
+    public final void handleTapPickResult(ObjectIntersectInfo info) {
+        if (tapPickShouldInteract(info)) {
+            handlePickedObject(info);
+        } else if (info != null && info.objInfo != null) {
+            handlePickedObject(null);
+        } else {
+            handlePickedObject(null);
+        }
+    }
+
     public final void handlePickedObject(ObjectIntersectInfo objectIntersectInfo) {
         this.pickedIntersectInfo = objectIntersectInfo;
         WorldSurfaceView worldSurfaceView = null;
         this.pickedObject = objectIntersectInfo != null ? objectIntersectInfo.objInfo : null;
+        // BUILD 8.0-diag (web media, Phase 1): taps on media
+        // faces reach the media manager here. Selection
+        // behaviour below is unchanged; the manager answers
+        // only for faces it has bound.
+        // BUILD 8.1-diag (Phase 2): the hook now also reports
+        // non-media picks so media focus can be released; a
+        // null pick (the deselect timer) is NOT a tap and
+        // leaves focus alone.
+        boolean mediaFace = false;
+        if (objectIntersectInfo != null && objectIntersectInfo.objInfo != null
+                && !objectIntersectInfo.objInfo.isAvatar()
+                && objectIntersectInfo.intersectInfo != null
+                && objectIntersectInfo.intersectInfo.faceKnown) {
+            mediaFace = MediaSurfaceManager.INSTANCE.onFaceTapped(
+                    objectIntersectInfo.objInfo,
+                    objectIntersectInfo.intersectInfo.faceID,
+                    objectIntersectInfo.intersectInfo.u,
+                    objectIntersectInfo.intersectInfo.v);
+        }
+        if (!mediaFace && objectIntersectInfo != null
+                && objectIntersectInfo.objInfo != null) {
+            MediaSurfaceManager.INSTANCE.onNonMediaPicked();
+        }
         SLObjectInfo picked = this.pickedObject;
         if (picked != null) {
             if (picked.isAvatar()) {
@@ -2425,7 +3597,21 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         } else {
             worldSurfaceView = worldSurfaceView2;
         }
-        worldSurfaceView.setDrawPickedObject$app_debug(this.pickedObject);
+        // BUILD 9.1-diag (media selection removal): the
+        // picked-object highlight paints every face of the
+        // picked object flat translucent red, which covers
+        // a media page end to end. For a media-bearing
+        // object the highlight is suppressed -- selection
+        // state, the object panel and the deselect timer
+        // above are unchanged; only the red overlay is not
+        // handed to the renderer. Non-media objects keep
+        // the highlight exactly as before.
+        SLObjectInfo highlightObject = this.pickedObject;
+        if (highlightObject != null
+                && MediaSurfaceManager.INSTANCE.shouldSuppressPickedHighlight(highlightObject)) {
+            highlightObject = null;
+        }
+        worldSurfaceView.setDrawPickedObject$app_debug(highlightObject);
         updateObjectPanel();
     }
 
@@ -2653,6 +3839,8 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         Intrinsics.checkNotNullParameter(menu, "menu");
         super.onCreateOptionsMenu(menu);
         getMenuInflater().inflate(R.menu.world_view_menu, menu);
+        menu.add(Menu.NONE, MENU_ITEM_RESET_SKELETON, 100, "Reset Skeleton")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         return true;
     }
 
@@ -2700,6 +3888,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         updateSimTimeOverride();
         refreshAllNameTags();
         this.nameTagShowTitlesApplied = GlobalOptions.INSTANCE.getInstance().getShowGroupTitles();
+        // Build 7.9: the Talk button appears/disappears live with the
+        // voice-enabled preference while this activity is started.
+        updateTalkButton();
     }
 
     // Build 27 (name-tag toggle fix): extracted from onGlobalOptionsChanged so the
@@ -2910,6 +4101,63 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         updateObjectPanel();
     }
 
+    /* Build 7.9 (Talk toggle, Nessa's spec): a latched toggle next
+       to the chat button, mirroring the run toggle above -- on =
+       highlighted (the run toggle's state_selected background) and
+       the phone mic feeds the current voice channel; off = muted.
+       The mic state itself is held by WebRTCVoiceClient (its
+       enableMic/isMicEnabled pair, reached through
+       GridConnectionService.enableVoiceMic -- the same seam
+       VoiceStatusView's mic buttons use), so a toggle latched before
+       the parcel channel auto-joins applies when the connection is
+       made: the client's local track is added to every new
+       PeerConnection with its held enabled state. Toggling on
+       without the RECORD_AUDIO permission requests it through the
+       same runtime flow enterVrView uses; the toggle does NOT latch
+       unless the permission is granted (see
+       onRequestPermissionsResult). */
+    public final void onTalkButton() {
+        GridConnectionService serviceInstance = GridConnectionService.INSTANCE.getServiceInstance();
+        WebRTCVoiceClient client = serviceInstance != null ? serviceInstance.getWebRTCVoiceClient() : null;
+        boolean talkOn = client != null && client.isMicEnabled();
+        // Build 7.9-diag (TALK): the tap, its prior state and the
+        // RECORD_AUDIO grant state at tap time.
+        if (talkOn) {
+            serviceInstance.enableVoiceMic(false);
+        } else if (ContextCompat.checkSelfPermission(this, "android.permission.RECORD_AUDIO") != 0) {
+            this.talkEnablePending = true;
+            ActivityCompat.requestPermissions(this, new String[]{"android.permission.RECORD_AUDIO"}, TALK_PERMISSION_REQUEST_CODE);
+        } else if (serviceInstance != null) {
+            serviceInstance.enableVoiceMic(true);
+        }
+        updateTalkButton();
+    }
+
+    /* Build 7.9: refresh the Talk button from the two sources of
+       truth -- visibility from the voice-enabled preference (the
+       button exists only while voice is on), selected state from
+       the voice client's held mic state. Called from initContentView,
+       onResume (the build-27 pattern: settings changes made while
+       this activity is stopped are picked up here), the
+       GlobalOptionsChangedEvent handler (live, while started), the
+       controls refresh in updateObjectPanel, and after every Talk
+       interaction. Turning voice off also forces the mic muted. */
+    public final void updateTalkButton() {
+        Button button = this.talkButton;
+        if (button == null) {
+            return;
+        }
+        boolean voiceOn = GlobalOptions.INSTANCE.getInstance().getVoiceEnabled();
+        GridConnectionService serviceInstance = GridConnectionService.INSTANCE.getServiceInstance();
+        WebRTCVoiceClient client = serviceInstance != null ? serviceInstance.getWebRTCVoiceClient() : null;
+        if (!voiceOn && client != null && client.isMicEnabled()) {
+            serviceInstance.enableVoiceMic(false);
+            client = serviceInstance.getWebRTCVoiceClient();
+        }
+        button.setVisibility(voiceOn ? 0 : 8);
+        button.setSelected(client != null && client.isMicEnabled());
+    }
+
     public final void onObjectTouchButton() {
         SLObjectInfo it = this.pickedObject;
         if (it != null) {
@@ -2920,6 +4168,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, android.app.Activity
     public boolean onOptionsItemSelected(MenuItem menuItem) {
         Intrinsics.checkNotNullParameter(menuItem, "menuItem");
+        if (menuItem.getItemId() == MENU_ITEM_RESET_SKELETON) {
+            resetOwnSkeleton();
+            return true;
+        }
         switch (menuItem.getItemId()) {
             case R.id.item_cardboard_view /* com.lumiyaviewer.lumiya.R.id.item_cardboard_view */:
                 enterVrView();
@@ -3011,6 +4263,22 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (requestCode == 100) {
             startVrActivity("cardboard");
         }
+        if (requestCode == TALK_PERMISSION_REQUEST_CODE) {
+            // Build 7.9 (Talk toggle): complete the toggle only if
+            // the mic permission was actually granted; on denial the
+            // toggle stays unlatched (updateTalkButton re-reads the
+            // client's held state, which was never set).
+            boolean granted = grantResults.length > 0 && grantResults[0] == 0;
+            // Build 7.9-diag (TALK): the permission verdict.
+            if (granted && this.talkEnablePending) {
+                GridConnectionService serviceInstance = GridConnectionService.INSTANCE.getServiceInstance();
+                if (serviceInstance != null) {
+                    serviceInstance.enableVoiceMic(true);
+                }
+            }
+            this.talkEnablePending = false;
+            updateTalkButton();
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, com.lumiyaviewer.lumiya.ui.common.ThemedActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
@@ -3023,6 +4291,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         this.arrowsToTurn = defaultSharedPreferences.getBoolean("arrows_rotate_avatar", false);
         this.camButtonEnabled = defaultSharedPreferences.getBoolean("cam_button_enabled", false);
         applyGroupTitlesOptionOnResume();
+        // Build 7.9: pick up voice-enabled / mic state changes made
+        // while this activity was stopped (same seam as the group
+        // titles option above).
+        updateTalkButton();
         UserManager manager = this.userManager;
         if (manager != null) {
             manager.getNotificationManager().setNotifyCapture(this);
@@ -3253,6 +4525,8 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     }
 
     public final void rendererShaderCompileError() {
+        /* BUILD 9.5-diag: stage the launch-fallback
+         * auto-uncheck (Marcus path) before it happens. */
         Toast.makeText(this, "Advanced rendering is not available on your hardware. Falling back to basic rendering.", 1).show();
         SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(getBaseContext()).edit();
         Intrinsics.checkNotNullExpressionValue(editor, "edit(...)");

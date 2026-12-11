@@ -41,7 +41,10 @@ public abstract class ChatMessageSource {
         System,
         User,
         Group,
-        Object;
+        Object,
+        // BUILD 9.8-diag: appended last -- source-type ordinals are
+        // persisted in ChatMessage.senderType.
+        Conference;
 
         private static final /* synthetic */ ChatMessageSourceType[] $VALUES = values();
         private static final /* synthetic */ EnumEntries $ENTRIES = EnumEntriesKt.enumEntries($VALUES);
@@ -106,6 +109,10 @@ public abstract class ChatMessageSource {
                     iArr[ChatMessageSourceType.User.ordinal()] = 5;
                 } catch (NoSuchFieldError e5) {
                 }
+                try {
+                    iArr[ChatMessageSourceType.Conference.ordinal()] = 6;
+                } catch (NoSuchFieldError e6) {
+                }
                 $EnumSwitchMapping$0 = iArr;
             }
         }
@@ -134,6 +141,8 @@ public abstract class ChatMessageSource {
                     return ChatMessageSourceUnknown.INSTANCE.getInstance();
                 case 5:
                     return new ChatMessageSourceUser(chatMessage);
+                case 6:
+                    return new ChatMessageSourceConference(chatMessage);
                 default:
                     throw new NoWhenBranchMatchedException();
             }

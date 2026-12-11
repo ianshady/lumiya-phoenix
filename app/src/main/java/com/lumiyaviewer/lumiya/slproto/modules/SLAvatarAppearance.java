@@ -259,9 +259,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
     private final void DetachItem(int localID) {
         Debug.Log("Outfits: detaching item " + localID);
         boolean detachedFromWanted = false;
-        UUID diagItemID = null;
-        int diagPoint = -1;
-        String diagName = null;
+        UUID intentItemID = null;
         Map<UUID, String> map = this.wantedAttachments.get();
         Intrinsics.checkNotNullExpressionValue(map, "get(...)");
         HashMap hashMap = new HashMap(map);
@@ -277,9 +275,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                         if (attachedToUUID == null) {
                             attachedToUUID = next.getId();
                         }
-                        diagItemID = attachedToUUID;
-                        diagPoint = next.getAttachmentID();
-                        diagName = next.getName();
+                        intentItemID = attachedToUUID;
                     }
                     if (next.getAttachedToUUID() != null && !next.getIsDead() && next.getLocalID() == localID) {
                         UUID objectID = next.getId();
@@ -300,7 +296,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         if (detachedFromWanted) {
             this.wantedAttachments.set(ImmutableMap.copyOf((Map) hashMap));
         }
-        UUID intentItemID = diagItemID;
         if (intentItemID != null) {
             this.detachIntentItems.add(intentItemID);
         }
@@ -312,7 +307,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         objectDetach.ObjectData_Fields.add(objectData);
         objectDetach.setReliable(true);
         SendMessage(objectDetach);
-        Debug.Printf("DetachDiag detach.object item=%s point=%d localID=%d name='%s' cause=object-detach", diagItemID, Integer.valueOf(diagPoint), Integer.valueOf(localID), diagName);
         if (detachedFromWanted || intentItemID != null) {
             this.needUpdateCOF.set(true);
             UpdateCOFContents();
@@ -498,7 +492,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                         } else {
                             i = i2;
                             if ($this$UpdateCOFContents_u24lambda_u243.detachIntentItems.contains(itemID)) {
-                                Debug.Printf("DetachDiag cof.adoptskip item=%s cause=detach-intent", itemID);
                                 z = false;
                             } else {
                                 z = true;
@@ -523,7 +516,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                         }
                         Intrinsics.checkNotNull(itemName);
                         merged.put(itemID2, itemName);
-                        Debug.Printf("DetachDiag cof.adopt item=%s name='%s' cause=worn-not-wanted", itemID2, itemName);
                         immutableMap = immutableMap;
                     }
                     ImmutableMap mergedImmutable = ImmutableMap.copyOf((Map) merged);
@@ -547,7 +539,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                             Intrinsics.checkNotNull(uuid2);
                             if (!immutableMap.containsKey(uuid2)) {
                                 Debug.Printf("Attached entry %s (%s) not found in wanted attachments", rawEntry.assetUUID, rawEntry.name);
-                                Debug.Printf("DetachDiag cof.kill item=%s name='%s' cause=cof-reconcile", rawEntry.assetUUID, rawEntry.name);
                                 UUID uuid3 = rawEntry.uuid;
                                 Intrinsics.checkNotNull(uuid3);
                                 killList.add(uuid3);
@@ -1553,22 +1544,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             detachAttachmentIntoInv.ObjectData_Field.ItemID = itemUUID;
             detachAttachmentIntoInv.setReliable(true);
             SendMessage(detachAttachmentIntoInv);
-            int diagPoint = -1;
-            try {
-                SLParcelInfo sLParcelInfo = this.parcelInfo;
-                SLObjectAvatarInfo agentAvatar = sLParcelInfo != null ? sLParcelInfo.getAgentAvatar() : null;
-                if (agentAvatar != null && itemUUID != null) {
-                    for (SLObjectInfo objectInfo : agentAvatar.getTreeNode()) {
-                        if (!objectInfo.getIsDead() && Intrinsics.areEqual(objectInfo.getAttachedToUUID(), itemUUID)) {
-                            diagPoint = objectInfo.getAttachmentID();
-                            break;
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                Debug.Warning(e);
-            }
-            Debug.Printf("DetachDiag detach.inventory item=%s point=%d cause=inventory-detach", itemUUID, Integer.valueOf(diagPoint));
             if (attachmentsChanged || intentRecorded) {
                 this.needUpdateCOF.set(true);
                 UpdateCOFContents();

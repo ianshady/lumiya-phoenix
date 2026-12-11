@@ -374,6 +374,28 @@ public class ConnectedActivity extends ThemedActivity implements ObjectPopupsAct
         return super.onOptionsItemSelected(menuItem);
     }
 
+    /* BUILD 9.7-diag: app-close media teardown. No activity
+       in the hierarchy had onDestroy, and the media manager /
+       WebViews / virtual display are decoupled from activity
+       lifetime, so swiping the task away (activities destroyed,
+       foreground service keeps the process) left media audio
+       playing with no app. Destroy without finishing and not
+       for a configuration change is the task-removal/system
+       shape; every signed-in finishing path keeps surfaces.
+       The staging line names the gate inputs so one log
+       proves which shape fired. */
+    @Override // androidx.appcompat.app.AppCompatActivity, android.app.Activity
+    protected void onDestroy() {
+        boolean finishing = isFinishing();
+        boolean changing = isChangingConfigurations();
+        if (com.lumiyaviewer.lumiya.media.MediaSurfaceManager
+                .shouldStopOnActivityDestroy(finishing, changing)) {
+            com.lumiyaviewer.lumiya.media.MediaSurfaceManager.INSTANCE
+                    .stopAllSurfaces();
+        }
+        super.onDestroy();
+    }
+
     @Override // androidx.fragment.app.FragmentActivity, android.app.Activity
     protected void onPause() {
         UserManager userManager = ActivityUtils.getUserManager(getIntent());

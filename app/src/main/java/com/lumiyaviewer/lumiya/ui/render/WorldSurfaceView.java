@@ -8,6 +8,9 @@ import android.os.Handler;
 import android.os.Message;
 import android.util.TypedValue;
 import com.lumiyaviewer.lumiya.Debug;
+import javax.microedition.khronos.egl.EGL10;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.egl.EGLDisplay;
 import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.WorldViewRenderer;
 import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
@@ -81,6 +84,18 @@ public final class WorldSurfaceView extends GLSurfaceView {
                             WorldSurfaceView.this.activity.processScreenshot((Bitmap) obj3);
                         }
                         break;
+                    case 6:
+                        // BUILD 9.1-diag (touch model): a
+                        // single-tap pick result. Unlike
+                        // message 1, a miss IS delivered --
+                        // obj is null -- because the tap
+                        // routing decides interact vs
+                        // deselect from the outcome.
+                        Object obj6 = message.obj;
+                        WorldSurfaceView.this.activity.handleTapPickResult(
+                                obj6 instanceof ObjectIntersectInfo
+                                        ? (ObjectIntersectInfo) obj6 : null);
+                        break;
                 }
             }
         };
@@ -98,6 +113,22 @@ public final class WorldSurfaceView extends GLSurfaceView {
         }
         if (this.wantGL20) {
             setPreserveEGLContextOnPause(true);
+        }
+        /* BUILD 9.5-diag (Desk A, Marcus launch-fallback):
+         * no EGLConfigChooser was ever set, so a basic
+         * session's config came from GLSurfaceView's default
+         * chooser with no renderable-type constraint (client
+         * version never set on this path). The 7.9 ES 1.x
+         * context attempt then depends on whether the
+         * default-chosen config happens to be ES1-renderable
+         * on that driver: where it is not (Mali class),
+         * creation fails and the fall-through lands in ES3
+         * -- blue/blank, exactly Marcus's published-7.9
+         * device report. Basic sessions now choose a config
+         * that is ES1-renderable by construction; the
+         * Advanced path keeps the default chooser untouched. */
+        if (!this.wantGL20) {
+            setEGLConfigChooser(new BasicEglConfigChooser());
         }
         this.renderer = new WorldViewRenderer(this.mHandler, this.wantGL20, userManager, applyDimension);
         setEGLContextFactory(this.renderer);
@@ -144,6 +175,13 @@ public final class WorldSurfaceView extends GLSurfaceView {
 
     public final void pickObjectHover$app_debug(float f, float f2) {
         this.renderer.pickObject(toSurfaceX(f), toSurfaceY(f2), this.mHandler);
+    }
+
+    /* BUILD 9.1-diag (touch model): the single-tap pick;
+     * the result (hit or miss) returns on handler message
+     * 6 -- see WorldViewRenderer.pickObjectForTap. */
+    public final void pickObjectForTap$app_debug(float f, float f2) {
+        this.renderer.pickObjectForTap(toSurfaceX(f), toSurfaceY(f2), this.mHandler);
     }
 
     /* BUILD 62: the render-scale control's entry point, called from
@@ -335,5 +373,68 @@ public final class WorldSurfaceView extends GLSurfaceView {
                 WorldSurfaceView.touchHUD$lambda$7(WorldSurfaceView.this, sx, sy);
             }
         });
+    }
+
+    /* BUILD 9.5-diag: basic-session EGL config choice.
+     * Seam methods are static for the rig. */
+    static boolean isBasicConfig(int renderableType, int surfaceType,
+            int depthSize) {
+        return (renderableType & 1) != 0          // EGL_OPENGL_ES_BIT
+                && (surfaceType & 4) != 0          // EGL_WINDOW_BIT
+                && depthSize >= 16;
+    }
+
+    static int basicConfigScore(int red, int green, int blue,
+            int alpha, int depth, int stencil) {
+        int score = 0;
+        if (red >= 8 && green >= 8 && blue >= 8) score += 4;
+        if (alpha >= 8) score += 2;
+        if (depth >= 24) score += 2; else if (depth >= 16) score += 1;
+        if (stencil >= 8) score += 1;
+        return score;
+    }
+
+    private static final class BasicEglConfigChooser
+            implements GLSurfaceView.EGLConfigChooser {
+        @Override
+        public EGLConfig chooseConfig(EGL10 egl, EGLDisplay display) {
+            int[] num = new int[1];
+            egl.eglGetConfigs(display, null, 0, num);
+            EGLConfig[] configs = new EGLConfig[num[0]];
+            egl.eglGetConfigs(display, configs, num[0], num);
+            int[] v = new int[1];
+            EGLConfig best = null;
+            int bestScore = -1;
+            for (int i = 0; i < num[0]; i++) {
+                EGLConfig c = configs[i];
+                if (c == null) continue;
+                int renderable = attr(egl, display, c, 12352, v);
+                int surface = attr(egl, display, c, 12339, v);
+                int depth = attr(egl, display, c, EGL10.EGL_DEPTH_SIZE, v);
+                if (!isBasicConfig(renderable, surface, depth)) continue;
+                int red = attr(egl, display, c, EGL10.EGL_RED_SIZE, v);
+                int green = attr(egl, display, c, EGL10.EGL_GREEN_SIZE, v);
+                int blue = attr(egl, display, c, EGL10.EGL_BLUE_SIZE, v);
+                int alpha = attr(egl, display, c, EGL10.EGL_ALPHA_SIZE, v);
+                int stencil = attr(egl, display, c, EGL10.EGL_STENCIL_SIZE, v);
+                int score = basicConfigScore(red, green, blue, alpha,
+                        depth, stencil);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = c;
+                }
+            }
+            if (best != null) return best;
+            /* No ES1-renderable window config on this driver:
+             * fall back to the first config (previous
+             * behaviour). */
+            return num[0] > 0 ? configs[0] : null;
+        }
+
+        private static int attr(EGL10 egl, EGLDisplay display,
+                EGLConfig config, int attribute, int[] out) {
+            return egl.eglGetConfigAttrib(display, config, attribute, out)
+                    ? out[0] : 0;
+        }
     }
 }

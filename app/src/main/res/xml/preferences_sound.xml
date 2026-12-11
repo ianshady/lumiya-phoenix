@@ -11,4 +11,5 @@
     <ListPreference android:entries="@array/pref_volume" android:title="Music volume" android:key="media_volume" android:summary="%s" android:dependency="music_enabled" android:defaultValue="100" android:entryValues="@array/pref_volume_values" />
     <CheckBoxPreference android:title="Interface sounds" android:key="soundOnNotify" android:summary="Chat and IM notification sounds (same setting as on the Notifications page; volume is the phone's notification volume)" android:defaultValue="true" />
     <CheckBoxPreference android:title="Voice chat" android:key="enableVoice" android:summary="Enable voice chat (same setting as in-world; speaks at the phone's call volume)" android:defaultValue="false" />
+    <CheckBoxPreference android:title="Web media" android:key="enableMedia" android:summary="Play web media on prims and parcel screens (same setting as in the in-world sound panel). Off stops all media and keeps the static pictures" android:defaultValue="true" />
 </PreferenceScreen>

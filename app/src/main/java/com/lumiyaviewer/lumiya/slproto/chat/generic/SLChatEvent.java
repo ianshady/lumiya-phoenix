@@ -21,6 +21,7 @@ import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.dao.ChatMessage;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatBalanceChangedEvent;
+import com.lumiyaviewer.lumiya.slproto.chat.SLChatConferenceInvitationEvent;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatFriendshipOfferedEvent;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatFriendshipResultEvent;
 import com.lumiyaviewer.lumiya.slproto.chat.SLChatGroupInvitationEvent;
@@ -209,7 +210,10 @@ public abstract class SLChatEvent implements View.OnLongClickListener {
         SessionMark,
         SystemMessage,
         VoiceUpgrade,
-        MissedVoiceCall;
+        MissedVoiceCall,
+        // BUILD 9.8-diag: appended last -- ChatMessageType ordinals
+        // are persisted in ChatMessage.messageType.
+        ConferenceInvitation;
 
         private static final /* synthetic */ ChatMessageType[] $VALUES = values();
         private static final /* synthetic */ EnumEntries $ENTRIES = EnumEntriesKt.enumEntries($VALUES);
@@ -768,6 +772,10 @@ public abstract class SLChatEvent implements View.OnLongClickListener {
                     iArr[ChatMessageType.WentOnline.ordinal()] = 22;
                 } catch (NoSuchFieldError e22) {
                 }
+                try {
+                    iArr[ChatMessageType.ConferenceInvitation.ordinal()] = 23;
+                } catch (NoSuchFieldError e23) {
+                }
                 $EnumSwitchMapping$0 = iArr;
             }
         }
@@ -841,6 +849,8 @@ public abstract class SLChatEvent implements View.OnLongClickListener {
                     return new SLChatOnlineOfflineEvent(chatMessage, uuid, false);
                 case 22:
                     return new SLChatOnlineOfflineEvent(chatMessage, uuid, true);
+                case 23:
+                    return new SLChatConferenceInvitationEvent(chatMessage, uuid);
                 default:
                     throw new NoWhenBranchMatchedException();
             }

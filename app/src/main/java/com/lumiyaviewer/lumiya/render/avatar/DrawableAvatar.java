@@ -575,6 +575,15 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         }
     }
 
+    @Override // com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub
+    protected float[] voiceIndicatorAnchor(RenderContext renderContext) {
+        LLVector3 hp = this.headPosition;
+        if (hp == null) {
+            return super.voiceIndicatorAnchor(renderContext);
+        }
+        return new float[]{hp.getX(), hp.getY(), hp.getZ() + VoiceIndicatorState.HEIGHT_ABOVE_HEAD};
+    }
+
     public final boolean IsAnimationStopped(UUID uuid) {
         boolean zHasStopped$app_debug;
         Intrinsics.checkNotNullParameter(uuid, "uuid");
@@ -775,6 +784,52 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             }
         }
         refreshPartVisibility();
+    }
+
+    /** BUILD 9.7-diag decision seam for the rig: Reset
+     *  Skeleton is own-avatar only (Firestorm menu scope here)
+     *  and needs a received appearance/shape to rebuild from
+     *  (Firestorm refuses without one). */
+    public static boolean shouldResetSkeleton(boolean isOwnAvatar,
+            boolean hasShapeParams) {
+        return isOwnAvatar && hasShapeParams;
+    }
+
+    /** BUILD 9.7-diag: Reset Skeleton (Nessa's menu item),
+     *  Firestorm parity shape. Firestorm clearAttachmentOverrides
+     *  + buildSkeleton + resetVisualParams + reapply appearance
+     *  + updateAttachmentOverrides: every joint position/scale
+     *  override and the pelvis fixup are cleared, the skeleton
+     *  is rebuilt from the current shape, and overrides are
+     *  then restored from the items currently worn -- so stale
+     *  overrides not backed by a worn item die, legitimate
+     *  worn overrides return, and animations are NOT stopped
+     *  (that is Firestorm's separate Reset Skeleton &
+     *  Animations). Phoenix holds overrides only inside the
+     *  built AvatarSkeleton (folded from riggedMeshes at shape
+     *  build), so the equivalent is: reconcile the worn set,
+     *  invalidate the last-built cache (the early return in
+     *  doShapeParamsUpdate is what let a stale fold persist),
+     *  and force the rebuild. The new skeleton swaps in on
+     *  the next RunAnimations, immediate, no relog. Own
+     *  avatar only; control avatars / linksets untouched. */
+    public final void resetSkeleton() {
+        final boolean own = this.avatarObject.getIsMyAvatarField();
+        if (!shouldResetSkeleton(own, this.shapeParams != null)) {
+            return;
+        }
+        PrimComputeExecutor.INSTANCE.getInstance().execute(new Runnable() {
+            @Override public void run() {
+                processUpdateAttachments();
+                DrawableAvatar.this.lastBuiltShapeParams = null;
+                DrawableAvatar.this.lastBuiltRiggedVersion = -1;
+                doShapeParamsUpdate();
+                AvatarSkeleton skel = DrawableAvatar.this.skeleton;
+                if (skel != null) {
+                    skel.setForceAnimate();
+                }
+            }
+        });
     }
 
     private final void doShapeParamsUpdate() {

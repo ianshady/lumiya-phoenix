@@ -1,8 +1,0 @@
-JUnit version 4.13.2
-.LOCKSCALE skeleton fixture: param 25 scales mTorso
-LOCKSCALE skeleton: joint mTorso shape scale (0.99988234,0.99988234,0.88604116) -> locked (1,1,1), position override intact
-
-Time: 10.44
-
-OK (1 test)
-

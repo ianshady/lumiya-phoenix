@@ -454,6 +454,8 @@ public final class GridConnectionService extends Service implements SharedPrefer
         public void onVoiceLoggedIn(WebRTCVoiceClient client, boolean loggedIn) {
             this.userManager.setVoiceLoggedIn(loggedIn);
             SLVoice voice = resolveVoice();
+            // Build 7.9-diag (M1): the bridge callback and whether
+            // it propagated to the live circuit's voice module.
             if (voice != null) {
                 voice.onVoiceLoggedIn(client, loggedIn);
             }

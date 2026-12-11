@@ -22,6 +22,20 @@ public class ParcelData implements Serializable {
     private final boolean[] parcelBitmap;
     private final int parcelID;
     private final UUID snapshotUUID;
+    // BUILD 8.0-diag (web media, Phase 0): the parcel's WEB
+    // media fields, previously dropped by this parse (the
+    // mediaURL field above is the parcel MUSIC url -- the
+    // LLSD "MusicURL" key; web media is the separate
+    // "MediaURL" key with its MediaID texture). Consumed by
+    // media.ParcelMediaState.
+    private final UUID parcelMediaID;
+    private final String parcelMediaURL;
+    private final boolean parcelMediaAutoScale;
+    private final String parcelMediaDesc;
+    private final String parcelMediaType;
+    private final int parcelMediaWidth;
+    private final int parcelMediaHeight;
+    private final boolean parcelMediaLoop;
 
     public ParcelData(LLSDNode lLSDNode) throws LLSDException {
         boolean zAsBoolean;
@@ -44,6 +58,15 @@ public class ParcelData implements Serializable {
         }
         this.isGroupOwnedField = zAsBoolean;
         this.area = lLSDNode.keyExists("Area") ? lLSDNode.byKey("Area").asInt() : 0;
+        // BUILD 8.0-diag: parcel web media (see the fields).
+        this.parcelMediaID = lLSDNode.keyExists("MediaID") ? lLSDNode.byKey("MediaID").asUUID() : null;
+        this.parcelMediaURL = lLSDNode.keyExists("MediaURL") ? lLSDNode.byKey("MediaURL").asString() : "";
+        this.parcelMediaAutoScale = llsdFlag(lLSDNode, "MediaAutoScale", true);
+        this.parcelMediaDesc = lLSDNode.keyExists("MediaDesc") ? lLSDNode.byKey("MediaDesc").asString() : "";
+        this.parcelMediaType = lLSDNode.keyExists("MediaType") ? lLSDNode.byKey("MediaType").asString() : "";
+        this.parcelMediaWidth = lLSDNode.keyExists("MediaWidth") ? lLSDNode.byKey("MediaWidth").asInt() : 0;
+        this.parcelMediaHeight = lLSDNode.keyExists("MediaHeight") ? lLSDNode.byKey("MediaHeight").asInt() : 0;
+        this.parcelMediaLoop = llsdFlag(lLSDNode, "MediaLoop", false);
         byte[] bArrAsBinary = lLSDNode.byKey("Bitmap").asBinary();
         for (int i = 0; i < bArrAsBinary.length && i < 512; i++) {
             int i2 = bArrAsBinary[i];
@@ -52,6 +75,24 @@ public class ParcelData implements Serializable {
                     this.parcelBitmap[(i * 8) + i3] = true;
                 }
                 i2 >>= 1;
+            }
+        }
+    }
+
+    /** The parcel media flags arrive as LLSD booleans on
+     *  some paths and integers on others (the UDP template
+     *  types them S32); accept either. */
+    private static boolean llsdFlag(LLSDNode node, String key, boolean fallback) {
+        if (!node.keyExists(key)) {
+            return fallback;
+        }
+        try {
+            return node.byKey(key).asBoolean();
+        } catch (Exception e) {
+            try {
+                return node.byKey(key).asInt() != 0;
+            } catch (Exception e2) {
+                return fallback;
             }
         }
     }
@@ -66,6 +107,40 @@ public class ParcelData implements Serializable {
 
     public final String getMediaURL() {
         return this.mediaURL;
+    }
+
+    // BUILD 8.0-diag: parcel web-media accessors (the fields
+    // above; getMediaURL stays the MUSIC url).
+    public final UUID getParcelMediaID() {
+        return this.parcelMediaID;
+    }
+
+    public final String getParcelMediaURL() {
+        return this.parcelMediaURL;
+    }
+
+    public final boolean isParcelMediaAutoScale() {
+        return this.parcelMediaAutoScale;
+    }
+
+    public final String getParcelMediaDesc() {
+        return this.parcelMediaDesc;
+    }
+
+    public final String getParcelMediaType() {
+        return this.parcelMediaType;
+    }
+
+    public final int getParcelMediaWidth() {
+        return this.parcelMediaWidth;
+    }
+
+    public final int getParcelMediaHeight() {
+        return this.parcelMediaHeight;
+    }
+
+    public final boolean isParcelMediaLoop() {
+        return this.parcelMediaLoop;
     }
 
     public final String getName() {

@@ -1,10 +1,12 @@
 package com.lumiyaviewer.lumiya.render.drawable;
 
+import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.glres.GLCleanable;
 import com.lumiyaviewer.lumiya.render.glres.textures.GLLoadedTexture;
 import com.lumiyaviewer.lumiya.render.glres.textures.GLTextureCache;
 import com.lumiyaviewer.lumiya.render.tex.DrawableTextureParams;
+import com.lumiyaviewer.lumiya.render.tex.TextureClass;
 import com.lumiyaviewer.lumiya.res.ResourceConsumer;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -37,6 +39,21 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
 
     public final boolean GLDraw(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        // BUILD 8.0-diag (web media, Phase 1): texture-ID
+        // substitution. If a live media surface owns this
+        // face's diffuse texture ID (a MOAP face, or any face
+        // showing the parcel MediaID), the surface's dynamic
+        // texture binds instead of the static one -- the
+        // reference's own keying. No live surface, a blocked
+        // (DRM/black) surface, or the master media toggle off
+        // all fall through to the static texture below, which
+        // is the face's placeholder.
+        if (this.drawableTextureParams.getTextureClass() == TextureClass.Prim
+                && this.drawableTextureParams.getAvatarUUID() == null
+                && MediaSurfaceManager.INSTANCE.bindMediaTexture(
+                        renderContext, this.drawableTextureParams.getUuid())) {
+            return true;
+        }
         GLLoadedTexture loadedTexture = this.loadedTexture;
         if (loadedTexture != null) {
             loadedTexture.GLDraw();

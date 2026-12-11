@@ -54,6 +54,12 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
         return INSTANCE.getGroupChatterID(uuid, uuid2);
     }
 
+    // BUILD 9.8-diag: ad-hoc conference chatter, keyed by session id.
+    @JvmStatic
+    public static final ChatterIDConference getConferenceChatterID(UUID uuid, UUID uuid2) {
+        return INSTANCE.getConferenceChatterID(uuid, uuid2);
+    }
+
     @JvmStatic
     public static final ChatterIDLocal getLocalChatterID(UUID uuid) {
         return INSTANCE.getLocalChatterID(uuid);
@@ -140,6 +146,47 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
             Intrinsics.checkNotNullParameter(onChatterPictureIDListener, "$onChatterPictureIDListener");
             Intrinsics.checkNotNullParameter(groupProfileReply, "groupProfileReply");
             onChatterPictureIDListener.onChatterPictureID(groupProfileReply.GroupData_Field.InsigniaID);
+        }
+    }
+
+    // BUILD 9.8-diag: ad-hoc conference chat. The chatter UUID is
+    // the server session id; persisted like a group chat (Chatter
+    // row type Conference). No picture: the default (null) stands.
+    public static class ChatterIDConference extends ChatterIDWithUUID {
+        public static final Parcelable.Creator<ChatterIDConference> CREATOR = new Parcelable.Creator<ChatterIDConference>() {
+            @Override
+            public ChatterID.ChatterIDConference createFromParcel(Parcel parcel) {
+                Intrinsics.checkNotNullParameter(parcel, "parcel");
+                return new ChatterID.ChatterIDConference(parcel);
+            }
+
+            @Override
+            public ChatterID.ChatterIDConference[] newArray(int size) {
+                return new ChatterID.ChatterIDConference[size];
+            }
+        };
+
+        public ChatterIDConference(Parcel parcel) {
+            super(parcel);
+            Intrinsics.checkNotNullParameter(parcel, "parcel");
+        }
+
+        public ChatterIDConference(UUID uuid, UUID uuid2) {
+            super(uuid, uuid2);
+            Intrinsics.checkNotNullParameter(uuid, "uuid");
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (other instanceof ChatterIDConference) {
+                return super.equals(other);
+            }
+            return false;
+        }
+
+        @Override
+        public ChatterType getChatterType() {
+            return ChatterType.Conference;
         }
     }
 
@@ -338,7 +385,12 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
     public enum ChatterType {
         Local(NotificationType.LocalChat),
         User(NotificationType.Private),
-        Group(NotificationType.Group);
+        Group(NotificationType.Group),
+        // BUILD 9.8-diag: appended last -- ChatterType ordinals are
+        // persisted in the Chatter table and in bundles, so the
+        // existing Local/User/Group values must not move.
+        // Conference notifications ride the group settings.
+        Conference(NotificationType.Group);
 
         private final NotificationType notificationType;
         private static final /* synthetic */ ChatterType[] $VALUES = values();
@@ -474,6 +526,10 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
                     iArr[ChatterType.User.ordinal()] = 3;
                 } catch (NoSuchFieldError e3) {
                 }
+                try {
+                    iArr[ChatterType.Conference.ordinal()] = 4;
+                } catch (NoSuchFieldError e4) {
+                }
                 $EnumSwitchMapping$0 = iArr;
             }
         }
@@ -499,6 +555,9 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
                 case 3:
                     Intrinsics.checkNotNull(fromString);
                     return getUserChatterID(fromString, UUID.fromString(bundle.getString("chatterUUID")));
+                case 4:
+                    Intrinsics.checkNotNull(fromString);
+                    return getConferenceChatterID(fromString, UUID.fromString(bundle.getString("chatterUUID")));
                 default:
                     throw new NoWhenBranchMatchedException();
             }
@@ -515,6 +574,8 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
                     return getLocalChatterID(uuid);
                 case 3:
                     return getUserChatterID(uuid, chatter.getUuid());
+                case 4:
+                    return getConferenceChatterID(uuid, chatter.getUuid());
                 default:
                     throw new NoWhenBranchMatchedException();
             }
@@ -524,6 +585,12 @@ public abstract class ChatterID implements Parcelable, Comparable<ChatterID> {
         public final ChatterIDGroup getGroupChatterID(UUID uuid, UUID uuid2) {
             Intrinsics.checkNotNullParameter(uuid, "uuid");
             return new ChatterIDGroup(uuid, uuid2);
+        }
+
+        @JvmStatic
+        public final ChatterIDConference getConferenceChatterID(UUID uuid, UUID uuid2) {
+            Intrinsics.checkNotNullParameter(uuid, "uuid");
+            return new ChatterIDConference(uuid, uuid2);
         }
 
         @JvmStatic

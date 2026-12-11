@@ -23,6 +23,9 @@ public final class VolumePanelBinding implements ViewBinding {
     public final TextView masterLabel;
     public final CheckBox masterSoundCheck;
     public final SeekBar masterVolumeSeek;
+    public final CheckBox mediaEnabledCheck;
+    public final TextView mediaLabel;
+    public final TextView mediaNote;
     public final CheckBox musicEnabledCheck;
     public final TextView musicLabel;
     public final Button musicPlayButton;
@@ -38,7 +41,7 @@ public final class VolumePanelBinding implements ViewBinding {
     public final CheckBox worldSoundCheck;
     public final SeekBar worldVolumeSeek;
 
-    private VolumePanelBinding(CardView rootView, TextView ambientLabel, CheckBox ambientSoundCheck, SeekBar ambientVolumeSeek, TextView interfaceLabel, TextView interfaceNote, CheckBox interfaceSoundCheck, TextView masterLabel, CheckBox masterSoundCheck, SeekBar masterVolumeSeek, CheckBox musicEnabledCheck, TextView musicLabel, Button musicPlayButton, Button musicStopButton, SeekBar musicVolumeSeek, CheckBox voiceEnabledCheck, TextView voiceLabel, TextView voiceNote, SeekBar voiceVolumeSeek, CardView volumePanelCardView, TextView worldLabel, CheckBox worldSoundCheck, SeekBar worldVolumeSeek) {
+    private VolumePanelBinding(CardView rootView, TextView ambientLabel, CheckBox ambientSoundCheck, SeekBar ambientVolumeSeek, TextView interfaceLabel, TextView interfaceNote, CheckBox interfaceSoundCheck, TextView masterLabel, CheckBox masterSoundCheck, SeekBar masterVolumeSeek, CheckBox mediaEnabledCheck, TextView mediaLabel, TextView mediaNote, CheckBox musicEnabledCheck, TextView musicLabel, Button musicPlayButton, Button musicStopButton, SeekBar musicVolumeSeek, CheckBox voiceEnabledCheck, TextView voiceLabel, TextView voiceNote, SeekBar voiceVolumeSeek, CardView volumePanelCardView, TextView worldLabel, CheckBox worldSoundCheck, SeekBar worldVolumeSeek) {
         this.rootView = rootView;
         this.ambientLabel = ambientLabel;
         this.ambientSoundCheck = ambientSoundCheck;
@@ -49,6 +52,9 @@ public final class VolumePanelBinding implements ViewBinding {
         this.masterLabel = masterLabel;
         this.masterSoundCheck = masterSoundCheck;
         this.masterVolumeSeek = masterVolumeSeek;
+        this.mediaEnabledCheck = mediaEnabledCheck;
+        this.mediaLabel = mediaLabel;
+        this.mediaNote = mediaNote;
         this.musicEnabledCheck = musicEnabledCheck;
         this.musicLabel = musicLabel;
         this.musicPlayButton = musicPlayButton;
@@ -109,6 +115,18 @@ public final class VolumePanelBinding implements ViewBinding {
                                         id = R.id.master_volume_seek;
                                         SeekBar masterVolumeSeek = (SeekBar) ViewBindings.findChildViewById(rootView, R.id.master_volume_seek);
                                         if (masterVolumeSeek != null) {
+                                            // BUILD 8.0-diag: the media row is
+                                            // looked up WITHOUT the missing-view
+                                            // gate. Resource sets older than
+                                            // this build (the rig's series-50
+                                            // set) do not carry the row, and
+                                            // the panel must still inflate
+                                            // there; VolumePanelView
+                                            // null-guards the checkbox. On
+                                            // device the row always exists.
+                                            CheckBox mediaEnabledCheck = (CheckBox) ViewBindings.findChildViewById(rootView, R.id.media_enabled_check);
+                                            TextView mediaLabel = (TextView) ViewBindings.findChildViewById(rootView, R.id.media_label);
+                                            TextView mediaNote = (TextView) ViewBindings.findChildViewById(rootView, R.id.media_note);
                                             id = R.id.music_enabled_check;
                                             CheckBox musicEnabledCheck = (CheckBox) ViewBindings.findChildViewById(rootView, R.id.music_enabled_check);
                                             if (musicEnabledCheck != null) {
@@ -146,7 +164,7 @@ public final class VolumePanelBinding implements ViewBinding {
                                                                                         id = R.id.world_volume_seek;
                                                                                         SeekBar worldVolumeSeek = (SeekBar) ViewBindings.findChildViewById(rootView, R.id.world_volume_seek);
                                                                                         if (worldVolumeSeek != null) {
-                                                                                            return new VolumePanelBinding((CardView) rootView, ambientLabel, ambientSoundCheck, ambientVolumeSeek, interfaceLabel, interfaceNote, interfaceSoundCheck, masterLabel, masterSoundCheck, masterVolumeSeek, musicEnabledCheck, musicLabel, musicPlayButton, musicStopButton, musicVolumeSeek, voiceEnabledCheck, voiceLabel, voiceNote, voiceVolumeSeek, volumePanelCardView, worldLabel, worldSoundCheck, worldVolumeSeek);
+                                                                                            return new VolumePanelBinding((CardView) rootView, ambientLabel, ambientSoundCheck, ambientVolumeSeek, interfaceLabel, interfaceNote, interfaceSoundCheck, masterLabel, masterSoundCheck, masterVolumeSeek, mediaEnabledCheck, mediaLabel, mediaNote, musicEnabledCheck, musicLabel, musicPlayButton, musicStopButton, musicVolumeSeek, voiceEnabledCheck, voiceLabel, voiceNote, voiceVolumeSeek, volumePanelCardView, worldLabel, worldSoundCheck, worldVolumeSeek);
                                                                                         }
                                                                                     }
                                                                                 }

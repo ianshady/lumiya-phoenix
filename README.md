@@ -1,6 +1,6 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 7.8** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 3.4.2** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
@@ -77,21 +77,9 @@ outfits, profiles, and search, which are Lumiya's own.
   moves, until toggled off. The on state shows as a filled accent circle.
 - **AnimSync** — A world-view button that manually resyncs avatar animations
   and reports how many it repaired, for stuck or desynced animations.
-- **Texture refresh** (build 37) — A button directly below AnimSync that
-  reloads every texture in the loaded scene — rezzed objects, attachments,
-  HUDs, animesh, and avatar baked/BOM textures — discarding the GL texture,
-  the decoded copies, and the cached files so each one is genuinely
-  re-fetched, like the desktop viewer's texture refresh. It reports how
-  many textures it reloaded. (Terrain, sculpt maps, and name-tag/particle
-  textures are not covered.)
 - **Worn items panel** (build 34) — Long-press your own avatar in the world
   view to open an Inventory panel listing everything you are wearing;
   attachments and wearables can be removed in-world from that panel.
-- **Camera position save** (build 35) — In manual camera mode, Save and
-  Reset buttons appear beside the camera button (the HUD and camera buttons
-  swapped places in the top cluster). Frame a shot, tap Save, and the follow
-  camera keeps that position when you leave camera mode — across relogs —
-  until Reset restores the default camera.
 
 ### Animated mesh and rendering fixes (build 34)
 
@@ -100,69 +88,13 @@ outfits, profiles, and search, which are Lumiya's own.
   animations in-world. Stock has no animesh support at all.
 - **Rendering correctness** — A series of fixes aligning the renderer with
   the reference viewer: BOM (baked-on-mesh) skin textures display correctly
-  on mesh bodies; joint-position overrides from worn meshes compose
-  per-mesh with the greatest-UUID winner (pelvis included) instead of
-  being flattened; a vertex-array state guard stops avatars deforming when
-  their pose goes live; and mesh rigging interning is restored, so shared
-  rigs resolve correctly. (Build 36 note: the transparent-face handling
-  described in the build 34 log was revised — see Build 36 below.)
-
-### Build 35
-
-- **Worn animesh, corrected** — Animesh now follows the reference model
-  whether rezzed or worn: each animated object is driven by its own
-  control-avatar skeleton (build 34's port left worn animesh undrawn), its
-  own animations play while worn, and the wearer contributes only the
-  attachment point as its anchor.
-- **Facing snap fixed** — Avatars briefly snapping to face the wrong way
-  during turns and spins baked into some animations: an original Phoenix
-  bug in the animation sampler, which blended rotation keys across the
-  180° seam without the hemisphere correction the reference viewer applies.
-  Seam-crossing animations now turn smoothly; all other animations are
-  bit-identical.
-- **Sound rules** — Sounds not connected to an avatar are classed as
-  ambient, and positioned sounds follow distance: far away not heard,
-  nearby heard mildly, close heard fully. Sounds no longer burst at full
-  volume before your position is known.
-- **What's New page** — An in-app What's New list for the current version.
-
-### Build 36
-
-- **Transparent textures restored to build 32 behaviour** — The
-  face-classification and promotion rules added after build 32 made
-  transparent textures misbehave (script-driven alpha overlays stuck
-  visible, tint and lace layers smearing, footwear states showing through
-  themselves). The whole transparent-face path is build 32's again.
-  Known price, accepted for this release: a class of rigged attachments
-  whose faces carry placeholder alpha under MASK/BLEND materials — which
-  builds 34/35 taught to draw — returns to its build 32 state (not drawn).
-
-### Build 6.9
-
-- **Worn animesh placement fixed** — Since worn animesh was moved to its
-  own control-avatar skeleton, it rendered correctly posed but rooted at
-  the wearer's feet instead of at its attachment point: the composed
-  placement was computed but never delivered to the shader, so the draw
-  used the wearer's ground frame. The composed model is now applied to
-  the program before the draw (the reference viewer writes the
-  attachment placement into the control avatar's skeleton root itself,
-  so it has no such split to lose). Worn animesh — and every
-  control-avatar attachment, at any attachment point — now sits at its
-  attachment, posed and animated. Confirmed on device.
-- **Frozen attachments and wrong-skeleton sheeting fixed** — Whether an
-  object is animated is now recorded when the object is parsed (it was
-  re-derived from a pooled cache, which misrouted ordinary worn items
-  and froze them); control-avatar skeletons exist from creation (a
-  deferred build could previously be lost, leaving attachments frozen
-  or drawn on the wearer's skeleton); attachment joint overrides
-  reconcile continuously.
-- **Texture size control** — A setting in the 3D performance options
-  caps texture decoding at 256, 512, or 1024 pixels (default 512), the
-  mobile performance lever alongside render scale.
-- **Render scale control** — A setting in the 3D performance options
-  renders the 3D view at 100%, 85%, 75%, 67%, or 50% of the display
-  resolution (default 75%). Name tags and floating text keep their
-  presented size at every scale.
+  on mesh bodies; rigged attachments whose faces carry placeholder alpha
+  (pets, ears, accessories) draw instead of vanishing — including faces
+  whose glTF material resolves as MASK or BLEND; joint-position overrides
+  from worn meshes compose per-mesh with the greatest-UUID winner (pelvis
+  included) instead of being flattened; a vertex-array state guard stops
+  avatars deforming when their pose goes live; and mesh rigging interning
+  is restored, so shared rigs resolve correctly.
 
 ### Identity
 
@@ -200,22 +132,7 @@ Test builds signed with the recovery test key are attached to the Releases
 page. They install over earlier recovery builds, not over an original
 store build.
 
-**Build 6.9** is the current release: build 37 plus the worn-animesh
-placement fix, the frozen-attachment and sheeting fixes, and the
-texture-size and render-scale controls described above. (From this
-release on, build numbers carry a decimal point.)
-
-**Build 37** is build 36 plus the texture refresh
-button described under Avatar controls.
-
-**Build 36** is build 35 with transparent-texture
-handling restored to the build 32 behaviour described above.
-
-**Build 35** is build 34 plus the worn-animesh
-correction, the facing-snap fix, the sound rules, camera position
-save/reset, and the in-app What's New page described above.
-
-**Build 34** is build 32 plus clickable profile
+**Build 34** is the current release: build 32 plus clickable profile
 links, the worn items panel, animesh support, and the rendering fixes
 described above.
 

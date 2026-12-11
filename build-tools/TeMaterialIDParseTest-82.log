@@ -1,9 +1,0 @@
-JUnit version 4.13.2
-.TEMATERIALID round-trip OK
-.TEMATERIALID absent-field OK
-.TEMATERIALID wire parse OK
-
-Time: 6.054
-
-OK (3 tests)
-

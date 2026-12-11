@@ -1,11 +1,20 @@
 package com.lumiyaviewer.lumiya.ui.chat.contacts;
 
 import android.content.Context;
+import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuInflater;
+import android.view.MenuItem;
 import android.widget.ListAdapter;
+import android.widget.Toast;
 import androidx.fragment.app.FragmentActivity;
 import androidx.loader.app.LoaderManager;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import com.lumiyaviewer.lumiya.ui.chat.ConferencePicker;
 import com.lumiyaviewer.lumiya.ui.common.UserListFragment;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
 
@@ -26,5 +35,47 @@ public class ActiveChattersFragment extends UserListFragment {
     @Override // com.lumiyaviewer.lumiya.ui.common.UserListFragment
     protected boolean itemsMayBeDismissed() {
         return true;
+    }
+
+    // BUILD 9.8-diag: fresh conference start from the chats list.
+    // Programmatic menu item (resources frozen; 980004 cannot
+    // collide with 0x7f... resource ids).
+    @Override
+    public void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        setHasOptionsMenu(true);
+    }
+
+    @Override
+    public void onCreateOptionsMenu(Menu menu, MenuInflater menuInflater) {
+        super.onCreateOptionsMenu(menu, menuInflater);
+        menu.add(Menu.NONE, 980004, 90, "New group chat…")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem menuItem) {
+        if (menuItem.getItemId() == 980004) {
+            final UserManager userManager = getUserManager();
+            if (userManager != null && getActivity() != null) {
+                ConferencePicker.pickParticipants(requireContext(), userManager,
+                        "New group chat", Collections.<UUID>emptyList(),
+                        new ConferencePicker.OnPicked() {
+                            @Override
+                            public void onPicked(List<UUID> selected) {
+                                if (selected.size() < 2) {
+                                    Toast.makeText(requireContext(),
+                                            "Pick at least two people for a group chat",
+                                            Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                ConferencePicker.startAndOpen(requireActivity(),
+                                        userManager, selected);
+                            }
+                        });
+            }
+            return true;
+        }
+        return super.onOptionsItemSelected(menuItem);
     }
 }

@@ -25,6 +25,18 @@ public class PrimDrawParams {
      * params never carry it. */
     private final FaceMaterial[] faceMaterials;
 
+    /* BUILD 8.0-diag (web-media-parity-study.md Phase 0/1):
+     * the per-TE-face media records, parallel to
+     * faceMaterials (null array = no face has media; null
+     * entries = that face has none). Built only by
+     * SLObjectInfo's media application pass; pooled raw
+     * params never carry it. Like faceMaterials it is
+     * excluded from equals/hashCode -- a media record landing
+     * must not change the params' identity, and delivery
+     * gates on the record comparison instead (the F1
+     * lesson). */
+    private final FaceMedia[] faceMedia;
+
     public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry) {
         this(primVolumeParams, sLTextureEntry, null);
     }
@@ -34,10 +46,35 @@ public class PrimDrawParams {
     }
 
     public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry, AvatarBakes bakes, FaceMaterial[] faceMaterials) {
+        this(primVolumeParams, sLTextureEntry, bakes, faceMaterials, null);
+    }
+
+    public PrimDrawParams(PrimVolumeParams primVolumeParams, SLTextureEntry sLTextureEntry, AvatarBakes bakes, FaceMaterial[] faceMaterials, FaceMedia[] faceMedia) {
         this.volumeParams = primVolumeParams;
         this.textures = sLTextureEntry;
         this.bakes = bakes;
         this.faceMaterials = faceMaterials;
+        this.faceMedia = faceMedia;
+    }
+
+    public final FaceMedia[] getFaceMedia() {
+        return this.faceMedia;
+    }
+
+    /** The media record for one TE face, or null. */
+    public final FaceMedia faceMedia(int faceIndex) {
+        FaceMedia[] fm = this.faceMedia;
+        if (fm == null || faceIndex < 0 || faceIndex >= fm.length) {
+            return null;
+        }
+        return fm[faceIndex];
+    }
+
+    public final PrimDrawParams withFaceMedia(FaceMedia[] faceMedia) {
+        if (this.faceMedia == faceMedia) {
+            return this;
+        }
+        return new PrimDrawParams(this.volumeParams, this.textures, this.bakes, this.faceMaterials, faceMedia);
     }
 
     public final FaceMaterial[] getFaceMaterials() {
@@ -57,7 +94,7 @@ public class PrimDrawParams {
         if (this.faceMaterials == faceMaterials) {
             return this;
         }
-        return new PrimDrawParams(this.volumeParams, this.textures, this.bakes, faceMaterials);
+        return new PrimDrawParams(this.volumeParams, this.textures, this.bakes, faceMaterials, this.faceMedia);
     }
 
     public final boolean usesBakesOnMesh() {
@@ -107,7 +144,9 @@ public class PrimDrawParams {
         // BUILD 7.1: preserve the face materials across a
         // bakes change (DrawableObject applies bakes to the
         // already-material-applied params).
-        return new PrimDrawParams(this.volumeParams, this.textures, effective, this.faceMaterials);
+        // BUILD 8.0-diag: preserve the face media records the
+        // same way.
+        return new PrimDrawParams(this.volumeParams, this.textures, effective, this.faceMaterials, this.faceMedia);
     }
 
     public final AvatarBakes getBakes() {

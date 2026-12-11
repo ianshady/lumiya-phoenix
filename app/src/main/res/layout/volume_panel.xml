@@ -35,5 +35,10 @@
             <SeekBar android:layout_gravity="center_vertical" android:id="@id/voice_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
         </LinearLayout>
         <TextView android:id="@id/voice_note" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:text="Voice slider sets the phone's call volume" />
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:layout_gravity="center_vertical" android:id="@+id/media_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Media" style="@style/CardLargeDetails" />
+            <CheckBox android:id="@+id/media_enabled_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <TextView android:layout_gravity="center_vertical" android:id="@+id/media_note" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:text="Web media on prims &amp; parcel screens" android:layout_weight="1.0" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.cardview.widget.CardView>

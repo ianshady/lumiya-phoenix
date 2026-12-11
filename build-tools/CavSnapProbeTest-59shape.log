@@ -1,8 +1,0 @@
-JUnit version 4.13.2
-.BUILD49 CAVSNAP unbuilt: CAVSNAP cav=1911487f root=37ec28a9-06d6-4e18-86ab-a2f08088f5d0 local=9402 wearer=d5d1f602-54f0-4674-9240-3d8919999382 skel=0 built=0 members=0 fold=1 foldver=0 builtver=-1 comp=0 changed=0 bufnew=0 load=0
-BUILD49 CAVSNAP built:   CAVSNAP cav=1911487f root=37ec28a9-06d6-4e18-86ab-a2f08088f5d0 local=9402 wearer=d5d1f602-54f0-4674-9240-3d8919999382 skel=24c3eb0 built=1 members=2 fold=1 foldver=1 builtver=1 comp=1 changed=1 bufnew=1 load=1 pelvis=0.00,0.00,1.07 pelvisS=1.000,1.000,1.002 chest=-0.02,0.00,1.36 chestS=0.990,0.960,1.000 head=-0.02,0.00,1.68 headS=0.926,0.926,0.926 spine1=0.00,0.00,1.15 spine1S=1.000,1.000,1.002 spine2=0.00,0.00,1.07 spine2S=1.000,1.000,1.002 spine3=-0.02,0.00,1.36 spine3S=1.000,1.000,1.001 spine4=0.00,0.00,1.15 spine4S=1.000,1.000,1.001 kneeL=0.03,0.08,0.54 kneeLS=1.000,1.000,1.000 kneeR=0.03,-0.08,0.54 kneeRS=1.000,1.000,1.000 tail1=-0.12,0.00,1.11 tail1S=1.000,1.000,1.000 tail2=-0.31,0.00,1.11 tail2S=1.000,1.000,1.000 wing1L=-0.13,0.10,1.54 wing1LS=1.000,1.000,1.000 wing1R=-0.13,-0.10,1.54 wing1RS=1.000,1.000,1.000 ear1L=-0.00,0.08,1.73 ear1LS=1.000,1.000,1.000 ear2L=-0.02,0.09,1.75 ear2LS=1.000,1.000,1.000 ear1R=-0.00,-0.08,1.73 ear1RS=1.000,1.000,1.000 ear2R=-0.02,-0.09,1.75 ear2RS=1.000,1.000,1.000 hindRoot=-0.20,0.00,1.15 hindRootS=1.000,1.000,1.002 hind1L=-0.40,0.13,1.03 hind1LS=1.000,1.000,1.000 hind1R=-0.40,-0.13,1.03 hind1RS=1.000,1.000,1.000
-
-Time: 7.28
-
-OK (1 test)
-

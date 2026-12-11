@@ -135,12 +135,20 @@ public class LogoutDialog extends ProgressDialog {
         if (userManager != null && activeAgentCircuit != null && gridConnection != null) {
             Debug.Printf("LogoutDialog: connection is not null", new Object[0]);
             this.handler.postDelayed(this.onDisconnectTimeout, DISCONNECT_TIMEOUT);
+            // BUILD 9.7-diag: silence media at the sign-out tap,
+            // before the logout handshake/timeout -- the surface
+            // manager outlives the activities and nothing else
+            // on this path stopped it.
+            com.lumiyaviewer.lumiya.media.MediaSurfaceManager.INSTANCE
+                    .stopAllSurfaces();
             gridConnection.Disconnect();
             z = true;
         }
         if (z) {
             return;
         }
+        com.lumiyaviewer.lumiya.media.MediaSurfaceManager.INSTANCE
+                .stopAllSurfaces();
         dismiss();
         EventBus.INSTANCE.getInstance().publish(new SLDisconnectEvent(true, "Disconnected"));
     }

@@ -26,6 +26,7 @@ import com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.types.ImmutableVector;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.media.ParcelMediaState;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ParcelData;
 import com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager;
@@ -423,6 +424,15 @@ public class SLMinimap extends SLModule {
         UserManager userManager2 = this.userManager;
         if (userManager2 != null) {
             userManager2.setCurrentLocationInfo(CurrentLocationInfo.INSTANCE.create(parcelData, this.nearbyUsersCount, this.chatRangeUsersCount, voice.getCurrentParcelVoiceChannel()));
+        }
+        // BUILD 8.0-diag (web media, Phase 0): the avatar's
+        // own parcel data carries the parcel's web media;
+        // hand it to the parcel media state (previously the
+        // fields were parsed by nobody and dropped).
+        if (parcelData != null) {
+            ParcelMediaState.setFromParcelData(parcelData);
+        } else {
+            ParcelMediaState.clear();
         }
     }
 

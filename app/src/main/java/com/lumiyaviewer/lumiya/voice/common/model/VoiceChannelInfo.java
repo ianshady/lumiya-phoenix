@@ -21,6 +21,17 @@ public final class VoiceChannelInfo {
     private final boolean isConference;
     private final boolean isSpatial;
     private final String voiceChannelURI;
+    /* Build 7.9 (voice parity audit rank 2): the parcel local ID for
+       spatial parcel channels, carried as data -- never parsed back
+       out of the channel URI. WebRTCVoiceClient.connectChannel hands
+       it to the connection, which puts it in the ProvisionVoiceAccount
+       body as parcel_local_id, the way the reference viewer's parcel
+       sessions do (llvoicewebrtc.cpp startParcelSession /
+       sendSdpOffer). It is transport data for the provision request,
+       not channel identity, so equals/hashCode/toBundle are unchanged:
+       two infos naming the same channel URI are the same channel.
+       Null for estate, user and group channels. */
+    private final Integer parcelLocalId;
 
     @JvmStatic
     public static final VoiceChannelInfo forEstate() {
@@ -51,11 +62,18 @@ public final class VoiceChannelInfo {
         return this.voiceChannelURI;
     }
 
+    /* Build 7.9: see the field comment. Null unless built by forParcel. */
+    @Nullable
+    public final Integer getParcelLocalId() {
+        return this.parcelLocalId;
+    }
+
     public VoiceChannelInfo(Uri uri) {
         Intrinsics.checkNotNullParameter(uri, "uri");
         this.voiceChannelURI = uri.getQueryParameter("voiceChannelURI");
         this.isSpatial = Objects.equal(uri.getQueryParameter("isSpatial"), "true");
         this.isConference = Objects.equal(uri.getQueryParameter("isConference"), "true");
+        this.parcelLocalId = null;
     }
 
     public VoiceChannelInfo(Bundle bundle) {
@@ -63,12 +81,21 @@ public final class VoiceChannelInfo {
         this.voiceChannelURI = bundle.getString("voiceChannelURI");
         this.isSpatial = bundle.getBoolean("isSpatial");
         this.isConference = bundle.getBoolean("isConference");
+        this.parcelLocalId = null;
     }
 
     public VoiceChannelInfo(String voiceChannelURI, boolean isSpatial, boolean isConference) {
         this.voiceChannelURI = voiceChannelURI;
         this.isSpatial = isSpatial;
         this.isConference = isConference;
+        this.parcelLocalId = null;
+    }
+
+    public VoiceChannelInfo(String voiceChannelURI, boolean isSpatial, boolean isConference, @Nullable Integer parcelLocalId) {
+        this.voiceChannelURI = voiceChannelURI;
+        this.isSpatial = isSpatial;
+        this.isConference = isConference;
+        this.parcelLocalId = parcelLocalId;
     }
 
     @Nullable
@@ -135,7 +162,7 @@ public final class VoiceChannelInfo {
         @JvmStatic
         public final VoiceChannelInfo forParcel(@Nonnull UUID regionUUID, int parcelLocalId) {
             Intrinsics.checkNotNullParameter(regionUUID, "regionUUID");
-            return new VoiceChannelInfo(new StringBuilder().append(regionUUID).append('-').append(parcelLocalId).toString(), true, true);
+            return new VoiceChannelInfo(new StringBuilder().append(regionUUID).append('-').append(parcelLocalId).toString(), true, true, Integer.valueOf(parcelLocalId));
         }
 
         @JvmStatic

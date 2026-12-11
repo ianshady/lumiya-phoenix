@@ -1,7 +1,0 @@
-JUnit version 4.13.2
-.BUILD52 liveness: creation schedules -> unaided empty-fold build -> fold rebuild -> CAV passes OK
-
-Time: 6.416
-
-OK (1 test)
-

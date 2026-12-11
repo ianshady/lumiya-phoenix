@@ -6,6 +6,7 @@ import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
@@ -22,6 +23,8 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
     private final ChatterNameRetriever chatterNameRetriever;
     protected volatile DrawableHoverText drawableNameTag;
     protected final DrawableStore drawableStore;
+    protected final UUID agentUUID;
+    protected VoiceIndicatorState voiceIndicatorState;
     private volatile String nameTag;
 
     public DrawableAvatarStub(DrawableStore drawableStore, UUID uuid, SLObjectAvatarInfo avatarObject) {
@@ -29,6 +32,7 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         Intrinsics.checkNotNullParameter(avatarObject, "avatarObject");
         this.drawableStore = drawableStore;
+        this.agentUUID = uuid;
         this.avatarObject = avatarObject;
         this.chatterNameRetriever = new ChatterNameRetriever(ChatterID.INSTANCE.getUserChatterID(uuid, this.avatarObject.getId()), this, null, false, 8, null);
     }
@@ -52,6 +56,35 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
             return;
         }
         drawableHoverText.DrawAtWorld(renderContext, worldMatrix[12], worldMatrix[13], worldMatrix[14] + 0.75f, 0.5f, renderContext.projectionMatrix, false, 0);
+    }
+
+    protected float[] voiceIndicatorAnchor(RenderContext renderContext) {
+        float[] worldMatrix = getWorldMatrix(renderContext);
+        if (worldMatrix == null) {
+            return null;
+        }
+        return new float[]{worldMatrix[12], worldMatrix[13], worldMatrix[14] + 0.75f + VoiceIndicatorState.HEIGHT_ABOVE_HEAD};
+    }
+
+    public void DrawVoiceIndicator(RenderContext renderContext, SLVoice voice, float dtSeconds) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (!renderContext.getHasGL20() || voice == null || this.avatarObject.getIsMyAvatarField()) {
+            return;
+        }
+        if (!voice.isVoiceParticipant(this.agentUUID)) {
+            if (this.voiceIndicatorState != null) {
+                this.voiceIndicatorState.reset();
+            }
+            return;
+        }
+        if (this.voiceIndicatorState == null) {
+            this.voiceIndicatorState = new VoiceIndicatorState();
+        }
+        this.voiceIndicatorState.update(voice.isParticipantSpeaking(this.agentUUID), voice.participantEnergy(this.agentUUID), dtSeconds);
+        float[] anchor = voiceIndicatorAnchor(renderContext);
+        if (anchor != null) {
+            VoiceIndicatorDraw.draw(renderContext, this.voiceIndicatorState, anchor[0], anchor[1], anchor[2], 0.5f);
+        }
     }
 
     public float[] getWorldMatrix(RenderContext renderContext) {

@@ -1,7 +1,5 @@
 package com.lumiyaviewer.lumiya.voice.webrtc;
 
-import kotlin.text.KtTextDefaults;
-
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -58,6 +56,19 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
     private final AtomicBoolean initialized;
     private WebRTCVoiceClientListener listener;
     private AudioTrack localAudioTrack;
+    /* Build 7.9 (Talk toggle): the held mic state, mirroring the
+       reference client's client-level mic-mute flag
+       (llvoiceclient/llvoicewebrtc hold the mute state on the client
+       and every session honours it). Before 7.9 the mic state lived
+       only in the local audio track's enabled flag, so a mute choice
+       made before the track existed (or before a channel connected)
+       was lost; enableMic now records the state here and applies it
+       to the track, and initialize() applies the recorded state to
+       the freshly created track. The track itself is client-level
+       and is added to every new PeerConnection, so a Talk toggle
+       latched before the parcel channel auto-joins takes effect the
+       moment the connection is made. */
+    private volatile boolean micEnabled;
     private PeerConnectionFactory peerConnectionFactory;
     private volatile String provisionCapURL;
     private final BroadcastReceiver scoReceiver;
@@ -65,6 +76,16 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
     private volatile String signalingCapURL;
     private final AtomicReference<UserManager> userManager;
     private final BiMap<ChatterID, VoiceChannelInfo> voiceChannels;
+    /* BUILD 9.0-diag (voice-indicator-spec.md SS5.4): the
+       spatial channel's participant registry, feeding the
+       overhead voice indicator. Fed ONLY from the parser
+       callbacks whose connection resolves to a spatial
+       VoiceChannelInfo (the reference's inProximalChannel
+       gate), cleared at every spatial teardown below.
+       Nothing on the audio path reads it; the render thread
+       reads it through the three getters at the end of this
+       class. */
+    private final VoiceParticipantRegistry participantRegistry = new VoiceParticipantRegistry();
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -197,7 +218,8 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
         this.localAudioTrack = peerConnectionFactory2 != null ? peerConnectionFactory2.createAudioTrack("lumiya-mic", this.audioSource) : null;
         AudioTrack audioTrack = this.localAudioTrack;
         if (audioTrack != null) {
-            audioTrack.setEnabled(false);
+            // Build 7.9: honour the held mic state (default muted).
+            audioTrack.setEnabled(this.micEnabled);
         }
         if (!this.scoReceiverRegistered) {
             this.context.registerReceiver(this.scoReceiver, new IntentFilter("android.media.ACTION_SCO_AUDIO_STATE_UPDATED"));
@@ -227,12 +249,18 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
             initialize();
         }
         WebRTCVoiceClientListener webRTCVoiceClientListener = this.listener;
+        // Build 7.9-diag (M1): the client fired its login callback.
         if (webRTCVoiceClientListener != null) {
             webRTCVoiceClientListener.onVoiceLoggedIn(this, true);
         }
     }
 
     public final void logout() {
+        // BUILD 9.0-diag: the registry dies with the login;
+        // staged here so the reason reads logout (the
+        // disconnectAll below then clears an empty map,
+        // silently).
+        clearParticipantRegistry();
         disconnectAll();
         WebRTCVoiceClientListener webRTCVoiceClientListener = this.listener;
         if (webRTCVoiceClientListener != null) {
@@ -260,7 +288,14 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
             return;
         }
         String channelType = channelInfo.getIsSpatial() ? "local" : "adhoc";
-        Integer parcelLocalId = channelInfo.getIsSpatial() ? extractParcelId(channelInfo.getVoiceChannelURI()) : null;
+        /* Build 7.9 (voice parity audit rank 2): the parcel local ID
+           arrives on the channel info itself (SLVoice builds spatial
+           infos with VoiceChannelInfo.forParcel, threading its known
+           currentParcelID). The pre-7.9 code string-parsed it out of
+           the channel URI here -- for estate channels and any URI not
+           shaped "<...>-<int>" that yielded null, and the provision
+           request went out with no parcel_local_id. */
+        Integer parcelLocalId = channelInfo.getIsSpatial() ? channelInfo.getParcelLocalId() : null;
         WebRTCVoiceConnection connection = new WebRTCVoiceConnection(factory, this.localAudioTrack, capURL, this.signalingCapURL, credentials, channelType, parcelLocalId, channelInfo.getIsSpatial(), this);
         this.connections.put(key, connection);
         ChatterID chatterID = this.voiceChannels.inverse().get(channelInfo);
@@ -279,6 +314,13 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
             return;
         }
         connection.disconnect();
+        // BUILD 9.0-diag: a spatial channel teardown (the
+        // parcel-switch driver disconnects the old spatial
+        // channel here) ends the registry's session; the
+        // server re-sends joins on the next channel entry.
+        if (channelInfo.getIsSpatial()) {
+            clearParticipantRegistry();
+        }
         ChatterID chatterID = this.voiceChannels.inverse().get(channelInfo);
         if (chatterID == null || (um = this.userManager.get()) == null) {
             return;
@@ -313,13 +355,27 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
             }
         }
         this.connections.clear();
+        // BUILD 9.0-diag: every channel is down; the
+        // registry's session is over.
+        clearParticipantRegistry();
     }
 
     public final void enableMic(boolean enabled) {
+        // Build 7.9: record the held state first (see the micEnabled
+        // field comment), then apply it to the live track if any.
+        this.micEnabled = enabled;
         AudioTrack audioTrack = this.localAudioTrack;
         if (audioTrack != null) {
             audioTrack.setEnabled(enabled);
         }
+        // Build 7.9-diag (TALK): the mic state after application --
+        // held state, live track presence and its enabled flag.
+    }
+
+    /* Build 7.9: the held mic state -- what the Talk toggle reads to
+       draw its latched/selected state. */
+    public final boolean isMicEnabled() {
+        return this.micEnabled;
     }
 
     public final void setAudioDevice(VoiceAudioDevice device) {
@@ -496,20 +552,6 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
         this.bluetoothState = VoiceBluetoothState.Disconnected;
     }
 
-    private final Integer extractParcelId(String channelURI) {
-        int dashIndex;
-        if (channelURI == null || (dashIndex = KtTextDefaults.lastIndexOf$default((CharSequence) channelURI, '-', 0, false, 6, (Object) null)) < 0) {
-            return null;
-        }
-        try {
-            String strSubstring = channelURI.substring(dashIndex + 1);
-            Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
-            return Integer.valueOf(Integer.parseInt(strSubstring));
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     @Override // com.lumiyaviewer.lumiya.voice.webrtc.VoiceConnectionListener
     public void onStateChanged(WebRTCVoiceConnection connection, VoiceConnectionState state) {
         Object next;
@@ -553,6 +595,25 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
         if (channelInfo == null || (chatterID = this.voiceChannels.inverse().get(channelInfo)) == null) {
             return;
         }
+        // BUILD 9.0-diag (voice-indicator-spec.md SS5.4):
+        // registry lifecycle on the spatial connection's own
+        // state edges. CONNECTED inserts SELF -- the wire
+        // never sends our own "j" (log _49: self receives
+        // only the "V" version entry and the "m" echo), so
+        // the client's own join completion is the only place
+        // self can enter the registry; the v1 draw skips
+        // self regardless, the entry exists so the read API
+        // is reference-true. ERROR ends the session.
+        if (channelInfo.getIsSpatial()) {
+            if (state == VoiceConnectionState.CONNECTED) {
+                UUID self = this.agentUUID;
+                if (self != null && this.participantRegistry.get(self) == null) {
+                    this.participantRegistry.join(self);
+                }
+            } else if (state == VoiceConnectionState.ERROR) {
+                clearParticipantRegistry();
+            }
+        }
         switch (WhenMappings.$EnumSwitchMapping$1[state.ordinal()]) {
             case 1:
                 chatState = VoiceChatInfo.VoiceChatState.Active;
@@ -584,11 +645,53 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
         }
     }
 
+    /* BUILD 9.0-diag (voice-indicator-spec.md SS5.4): the
+       VoiceChannelInfo a connection belongs to, resolved
+       exactly as onParticipantSpeaking resolves it below
+       (connection -> its connections-map key -> the
+       voiceChannels value carrying that channel URI), or
+       null when the connection is unknown. The participant
+       registry feed gates on the result's isSpatial -- the
+       reference's inProximalChannel test. */
+    private VoiceChannelInfo channelInfoForConnection(WebRTCVoiceConnection connection) {
+        String channelKey = null;
+        for (Map.Entry<String, WebRTCVoiceConnection> e : this.connections.entrySet()) {
+            if (e.getValue() == connection) {
+                channelKey = e.getKey();
+                break;
+            }
+        }
+        if (channelKey == null) {
+            return null;
+        }
+        for (VoiceChannelInfo info : this.voiceChannels.values()) {
+            if (Intrinsics.areEqual(info.getVoiceChannelURI(), channelKey)) {
+                return info;
+            }
+        }
+        return null;
+    }
+
+    private boolean isSpatialConnection(WebRTCVoiceConnection connection) {
+        VoiceChannelInfo info = channelInfoForConnection(connection);
+        return info != null && info.getIsSpatial();
+    }
+
+    /* BUILD 9.0: clear the participant registry at a
+       spatial teardown. */
+    private void clearParticipantRegistry() {
+        this.participantRegistry.clear();
+    }
+
     @Override // com.lumiyaviewer.lumiya.voice.webrtc.VoiceConnectionListener
     public void onParticipantJoined(WebRTCVoiceConnection connection, UUID participantId) {
         Intrinsics.checkNotNullParameter(connection, "connection");
         Intrinsics.checkNotNullParameter(participantId, "participantId");
         Debug.Printf("WebRTCVoice: participant joined: %s", participantId);
+        // BUILD 9.0-diag: registry feed (spatial only).
+        if (isSpatialConnection(connection)) {
+            this.participantRegistry.join(participantId);
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.voice.webrtc.VoiceConnectionListener
@@ -596,10 +699,19 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
         Intrinsics.checkNotNullParameter(connection, "connection");
         Intrinsics.checkNotNullParameter(participantId, "participantId");
         Debug.Printf("WebRTCVoice: participant left: %s", participantId);
+        // BUILD 9.0-diag: registry feed (spatial only).
+        if (isSpatialConnection(connection)) {
+            this.participantRegistry.leave(participantId);
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.voice.webrtc.VoiceConnectionListener
     public void onParticipantSpeaking(WebRTCVoiceConnection connection, UUID participantId, boolean isSpeaking, float energy) {
+        // BUILD 9.0: registry feed (spatial only), ahead of
+        // the unchanged VoiceChatInfo publication below.
+        if (isSpatialConnection(connection)) {
+            this.participantRegistry.setSpeaking(participantId, isSpeaking, energy);
+        }
         Object obj;
         Object next;
         String channelKey;
@@ -635,12 +747,49 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
             }
         }
         VoiceChannelInfo channelInfo = (VoiceChannelInfo) obj;
-        if (channelInfo == null || (chatterID = this.voiceChannels.inverse().get(channelInfo)) == null || !isSpeaking || (um = this.userManager.get()) == null) {
+        if (channelInfo == null || (chatterID = this.voiceChannels.inverse().get(channelInfo)) == null || (um = this.userManager.get()) == null) {
             return;
         }
         AudioTrack audioTrack = this.localAudioTrack;
         boolean micActive = audioTrack != null ? audioTrack.enabled() : false;
-        um.setVoiceChatInfo(chatterID, VoiceChatInfo.INSTANCE.create(VoiceChatInfo.VoiceChatState.Active, VoiceChatInfo.VoiceChatState.Active, 1, participantId, channelInfo.getIsConference(), micActive));
+        /* Build 7.9 (voice parity audit rank 6): the pre-7.9 code
+           returned early unless isSpeaking, so a participant who
+           stopped speaking left the speaking indicator stuck on
+           forever -- the reference updates mIsSpeaking in both
+           directions (llvoicewebrtc.cpp OnDataReceivedImpl). Publish
+           the cleared state (no active speaker) on the stop edge. */
+        if (isSpeaking) {
+            um.setVoiceChatInfo(chatterID, VoiceChatInfo.INSTANCE.create(VoiceChatInfo.VoiceChatState.Active, VoiceChatInfo.VoiceChatState.Active, 1, participantId, channelInfo.getIsConference(), micActive));
+        } else {
+            um.setVoiceChatInfo(chatterID, VoiceChatInfo.INSTANCE.create(VoiceChatInfo.VoiceChatState.Active, VoiceChatInfo.VoiceChatState.Active, 0, null, channelInfo.getIsConference(), micActive));
+        }
+    }
+
+    // BUILD 9.0-diag (voice-indicator-spec.md SS5.4): the
+    // participant read API, mirroring LLVoiceClient's three
+    // questions (getVoiceEnabled / getIsSpeaking /
+    // getCurrentPower). Null-safe plain map reads -- the
+    // render thread calls these per drawn avatar per frame.
+
+    public final boolean isVoiceParticipant(UUID uuid) {
+        return this.participantRegistry.get(uuid) != null;
+    }
+
+    public final boolean isParticipantSpeaking(UUID uuid) {
+        VoiceParticipantRegistry.Participant p = this.participantRegistry.get(uuid);
+        return p != null && p.speaking;
+    }
+
+    /** The participant's level while speaking, else 0 --
+     *  the reference's getCurrentPower semantics. */
+    public final float participantEnergy(UUID uuid) {
+        VoiceParticipantRegistry.Participant p = this.participantRegistry.get(uuid);
+        return p != null && p.speaking ? p.energy : 0.0f;
+    }
+
+    /** The registry itself (the rig reads it directly). */
+    public final VoiceParticipantRegistry getParticipantRegistry() {
+        return this.participantRegistry;
     }
 
     /* JADX INFO: compiled from: WebRTCVoiceClient.kt */

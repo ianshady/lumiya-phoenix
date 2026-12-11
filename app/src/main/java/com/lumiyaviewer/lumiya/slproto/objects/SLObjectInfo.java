@@ -31,6 +31,10 @@ import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMaterialStore;
+import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
+import com.lumiyaviewer.lumiya.slproto.prims.FaceMedia;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMediaDataClient;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMediaEntry;
 import com.lumiyaviewer.lumiya.slproto.prims.PartSysData;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimParamsPool;
@@ -72,7 +76,7 @@ import kotlin.text.StringsKt;
 /* JADX INFO: compiled from: SLObjectInfo.kt */
 /* JADX INFO: loaded from: classes20.dex */
 @Metadata(d1 = {"\u0000ü\u0001\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0010\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0002\b\u0010\n\u0002\u0010\t\n\u0002\b\u0005\n\u0002\u0010\u0007\n\u0002\b\u0005\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\"\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010\u0005\n\u0002\b\u0006\n\u0002\u0018\u0002\n\u0002\b\b\n\u0002\u0010\u0014\n\u0002\b\u0005\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0010\u0012\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u000b\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\n\n\u0002\u0010\u0015\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\f\n\u0002\u0018\u0002\n\u0002\b\u0005\b&\u0018\u0000 ¿\u00012\b\u0012\u0004\u0012\u00020\u00020\u00012\u00020\u0003:\u0002¿\u0001B\u0005¢\u0006\u0002\u0010\u0004J\u000e\u0010h\u001a\u00020i2\u0006\u0010j\u001a\u00020kJ\u000e\u0010l\u001a\u00020i2\u0006\u0010j\u001a\u00020mJ\u000e\u0010l\u001a\u00020i2\u0006\u0010j\u001a\u00020nJ\u000e\u0010o\u001a\u00020i2\u0006\u0010j\u001a\u00020pJ\u0010\u0010q\u001a\u00020i2\u0006\u0010r\u001a\u00020sH\u0002J\u000e\u0010t\u001a\u00020i2\u0006\u0010u\u001a\u00020\u0000J\u0012\u0010v\u001a\u00020i2\b\u0010\u001e\u001a\u0004\u0018\u00010\u001fH\u0002J\u0012\u0010w\u001a\u00020i2\b\u0010x\u001a\u0004\u0018\u00010yH\u0002J\u0010\u0010z\u001a\u00020\u00062\u0006\u0010{\u001a\u00020\u0006H\u0002J\u0012\u0010|\u001a\u0004\u0018\u00010c2\u0006\u0010}\u001a\u00020cH\u0002J\u0006\u0010~\u001a\u00020iJ\n\u0010\u007f\u001a\u0004\u0018\u00010\u001aH$J\b\u0010\u0080\u0001\u001a\u00030\u0081\u0001J\t\u0010\u0082\u0001\u001a\u0004\u0018\u00010\u0000J\u0007\u0010\u0083\u0001\u001a\u00020\u0017J\t\u0010\u0084\u0001\u001a\u0004\u0018\u00010\u001aJ\f\u0010\u0085\u0001\u001a\u0005\u0018\u00010\u0086\u0001H\u0002J\t\u0010\u0087\u0001\u001a\u0004\u0018\u00010\u001aJ\t\u0010\u0088\u0001\u001a\u0004\u0018\u00010\u001fJ\t\u0010\u0089\u0001\u001a\u00020\u0002H\u0016J\t\u0010\u008a\u0001\u001a\u00020\u0017H\u0016J\u0007\u0010\u008b\u0001\u001a\u00020>J.\u0010\u008c\u0001\u001a\u00020i2\b\u0010\u008d\u0001\u001a\u00030\u008e\u00012\u0007\u0010\u008f\u0001\u001a\u00020!2\b\u0010\u0090\u0001\u001a\u00030\u0081\u00012\b\u0010\u0091\u0001\u001a\u00030\u0081\u0001J\t\u0010\u0092\u0001\u001a\u0004\u0018\u00010\u0002J\t\u0010\u0093\u0001\u001a\u0004\u0018\u00010\u0000J\t\u0010\u0094\u0001\u001a\u0004\u0018\u00010GJ\t\u0010\u0095\u0001\u001a\u0004\u0018\u00010IJ\u0007\u0010\u0096\u0001\u001a\u00020\u0000J\t\u0010\u0097\u0001\u001a\u0004\u0018\u00010NJ\u0007\u0010\u0098\u0001\u001a\u00020\u0017J(\u0010\u0099\u0001\u001a\u00030\u009a\u00012\b\u0010\u009b\u0001\u001a\u00030\u009a\u00012\b\u0010\u009c\u0001\u001a\u00030\u009a\u00012\b\u0010\u009d\u0001\u001a\u00030\u009e\u0001H\u0002J\u0007\u0010\u009f\u0001\u001a\u00020!J\t\u0010 \u0001\u001a\u00020!H&J\u0007\u0010¡\u0001\u001a\u00020!J\u0007\u0010¢\u0001\u001a\u00020!J\u0007\u0010£\u0001\u001a\u00020!J\u0007\u0010¤\u0001\u001a\u00020!J/\u0010¥\u0001\u001a\u00020!2\u0007\u0010¦\u0001\u001a\u00020s2\u0007\u0010§\u0001\u001a\u00020\u00062\b\u0010¨\u0001\u001a\u00030©\u00012\u0007\u0010ª\u0001\u001a\u00020cH\u0082 J\t\u0010«\u0001\u001a\u00020iH\u0016J\u0015\u0010¬\u0001\u001a\u00020i2\n\u0010\u00ad\u0001\u001a\u0005\u0018\u00010®\u0001H\u0014J\u0012\u0010¯\u0001\u001a\u00020i2\u0007\u0010°\u0001\u001a\u00020\u0017H\u0002J\u000f\u0010±\u0001\u001a\u00020i2\u0006\u0010u\u001a\u00020\u0000J\u0007\u0010²\u0001\u001a\u00020iJ\u000f\u0010³\u0001\u001a\u00020i2\u0006\u0010 \u001a\u00020!J\u000f\u0010´\u0001\u001a\u00020i2\u0006\u0010F\u001a\u00020GJ\u001b\u0010µ\u0001\u001a\u00020\u00062\u0007\u0010¶\u0001\u001a\u00020\u00062\u0007\u0010·\u0001\u001a\u00020cH\u0002J\t\u0010¸\u0001\u001a\u00020iH\u0002J\u001e\u0010¹\u0001\u001a\u00020i2\n\u0010º\u0001\u001a\u0005\u0018\u00010»\u00012\u0007\u0010\u008f\u0001\u001a\u00020!H\u0002J\u0010\u0010¹\u0001\u001a\u00020i2\u0007\u0010\u008f\u0001\u001a\u00020!J\u0010\u0010¼\u0001\u001a\u00020i2\u0007\u0010\u008f\u0001\u001a\u00020!J\u0012\u0010½\u0001\u001a\u00020I2\u0007\u0010¾\u0001\u001a\u00020IH\u0002R\u001a\u0010\u0005\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0007\u0010\b\"\u0004\b\t\u0010\nR\u001c\u0010\u000b\u001a\u0004\u0018\u00010\u0002X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\f\u0010\r\"\u0004\b\u000e\u0010\u000fR\u001a\u0010\u0010\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0011\u0010\b\"\u0004\b\u0012\u0010\nR\u001c\u0010\u0013\u001a\u0004\u0018\u00010\u0002X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u0014\u0010\r\"\u0004\b\u0015\u0010\u000fR\u0012\u0010\u0016\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0016\u0010\u0018\u001a\n\u0012\u0004\u0012\u00020\u001a\u0018\u00010\u0019X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u001b\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b\u001c\u0010\b\"\u0004\b\u001d\u0010\nR\u0010\u0010\u001e\u001a\u0004\u0018\u00010\u001fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010 \u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b \u0010\"\"\u0004\b#\u0010$R\u001a\u0010%\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b%\u0010\"\"\u0004\b&\u0010$R\u001a\u0010'\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b(\u0010\b\"\u0004\b)\u0010\nR\u0012\u0010*\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u001a\u0010+\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b,\u0010\"\"\u0004\b-\u0010$R\u001a\u0010.\u001a\u00020!X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b/\u0010\"\"\u0004\b0\u0010$R\u001a\u00101\u001a\u000202X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b3\u00104\"\u0004\b5\u00106R\u001a\u00107\u001a\u000208X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b9\u0010:\"\u0004\b;\u0010<R\u000e\u0010=\u001a\u00020>X\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010?\u001a\u0004\u0018\u00010\u00028\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u001a\u0010@\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bA\u0010\b\"\u0004\bB\u0010\nR\u0012\u0010C\u001a\u00020\u00068\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0014\u0010D\u001a\u0004\u0018\u00010E8\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0010\u0010F\u001a\u0004\u0018\u00010GX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010H\u001a\u0004\u0018\u00010IX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010J\u001a\u0004\u0018\u00010IX\u0082\u000e¢\u0006\u0002\n\u0000R\u0014\u0010K\u001a\b\u0012\u0004\u0012\u00020\u00020LX\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010M\u001a\u0004\u0018\u00010NX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010O\u001a\u00020\u0006X\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bP\u0010\b\"\u0004\bQ\u0010\nR\u001a\u0010R\u001a\u00020SX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bT\u0010U\"\u0004\bV\u0010WR\u0012\u0010X\u001a\u00020\u00178\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R \u0010Y\u001a\b\u0012\u0004\u0012\u00020\u00000ZX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b[\u0010\\\"\u0004\b]\u0010^R\u001c\u0010_\u001a\u0004\u0018\u00010\u0002X\u0084\u000e¢\u0006\u000e\n\u0000\u001a\u0004\b`\u0010\r\"\u0004\ba\u0010\u000fR\u001c\u0010b\u001a\u0004\u0018\u00010cX\u0086\u000e¢\u0006\u000e\n\u0000\u001a\u0004\bd\u0010e\"\u0004\bf\u0010g¨\u0006À\u0001"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/objects/SLObjectInfo;", "Lcom/lumiyaviewer/lumiya/utils/Identifiable;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/prims/GLTFMaterialStore$MaterialListener;", "()V", "UpdateFlags", "", "getUpdateFlags", "()I", "setUpdateFlags", "(I)V", "attachedToUUID", "getAttachedToUUID", "()Ljava/util/UUID;", "setAttachedToUUID", "(Ljava/util/UUID;)V", "attachmentID", "getAttachmentID", "setAttachmentID", "creatorUUID", "getCreatorUUID", "setCreatorUUID", "description", "", "drawListEntry", "Ljava/lang/ref/WeakReference;", "Lcom/lumiyaviewer/lumiya/render/spatial/DrawListObjectEntry;", "hierLevel", "getHierLevel", "setHierLevel", "hoverText", "Lcom/lumiyaviewer/lumiya/slproto/objects/HoverText;", "isAttachment", "", "()Z", "setAttachment", "(Z)V", "isDead", "setDead", "localID", "getLocalID", "setLocalID", "name", "nameKnown", "getNameKnown", "setNameKnown", "nameRequested", "getNameRequested", "setNameRequested", "nameRequestedAt", "", "getNameRequestedAt", "()J", "setNameRequestedAt", "(J)V", "objRadius", "", "getObjRadius", "()F", "setObjRadius", "(F)V", "objectCoords", "Lcom/lumiyaviewer/lumiya/slproto/types/Vector3Array;", "ownerUUID", "parentID", "getParentID", "setParentID", "particleBlockCRC", "particleData", "Lcom/lumiyaviewer/lumiya/slproto/prims/PartSysData;", "payInfo", "Lcom/lumiyaviewer/lumiya/slproto/objects/PayInfo;", "primDrawParams", "Lcom/lumiyaviewer/lumiya/slproto/prims/PrimDrawParams;", "rawDrawParams", "registeredMaterialIDs", "", Key.ROTATION, "Lcom/lumiyaviewer/lumiya/slproto/types/LLQuaternion;", "salePrice", "getSalePrice", "setSalePrice", "saleType", "", "getSaleType", "()B", "setSaleType", "(B)V", "touchName", "treeNode", "Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "getTreeNode", "()Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;", "setTreeNode", "(Lcom/lumiyaviewer/lumiya/utils/LinkedTreeNode;)V", "uuid", "getUuid", "setUuid", "worldMatrix", "", "getWorldMatrix", "()[F", "setWorldMatrix", "([F)V", "ApplyObjectProperties", "", "objectData", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectProperties$ObjectData;", "ApplyObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdate$ObjectData;", "Lcom/lumiyaviewer/lumiya/slproto/messages/ObjectUpdateCompressed$ObjectData;", "ApplyTerseObjectUpdate", "Lcom/lumiyaviewer/lumiya/slproto/messages/ImprovedTerseObjectUpdate$ObjectData;", "ParseObjectData", "byteBuffer", "Ljava/nio/ByteBuffer;", "addChild", "objectInfo", "applyHoverText", "applyParticleBlock", "psBlock", "", "attachmentIDFromState", "i", "calculateWorldMatrix", "floats3", "clearDrawListEntry", "createDrawListEntry", "getAbsolutePosition", "Lcom/lumiyaviewer/lumiya/slproto/types/LLVector3;", "getAttachedTo", "getDescription", "getDrawListEntry", "getDrawableObject", "Lcom/lumiyaviewer/lumiya/render/DrawableObject;", "getExistingDrawListEntry", "getHoverText", "getId", "getName", "getObjectCoords", "getObjectExtents", "matrixStack", "Lcom/lumiyaviewer/lumiya/render/MatrixStack;", "z", "vector3", "vector33", "getOwnerUUID", "getParentObject", "getPayInfo", "getPrimDrawParams", "getRootPrim", "getRotation", "getTouchName", "gltfFace", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;", "source", "defaultFace", "material", "Lcom/lumiyaviewer/lumiya/slproto/prims/GLTFMaterial;", "hasTouchableChildren", "isAvatar", "isAvatarSittingOn", "isMyAttachment", "isPayable", "isTouchable", "nativeApplyObjectUpdate", "dataBuffer", "length", "outInts", "", "outFloats", "onGLTFMaterialChanged", "onTexturesUpdate", "textureEntry", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;", "parseNameValuePairs", "str", "removeChild", "removeFromSpatialIndex", "setIsAttachmentAll", "setPayInfo", "tintRGBA", "stored", "factor", "updateAttachments", "updateSpatialIndex", "spatialObjectIndex", "Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;", "updateWorldMatrix", "withGLTFMaterials", "raw", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialStore.MaterialListener, SLMaterialStore.MaterialListener {
+public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialStore.MaterialListener, SLMaterialStore.MaterialListener, SLMediaDataClient.MediaDataListener {
     private static int OBJ_COORD_POSITION;
     private static boolean isNativeLoaded;
     private int UpdateFlags;
@@ -159,6 +163,34 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     // object has registered with SLMaterialStore (the
     // legacy twin of registeredMaterialIDs).
     private Set<UUID> registeredLegacyMaterialIDs = SetsKt.emptySet();
+    // BUILD 8.0-diag (web media, Phase 0): the ObjectMedia
+    // entries for this object, one per TE face, as last
+    // delivered by SLMediaDataClient (null until the first
+    // response lands). mediaMediaSignature is the hash of
+    // the (face, texture ID) set the TE's media flags
+    // currently name; when it changes, the entries are stale
+    // and a fresh fetch is wanted. mediaFetchInFlight tracks
+    // the outstanding ask so the application pass does not
+    // re-ask on every delivery.
+    private SLMediaEntry[] mediaEntries;
+    private String mediaVersion;
+    private int mediaSignature;
+    private boolean mediaFetchInFlight;
+    // BUILD 9.0-diag (churn round 3, web-media-parity-
+    // study.md): the teardown-suspect latch. 0 = clear
+    // (armed); 1 = a media-less carried reading against
+    // live media state has raised a suspect and the ONE
+    // corroboration fetch is outstanding; 2 = corroborated
+    // hold (the capability answered faces >= 1; media-less
+    // readings hold silently until a media-carrying
+    // delivery re-arms the latch). The pre-9.0 gate tore a
+    // live, capability-confirmed surface down on a single
+    // delivery's self-witnessed reading -- its "raw"
+    // witness was the same delivery withMaterials had just
+    // stored -- and the teardown erased the state that
+    // would have made the next delivery a no-change, so
+    // the cycle repeated identically (logs _47/_49).
+    private int mediaTeardownSuspect;
     // ANIMESH (unified4): the object's currently signaled animations
     // (animID -> sequence ID), as last reported by an ObjectAnimation
     // message for THIS object. This is Firestorm's
@@ -1323,9 +1355,28 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         Intrinsics.checkNotNullExpressionValue(byteBufferWrap2, "wrap(...)");
         byte[] bArr2 = objectData.TextureEntry;
         Intrinsics.checkNotNull(bArr2);
-        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, companion4.create(byteBufferWrap2, bArr2.length)));
+        // BUILD 8.9-diag (churn round 2): a zero-length
+        // TextureEntry block is the reference's explicit
+        // "no TE change" case (llprimitive.cpp's size==0
+        // early-outs) -- the delivery carries NO texture
+        // entry, so it may not judge TE state. The pass is
+        // built from the STORED entry plus this delivery's
+        // new volume params, and teCarried=false makes
+        // withMedia hold all TE-derived state (see there).
+        // The pre-8.9 code parsed the empty block into a
+        // synthetic media-less TE and tore live media down.
+        int teLength = bArr2.length;
+        boolean teCarried = teLength > 0;
+        SLTextureEntry passTextures;
+        if (teCarried) {
+            passTextures = companion4.create(byteBufferWrap2, teLength);
+        } else {
+            PrimDrawParams stored = this.rawDrawParams;
+            passTextures = stored != null ? stored.getTextures() : null;
+        }
+        PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, passTextures));
         onTexturesUpdate(rawDrawParams.getTextures());
-        PrimDrawParams primDrawParams = withMaterials(rawDrawParams);
+        PrimDrawParams primDrawParams = withMaterials(rawDrawParams, false, teCarried);
         deliverPrimDrawParams(primDrawParams, "full");
         // BUILD 7.6 (F1): canonicalise through the material-aware
         // rule, not a bare pool get -- the pooled twin of a
@@ -1453,13 +1504,35 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
         }
         PrimVolumeParams fromPackedData = PrimVolumeParams.INSTANCE.createFromPackedData(byteBuffer);
+        // BUILD 8.9-diag (churn round 2): the U32 length is
+        // read on its own so a ZERO-length TE block -- the
+        // reference's explicit "no TE change" case
+        // (llprimitive.cpp's size==0 early-outs), and the
+        // steady state of the compressed stream for an
+        // object whose TE has not changed -- is detected
+        // BEFORE create() can synthesise an empty TE from
+        // it. A no-TE delivery's pass is built from the
+        // STORED entry plus the new volume params, and
+        // teCarried=false makes withMedia hold all
+        // TE-derived state. (Skipping create() is
+        // buffer-safe: the only later read rewinds to
+        // iPosition2 for the extra params.)
+        int teLength = -1;
         try {
-            textureEntry = SLTextureEntry.INSTANCE.create(byteBuffer, byteBuffer.getInt());
+            teLength = byteBuffer.getInt();
+            textureEntry = teLength > 0
+                    ? SLTextureEntry.INSTANCE.create(byteBuffer, teLength) : null;
         } catch (Exception e3) {
             textureEntry = null;
         }
+        boolean teCarried = teLength > 0;
+        SLTextureEntry passTextures = textureEntry;
+        if (!teCarried) {
+            PrimDrawParams stored = this.rawDrawParams;
+            passTextures = stored != null ? stored.getTextures() : null;
+        }
         try {
-            onTexturesUpdate(textureEntry);
+            onTexturesUpdate(passTextures);
         } catch (Exception e4) {
             Debug.Log("Failed to retrieve textures in compressed update");
         }
@@ -1468,8 +1541,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             fromPackedData.unpackExtraParams(byteBuffer);
         }
         recordAnimatedObjectFlag(fromPackedData);
-        PrimDrawParams primDrawParams = withMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, textureEntry)));
-        deliverPrimDrawParams(primDrawParams, "full");
+        PrimDrawParams primDrawParams = withMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(fromPackedData != null ? PrimParamsPool.INSTANCE.get(fromPackedData) : null, passTextures)), false, teCarried);
+        deliverPrimDrawParams(primDrawParams, "compressed");
         updateSpatialIndex(false);
     }
 
@@ -1505,7 +1578,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             PrimDrawParams currentPrimDrawParams = this.primDrawParams;
             if (currentPrimDrawParams != null && (!create.equals(currentPrimDrawParams.getTextures())
                     || textureMaterialIDsChanged(currentPrimDrawParams.getTextures(), create))) {
-                PrimDrawParams primDrawParams2 = withMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)));
+                PrimDrawParams primDrawParams2 = withMaterials(PrimParamsPool.INSTANCE.get(new PrimDrawParams(currentPrimDrawParams.getVolumeParams(), create)), true, true);
                 deliverPrimDrawParams(primDrawParams2, "terse");
             }
         }
@@ -1740,6 +1813,48 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return false;
     }
 
+    // BUILD 8.0-diag (web media): the media twin of
+    // faceMaterialsChanged. PrimDrawParams.equals ignores
+    // faceMedia exactly as it ignores faceMaterials, so a
+    // media record landing changes nothing equals() can see;
+    // delivery, canonicalisation and cache invalidation gate
+    // on this comparison as well (the F1 lesson, applied to
+    // the media records). Records compare by entry identity
+    // plus texture ID: the client delivers a fresh entry set
+    // per response, so a re-fetch with new entries counts as
+    // a change and re-registers the bindings.
+    private static boolean faceMediaChanged(PrimDrawParams current, PrimDrawParams next) {
+        if (current == next) {
+            return false;
+        }
+        FaceMedia[] a = current != null ? current.getFaceMedia() : null;
+        FaceMedia[] b = next != null ? next.getFaceMedia() : null;
+        if (a == b) {
+            return false;
+        }
+        int n = Math.max(a != null ? a.length : 0, b != null ? b.length : 0);
+        for (int i = 0; i < n; i++) {
+            FaceMedia x = a != null && i < a.length ? a[i] : null;
+            FaceMedia y = b != null && i < b.length ? b[i] : null;
+            if (x == y) {
+                continue;
+            }
+            if (x == null || y == null) {
+                return true;
+            }
+            if (x.entry != y.entry || !Intrinsics.areEqual(x.mediaTextureID, y.mediaTextureID)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Delivery-relevant record change of either kind:
+     *  material records (7.1/7.6) or media records (8.0). */
+    private static boolean deliveryRecordsChanged(PrimDrawParams current, PrimDrawParams next) {
+        return faceMaterialsChanged(current, next) || faceMediaChanged(current, next);
+    }
+
     /* The instance this object's field must hold for candidate:
      * the pooled canonical instance, UNLESS the candidate
      * carries material records the pooled twin lacks or holds
@@ -1751,7 +1866,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             return null;
         }
         PrimDrawParams pooled = PrimParamsPool.INSTANCE.get(candidate);
-        return faceMaterialsChanged(pooled, candidate) ? candidate : pooled;
+        return deliveryRecordsChanged(pooled, candidate) ? candidate : pooled;
     }
 
     /* Deliver next if it differs by equals() OR by material
@@ -1760,7 +1875,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
      * to request with) BEFORE delivering, so the request
      * rebuilds from the material-carrying params. */
     private final boolean deliverPrimDrawParams(PrimDrawParams next, String callerTag) {
-        boolean materialChanged = faceMaterialsChanged(this.primDrawParams, next);
+        boolean materialChanged = deliveryRecordsChanged(this.primDrawParams, next);
         if (!materialChanged && Objects.equal(this.primDrawParams, next)) {
             return false;
         }
@@ -1867,9 +1982,32 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     // untouched -- no store registration, no gltfFace, no
     // records.
     private final PrimDrawParams withMaterials(PrimDrawParams raw) {
+        return withMaterials(raw, false);
+    }
+
+    private final PrimDrawParams withMaterials(PrimDrawParams raw, boolean terseDelivery) {
+        return withMaterials(raw, terseDelivery, true);
+    }
+
+    // BUILD 8.6-diag: terseDelivery marks a pass entry from
+    // ApplyTerseObjectUpdate. A terse update is not an
+    // authoritative texture-entry delivery (see withMedia):
+    // the reference applies its TE block, when one is
+    // present at all, as a per-face merge into the existing
+    // TE, so a terse delivery can never by itself mean "the
+    // media is gone". Every other entry -- the full and
+    // compressed ObjectUpdate paths (both parse the complete
+    // TE) and the material/media pokes (which re-present the
+    // stored raw params) -- is authoritative and passes
+    // false.
+    private final PrimDrawParams withMaterials(PrimDrawParams raw, boolean terseDelivery,
+            boolean teCarried) {
         if (!GlobalOptions.INSTANCE.getInstance().materialsEnabled) {
             this.rawDrawParams = raw;
-            return raw;
+            // BUILD 8.0-diag: media is a SEPARATE setting from
+            // Materials (the media toggle, not gl_materials);
+            // the media pass runs either way.
+            return withMedia(raw, terseDelivery, teCarried);
         }
         PrimDrawParams effective = withGLTFMaterials(raw);
         SLTextureEntry textures = raw.getTextures();
@@ -1923,9 +2061,328 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
         }
         if (faceMaterials == null) {
+            return withMedia(effective, terseDelivery, teCarried);
+        }
+        return withMedia(effective.withFaceMaterials(faceMaterials), terseDelivery,
+                teCarried);
+    }
+
+    // BUILD 8.0-diag (web-media-parity-study.md, Phase 0/1):
+    // the media application pass, wrapping the material pass.
+    // A face carries media when its TE media byte has the
+    // reference's MF_HAS_MEDIA bit (0x1); such faces ask
+    // SLMediaDataClient for the object's entries (the
+    // reference fetches at volume setup when a TE with
+    // hasMedia is set; Phoenix has no MediaURL version field
+    // on its object properties, so the fetch is keyed to the
+    // media-face signature instead -- a changed set of media
+    // faces or media texture IDs re-fetches, an unchanged one
+    // does not). Once entries have landed, each face with an
+    // entry gets a FaceMedia record keyed by the face's
+    // EFFECTIVE diffuse texture ID (the ID the drawable will
+    // bind, so the texture-ID substitution at the bind seam
+    // lines up even when a material rewrote the face), and
+    // the binding is registered with MediaSurfaceManager.
+    // BUILD 8.3-diag: the media-face signature of a texture
+    // entry -- the hash of its (face, texture ID) media set,
+    // 0 when the entry carries no media faces. Factored out
+    // of withMedia so the anti-churn gate can judge a
+    // delivery's raw texture entry with the same measure.
+    private static int mediaSignatureOf(SLTextureEntry textures) {
+        if (textures == null) {
+            return 0;
+        }
+        SLTextureEntryFace defaultFace = textures.getDefaultTexture();
+        int signature = 0;
+        for (int f = 0; f < 32; f++) {
+            SLTextureEntryFace face = textures.GetFace(f);
+            if (face == null) {
+                continue;
+            }
+            if ((face.getMedia(defaultFace) & 1) != 0) {
+                UUID texID = face.getTextureID(defaultFace);
+                signature = 31 * signature + f;
+                signature = 31 * signature + (texID != null ? texID.hashCode() : 0);
+            }
+        }
+        return signature;
+    }
+
+    // BUILD 9.0-diag (churn round 3): the 32-bit mask of a
+    // texture entry's media-flag-carrying faces -- the
+    // signature's sibling, staged on the gate lines so the
+    // next log can separate "the delivery's TE names no
+    // media face" (carriedMask=0x0) from a signature/binding
+    // fault (carriedMask non-zero while effSig=0).
+    private static int mediaMaskOf(SLTextureEntry textures) {
+        if (textures == null) {
+            return 0;
+        }
+        SLTextureEntryFace defaultFace = textures.getDefaultTexture();
+        int mask = 0;
+        for (int f = 0; f < 32; f++) {
+            SLTextureEntryFace face = textures.GetFace(f);
+            if (face == null) {
+                continue;
+            }
+            if ((face.getMedia(defaultFace) & 1) != 0) {
+                mask |= (1 << f);
+            }
+        }
+        return mask;
+    }
+
+    private final PrimDrawParams withMedia(PrimDrawParams effective) {
+        return withMedia(effective, false);
+    }
+
+    private final PrimDrawParams withMedia(PrimDrawParams effective, boolean terseDelivery) {
+        return withMedia(effective, terseDelivery, true);
+    }
+
+    private final PrimDrawParams withMedia(PrimDrawParams effective, boolean terseDelivery,
+            boolean teCarried) {
+        // BUILD 8.9-diag (churn round 2, web-media-parity-
+        // study.md): RULE 1 -- a delivery that carried NO
+        // texture entry may not judge TE state. The
+        // reference treats a zero-length TE block as "no TE
+        // change" on both transports (llprimitive.cpp:
+        // parseTEMessage's size==0 arm yields face_count=0;
+        // unpackTEMessage returns early on size==0), so the
+        // entries, the stored signature, the live surface
+        // and the stored raw entry are left EXACTLY as they
+        // are; the caller built this pass from the stored
+        // entry plus the delivery's new volume params, and
+        // it is simply re-presented. The pre-8.9 code parsed
+        // the empty block into a synthetic media-less TE,
+        // so every steady-state compressed delivery of the
+        // rotating screen computed "no media" and tore the
+        // surface down (log _43: 5 stops, 7 starts; the 8.6
+        // terse-hold never engaged -- the tearing deliveries
+        // were compressed, and its raw witness was the
+        // delivery itself).
+        if (!teCarried) {
             return effective;
         }
-        return effective.withFaceMaterials(faceMaterials);
+        SLTextureEntry textures = effective.getTextures();
+        if (textures == null) {
+            return effective;
+        }
+        SLTextureEntryFace defaultFace = textures.getDefaultTexture();
+        int signature = 0;
+        boolean anyMedia = false;
+        for (int f = 0; f < 32; f++) {
+            SLTextureEntryFace face = textures.GetFace(f);
+            if (face == null) {
+                continue;
+            }
+            if ((face.getMedia(defaultFace) & 1) != 0) {
+                anyMedia = true;
+                UUID texID = face.getTextureID(defaultFace);
+                signature = 31 * signature + f;
+                signature = 31 * signature + (texID != null ? texID.hashCode() : 0);
+            }
+        }
+        if (!anyMedia) {
+            if (this.mediaEntries != null || this.mediaSignature != 0) {
+                if (terseDelivery) {
+                    // BUILD 8.6-diag (FAULT 1, convicted by
+                    // the 8.4 staging in Nessa's log _40):
+                    // "MEDIA gate obj=36b6cca8... teardown
+                    // effSig=0 rawSig=0 storedSig=-223456796"
+                    // -> "MEDIA stop ... reason=unregister",
+                    // cycling start/stop on the rotating
+                    // thundr screen. The tearing-down
+                    // delivery was a TERSE update. A terse
+                    // update's TE state is not authoritative
+                    // for removal: the sim streams terse
+                    // updates for movement, and the reference
+                    // applies a terse TE block only when it
+                    // is non-empty (llvovolume.cpp's
+                    // OUT_TERSE_IMPROVED branch gates on
+                    // texture_length) and then as a per-face
+                    // merge into the existing TE
+                    // (LLPrimitive::unpackTEMessage lands
+                    // through per-face setTE* setters,
+                    // llprimitive.cpp:1487+) -- it never
+                    // replaces TE state wholesale, so a media
+                    // flag cannot be removed by one. Phoenix's
+                    // terse path instead re-runs this pass on
+                    // a standalone parse of the blob, and that
+                    // parse can compute no media faces (raw
+                    // signature 0) while the object's media
+                    // configuration is untouched. HOLD: the
+                    // entries, the stored signature and the
+                    // live surface are left exactly as they
+                    // are. Only an authoritative delivery --
+                    // full/compressed, or a poke against the
+                    // stored raw params -- may tear down.
+                    return effective;
+                }
+                // BUILD 8.3-diag (playback conviction SS4,
+                // anti-churn gate): tear down ONLY on an
+                // actual media-signature change. The change
+                // is judged on the delivery's RAW texture
+                // entry -- the object's media configuration --
+                // not on the effective params this pass was
+                // handed: the material application above
+                // rebuilds faces (and can rebuild the default
+                // face) into a fresh TE, and a redelivery
+                // whose effective TE computes no media faces
+                // while the raw TE's signature is unchanged
+                // has not lost its media. Tearing down on that
+                // reading unregistered the object, destroyed
+                // the live surface, and the next delivery
+                // restarted the page from scratch (the bare
+                // stop in the 8.1 device log). Only when the
+                // raw signature is empty too has the media
+                // actually gone.
+                PrimDrawParams raw = this.rawDrawParams;
+                int rawSignature = raw != null
+                        ? mediaSignatureOf(raw.getTextures()) : 0;
+                if (rawSignature == 0) {
+                    // BUILD 9.0-diag (churn round 3): the
+                    // pre-9.0 code tore the surface down HERE,
+                    // on this delivery's own reading -- but
+                    // rawDrawParams at this point IS this
+                    // delivery (withMaterials stored it above),
+                    // so rawSig was the same carried TE read a
+                    // second time, never an independent
+                    // witness, and the stored TE state and the
+                    // capability's own faces=1 answer were
+                    // discarded unconsulted. A media-less
+                    // reading is now a SUSPECT, not a verdict:
+                    // hold everything and put the question to
+                    // the only independent witness, the
+                    // ObjectMedia capability, with ONE fresh
+                    // fetch (issued directly, bypassing the
+                    // entries==null fetch guard below).
+                    // onObjectMediaData delivers the verdict:
+                    // faces >= 1 -> hold-corroborated (state
+                    // stands, latch closes at 2); faces = 0 ->
+                    // teardown-confirmed (the deferred
+                    // teardown runs there, and only there). A
+                    // failed corroboration fetch never answers,
+                    // so it holds -- never tears down. While
+                    // the latch is set (1 or 2), further
+                    // media-less readings hold silently.
+                    if (this.mediaTeardownSuspect == 0) {
+                        this.mediaTeardownSuspect = 1;
+                        this.mediaFetchInFlight = true;
+                        SLMediaDataClient.INSTANCE.fetchMedia(this, getId());
+                    }
+                }
+            }
+            return effective;
+        }
+        // BUILD 9.0-diag (churn round 3): a media-carrying
+        // delivery re-arms the teardown-suspect latch.
+        this.mediaTeardownSuspect = 0;
+        if (signature != this.mediaSignature) {
+            this.mediaSignature = signature;
+            this.mediaEntries = null;
+            this.mediaVersion = null;
+            this.mediaFetchInFlight = false;
+        }
+        SLMediaEntry[] entries = this.mediaEntries;
+        if (entries == null) {
+            if (!this.mediaFetchInFlight) {
+                this.mediaFetchInFlight = true;
+                SLMediaDataClient.INSTANCE.fetchMedia(this, getId());
+            }
+            return effective;
+        }
+        FaceMedia[] faceMedia = null;
+        for (int f = 0; f < 32; f++) {
+            SLMediaEntry entry = f < entries.length ? entries[f] : null;
+            if (entry == null) {
+                continue;
+            }
+            SLTextureEntryFace face = textures.GetFace(f);
+            if (face == null || (face.getMedia(defaultFace) & 1) == 0) {
+                continue;
+            }
+            UUID texID = face.getTextureID(defaultFace);
+            if (texID == null) {
+                continue;
+            }
+            if (faceMedia == null) {
+                faceMedia = new FaceMedia[32];
+            }
+            faceMedia[f] = new FaceMedia(entry, texID);
+            MediaSurfaceManager.INSTANCE.registerFaceBinding(this, f, texID, entry);
+        }
+        if (faceMedia == null) {
+            return effective;
+        }
+        return effective.withFaceMedia(faceMedia);
+    }
+
+    // BUILD 8.0-diag: the ObjectMedia response for this
+    // object landed. Store the entries and re-run the
+    // application pass, delivering on a media-record change
+    // exactly as the material pokes deliver on theirs.
+    @Override // com.lumiyaviewer.lumiya.slproto.prims.SLMediaDataClient.MediaDataListener
+    public void onObjectMediaData(UUID objectID, SLMediaEntry[] entries, String mediaVersion) {
+        if (!Intrinsics.areEqual(objectID, getId())) {
+            return;
+        }
+        // BUILD 9.0-diag (churn round 3): a response that
+        // lands while the teardown-suspect latch is awaiting
+        // corroboration IS the verdict on the media-less
+        // reading that raised it. faces >= 1: the delivery's
+        // reading was wrong or stale -- state stands, the
+        // latch closes (2) until a media-carrying delivery
+        // re-arms it, and the normal pass below proceeds.
+        // faces = 0: the removal is genuine -- run the
+        // deferred teardown here and return (the empty
+        // entries must NOT be stored: an empty array is
+        // non-null and would re-arm the gate against a
+        // zeroed signature). With the latch clear (or already
+        // corroborated), behaviour is exactly 8.9's.
+        if (this.mediaTeardownSuspect == 1) {
+            int faces = 0;
+            if (entries != null) {
+                for (SLMediaEntry entry : entries) {
+                    if (entry != null) {
+                        faces++;
+                    }
+                }
+            }
+            if (faces >= 1) {
+                this.mediaTeardownSuspect = 2;
+            } else {
+                this.mediaTeardownSuspect = 0;
+                this.mediaEntries = null;
+                this.mediaVersion = null;
+                this.mediaSignature = 0;
+                this.mediaFetchInFlight = false;
+                MediaSurfaceManager.INSTANCE.unregisterObject(getId());
+                return;
+            }
+        }
+        this.mediaEntries = entries;
+        this.mediaVersion = mediaVersion;
+        this.mediaFetchInFlight = false;
+        PrimDrawParams raw = this.rawDrawParams;
+        if (raw == null) {
+            return;
+        }
+        PrimDrawParams effective = withMaterials(raw);
+        synchronized (this) {
+            boolean recordsChanged = deliveryRecordsChanged(this.primDrawParams, effective);
+            if (recordsChanged || !Objects.equal(this.primDrawParams, effective)) {
+                this.primDrawParams = canonicalPrimDrawParams(effective);
+                DrawableObject drawableObject = getDrawableObject();
+                if (drawableObject != null) {
+                    if (recordsChanged) {
+                        drawableObject.invalidatePrimCacheEntry(this.primDrawParams);
+                    }
+                    drawableObject.setPrimDrawParams(this.primDrawParams, "media");
+                }
+            }
+            Unit unit = Unit.INSTANCE;
+        }
     }
 
     private final SLTextureEntryFace gltfFace(SLTextureEntryFace source, SLTextureEntryFace defaultFace, GLTFMaterial material) {
@@ -2007,7 +2464,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             // even when equals() sees none, and keep the
             // material-carrying instance canonical (the bare
             // pool get used here WAS the interning trap).
-            boolean materialChanged = faceMaterialsChanged(this.primDrawParams, effective);
+            // BUILD 8.0-diag: media records gate delivery the
+            // same way (deliveryRecordsChanged).
+            boolean materialChanged = deliveryRecordsChanged(this.primDrawParams, effective);
             if (materialChanged || !Objects.equal(this.primDrawParams, effective)) {
                 this.primDrawParams = canonicalPrimDrawParams(effective);
                 DrawableObject drawableObject = getDrawableObject();
@@ -2039,7 +2498,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             // no-op; it now delivers, invalidates the stale
             // cached drawable, and keeps the record-carrying
             // instance canonical.
-            boolean materialChanged = faceMaterialsChanged(this.primDrawParams, effective);
+            // BUILD 8.0-diag: media records gate delivery the
+            // same way (deliveryRecordsChanged).
+            boolean materialChanged = deliveryRecordsChanged(this.primDrawParams, effective);
             if (materialChanged || !Objects.equal(this.primDrawParams, effective)) {
                 this.primDrawParams = canonicalPrimDrawParams(effective);
                 DrawableObject drawableObject = getDrawableObject();
