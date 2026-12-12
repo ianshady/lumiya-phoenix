@@ -9,6 +9,13 @@ and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
+This software is not provided or supported by Linden Lab, the makers of
+Second Life. Lumiya Phoenix is a third-party viewer; support is provided by
+the developer through this repository's
+[issue tracker](https://github.com/ianshady/lumiya-phoenix/issues), not by
+Linden Lab. See the [privacy policy](PRIVACY.md) for what data the app
+handles.
+
 ## What Phoenix adds over stock Lumiya
 
 Everything in this list was verified by comparing this source against stock
