@@ -150,6 +150,7 @@ public final class RenderContext {
     public final WindlightDay windlightDay;
     private final WindlightPreset windlightPreset;
     private final WindlightSky windlightSky;
+    private final BasicSky basicSky;
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -300,6 +301,7 @@ public final class RenderContext {
         this.drawableStore = new DrawableStore(this.loadQueue, gl31, avatarCountLimit, terrainTextures, fontSize, renderer);
         this.boundingBox = (compileErrors || !gl31) ? null : new BoundingBox(this);
         this.windlightSky = this.hasGL20 ? new WindlightSky(this) : null;
+        this.basicSky = this.hasGL20 ? null : new BasicSky();
         this.renderBackend = RenderBackendFactory.INSTANCE.createBackend();
         this.renderBackend.onContextInitialized(this);
         this.crosshairTexture = supportsVbo ? GLLoadedTexture.INSTANCE.loadFromAssets(this, LumiyaApp.INSTANCE.getContext(), "misc/crosshair.png") : null;
@@ -443,6 +445,10 @@ public final class RenderContext {
 
     public final WindlightSky getWindlightSky() {
         return this.windlightSky;
+    }
+
+    public final BasicSky getBasicSky() {
+        return this.basicSky;
     }
 
     /* JADX INFO: compiled from: RenderContext.kt */

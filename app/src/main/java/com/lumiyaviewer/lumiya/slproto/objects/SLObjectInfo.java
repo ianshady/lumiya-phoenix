@@ -1486,7 +1486,22 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
         }
         if ((i & 8) != 0) {
-            byteBuffer.position(byteBuffer.position() + 86);
+            // BUILD 9.20: flag 0x8 is the legacy particle
+            // system block (86 bytes). This was skipped
+            // unread, so emitters arriving by compressed
+            // update -- the steady-state stream -- never
+            // produced particles; only a full ObjectUpdate
+            // PSBlock did. Firestorm unpacks it here
+            // (llviewerobject.cpp unpackParticleSource
+            // legacy) and deletes the source when neither
+            // 0x8 nor 0x400 (new system, after the TE) is
+            // present.
+            byte[] psBlock = new byte[86];
+            byteBuffer.get(psBlock);
+            applyParticleBlock(psBlock);
+        } else if ((i & 1024) == 0) {
+            this.particleData = null;
+            this.particleBlockCRC = 0;
         }
         int iPosition2 = byteBuffer.position();
         int i3 = byteBuffer.get() & 255;
@@ -1518,14 +1533,42 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         // buffer-safe: the only later read rewinds to
         // iPosition2 for the extra params.)
         int teLength = -1;
+        int teEnd = -1;
         try {
             teLength = byteBuffer.getInt();
+            teEnd = byteBuffer.position() + Math.max(teLength, 0);
             textureEntry = teLength > 0
                     ? SLTextureEntry.INSTANCE.create(byteBuffer, teLength) : null;
         } catch (Exception e3) {
             textureEntry = null;
         }
         boolean teCarried = teLength > 0;
+        // BUILD 9.20: after the TE, flag 0x40 carries a
+        // 16-byte texture-anim block and flag 0x400 the
+        // new-format particle system (Firestorm
+        // llvovolume.cpp). Both were ignored, so
+        // new-format emitters in compressed updates
+        // never produced particles either. Validate the
+        // block shape before applying so a misaligned
+        // read cannot clear a live system.
+        if ((i & 1024) != 0) {
+            try {
+                int pos = teEnd;
+                if ((i & 64) != 0) {
+                    pos += 16;
+                }
+                int remaining = byteBuffer.capacity() - pos;
+                if (pos >= 0 && remaining >= 94 && remaining <= 98
+                        && byteBuffer.getInt(pos) == 68) {
+                    byte[] psBlock = new byte[remaining];
+                    byteBuffer.position(pos);
+                    byteBuffer.get(psBlock);
+                    applyParticleBlock(psBlock);
+                }
+            } catch (Exception e5) {
+                Debug.Log("Failed to retrieve particles in compressed update");
+            }
+        }
         SLTextureEntry passTextures = textureEntry;
         if (!teCarried) {
             PrimDrawParams stored = this.rawDrawParams;

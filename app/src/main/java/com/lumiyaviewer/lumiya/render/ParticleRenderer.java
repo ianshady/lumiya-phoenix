@@ -1,6 +1,7 @@
 package com.lumiyaviewer.lumiya.render;
 
 import android.graphics.Bitmap;
+import android.opengl.GLES10;
 import android.opengl.GLES20;
 import androidx.constraintlayout.core.motion.utils.TypedValues;
 import androidx.core.view.ViewCompat;
@@ -287,9 +288,9 @@ public final class ParticleRenderer {
         GLLoadedTexture tex2;
         Intrinsics.checkNotNullParameter(rc, "rc");
         Intrinsics.checkNotNullParameter(sim, "sim");
-        if (!rc.getHasGL20()) {
-            return;
-        }
+        // BUILD 9.20: basic (ES1) sessions draw particles
+        // fixed-function below; this early return made
+        // particles invisible in basic rendering.
         ArrayList<SLParticleSim.Particle> arrayList = sim.particles;
         if (arrayList.isEmpty()) {
             return;
@@ -297,7 +298,7 @@ public final class ParticleRenderer {
         if (this.ownerContext != rc) {
             resetForContext(rc);
         }
-        if (!ensureProgram()) {
+        if (rc.getHasGL20() && !ensureProgram()) {
             return;
         }
         GLLoadedTexture sprite = defaultSprite(rc);
@@ -394,6 +395,10 @@ public final class ParticleRenderer {
         vb.position(0);
         vb.put(this.vertexData, 0, quad * 4 * 9);
         vb.position(0);
+        if (!rc.getHasGL20()) {
+            drawBasic(rc, groups, live2, glowRanges3, sprite2, vb);
+            return;
+        }
         float[] mvp = new float[16];
         System.arraycopy(m3, o2, mvp, 0, 16);
         GLES20.glUseProgram(this.program);
@@ -493,6 +498,74 @@ public final class ParticleRenderer {
         GLES20.glBindBuffer(34962, 0);
         GLES20.glBindBuffer(34963, 0);
         GLES20.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
+    }
+
+    /* BUILD 9.20: ES1 fixed-function particle draw.
+     * Same grouped quads/vertex data as the shader path;
+     * current basic projection/modelview matrices apply. */
+    private final void drawBasic(RenderContext rc, LinkedHashMap groups,
+            ArrayList mainRanges, ArrayList glowRanges,
+            GLLoadedTexture sprite, FloatBuffer vb) {
+        GLES10.glEnable(3553);
+        GLES10.glEnable(3042);
+        GLES10.glDisable(3008);
+        GLES10.glDepthMask(false);
+        if (rc.getHasVBO()) {
+            rc.glBindArrayBuffer(0);
+            rc.glBindElementArrayBuffer(0);
+        }
+        GLES10.glEnableClientState(32884);
+        GLES10.glEnableClientState(32888);
+        GLES10.glEnableClientState(32886);
+        FloatBuffer pos = vb.duplicate();
+        pos.position(0);
+        GLES10.glVertexPointer(3, 5126, 36, pos);
+        FloatBuffer uv = vb.duplicate();
+        uv.position(3);
+        GLES10.glTexCoordPointer(2, 5126, 36, uv);
+        FloatBuffer col = vb.duplicate();
+        col.position(5);
+        GLES10.glColorPointer(4, 5126, 36, col);
+        ArrayList groupKeys = new ArrayList(groups.keySet());
+        for (int pass = 0; pass < 2; pass++) {
+            ArrayList ranges = pass == 0 ? mainRanges : glowRanges;
+            for (int gi = 0; gi < groupKeys.size(); gi++) {
+                GroupKey key = (GroupKey) groupKeys.get(gi);
+                int[] range = (int[]) ranges.get(gi);
+                if (range[1] == 0) {
+                    continue;
+                }
+                GLLoadedTexture tex = null;
+                if (key.getTextureID() != null) {
+                    tex = slotFor(rc, key.getTextureID()).getLoadedTexture();
+                }
+                if (tex == null) {
+                    tex = sprite;
+                }
+                if (tex != null) {
+                    tex.GLDraw();
+                } else {
+                    GLES10.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
+                }
+                if (pass == 0) {
+                    GLES10.glBlendFunc(key.getBlendSrc(), key.getBlendDst());
+                } else {
+                    GLES10.glBlendFunc(770, 1);
+                }
+                // Index buffer is CPU-side in basic; draw the
+                // quad range as triangles from the index data.
+                ShortBuffer ib = this.indexBuffer.duplicate();
+                ib.position(range[0] * 6);
+                GLES10.glDrawElements(4, range[1] * 6, 5123, ib);
+            }
+        }
+        GLES10.glDisableClientState(32888);
+        GLES10.glDisableClientState(32886);
+        GLES10.glDepthMask(true);
+        GLES10.glBlendFunc(770, 771);
+        GLES10.glEnable(3008);
+        GLES10.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
+        GLES10.glDisable(3553);
     }
 
     private final void writeQuad(int quadIndex, SLParticleSim.Particle p, float camX, float camY, float camZ, float cr, float cg, float cb, float ca) {

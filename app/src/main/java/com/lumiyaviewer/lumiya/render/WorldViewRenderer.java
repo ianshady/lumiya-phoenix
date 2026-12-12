@@ -922,6 +922,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         try {
                             if (renderContext.getHasGL20() && (windlightSky = renderContext.getWindlightSky()) != null) {
                                 windlightSky.GLDraw(renderContext, this.cameraParams.getHeading(), this.cameraParams.getTilt());
+                            } else if (!renderContext.getHasGL20() && renderContext.getBasicSky() != null) {
+                                // BUILD 9.20: basic ES1 sky (was clear colour only).
+                                renderContext.getBasicSky().draw(renderContext, this.cameraParams.getHeading(), this.cameraParams.getTilt());
                             }
                             renderContext.setCurPrimProgram(null);
                             renderContext.clearFaceTexture();
@@ -1389,6 +1392,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         }
                         if (renderContext.getHasGL20()) {
                             windlightSky.GLDraw(renderContext, this.cameraParams.getHeading(), this.cameraParams.getTilt());
+                        } else if (renderContext.getBasicSky() != null) {
+                            renderContext.getBasicSky().draw(renderContext, this.cameraParams.getHeading(), this.cameraParams.getTilt());
                         }
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();

@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.18** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.20** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.18** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.20** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -54,9 +54,12 @@ profiles, and search, which are Lumiya's own.
   basic sessions now create a true OpenGL ES 1.x context on an ES 1.x-renderable
   EGL config, instead of running the fixed-function basic path inside an ES 3.0
   context where it drew nothing but the clear colour. A crash when toggling
-  Advanced off is also fixed. This addresses
-  [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4); it is still
-  unproven on the Galaxy A54 class of hardware that reported it — if you are on
+  Advanced off is also fixed. Basic sessions also draw a sky dome (gradient,
+  haze, and clouds) and particle systems instead of a plain blue sky. This
+  addresses [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4);
+  on the Galaxy A54 class of hardware that reported it, sculpties and control
+  positioning are confirmed fixed on 9.18 and the world is created properly,
+  with the sky/particle fixes awaiting confirmation there — if you are on
   such a device, please test and report on the issue.
 
 ### Voice
@@ -223,7 +226,11 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.18** is the current release. Since 9.12 it fixes sculpted prims
+**Build 9.20** is the current release. Since 9.18 it adds the new phoenix
+launcher icon, fixes particle systems (the compressed object-update path now
+parses the particle block, and particles draw in basic rendering too), and
+gives basic rendering a sky dome with gradient, haze, and clouds instead of
+plain blue — both device-confirmed. Build 9.18 before it fixed sculpted prims
 rendering, deformer bodies (collision-volume offsets now land), Reset Skeleton
 for other avatars (with broadcast and incoming resets), animesh tail seating
 (pelvis-zero parity with Firestorm), and EvoX baked-on-mesh skins (auxiliary
@@ -236,6 +243,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.
