@@ -41,7 +41,12 @@ import kotlin.jvm.internal.Intrinsics;
 public final class DrawableObject implements IntersectPickable, ResourceConsumer {
     private static final int INVISIBLE_FRAMES_APPEAR = 10;
     private static final int INVISIBLE_FRAMES_DISAPPEAR = 10;
-    private final DrawableAvatar attachedTo;
+    // BUILD 9.14: not final -- a drawable first created by the
+    // world draw list has attachedTo=null; when the attachment
+    // path later claims it, the wearer must be recorded or
+    // OnResourceReady never registers its rigged overrides.
+    private volatile DrawableAvatar attachedTo;
+    private volatile DrawablePrim foldNotifiedPrim;
     private volatile DrawableHoverText drawableHoverText;
     private volatile DrawablePrim drawablePrim;
     private final DrawableStore drawableStore;
@@ -258,14 +263,41 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         return drawablePrim.DrawRigged30(renderContext, i);
     }
 
+    // BUILD 9.14: record (or move) the wearer claiming this
+    // drawable as an attachment. If its rigged prim is already
+    // loaded, register with the new wearer immediately -- the
+    // resource-ready callback already fired, possibly while
+    // attachedTo was null or a previous wearer.
+    public final void setAttachedTo(DrawableAvatar wearer) {
+        if (this.attachedTo == wearer) {
+            return;
+        }
+        this.attachedTo = wearer;
+        DrawablePrim prim = this.drawablePrim;
+        if (wearer != null && prim != null && prim.getIsRiggedMesh()) {
+            this.foldNotifiedPrim = prim;
+            wearer.onRiggedMeshReady(this);
+        }
+    }
+
     @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
     public void OnResourceReady(Object obj, boolean z) {
         if (obj instanceof DrawablePrim) {
             this.drawablePrim = (DrawablePrim) obj;
-            if (!((DrawablePrim) obj).getIsRiggedMesh() || this.attachedTo == null) {
+            DrawableAvatar wearer = this.attachedTo;
+            if (wearer == null) {
                 return;
             }
-            this.attachedTo.onRiggedMeshReady(this);
+            // BUILD 9.14: notify on prim identity change, rigged
+            // or not -- a mesh swap under the same drawable
+            // changes the fold inputs (overrides/lock/pelvis)
+            // without changing set membership, and a swap away
+            // from rigged must also refold. Same-prim re-ready
+            // (texture/material churn) does not notify.
+            if (this.foldNotifiedPrim != obj) {
+                this.foldNotifiedPrim = (DrawablePrim) obj;
+                wearer.onRiggedMeshReady(this);
+            }
         }
     }
 

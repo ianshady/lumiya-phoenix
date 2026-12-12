@@ -38,6 +38,12 @@ public class DrawListPrimEntry extends DrawListObjectEntry {
         DrawableObject existing = weakReference != null ? weakReference.get() : null;
         if (existing != null) {
             if (drawableAvatar != null) {
+                // BUILD 9.14: claim the wearer -- an existing
+                // drawable may have been created by addToDrawList
+                // with attachedTo=null (or a previous wearer),
+                // which silently kept its rigged overrides out
+                // of the wearer's fold.
+                existing.setAttachedTo(drawableAvatar);
                 existing.rewearBakes();
             }
             return existing;

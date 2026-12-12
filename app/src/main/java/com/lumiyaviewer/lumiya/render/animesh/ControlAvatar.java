@@ -127,6 +127,17 @@ public final class ControlAvatar {
     private volatile int lastReconciledVersion = 0;
     // Joint-override count of the last applied reconciliation.
     private volatile int lastReconciledJointCount = 0;
+    // BUILD 9.17: attachment point the last applied
+    // reconciliation was computed for. The pelvis-zero parity
+    // rule (below) is gated on attachment state, so a point
+    // change (re-wear at another point, standalone ->
+    // attached) must re-reconcile even when the rigged set is
+    // unchanged; refreshRiggedMeshes polls for it.
+    // Integer.MIN_VALUE = no reconciliation yet.
+    private volatile int lastReconciledAttachmentID = Integer.MIN_VALUE;
+    // BUILD 9.17: whether the last applied reconciliation
+    // engaged the pelvis-zero parity rule (rig view).
+    private volatile boolean pelvisZeroEngaged;
 
     // Per-volume signaled-animation versions last consumed by
     // updateAnimations(), keyed by the volume's local ID.
@@ -410,6 +421,19 @@ public final class ControlAvatar {
             this.riggedMeshes = found;
             this.riggedMeshesVersion.incrementAndGet();
             requestReconcile();
+        } else if (this.rootObject.getAttachmentID() != this.lastReconciledAttachmentID
+                && this.riggedMeshesVersion.get() == this.lastReconciledVersion) {
+            // BUILD 9.17: the attachment point changed under an
+            // unchanged rigged set (re-worn at another point, or
+            // standalone -> attached). The pelvis-zero parity
+            // rule is gated on attachment state, so reconcile
+            // again; for override-carrying linksets the rebuilt
+            // skeleton is identical (the rule is a strict no-op
+            // there), so this costs one advisory pass.
+            // The version guard keeps a failed pass (asset-less
+            // environment) from re-bumping every frame.
+            this.riggedMeshesVersion.incrementAndGet();
+            requestReconcile();
         }
     }
 
@@ -482,6 +506,27 @@ public final class ControlAvatar {
             drawable.ApplyJointTranslations(translations);
             hasExtended |= drawable.hasExtendedBones();
         }
+        // BUILD 9.16: collision-volume entries do not enter
+        // the control skeleton (see
+        // MeshJointTranslations.removeCollisionVolumeOverrides
+        // for the conviction and the stated Firestorm
+        // deviation). True-joint entries -- mPelvis and the
+        // tail chain included -- and the pelvis fixup fold
+        // exactly as before; composeModelMatrix and its
+        // pelvis term are untouched (build-68 fence).
+        translations.removeCollisionVolumeOverrides();
+        // BUILD 9.17: pelvis-zero parity (see
+        // applyPelvisZeroParity). Per-linkset isolation: any
+        // failure leaves the fold exactly as 9.16 built it.
+        boolean pelvisZero = false;
+        try {
+            pelvisZero = applyPelvisZeroParity(translations,
+                    this.rootObject.getAttachmentID(),
+                    isAttached(), members.size());
+        } catch (Throwable t) {
+            Debug.Printf("Animesh: pelvis-zero parity skipped (%s)",
+                    String.valueOf(t));
+        }
         AvatarSkeleton built;
         try {
             built = new AvatarSkeleton(defaultShapeParams(), translations, hasExtended);
@@ -494,10 +539,113 @@ public final class ControlAvatar {
         }
         this.updatedSkeleton.set(built);
         this.lastReconciledVersion = version;
+        this.lastReconciledAttachmentID = this.rootObject.getAttachmentID();
+        this.pelvisZeroEngaged = pelvisZero;
         this.lastReconciledJointCount = translations.jointTranslations.size();
         Debug.Printf("Animesh: control skeleton reconciled for %s (%d rigged meshes, %d joint overrides)",
                 String.valueOf(this.rootObject.getId()), Integer.valueOf(members.size()),
                 Integer.valueOf(this.lastReconciledJointCount));
+    }
+
+    /**
+     * BUILD 9.17 -- pelvis-zero parity. Conviction: a
+     * pelvis-attached animesh tail floated above the wearer's
+     * head on 9.14-9.16 (other pelvis animesh fine, tail
+     * wagging) and seats fine in Firestorm (Nessa's decider,
+     * 2026-12-11). The desk first read it as the un-rebased-
+     * root class (no admittable mPelvis alt-bind override, so
+     * the CAV palette root stays template bind z = 1.067 and
+     * the attached composition adds it un-cancelled, +0.94 m).
+     * The Firestorm-seats decider falsified the class-only
+     * reading and convicted a parity divergence in skeleton
+     * construction: Linden/Firestorm initialise the pelvis
+     * joint position to (0,0,0) -- SL-315,
+     * LLAvatarAppearance::buildCharacter
+     * (llavatarappearance.cpp:878), repeated in
+     * clearAttachmentOverrides and
+     * removeAttachmentOverridesForObject
+     * (llvoavatar.cpp:8088) -- because mRoot above mPelvis
+     * carries placement and the pelvis local is the override
+     * value or zero, never the template bind height. Lumiya's
+     * CAV skeleton instead kept the template local
+     * (0,0,1.067) whenever the fold carried no mPelvis entry.
+     * Override-carrying linksets (Kathryn, gender parts) were
+     * identical in both viewers, which is why only this tail
+     * floated. Winner ordering is NOT the divergence:
+     * LLVector3OverrideMap::findActiveOverride is max_element
+     * by mesh UUID (llcharacter/lljoint.cpp:46-62), the rule
+     * MeshJointTranslations already implements; admission
+     * gates (count equality, 0.1 mm threshold, whole-linkset
+     * recursive collection, fullRig >= 1) likewise match.
+     *
+     * Fix: when the CAV fold has NO mPelvis entry, write the
+     * Firestorm value (0,0,0) into the resolved fold -- the
+     * exact state Firestorm's skeleton is born in. This is a
+     * parity restoration, not the synthesised re-base first
+     * commissioned for 9.17; no seating value is invented.
+     *
+     * Gates (section-24 discipline): attached bone-point
+     * animesh only -- standalone, Avatar Center (point 40,
+     * parked) and HUD points are excluded even though
+     * Firestorm zeroes there too (standalone/centre residuals
+     * recorded in the build notes; widening needs its own
+     * evidence). Override-present is a strict no-op (Kathryn
+     * byte-for-byte unaffected). Every carried joint entry is
+     * verified finite before engaging; an unverifiable fold
+     * does not engage. The write lands only in this pass's
+     * fresh accumulator -- shared MeshRiggingData and the
+     * per-mesh provenance are never mutated, and
+     * composeModelMatrix / build-68 pelvis placement are
+     * untouched. Animation composes through the re-based
+     * root unchanged: only the root local translation
+     * changes, joint animation channels are not consulted or
+     * altered (the tail wags; rig-proven).
+     *
+     * @return true when the zero was written.
+     */
+    public static boolean applyPelvisZeroParity(
+            MeshJointTranslations translations,
+            int attachmentID, boolean attached, int memberCount) {
+        if (!attached || memberCount <= 0) {
+            return false;
+        }
+        if (attachmentID < 0
+                || attachmentID >= SLAttachmentPoint.attachmentPoints.length) {
+            return false;
+        }
+        SLAttachmentPoint point =
+                SLAttachmentPoint.attachmentPoints[attachmentID];
+        if (point == null || point.getIsHUD()
+                || point.getBone() == null) {
+            // HUD points and the boneless Avatar Center are
+            // excluded (centre parked).
+            return false;
+        }
+        if (translations.jointTranslations.containsKey(
+                SLSkeletonBoneID.mPelvis)) {
+            // Override present: strict no-op.
+            return false;
+        }
+        if (!Float.isFinite(translations.pelvisOffset)) {
+            return false;
+        }
+        for (float[] value : translations.jointTranslations.values()) {
+            if (value == null || value.length < 3
+                    || !Float.isFinite(value[0])
+                    || !Float.isFinite(value[1])
+                    || !Float.isFinite(value[2])) {
+                // Verify every carried joint or don't engage.
+                return false;
+            }
+        }
+        translations.jointTranslations.put(
+                SLSkeletonBoneID.mPelvis, new float[]{0f, 0f, 0f});
+        return true;
+    }
+
+    /** Rig view: pelvis-zero parity engaged at last reconcile. */
+    public boolean isPelvisZeroEngaged() {
+        return this.pelvisZeroEngaged;
     }
 
     public AvatarSkeleton getSkeleton() {

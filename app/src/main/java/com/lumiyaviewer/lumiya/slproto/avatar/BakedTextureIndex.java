@@ -15,7 +15,16 @@ public enum BakedTextureIndex {
     BAKED_LOWER(AvatarTextureFaceIndex.TEX_LOWER_BAKED),
     BAKED_EYES(AvatarTextureFaceIndex.TEX_EYES_BAKED),
     BAKED_SKIRT(AvatarTextureFaceIndex.TEX_SKIRT_BAKED),
-    BAKED_HAIR(AvatarTextureFaceIndex.TEX_HAIR_BAKED);
+    BAKED_HAIR(AvatarTextureFaceIndex.TEX_HAIR_BAKED),
+    // Build 9.18: BoM-only channels (left arm/leg, aux1-3; EvoX
+    // skin rides AUX1). Firestorm/Linden carry all eleven bakes;
+    // Phoenix produced only six, so own-avatar aux bakes could
+    // never be produced on the local-baker path.
+    BAKED_LEFT_ARM(AvatarTextureFaceIndex.TEX_LEFT_ARM_BAKED),
+    BAKED_LEFT_LEG(AvatarTextureFaceIndex.TEX_LEFT_LEG_BAKED),
+    BAKED_AUX1(AvatarTextureFaceIndex.TEX_AUX1_BAKED),
+    BAKED_AUX2(AvatarTextureFaceIndex.TEX_AUX2_BAKED),
+    BAKED_AUX3(AvatarTextureFaceIndex.TEX_AUX3_BAKED);
 
     private final AvatarTextureFaceIndex faceIndex;
     private static final /* synthetic */ BakedTextureIndex[] $VALUES = values();

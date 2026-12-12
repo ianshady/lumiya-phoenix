@@ -380,7 +380,10 @@ public class MeshData {
             table = new EnumMap<>(SLSkeletonBoneID.class);
             SLDefaultSkeleton defaults = new SLDefaultSkeleton();
             for (Map.Entry<SLSkeletonBoneID, SLSkeletonBone> entry : defaults.getBones().entrySet()) {
-                LLVector3 pos = entry.getValue().getBasePosition();
+                // BUILD 9.14: authored composed default -- for
+                // collision volumes getBasePosition() is (0,0,0),
+                // which admitted restated defaults as overrides.
+                LLVector3 pos = entry.getValue().getDefaultPosition();
                 table.put(entry.getKey(), new float[]{pos.getX(), pos.getY(), pos.getZ()});
             }
             DEFAULT_BONE_POSITIONS = table;
@@ -398,6 +401,16 @@ public class MeshData {
         float[] def = defaultBonePosition(bone);
         if (def == null) {
             return true;
+        }
+        // BUILD 9.15: reject poison entries before provenance
+        // is recorded, so a zero/global-frame CV entry or a
+        // zero extended-joint entry can never win the fold
+        // and shadow a legitimate override (see
+        // SLSkeletonBone.isAdmissibleOverride).
+        if (!SLSkeletonBone.isAdmissibleOverride(bone,
+                new LLVector3(def[0], def[1], def[2]),
+                pos[0], pos[1], pos[2])) {
+            return false;
         }
         float dx = pos[0] - def[0];
         float dy = pos[1] - def[1];

@@ -158,10 +158,41 @@ public class BakeProcess implements SLTextureUploadRequest.TextureUploadComplete
         this$0.bakeAppearance();
     }
 
+    // Build 9.18: BoM-only channels (left arm/leg, aux1-3) bake
+    // only when a worn tattoo supplies that channel -- the skirt
+    // precedent. Without this gate an absent aux tattoo would
+    // bake and upload a blank and set face 42 to it instead of
+    // leaving it absent. On SSB grids the server bakes aux and
+    // this local path never runs.
+    private final boolean shouldBake(BakedTextureIndex bakedTextureIndex, boolean isWearingSkirt) {
+        if (bakedTextureIndex == BakedTextureIndex.BAKED_SKIRT) {
+            return isWearingSkirt;
+        }
+        AvatarTextureFaceIndex tattooFace;
+        switch (bakedTextureIndex) {
+            case BAKED_LEFT_ARM: tattooFace = AvatarTextureFaceIndex.TEX_LEFT_ARM_TATTOO; break;
+            case BAKED_LEFT_LEG: tattooFace = AvatarTextureFaceIndex.TEX_LEFT_LEG_TATTOO; break;
+            case BAKED_AUX1: tattooFace = AvatarTextureFaceIndex.TEX_AUX1_TATTOO; break;
+            case BAKED_AUX2: tattooFace = AvatarTextureFaceIndex.TEX_AUX2_TATTOO; break;
+            case BAKED_AUX3: tattooFace = AvatarTextureFaceIndex.TEX_AUX3_TATTOO; break;
+            default: return true;
+        }
+        for (List<WearableTextureData> list : this.wearables.values()) {
+            for (WearableTextureData wearableTextureData : list) {
+                SLWearableData.WearableTexture texture = wearableTextureData.getTexture();
+                if (texture.layer == tattooFace.ordinal() && texture.textureID != null
+                        && !Intrinsics.areEqual(texture.textureID, DrawableAvatarPart.DEFAULT_AVATAR_TEXTURE)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private final SLTextureEntry PrepareAvatarTextureEntry() {
         UUID uploadedID;
         SLTextureEntryFace create = SLTextureEntryFace.INSTANCE.create(new MutableSLTextureEntryFace(-1));
-        SLTextureEntryFace[] sLTextureEntryFaceArr = new SLTextureEntryFace[32];
+        SLTextureEntryFace[] sLTextureEntryFaceArr = new SLTextureEntryFace[45]; // Build 9.18: aux bakes live at faces 40-44
         for (BakedTextureIndex bakedTextureIndex : BakedTextureIndex.INSTANCE.valuesCustom()) {
             int ordinal = bakedTextureIndex.getFaceIndex().ordinal();
             BakedImage bakedImage = this.bakedImages.get(bakedTextureIndex);
@@ -211,7 +242,7 @@ public class BakeProcess implements SLTextureUploadRequest.TextureUploadComplete
                 finishBaking(null);
                 return;
             }
-            if (bakedTextureIndex != BakedTextureIndex.BAKED_SKIRT || isWearingSkirt) {
+            if (shouldBake(bakedTextureIndex, isWearingSkirt)) {
                 Debug.Log("Baking: Baking layer " + bakedTextureIndex);
                 BakeLayerSet bakeLayerSet = BakeLayers.layerSets.get(bakedTextureIndex);
                 Intrinsics.checkNotNull(bakeLayerSet);
@@ -341,7 +372,7 @@ public class BakeProcess implements SLTextureUploadRequest.TextureUploadComplete
             int pending = 0;
             int total = 0;
             for (BakedTextureIndex bakedTextureIndex : valuesCustom) {
-                if (bakedTextureIndex != BakedTextureIndex.BAKED_SKIRT || isWearingSkirt) {
+                if (shouldBake(bakedTextureIndex, isWearingSkirt)) {
                     total++;
                     if (!this.bakedImages.containsKey(bakedTextureIndex)) {
                         pending++;

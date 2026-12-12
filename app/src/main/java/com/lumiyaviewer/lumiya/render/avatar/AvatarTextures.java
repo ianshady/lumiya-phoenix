@@ -43,7 +43,7 @@ public final class AvatarTextures {
         boolean changed = false;
         for (AvatarTextureFaceIndex faceIndex : AvatarTextureFaceIndex.values()) {
             int ordinal = faceIndex.ordinal();
-            if (ordinal < 32 && (textureEntry.getFaceMask() & (1 << ordinal)) != 0 && (face = textureEntry.GetFace(ordinal)) != null && (textureID = face.getTextureID(defaultTexture)) != null) {
+            if ((textureEntry.getFaceMask() & (1L << ordinal)) != 0 && (face = textureEntry.GetFace(ordinal)) != null && (textureID = face.getTextureID(defaultTexture)) != null) {
                 UUID existing = this.avatarTextures.get(faceIndex);
                 if ((!keepExisting || existing == null) && (existing == null || !Intrinsics.areEqual(textureID, existing))) {
                     this.avatarTextures.put(faceIndex, textureID);

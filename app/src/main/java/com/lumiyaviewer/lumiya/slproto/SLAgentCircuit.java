@@ -110,6 +110,9 @@ import com.lumiyaviewer.lumiya.slproto.modules.rlv.RLVController;
 import com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice;
 import com.lumiyaviewer.lumiya.slproto.objects.PayInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
+import com.lumiyaviewer.lumiya.slproto.messages.ViewerEffect;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectProfileData;
 import com.lumiyaviewer.lumiya.slproto.objects.UnsupportedObjectTypeException;
@@ -1354,6 +1357,105 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         }
         SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
         sLParcelInfo.ApplyAvatarAppearance$app_debug(avatarAppearance);
+    }
+
+    // BUILD 9.15: Reset Skeleton HUD effect (Firestorm
+    // llhudeffectresetskeleton.cpp). Type 19, TypeData is
+    // 17 bytes: target avatar UUID (big-endian, the
+    // packUUID order) + one reset-animations byte.
+    // Firestorm broadcasts this for the OWN avatar so other
+    // viewers reset her skeleton too, and applies an
+    // incoming effect only when source == target
+    // (owner-only; a null target means the source).
+    // Phoenix previously neither sent nor handled it.
+    public static final int HUD_EFFECT_RESET_SKELETON = 19;
+
+    /** Decision seam for the rig: the avatar an incoming
+     *  effect resets, or null if it is not a well-formed
+     *  owner-issued reset-skeleton effect. */
+    public static java.util.UUID resetSkeletonTarget(
+            ViewerEffect.Effect effect) {
+        if (effect == null
+                || effect.Type != HUD_EFFECT_RESET_SKELETON
+                || effect.TypeData == null
+                || effect.TypeData.length != 17
+                || effect.AgentID == null) {
+            return null;
+        }
+        java.nio.ByteBuffer buf =
+                java.nio.ByteBuffer.wrap(effect.TypeData);
+        java.util.UUID target =
+                new java.util.UUID(buf.getLong(), buf.getLong());
+        if (target.getMostSignificantBits() == 0L
+                && target.getLeastSignificantBits() == 0L) {
+            target = effect.AgentID;
+        }
+        return target.equals(effect.AgentID) ? target : null;
+    }
+
+    public static boolean resetSkeletonAnimationsFlag(
+            ViewerEffect.Effect effect) {
+        return effect != null && effect.TypeData != null
+                && effect.TypeData.length == 17
+                && effect.TypeData[16] != 0;
+    }
+
+    /** Broadcast own-avatar Reset Skeleton to other viewers
+     *  (Firestorm self-reset path). Local reset is done by
+     *  the caller directly; the sim echo coalesces through
+     *  the reset latch. */
+    public final void sendResetSkeletonEffect(
+            boolean resetAnimations) {
+        ViewerEffect msg = new ViewerEffect();
+        msg.AgentData_Field.AgentID = getCircuitInfo().agentID;
+        msg.AgentData_Field.SessionID =
+                getCircuitInfo().sessionID;
+        ViewerEffect.Effect effect = new ViewerEffect.Effect();
+        effect.ID = java.util.UUID.randomUUID();
+        effect.AgentID = getCircuitInfo().agentID;
+        effect.Type = HUD_EFFECT_RESET_SKELETON;
+        effect.Duration = 1.0f;
+        effect.Color = new byte[4];
+        java.nio.ByteBuffer buf =
+                java.nio.ByteBuffer.allocate(17);
+        buf.putLong(getCircuitInfo().agentID
+                .getMostSignificantBits());
+        buf.putLong(getCircuitInfo().agentID
+                .getLeastSignificantBits());
+        buf.put((byte) (resetAnimations ? 1 : 0));
+        effect.TypeData = buf.array();
+        msg.Effect_Fields.add(effect);
+        msg.setReliable(true);
+        SendMessage(msg);
+    }
+
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleViewerEffect(ViewerEffect viewerEffect) {
+        Intrinsics.checkNotNullParameter(viewerEffect,
+                "viewerEffect");
+        for (ViewerEffect.Effect effect
+                : viewerEffect.Effect_Fields) {
+            java.util.UUID target = resetSkeletonTarget(effect);
+            if (target == null) {
+                continue;
+            }
+            SLObjectInfo info = getGridConn().parcelInfo
+                    .allObjectsNearby.get(target);
+            if (info == null || !info.isAvatar()) {
+                continue;
+            }
+            DrawableAvatar avatar = SpatialIndex.INSTANCE
+                    .getInstance().getDrawableAvatar(info);
+            if (avatar != null) {
+                avatar.resetSkeleton();
+            }
+            if (resetSkeletonAnimationsFlag(effect)
+                    && target.equals(getCircuitInfo().agentID)
+                    && this.modules != null) {
+                this.modules.getAvatarControl()
+                        .StopAvatarAnimations();
+            }
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler

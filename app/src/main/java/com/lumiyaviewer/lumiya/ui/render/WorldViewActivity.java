@@ -269,6 +269,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * is picked (see updateObjectPanel). */
     private android.widget.ImageButton deselectButton;
 
+    /* BUILD 9.15: Reset Skeleton for the picked avatar
+     * (Firestorm other-avatar menu parity), built in code
+     * into the object-controls panel beside the chat
+     * button; visible when the pick is an avatar or worn
+     * by one. */
+    private android.widget.ImageButton resetSkeletonButton;
+
     /* JADX INFO: renamed from: objectDeselectTimerTask$delegate, reason: from kotlin metadata */
     private final Lazy objectDeselectTimerTask = LazyKt.lazy(new Function0<Runnable>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$objectDeselectTimerTask$2
         /* JADX WARN: Can't rename method to resolve collision */
@@ -1488,6 +1495,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // joins the bottom control row here (its visibility
         // is driven by updateObjectPanel from then on).
         setupDeselectButton();
+        setupResetSkeletonButton();
         setupMediaOverlay();
     }
 
@@ -3101,6 +3109,34 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
        item, not commissioned here). */
     private static final int MENU_ITEM_RESET_SKELETON = 970001;
 
+    /* BUILD 9.15: shared reset path with honest toasts.
+     * Own avatar additionally broadcasts the HUD effect so
+     * other viewers reset her skeleton too (Firestorm
+     * self-reset); other avatars reset locally only
+     * (Firestorm other-avatar menu). */
+    private final void resetAvatarSkeleton(
+            com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar avatar) {
+        if (avatar == null) {
+            Toast.makeText(this,
+                    "Reset Skeleton: avatar not loaded", 0).show();
+            return;
+        }
+        if (!avatar.resetSkeleton()) {
+            Toast.makeText(this,
+                    "Reset Skeleton: appearance not received yet",
+                    0).show();
+            return;
+        }
+        if (avatar.avatarObject != null
+                && avatar.avatarObject.getIsMyAvatarField()) {
+            SLAgentCircuit circuit = this.agentCircuit.getData();
+            if (circuit != null) {
+                circuit.sendResetSkeletonEffect(false);
+            }
+        }
+        Toast.makeText(this, "Reset Skeleton", 0).show();
+    }
+
     private final void resetOwnSkeleton() {
         WorldSurfaceView glView = this.mGLView;
         com.lumiyaviewer.lumiya.render.DrawableStore store =
@@ -3117,11 +3153,71 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 }
             }
         }
-        if (own == null) {
+        resetAvatarSkeleton(own);
+    }
+
+    /* BUILD 9.15: the picked-avatar reset press. Resolves
+     * the pick (or its wearer, for a picked attachment) to
+     * the rendered avatar; a stub/over-limit avatar has no
+     * drawable and gets the honest not-loaded toast. */
+    private final void resetPickedSkeleton() {
+        SLObjectInfo picked = this.pickedObject;
+        SLObjectInfo target = picked == null ? null
+                : (picked.isAvatar() ? picked
+                        : picked.getAttachedTo());
+        com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar avatar =
+                target == null ? null
+                        : com.lumiyaviewer.lumiya.render.spatial
+                                .SpatialIndex.INSTANCE.getInstance()
+                                .getDrawableAvatar(target);
+        resetAvatarSkeleton(avatar);
+    }
+
+    /* BUILD 9.15: build the reset button into the object
+     * panel right after the chat button, copying its
+     * layout size/padding/background (frozen resources;
+     * existing refresh icon). */
+    private void setupResetSkeletonButton() {
+        WorldViewBinding b = this.binding;
+        if (b == null || b.objectControlsPanel == null
+                || b.objectChatButton == null) {
             return;
         }
-        own.resetSkeleton();
-        Toast.makeText(this, "Reset Skeleton", 0).show();
+        android.widget.ImageButton chat = b.objectChatButton;
+        android.widget.ImageButton button =
+                new android.widget.ImageButton(this);
+        if (chat.getBackground() != null) {
+            button.setBackground(chat.getBackground()
+                    .getConstantState() != null
+                    ? chat.getBackground().getConstantState()
+                            .newDrawable()
+                    : chat.getBackground());
+        }
+        button.setImageResource(R.drawable.icon_material_refresh);
+        button.setScaleType(
+                android.widget.ImageView.ScaleType.FIT_CENTER);
+        button.setPadding(chat.getPaddingLeft(),
+                chat.getPaddingTop(), chat.getPaddingRight(),
+                chat.getPaddingBottom());
+        button.setContentDescription("Reset Skeleton");
+        button.setFocusable(false);
+        if (chat.getLayoutParams() != null) {
+            button.setLayoutParams(new android.widget
+                    .LinearLayout.LayoutParams(
+                            chat.getLayoutParams().width,
+                            chat.getLayoutParams().height));
+        }
+        button.setVisibility(View.GONE);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                resetPickedSkeleton();
+            }
+        });
+        int chatIndex = b.objectControlsPanel.indexOfChild(chat);
+        b.objectControlsPanel.addView(button,
+                chatIndex >= 0 ? chatIndex + 1 : -1);
+        this.resetSkeletonButton = button;
     }
 
     private final void stopAvatarAnimations() {
@@ -3442,6 +3538,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 i3 = 8;
             }
             imageButton3.setVisibility(i3);
+            // BUILD 9.15: reset button shows for a picked
+            // avatar or a picked attachment of one.
+            if (this.resetSkeletonButton != null) {
+                boolean wornByAvatar = !isAvatar
+                        && picked.getAttachedTo() != null;
+                this.resetSkeletonButton.setVisibility(
+                        (isAvatar || wornByAvatar) ? 0 : 8);
+            }
             worldViewBinding5 = this.binding;
             if (worldViewBinding5 == null) {
                 Intrinsics.throwUninitializedPropertyAccessException("binding");

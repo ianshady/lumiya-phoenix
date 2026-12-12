@@ -388,8 +388,15 @@ public class PrimVolume {
             int i6 = 0;
             while (i6 < size2) {
                 int i7 = i6 + i5;
-                int i8 = ((z3 ? (size2 - i6) - b3 : i6) / (size2 - 1)) * i;
-                int i9 = (i4 / (size - 1)) * i2;
+                // BUILD 9.13: float sampling coordinates, as in the
+                // reference viewer (LLVolume::sculptGenerateMapVertices:
+                // (F32)reversed_t/(sizeT-1) * sculpt_width). The recovered
+                // code divided ints first, so every column but the last
+                // sampled sculpt-map x=0 and every row but the last y=0:
+                // the whole sculpt collapsed onto one map column/row and
+                // rendered as a degenerate sliver or nothing.
+                int i8 = (int) (((float) (z3 ? (size2 - i6) - b3 : i6) / (float) (size2 - 1)) * (float) i);
+                int i9 = (int) (((float) i4 / (float) (size - 1)) * (float) i2);
                 if (i9 == 0 && b2 == b3) {
                     i8 = i / 2;
                 }
@@ -440,7 +447,11 @@ public class PrimVolume {
         int pow = (int) Math.pow(sculpt_sides(f), 2.0d);
         int i3 = (i * i2) / 4;
         int min = i3 > 0 ? Math.min(pow, i3) : pow;
-        int max = Math.max(min / Math.max((int) Math.sqrt(min / ((i == 0 || i2 == 0) ? 1.0f : i / i2)), 4), 4);
+        // BUILD 9.13: aspect ratio as float (reference
+        // sculpt_calc_mesh_resolution: ratio = (F32)width/(F32)height);
+        // integer i/i2 truncated non-integer aspects to 1.
+        float ratio = (i == 0 || i2 == 0) ? 1.0f : (float) i / (float) i2;
+        int max = Math.max(min / Math.max((int) Math.sqrt(min / ratio), 4), 4);
         this.sculptRequestedS = min / max;
         this.sculptRequestedT = max;
     }

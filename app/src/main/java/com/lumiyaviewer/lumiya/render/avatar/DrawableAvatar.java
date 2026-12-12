@@ -97,6 +97,15 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private final AtomicBoolean shapeUpdatePending;
     private volatile AvatarSkeleton skeleton;
     private final Runnable updateAttachmentsRunnable;
+    // BUILD 9.14: field-held Reset Skeleton task + pending latch.
+    // PrimComputeExecutor runs over WeakQueue (WeakHashMap sets);
+    // the 9.7 inline anonymous Runnable had no strong owner and
+    // could be GC-collected while queued behind a busy
+    // PrimCompute thread -- Reset Skeleton silently never ran
+    // (the build-52 never-build mechanism). Same pattern as
+    // shapeParamsUpdate / updateAttachmentsRunnable above.
+    private final Runnable resetSkeletonTask;
+    private final AtomicBoolean resetSkeletonPending;
     private final AtomicReference<AvatarSkeleton> updatedSkeleton;
     private boolean wasOffscreen;
 
@@ -155,6 +164,32 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             @Override // java.lang.Runnable
             public final void run() {
                 DrawableAvatar.updateAttachmentsRunnable$lambda$1(DrawableAvatar.this);
+            }
+        };
+        this.resetSkeletonPending = new AtomicBoolean(false);
+        this.resetSkeletonTask = new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                DrawableAvatar.this.resetSkeletonPending.set(false);
+                try {
+                    DrawableAvatar.this.processUpdateAttachments();
+                    DrawableAvatar.this.lastBuiltShapeParams = null;
+                    DrawableAvatar.this.lastBuiltRiggedVersion = -1;
+                    DrawableAvatar.this.doShapeParamsUpdate();
+                } catch (Exception e) {
+                    // BUILD 9.15: a reset failure must not kill
+                    // the PrimCompute worker for every later
+                    // shape/attachment update.
+                    com.lumiyaviewer.lumiya.Debug.Warning(e);
+                }
+                AvatarSkeleton skel =
+                        DrawableAvatar.this.updatedSkeleton.get();
+                if (skel == null) {
+                    skel = DrawableAvatar.this.skeleton;
+                }
+                if (skel != null) {
+                    skel.setForceAnimate();
+                }
             }
         };
         this.updatedSkeleton = new AtomicReference<>(null);
@@ -422,13 +457,22 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         }
         boolean riggedMeshesChanged = false;
         for (DrawableObject drawable2 : attachmentsByPoint.values()) {
+            // BUILD 9.14: every live worn drawable counts as
+            // live, loaded-rigged or not. Pruning a registered
+            // rigged mesh merely because its prim is mid-reload
+            // (isRiggedMesh() false at this instant) dropped a
+            // deformer body from the fold with no re-register
+            // path; retained, it contributes nothing until its
+            // prim is rigged again (ApplyJointTranslations gates
+            // on isRiggedMesh) and refolds on resource-ready.
+            // Only drawables no longer in the worn tree prune.
+            liveRiggedMeshes.add(drawable2);
             if (drawable2.isRiggedMesh()) {
                 Set<DrawableObject> set = this.riggedMeshes;
                 Intrinsics.checkNotNull(drawable2);
                 if (set.add(drawable2)) {
                     riggedMeshesChanged = true;
                 }
-                liveRiggedMeshes.add(drawable2);
             }
         }
         if (array != null) {
@@ -718,7 +762,11 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         boolean effectiveFocal = isFocal || this.isFocalAvatar || this.avatarObject.getIsMyAvatarField();
         long minIntervalMs = (effectiveFocal || distSq <= 400.0f) ? 16L : 66L;
         long now = System.currentTimeMillis();
-        boolean force = skel != null && skel.isForceAnimate();
+        // BUILD 9.15: a pending skeleton swap (Reset Skeleton
+        // or a refold) must not sit throttle-deferred behind
+        // the old skeleton's force flag.
+        boolean force = (skel != null && skel.isForceAnimate())
+                || this.updatedSkeleton.get() != null;
         long elapsed = now - this.lastAnimationUpdateTimeMs;
         if (!isSelf && !force && elapsed < minIntervalMs) {
             return;
@@ -786,13 +834,18 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         refreshPartVisibility();
     }
 
-    /** BUILD 9.7-diag decision seam for the rig: Reset
-     *  Skeleton is own-avatar only (Firestorm menu scope here)
-     *  and needs a received appearance/shape to rebuild from
-     *  (Firestorm refuses without one). */
-    public static boolean shouldResetSkeleton(boolean isOwnAvatar,
+    /** BUILD 9.15 decision seam for the rig: Reset Skeleton
+     *  applies to ANY avatar, own or other -- Firestorm
+     *  resets a selected other avatar locally
+     *  (llviewermenu.cpp LLAvatarResetSkeleton) and the own
+     *  avatar via the HUD-effect broadcast. The 9.7 own-only
+     *  gate was the scope fault behind "reset doesn't work"
+     *  for deformed users Nessa sees. The one refusal left
+     *  is Firestorm's: no received appearance/shape to
+     *  rebuild from. */
+    public static boolean shouldResetSkeleton(
             boolean hasShapeParams) {
-        return isOwnAvatar && hasShapeParams;
+        return hasShapeParams;
     }
 
     /** BUILD 9.7-diag: Reset Skeleton (Nessa's menu item),
@@ -811,25 +864,24 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
      *  invalidate the last-built cache (the early return in
      *  doShapeParamsUpdate is what let a stale fold persist),
      *  and force the rebuild. The new skeleton swaps in on
-     *  the next RunAnimations, immediate, no relog. Own
-     *  avatar only; control avatars / linksets untouched. */
-    public final void resetSkeleton() {
-        final boolean own = this.avatarObject.getIsMyAvatarField();
-        if (!shouldResetSkeleton(own, this.shapeParams != null)) {
-            return;
+     *  the next RunAnimations, immediate, no relog. Any
+     *  avatar (BUILD 9.15); control avatars / linksets
+     *  untouched. Returns whether the reset was accepted,
+     *  so callers toast honestly instead of always. */
+    public final boolean resetSkeleton() {
+        if (!shouldResetSkeleton(this.shapeParams != null)) {
+            return false;
         }
-        PrimComputeExecutor.INSTANCE.getInstance().execute(new Runnable() {
-            @Override public void run() {
-                processUpdateAttachments();
-                DrawableAvatar.this.lastBuiltShapeParams = null;
-                DrawableAvatar.this.lastBuiltRiggedVersion = -1;
-                doShapeParamsUpdate();
-                AvatarSkeleton skel = DrawableAvatar.this.skeleton;
-                if (skel != null) {
-                    skel.setForceAnimate();
-                }
-            }
-        });
+        // BUILD 9.14: field-held task (see field comment) --
+        // the inline Runnable was collectable from the weak
+        // queue. Latch coalesces repeat taps while queued; the
+        // task reconciles the worn set at run time, so a
+        // coalesced tap loses nothing.
+        if (this.resetSkeletonPending.compareAndSet(false, true)) {
+            PrimComputeExecutor.INSTANCE.getInstance()
+                    .execute(this.resetSkeletonTask);
+        }
+        return true;
     }
 
     private final void doShapeParamsUpdate() {
@@ -896,10 +948,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
 
     public final void onRiggedMeshReady(DrawableObject drawableObject) {
         Intrinsics.checkNotNullParameter(drawableObject, "drawableObject");
-        if (this.riggedMeshes.add(drawableObject)) {
-            this.riggedMeshesVersion.incrementAndGet();
-            updateRiggedMeshes();
+        // BUILD 9.14: bump even when already a member -- the
+        // caller (DrawableObject) now notifies on prim identity
+        // change / wearer claim, so a mesh swap under the same
+        // drawable (different overrides, same set membership)
+        // must refold; the old membership-only bump left the
+        // early return in doShapeParamsUpdate swallowing it.
+        if (drawableObject.isRiggedMesh()) {
+            this.riggedMeshes.add(drawableObject);
         }
+        this.riggedMeshesVersion.incrementAndGet();
+        updateRiggedMeshes();
     }
 
     public final void setDisplayedHUDid(int id) {

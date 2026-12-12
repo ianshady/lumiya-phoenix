@@ -160,7 +160,10 @@ public class PrimPath {
             pathPoint3.rot.setMul(lLQuaternion, lLQuaternion7);
             this.Path.add(pathPoint3);
             this.Total = this.Path.size();
-        }
+        } else {
+        // BUILD 9.13: restore the else lost in decompilation. Without
+        // it genNGon generated the path twice and forced Open=true,
+        // doubling sculpt/torus/sphere shells and adding spurious caps.
         f10 = f8;
         z = true;
         this.Open = z;
@@ -238,6 +241,7 @@ public class PrimPath {
         pathPoint6.rot.setMul(lLQuaternion, lLQuaternion12);
         this.Path.add(pathPoint6);
         this.Total = this.Path.size();
+        }
     }
 
     public final boolean generate(PrimPathParams primPathParams, float fIn, int i, boolean z, int i2) {

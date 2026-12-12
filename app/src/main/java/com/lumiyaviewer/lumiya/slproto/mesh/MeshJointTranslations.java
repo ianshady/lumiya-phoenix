@@ -147,6 +147,56 @@ public class MeshJointTranslations {
     }
 
     /**
+     * BUILD 9.16: drop every collision-volume entry from this
+     * fold (resolved view, provenance and scale locks), leaving
+     * true-joint entries -- mPelvis included -- and the pelvis
+     * fixup untouched. Called ONLY by the control-avatar fold
+     * (ControlAvatar.reconcileSkeleton): build 9.14 made CV
+     * overrides live for the first time (they had been written
+     * to a field composition never read), which fixed deformer
+     * bodies on the wearer fold but displaced a worn animesh
+     * tail whose segments blend to BUTT/PELVIS -- the tail
+     * floated detached on 9.14 and still floated on 9.15, whose
+     * admission gate only rejects zero/global-frame entries, so
+     * a legitimate-looking local CV entry within the gate still
+     * moved every CV-weighted segment. The CAV composition
+     * (build-68 pelvis placement included) was tuned and
+     * device-verified with CVs inert in the control skeleton;
+     * this restores exactly that state for control avatars
+     * only. Deliberate deviation, stated plainly: Firestorm
+     * admits CV entries into a CAV through the same getJoint
+     * path as true joints (llvoavatar.cpp
+     * addAttachmentOverridesForObject, llvovolume.cpp CAV
+     * routing) -- there is no CV exclusion there. The wearer
+     * fold never calls this, so the 9.14 deformer fix stands.
+     */
+    public final void removeCollisionVolumeOverrides() {
+        Iterator<SLSkeletonBoneID> it =
+                this.jointTranslations.keySet().iterator();
+        while (it.hasNext()) {
+            if (!it.next().getIsJoint()) {
+                it.remove();
+            }
+        }
+        Iterator<SLSkeletonBoneID> pit =
+                this.jointOverrides.keySet().iterator();
+        while (pit.hasNext()) {
+            if (!pit.next().getIsJoint()) {
+                pit.remove();
+            }
+        }
+        Iterator<SLSkeletonBoneID> lit =
+                this.jointScaleLocks.keySet().iterator();
+        while (lit.hasNext()) {
+            SLSkeletonBoneID joint = lit.next();
+            if (!joint.getIsJoint()) {
+                lit.remove();
+                this.scaleLockedJoints.remove(joint);
+            }
+        }
+    }
+
+    /**
      * Removes one mesh's overrides everywhere and refreshes the resolved
      * view: each affected joint falls back to the greatest remaining mesh
      * UUID, and a joint (or the pelvis fixup) with no remaining candidate

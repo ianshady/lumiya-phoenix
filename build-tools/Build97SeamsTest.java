@@ -48,10 +48,11 @@ public class Build97SeamsTest {
 
     @Test
     public void resetSkeletonOwnAvatarScoping() {
-        assertTrue(DrawableAvatar.shouldResetSkeleton(true, true));
-        assertFalse(DrawableAvatar.shouldResetSkeleton(false, true));
-        assertFalse(DrawableAvatar.shouldResetSkeleton(true, false));
-        assertFalse(DrawableAvatar.shouldResetSkeleton(false, false));
+        // BUILD 9.15 supersession: Firestorm resets other
+        // avatars locally too; the own-only gate was the
+        // scope fault. Only the appearance gate remains.
+        assertTrue(DrawableAvatar.shouldResetSkeleton(true));
+        assertFalse(DrawableAvatar.shouldResetSkeleton(false));
     }
 
     @Test
@@ -139,11 +140,11 @@ public class Build97SeamsTest {
 
         String avatar = source("app/src/main/java/com/lumiyaviewer/"
                 + "lumiya/render/avatar/DrawableAvatar.java");
-        assertTrue(avatar.contains("public final void resetSkeleton()"));
+        assertTrue(avatar.contains("public final boolean resetSkeleton()"));
         assertTrue(avatar.contains("lastBuiltShapeParams = null"));
         // Reset Skeleton alone must not stop animations.
         String resetBody = avatar.substring(
-                avatar.indexOf("public final void resetSkeleton()"),
+                avatar.indexOf("public final boolean resetSkeleton()"),
                 avatar.indexOf("private final void doShapeParamsUpdate()"));
         assertFalse(resetBody.contains("StopAvatarAnimations"));
         assertFalse(resetBody.contains("stopAvatarAnimations"));

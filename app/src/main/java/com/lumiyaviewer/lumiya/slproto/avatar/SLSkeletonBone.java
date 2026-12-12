@@ -19,6 +19,12 @@ public class SLSkeletonBone {
     private final SLSkeletonBone[] childBones;
     private final SLSkeletonBone[] collisionVolumes;
     private final LLVector3 defaultBasePosition;
+    // BUILD 9.14: authored position actually used at composition
+    // (usePosition's default). For true joints this equals
+    // defaultBasePosition; for collision volumes basePosition is
+    // (0,0,0) and the authored offset lives only in usePosition,
+    // so override admission must compare against THIS, not zero.
+    private final LLVector3 defaultUsePosition;
     private float globalBaseX;
     private float globalBaseY;
     private float globalBaseZ;
@@ -46,6 +52,7 @@ public class SLSkeletonBone {
         LLVector3 vector3 = new LLVector3(vector34);
         this.defaultBasePosition = new LLVector3(this.basePosition);
         this.usePosition = this.boneID.getIsJoint() ? this.basePosition : vector3;
+        this.defaultUsePosition = new LLVector3(this.usePosition);
         this.parent = null;
         this.positionOverrideActive = false;
         this.globalBaseX = 0.0f;
@@ -97,20 +104,26 @@ public class SLSkeletonBone {
         return this.basePosition;
     }
 
+    // BUILD 9.14: authored default of the composed position
+    // (collision volumes: their real offset, not (0,0,0)).
+    public final LLVector3 getDefaultPosition() {
+        return this.defaultUsePosition;
+    }
+
     public final float[] getGlobalMatrix() {
         return this.globalMatrix;
     }
 
     public final float getPositionX() {
-        return this.basePosition.getX() + (this.positionOverrideActive ? 0.0f : this.offset.getX());
+        return this.usePosition.getX() + (this.positionOverrideActive ? 0.0f : this.offset.getX());
     }
 
     public final float getPositionY() {
-        return this.basePosition.getY() + (this.positionOverrideActive ? 0.0f : this.offset.getY());
+        return this.usePosition.getY() + (this.positionOverrideActive ? 0.0f : this.offset.getY());
     }
 
     public final float getPositionZ() {
-        return this.basePosition.getZ() + (this.positionOverrideActive ? 0.0f : this.offset.getZ());
+        return this.usePosition.getZ() + (this.positionOverrideActive ? 0.0f : this.offset.getZ());
     }
 
     public final float getScaleX() {
@@ -162,6 +175,75 @@ public class SLSkeletonBone {
         return i3;
     }
 
+    // BUILD 9.15: alt-bind admission gate for entries that
+    // cannot be authored local positions. 9.14 made
+    // collision-volume overrides live (they were inert
+    // before: written to unread basePosition), which fixed
+    // deformer bodies but also admitted poison entries a
+    // tail base blends to: an exact-zero CV entry (exporter
+    // identity filler -- pre-9.14 it was sub-threshold
+    // against zero and rejected; against the authored
+    // offset it admitted and moved the CV to its parent
+    // joint's origin) and global-frame CV entries (authored
+    // offset + pelvis height, ~1 m from the local default).
+    // Legitimate deformer CV moves are local and cm-scale
+    // and pass unchanged. Exact-zero entries for extended
+    // joints (mTail/mWing/hind/face/hand) are the same
+    // identity filler: admitted, they collapse the chain
+    // onto the parent origin and float a tail/wing whose
+    // attachment point rides that bone. Base joints are
+    // untouched (Firestorm admits their entries as-is; the
+    // pelvis fence depends on it).
+    public static boolean isAdmissibleOverride(
+            SLSkeletonBoneID boneID, LLVector3 defaultPos,
+            float x, float y, float z) {
+        boolean exactZero = x == 0.0f && y == 0.0f && z == 0.0f;
+        if (!boneID.getIsJoint()) {
+            if (exactZero) {
+                return false;
+            }
+            float dx = x - defaultPos.getX();
+            float dy = y - defaultPos.getY();
+            float dz = z - defaultPos.getZ();
+            return ((dx * dx) + (dy * dy)) + (dz * dz)
+                    <= 0.35f * 0.35f;
+        }
+        if (boneID.getIsExtended() && exactZero) {
+            return false;
+        }
+        // BUILD 9.16: mTail1 is the Tail Base attachment
+        // anchor (direct child of mPelvis; BUTT/PELVIS CVs
+        // are not its ancestors and cannot move it). 9.14's
+        // registration completion (claim records wearer,
+        // immediate register, retention) reliably folded
+        // ordinary worn items' mTail1 alt-bind entries --
+        // full-skeleton exports list mTail1..6 -- into the
+        // wearer skeleton for the first time; a global-frame
+        // entry (default + pelvis height, ~+1.07 m) or an
+        // epsilon filler entry then displaced the anchor
+        // and floated the whole animesh tail coherently,
+        // pelvis attachments untouched. Extended joints had
+        // no distance gate in 9.15 (long tail SEGMENTS
+        // legitimately sit far from default -- that reasoning
+        // covers mTail2..6, not mTail1's offset from
+        // mPelvis). Gate mTail1 like a CV: reject
+        // epsilon-zero and entries >0.35 m from the authored
+        // default. Legitimate deformer tail-base moves are
+        // cm-scale and pass; base joints (pelvis fence) and
+        // segment joints are untouched.
+        if (boneID == SLSkeletonBoneID.mTail1) {
+            if (((x * x) + (y * y)) + (z * z) < 0.01f * 0.01f) {
+                return false;
+            }
+            float dx = x - defaultPos.getX();
+            float dy = y - defaultPos.getY();
+            float dz = z - defaultPos.getZ();
+            return ((dx * dx) + (dy * dy)) + (dz * dz)
+                    <= 0.35f * 0.35f;
+        }
+        return true;
+    }
+
     public final void setPositionOverride(LLVector3 positionOverride) {
         Intrinsics.checkNotNullParameter(positionOverride, "positionOverride");
         // Correction 29 (deliberate deviation, Firestorm rule): admission
@@ -178,13 +260,28 @@ public class SLSkeletonBone {
         // the shape offset keeps applying, exactly as if the mesh had listed
         // no entry for this bone (keeps getBasePosition()-based reads
         // coherent: base == default iff no override is active).
-        float dx = positionOverride.getX() - this.defaultBasePosition.getX();
-        float dy = positionOverride.getY() - this.defaultBasePosition.getY();
-        float dz = positionOverride.getZ() - this.defaultBasePosition.getZ();
+        // BUILD 9.14: compare against the authored composed
+        // position. Collision volumes carry basePosition (0,0,0)
+        // with the real offset in usePosition; comparing against
+        // zero admitted virtually every fitted body's CHEST /
+        // BELLY / PELVIS entry, and writing only basePosition
+        // meant the override never reached updateGlobalPos
+        // (which reads usePosition) while positionOverrideActive
+        // still zeroed the shape offset -- torso collision
+        // volumes sat at raw defaults against moved joints.
+        if (!isAdmissibleOverride(this.boneID,
+                this.defaultUsePosition, positionOverride.getX(),
+                positionOverride.getY(), positionOverride.getZ())) {
+            return;
+        }
+        float dx = positionOverride.getX() - this.defaultUsePosition.getX();
+        float dy = positionOverride.getY() - this.defaultUsePosition.getY();
+        float dz = positionOverride.getZ() - this.defaultUsePosition.getZ();
         if (((dx * dx) + (dy * dy)) + (dz * dz) <= 0.0001f * 0.0001f) {
             return;
         }
         this.basePosition.set(positionOverride);
+        this.usePosition.set(positionOverride);
         // Correction 28 (deliberate deviation, Firestorm rule): while a mesh
         // joint-position override is active, the bone's shape offset is
         // discarded at composition -- the override IS the position

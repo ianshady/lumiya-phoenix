@@ -17,10 +17,18 @@ import kotlin.jvm.internal.StringCompanionObject;
 /* JADX INFO: loaded from: classes13.dex */
 @Metadata(d1 = {"\u0000J\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0011\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\b\n\u0002\b\n\n\u0002\u0010\t\n\u0000\n\u0002\u0010\u0015\n\u0000\n\u0002\u0010\u0002\n\u0002\b\u0002\n\u0002\u0010\u000b\n\u0002\b\u0006\n\u0002\u0010\u0012\n\u0002\b\u0002\u0018\u0000 $2\u00020\u0001:\u0001$B\u001f\b\u0012\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u000e\u0010\u0004\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010\u00030\u0005¢\u0006\u0002\u0010\u0006B\u0017\b\u0012\u0012\u0006\u0010\u0007\u001a\u00020\b\u0012\u0006\u0010\t\u001a\u00020\n¢\u0006\u0002\u0010\u000bJ\u0006\u0010\u0011\u001a\u00020\u0003J\u0010\u0010\u0012\u001a\u0004\u0018\u00010\u00032\u0006\u0010\u0013\u001a\u00020\nJ\u0018\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\u0016\u001a\u00020\u0017H\u0002J\u0018\u0010\u0018\u001a\u00020\u00192\u0006\u0010\u0007\u001a\u00020\b2\u0006\u0010\u001a\u001a\u00020\nH\u0002J\u0013\u0010\u001b\u001a\u00020\u001c2\b\u0010\u001d\u001a\u0004\u0018\u00010\u0001H\u0096\u0002J\u0006\u0010\u001e\u001a\u00020\nJ\b\u0010\u001f\u001a\u00020\nH\u0002J\b\u0010 \u001a\u00020\nH\u0016J\u0006\u0010!\u001a\u00020\u001cJ\u0006\u0010\"\u001a\u00020#R\u000e\u0010\f\u001a\u00020\u0003X\u0082\u0004¢\u0006\u0002\n\u0000R\u0018\u0010\r\u001a\n\u0012\u0006\u0012\u0004\u0018\u00010\u00030\u0005X\u0082\u0004¢\u0006\u0004\n\u0002\u0010\u000eR\u000e\u0010\u000f\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0010\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006%"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntry;", "", "defaultTexture", "Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;", "faceTextures", "", "(Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;[Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;)V", "byteBuffer", "Ljava/nio/ByteBuffer;", "unused", "", "(Ljava/nio/ByteBuffer;I)V", "DefaultTexture", "FaceTextures", "[Lcom/lumiyaviewer/lumiya/slproto/textures/SLTextureEntryFace;", "faceMask", "hashValue", "GetDefaultTexture", "GetFace", "i", "ReadFaceBitfield", "", "bitCount", "", "WriteFaceBitfield", "", "faceBits", "equals", "", "obj", "getFaceMask", "getHashValue", "hashCode", "isSingleFace", "packByteArray", "", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public final class SLTextureEntry {
-    public static final int MAX_FACES = 32;
+    // Build 9.18: faces a texture entry can describe: 8 for prims,
+    // 45 for avatars (Linden TEX_NUM_INDICES). Phoenix stopped at
+    // 32 and read face bitfields into an int, so the Bakes on Mesh
+    // slots (faces 40-44: left arm/leg, aux1-3 -- EvoX skin rides
+    // AUX1, face 42) were dropped at parse and the placeholder
+    // texture was sampled instead of the bake. Bitfields are
+    // 64-bit now, mirroring the Redux widening. Strict no-op for
+    // prim TEs: hash fold and pack bytes unchanged for faces <32.
+    public static final int MAX_FACES = 45;
     private final SLTextureEntryFace DefaultTexture;
     private final SLTextureEntryFace[] FaceTextures;
-    private final int faceMask;
+    private final long faceMask;
     private final int hashValue;
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
@@ -49,11 +57,11 @@ public final class SLTextureEntry {
     private SLTextureEntry(SLTextureEntryFace defaultTexture, SLTextureEntryFace[] faceTextures) {
         this.DefaultTexture = defaultTexture;
         this.FaceTextures = faceTextures;
-        int i = 0;
+        long i = 0;
         int length = faceTextures.length;
-        for (int i2 = 0; i2 < length; i2++) {
+        for (int i2 = 0; i2 < length && i2 < MAX_FACES; i2++) {
             if (faceTextures[i2] != null) {
-                i |= 1 << i2;
+                i |= 1L << i2;
             }
         }
         this.faceMask = i;
@@ -81,8 +89,8 @@ public final class SLTextureEntry {
             this.hashValue = computeHashValue();
             return;
         }
-        MutableSLTextureEntryFace[] mutableFaces = new MutableSLTextureEntryFace[32];
-        int[] faceMaskAcc = new int[1];
+        MutableSLTextureEntryFace[] mutableFaces = new MutableSLTextureEntryFace[MAX_FACES];
+        long[] faceMaskAcc = new long[1];
         int[] bitCount = new int[1];
         mutableDefault.setTextureID(UUIDPool.INSTANCE.getUUID(INSTANCE.getUUID(byteBuffer)));
         while (true) {
@@ -286,20 +294,7 @@ public final class SLTextureEntry {
             }
         }
         this.faceMask = faceMaskAcc[0];
-        int faceCount = 0;
-        int maskShift = -1;
-        while (true) {
-            if (faceCount >= 33) {
-                faceCount = 0;
-                break;
-            } else {
-                if ((this.faceMask & maskShift) == 0) {
-                    break;
-                }
-                maskShift <<= 1;
-                faceCount++;
-            }
-        }
+        int faceCount = 64 - Long.numberOfLeadingZeros(this.faceMask);
         SLTextureEntryFace sLTextureEntryFaceCreate2 = SLTextureEntryFace.INSTANCE.create(mutableDefault);
         Intrinsics.checkNotNull(sLTextureEntryFaceCreate2);
         this.DefaultTexture = sLTextureEntryFaceCreate2;
@@ -330,30 +325,18 @@ public final class SLTextureEntry {
         return i;
     }
 
-    private final void WriteFaceBitfield(ByteBuffer byteBuffer, int faceBits) {
-        int count;
-        int i3 = 0;
-        int i4 = faceBits;
-        while (true) {
-            if (i3 >= 6) {
-                count = 0;
-                break;
-            } else if ((i4 & (-128)) == 0) {
-                count = i3 + 1;
-                break;
-            } else {
-                int shift = i4 >> 7;
-                i4 = shift & 33554431;
-                i3++;
-            }
+    private final void WriteFaceBitfield(ByteBuffer byteBuffer, long faceBits) {
+        int count = 1;
+        for (long rest = faceBits >>> 7; rest != 0; rest >>>= 7) {
+            count++;
         }
         StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
-        String str = String.format("WriteFaceBitfield: faceBits = 0x%08x, count %d", Arrays.copyOf(new Object[]{Integer.valueOf(faceBits), Integer.valueOf(count)}, 2));
+        String str = String.format("WriteFaceBitfield: faceBits = 0x%08x, count %d", Arrays.copyOf(new Object[]{Long.valueOf(faceBits), Integer.valueOf(count)}, 2));
         Intrinsics.checkNotNullExpressionValue(str, "format(...)");
         Debug.Log(str);
         int shift2 = (count - 1) * 7;
         for (int i6 = 0; i6 < count; i6++) {
-            byte b = (byte) ((faceBits >> shift2) & 127);
+            byte b = (byte) ((faceBits >>> shift2) & 127);
             if (i6 != count - 1) {
                 b = (byte) (b | 128);
             }
@@ -367,8 +350,8 @@ public final class SLTextureEntry {
     }
 
     private final int computeHashValue() {
-        int length = this.FaceTextures.length + this.faceMask + this.DefaultTexture.hashCode();
-        int i = 1;
+        int length = this.FaceTextures.length + (int) (this.faceMask ^ (this.faceMask >>> 32)) + this.DefaultTexture.hashCode();
+        long i = 1;
         int length2 = this.FaceTextures.length;
         for (int i2 = 0; i2 < length2; i2++) {
             if ((this.faceMask & i) != 0) {
@@ -387,7 +370,7 @@ public final class SLTextureEntry {
     }
 
     public final SLTextureEntryFace GetFace(int i) {
-        if (i >= 32) {
+        if (i >= MAX_FACES) {
             return null;
         }
         if (i < this.FaceTextures.length && this.FaceTextures[i] != null) {
@@ -403,7 +386,7 @@ public final class SLTextureEntry {
         if (obj == null || !(obj instanceof SLTextureEntry) || this.faceMask != ((SLTextureEntry) obj).faceMask || this.FaceTextures.length != ((SLTextureEntry) obj).FaceTextures.length || !Intrinsics.areEqual(this.DefaultTexture, ((SLTextureEntry) obj).DefaultTexture)) {
             return false;
         }
-        int i = 1;
+        long i = 1;
         int length = this.FaceTextures.length;
         for (int i2 = 0; i2 < length; i2++) {
             if ((this.faceMask & i) != 0 && !Intrinsics.areEqual(this.FaceTextures[i2], ((SLTextureEntry) obj).FaceTextures[i2])) {
@@ -414,7 +397,7 @@ public final class SLTextureEntry {
         return true;
     }
 
-    public final int getFaceMask() {
+    public final long getFaceMask() {
         return this.faceMask;
     }
 
@@ -441,7 +424,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face = this.FaceTextures[i];
             if (face != null) {
                 if (this.DefaultTexture.getTextureIDValue() == null || !Intrinsics.areEqual(face.getTextureID(this.DefaultTexture), this.DefaultTexture.getTextureIDValue())) {
-                    WriteFaceBitfield(allocate, 1 << i);
+                    WriteFaceBitfield(allocate, 1L << i);
                     INSTANCE.putUUID(allocate, face.getTextureID(this.DefaultTexture));
                 }
             }
@@ -453,7 +436,7 @@ public final class SLTextureEntry {
         for (int i2 = 0; i2 < length2; i2++) {
             SLTextureEntryFace face2 = this.FaceTextures[i2];
             if (face2 != null && face2.getRGBA(this.DefaultTexture) != this.DefaultTexture.getRgba()) {
-                WriteFaceBitfield(allocate, 1 << i2);
+                WriteFaceBitfield(allocate, 1L << i2);
                 allocate.putInt(face2.getRGBA(this.DefaultTexture));
             }
         }
@@ -464,7 +447,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face3 = this.FaceTextures[i3];
             if (face3 != null) {
                 if (!(face3.getRepeatU(this.DefaultTexture) == this.DefaultTexture.getRepeatU())) {
-                    WriteFaceBitfield(allocate, 1 << i3);
+                    WriteFaceBitfield(allocate, 1L << i3);
                     allocate.putFloat(face3.getRepeatU(this.DefaultTexture));
                 }
             }
@@ -476,7 +459,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face4 = this.FaceTextures[i4];
             if (face4 != null) {
                 if (!(face4.getRepeatV(this.DefaultTexture) == this.DefaultTexture.getRepeatV())) {
-                    WriteFaceBitfield(allocate, 1 << i4);
+                    WriteFaceBitfield(allocate, 1L << i4);
                     allocate.putFloat(face4.getRepeatV(this.DefaultTexture));
                 }
             }
@@ -488,7 +471,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face5 = this.FaceTextures[i5];
             if (face5 != null) {
                 if (!(face5.getOffsetU(this.DefaultTexture) == this.DefaultTexture.getOffsetU())) {
-                    WriteFaceBitfield(allocate, 1 << i5);
+                    WriteFaceBitfield(allocate, 1L << i5);
                     INSTANCE.putOffset(allocate, face5.getOffsetU(this.DefaultTexture));
                 }
             }
@@ -500,7 +483,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face6 = this.FaceTextures[i6];
             if (face6 != null) {
                 if (!(face6.getOffsetV(this.DefaultTexture) == this.DefaultTexture.getOffsetV())) {
-                    WriteFaceBitfield(allocate, 1 << i6);
+                    WriteFaceBitfield(allocate, 1L << i6);
                     INSTANCE.putOffset(allocate, face6.getOffsetV(this.DefaultTexture));
                 }
             }
@@ -512,7 +495,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face7 = this.FaceTextures[i7];
             if (face7 != null) {
                 if (!(face7.getRotation(this.DefaultTexture) == this.DefaultTexture.getRotation())) {
-                    WriteFaceBitfield(allocate, 1 << i7);
+                    WriteFaceBitfield(allocate, 1L << i7);
                     INSTANCE.putRotation(allocate, face7.getRotation(this.DefaultTexture));
                 }
             }
@@ -523,7 +506,7 @@ public final class SLTextureEntry {
         for (int i8 = 0; i8 < length8; i8++) {
             SLTextureEntryFace face8 = this.FaceTextures[i8];
             if (face8 != null && face8.getMaterial(this.DefaultTexture) != this.DefaultTexture.getMaterialb()) {
-                WriteFaceBitfield(allocate, 1 << i8);
+                WriteFaceBitfield(allocate, 1L << i8);
                 allocate.put(face8.getMaterial(this.DefaultTexture));
             }
         }
@@ -533,7 +516,7 @@ public final class SLTextureEntry {
         for (int i9 = 0; i9 < length9; i9++) {
             SLTextureEntryFace face9 = this.FaceTextures[i9];
             if (face9 != null && face9.getMedia(this.DefaultTexture) != this.DefaultTexture.getMediab()) {
-                WriteFaceBitfield(allocate, 1 << i9);
+                WriteFaceBitfield(allocate, 1L << i9);
                 allocate.put(face9.getMedia(this.DefaultTexture));
             }
         }
@@ -544,7 +527,7 @@ public final class SLTextureEntry {
             SLTextureEntryFace face10 = this.FaceTextures[i10];
             if (face10 != null) {
                 if (!(face10.getGlow(this.DefaultTexture) == this.DefaultTexture.getGlow())) {
-                    WriteFaceBitfield(allocate, 1 << i10);
+                    WriteFaceBitfield(allocate, 1L << i10);
                     INSTANCE.putGlow(allocate, face10.getGlow(this.DefaultTexture));
                 }
             }
@@ -578,7 +561,7 @@ public final class SLTextureEntry {
             for (int i11 = 0; i11 < length11; i11++) {
                 SLTextureEntryFace face11 = this.FaceTextures[i11];
                 if (face11 != null && !Intrinsics.areEqual(face11.getMaterialID(this.DefaultTexture), this.DefaultTexture.getMaterialIDValue())) {
-                    WriteFaceBitfield(allocate, 1 << i11);
+                    WriteFaceBitfield(allocate, 1L << i11);
                     INSTANCE.putUUID(allocate, face11.getMaterialID(this.DefaultTexture));
                 }
             }
@@ -602,14 +585,14 @@ public final class SLTextureEntry {
         }
 
         /* JADX INFO: Access modifiers changed from: private */
-        public final MutableSLTextureEntryFace CreateFace(MutableSLTextureEntryFace[] faces, int i, int[] faceMaskAcc) {
-            if (i >= 32) {
+        public final MutableSLTextureEntryFace CreateFace(MutableSLTextureEntryFace[] faces, int i, long[] faceMaskAcc) {
+            if (i >= MAX_FACES) {
                 return null;
             }
             if (faces[i] != null) {
                 return faces[i];
             }
-            faceMaskAcc[0] = faceMaskAcc[0] | (1 << i);
+            faceMaskAcc[0] = faceMaskAcc[0] | (1L << i);
             faces[i] = new MutableSLTextureEntryFace(0);
             return faces[i];
         }

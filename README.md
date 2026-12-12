@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.12** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.18** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.12** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.18** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -40,6 +40,9 @@ profiles, and search, which are Lumiya's own.
   is compact (75% height), and the system navigation bar is hidden in the 3D
   view so it no longer covers the movement buttons (an edge swipe reveals it
   transiently).
+- **Sculpted prims** — Sculpt maps are sampled at float precision (matching the
+  reference viewer) instead of collapsing to an edge, and sculpties render in
+  their proper shape as a single shell.
 - **Basic rendering fallback** — With Advanced rendering off (or unavailable),
   basic sessions now create a true OpenGL ES 1.x context on an ES 1.x-renderable
   EGL config, instead of running the fixed-function basic path inside an ES 3.0
@@ -150,8 +153,9 @@ parsed and dropped. Phoenix implements it:
 - **AnimSync** — A world-view button that manually resyncs avatar animations
   and reports how many it repaired, for stuck or desynced animations.
 - **Reset Skeleton** — In the three-dot menu in the 3D view: resets your own
-  avatar's skeleton joint overrides to fix deforming, without relogging. It
-  does not yet broadcast the reset to other viewers.
+  avatar's skeleton joint overrides to fix deforming, without relogging, and
+  broadcasts the reset to other viewers like Firestorm. Long-press a deformed
+  other avatar to reset their skeleton locally; incoming resets are honoured.
 - **Worn items panel** — Long-press your own avatar in the world view to open
   an Inventory panel listing everything you are wearing; attachments and
   wearables can be removed in-world from that panel.
@@ -212,15 +216,19 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.12** is the current release. It compacts the 3D view's top bar to
-75% height and hides the system navigation bar in the 3D view so it no longer
-covers the movement buttons. Build 9.11 before it brought in the whole
+**Build 9.18** is the current release. Since 9.12 it fixes sculpted prims
+rendering, deformer bodies (collision-volume offsets now land), Reset Skeleton
+for other avatars (with broadcast and incoming resets), animesh tail seating
+(pelvis-zero parity with Firestorm), and EvoX baked-on-mesh skins (auxiliary
+bake channels). Build 9.12 before it compacted the 3D view's top bar to
+75% height and hid the system navigation bar in the 3D view so it no longer
+covers the movement buttons. Build 9.11 before that brought in the whole
 8.x–9.x development line: WebRTC voice rebuilt end-to-end with a Talk button
 and voice indicator, in-world web media with video, conference chat, Reset
 Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.
