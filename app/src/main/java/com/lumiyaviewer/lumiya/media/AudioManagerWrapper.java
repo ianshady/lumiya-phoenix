@@ -61,7 +61,19 @@ public final class AudioManagerWrapper implements AudioManager.OnAudioFocusChang
         Debug.Log("AudioManagerWrapper: requesting audio focus");
         try {
             AudioAttributes audioAttributes = new AudioAttributes.Builder().setUsage(1).setContentType(2).build();
-            AudioFocusRequest focusRequest = new AudioFocusRequest.Builder(1).setAudioAttributes(audioAttributes).setAcceptsDelayedFocusGain(false).setOnAudioFocusChangeListener(this).build();
+            // Build 9.24: setWillPauseWhenDucked(true) opts out
+            // of Android's automatic ducking. Without it the
+            // system ducks this stream itself, with no callback,
+            // whenever a transient-may-duck requester appears --
+            // and voice activity cycling that requester made
+            // land music pulse normal/super-low while voice was
+            // on. With it, duck requests arrive as
+            // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK callbacks and
+            // StreamingMediaService decides: no duck for our own
+            // voice (Firestorm parity), one steady relative duck
+            // for external requesters.
+            abandonAudioFocus();
+            AudioFocusRequest focusRequest = new AudioFocusRequest.Builder(1).setAudioAttributes(audioAttributes).setAcceptsDelayedFocusGain(false).setWillPauseWhenDucked(true).setOnAudioFocusChangeListener(this).build();
             this.audioFocusRequest = focusRequest;
             int res = this.audioManager.requestAudioFocus(focusRequest);
             if (res == 1) {

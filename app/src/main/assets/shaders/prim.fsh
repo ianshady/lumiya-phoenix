@@ -32,7 +32,16 @@ uniform vec3 LightDiffuseDir;
 uniform lowp vec3 LightAmbientColor;
 uniform lowp vec3 LightDiffuseColor;
 
+// BUILD 9.30: highp transformed UV where the fragment
+// stage supports it (ES3 contexts always do; the 9.29
+// _30 trio only reaches rigged mesh, non-rigged prims
+// draw through this shader). Mediump fallback keeps
+// ES2-only devices compiling exactly as before.
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 vTexCoordOut;
+#else
 varying mediump vec2 vTexCoordOut;
+#endif
 varying lowp vec4 vLightColor;
 varying lowp vec4 vBaseColor;
 varying mediump vec3 vWorldNormal;
@@ -59,7 +68,10 @@ void main() {
     vec4 texel = useTexture ? texture2D(sTexture, vTexCoordOut) : vec4(1.0);
     if (uMatMode == 0) {
         lowp vec4 color = useTexture ? (vLightColor * texel) : vLightColor;
-        if (color.a < 0.1)
+        // BUILD 9.30: a staged auto alpha-mask cutoff
+        // (0.33) raises the classic 0.1 discard; -1 keeps
+        // the classic branch exactly.
+        if (color.a < max(0.1, uAlphaCutoff))
             discard;
         else
             gl_FragColor = color;

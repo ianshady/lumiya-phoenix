@@ -1109,7 +1109,48 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     private final void processMyAvatarUpdate(SLObjectAvatarInfo sLObjectAvatarInfo) {
         if (this.modules != null) {
-            this.modules.getAvatarControl().setAgentPosition(sLObjectAvatarInfo.getAbsolutePosition(), sLObjectAvatarInfo.getObjectCoords().get(2));
+            if (sLObjectAvatarInfo.getParentObject() != null) {
+                // Build 9.25 (riding camera): seated on an object, the
+                // anchor is the avatar's maintained world position
+                // (objectCoords[3], rotation-correct via world matrix)
+                // with the vehicle root's velocity for interpolation.
+                // getAbsolutePosition() sums local offsets without
+                // parent rotation and the avatar's own velocity is ~0
+                // while seated, so neither can carry the camera.
+                this.modules.getAvatarControl().setAgentPosition(
+                        sLObjectAvatarInfo.getObjectCoords().get(3),
+                        sLObjectAvatarInfo.getRootPrim().getObjectCoords().get(2));
+            } else {
+                this.modules.getAvatarControl().setAgentPosition(sLObjectAvatarInfo.getAbsolutePosition(), sLObjectAvatarInfo.getObjectCoords().get(2));
+            }
+        }
+    }
+
+    // Build 9.25 (riding camera): while seated, the sim sends
+    // movement updates for the vehicle, not for the parented
+    // avatar, so the camera anchor was only ever refreshed at
+    // sit time and stayed frozen there while the ride moved
+    // away (inherited original-Phoenix behaviour; Firestorm
+    // re-derives agent position from the object tree per frame).
+    // When an updated object is an ancestor of my avatar,
+    // refresh the anchor from the avatar's world position.
+    // Gated on parented avatar: standing/walking/flying and
+    // ground-sit paths are unchanged.
+    private final void refreshAgentAnchorIfAncestor(SLObjectInfo updated) {
+        if (updated == null || this.modules == null) {
+            return;
+        }
+        SLObjectAvatarInfo agentAvatar = getGridConn().parcelInfo.getAgentAvatar();
+        if (agentAvatar == null || agentAvatar.getParentObject() == null) {
+            return;
+        }
+        SLObjectInfo ancestor = agentAvatar.getParentObject();
+        while (ancestor != null) {
+            if (ancestor == updated) {
+                processMyAvatarUpdate(agentAvatar);
+                return;
+            }
+            ancestor = ancestor.getParentObject();
         }
     }
 
@@ -1603,6 +1644,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                         processMyAvatarUpdate((SLObjectAvatarInfo) sLObjectInfo);
                     } else if (sLObjectInfo.isMyAttachment()) {
                         processMyAttachmentUpdate(sLObjectInfo);
+                    } else {
+                        refreshAgentAnchorIfAncestor(sLObjectInfo);
                     }
                 }
             }
@@ -1758,6 +1801,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     processMyAvatarUpdate((SLObjectAvatarInfo) sLObjectInfo);
                 } else if (sLObjectInfo.isMyAttachment()) {
                     processMyAttachmentUpdate(sLObjectInfo);
+                } else {
+                    refreshAgentAnchorIfAncestor(sLObjectInfo);
                 }
             }
         }
@@ -1873,6 +1918,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     processMyAvatarUpdate((SLObjectAvatarInfo) sLObjectInfo);
                 } else if (sLObjectInfo.isMyAttachment()) {
                     processMyAttachmentUpdate(sLObjectInfo);
+                } else {
+                    refreshAgentAnchorIfAncestor(sLObjectInfo);
                 }
             } catch (UnsupportedObjectTypeException e) {
             } catch (Exception e2) {

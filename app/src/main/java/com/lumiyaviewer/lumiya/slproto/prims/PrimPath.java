@@ -111,7 +111,17 @@ public class PrimPath {
             lLQuaternion2.setQuat(f25, lLVector3);
             pathPoint.rot.setMul(lLQuaternion, lLQuaternion2);
             this.Path.add(pathPoint);
-            f23 = ((int) ((f24 + f20) * i)) / i;
+            // BUILD 9.28: float division, as in the reference viewer
+            // (LLPath::genNGon: (S32)((begin+step)*sides)/(F32)sides).
+            // Recovered int/int division truncated the first interior
+            // step to 0, duplicating the begin path point: every
+            // circle-path sculpt grid was one S row taller than the
+            // reference (plane tree 66x5 vs 65x5), so sampled sculpt
+            // rows fell off the author's grid (0,3,7,... vs 0,4,8,...)
+            // and connected profile points never meant to be adjacent
+            // -- deformed sculpt trees/hair in normal view. Same
+            // inherited integer-division class as the 9.13 sampling fix.
+            f23 = ((int) ((f24 + f20) * i)) / (float) i;
             while (f23 < primPathParams.End) {
                 PathPoint pathPoint2 = new PathPoint();
                 float f26 = f13 * 6.2831855f * f23;
@@ -192,7 +202,8 @@ public class PrimPath {
         lLQuaternion2.setQuat(f213, lLVector3);
         pathPoint4.rot.setMul(lLQuaternion, lLQuaternion2);
         this.Path.add(pathPoint4);
-        f23 = ((int) ((f212 + f20) * i)) / i;
+        // BUILD 9.28: float division (see above).
+        f23 = ((int) ((f212 + f20) * i)) / (float) i;
         while (f23 < primPathParams.End) {
             PathPoint pathPoint5 = new PathPoint();
             float f214 = f13 * 6.2831855f * f23;

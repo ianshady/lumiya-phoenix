@@ -11,7 +11,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.fragment.app.FragmentActivity;
@@ -34,6 +37,7 @@ import com.lumiyaviewer.lumiya.slproto.inventory.SLInventory;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryType;
 import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
+import com.lumiyaviewer.lumiya.slproto.modules.SLGesturePlayer;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
@@ -69,6 +73,10 @@ public class AssetInfoFragment extends FragmentWithTitle implements ReloadableFr
     private MenuItem menuItemDelete;
     private MenuItem menuItemRename;
     private MenuItem menuItemShare;
+    // Build 9.26: gesture activate/deactivate toggle on the
+    // inventory gesture detail page (same persisted set as panel).
+    private Switch gestureActiveSwitch;
+    private View gestureActiveRow;
     private ChatterNameRetriever ownerNameRetriever;
     private final InventoryFragmentHelper inventoryFragmentHelper = new InventoryFragmentHelper(this);
     private final SubscriptionData<UUID, SLAgentCircuit> agentCircuit = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), null, null, 6, null);
@@ -162,6 +170,51 @@ public class AssetInfoFragment extends FragmentWithTitle implements ReloadableFr
             Intrinsics.checkNotNull(uuid);
             avatarControl.playAnimation(uuid, z);
         }
+    }
+
+    // Build 9.26: "Gesture active" switch row under the action
+    // buttons on the gesture detail page, for all gestures.
+    private final void insertGestureActiveToggle(View root) {
+        View playButton = root.findViewById(R.id.asset_play_gesture_button);
+        if (playButton == null || !(playButton.getParent() instanceof ViewGroup)) return;
+        ViewGroup buttonsRow = (ViewGroup) playButton.getParent();
+        if (!(buttonsRow.getParent() instanceof LinearLayout)) return;
+        LinearLayout card = (LinearLayout) buttonsRow.getParent();
+        LinearLayout row = new LinearLayout(root.getContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(16);
+        TextView label = new TextView(root.getContext());
+        label.setText("Gesture active");
+        label.setTextAppearance(R.style.CardLargeDetails);
+        int pad = (int) (16 * root.getResources().getDisplayMetrics().density);
+        label.setPadding(pad, pad / 2, pad, pad / 2);
+        label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.gestureActiveSwitch = new Switch(root.getContext());
+        this.gestureActiveSwitch.setContentDescription("Gesture active");
+        this.gestureActiveSwitch.setPadding(0, 0, pad, 0);
+        row.addView(label);
+        row.addView(this.gestureActiveSwitch);
+        row.setVisibility(8);
+        this.gestureActiveRow = row;
+        card.addView(row, card.indexOfChild(buttonsRow) + 1);
+    }
+
+    private final void updateGestureActiveToggle(final SLInventoryEntry entry) {
+        if (this.gestureActiveRow == null || this.gestureActiveSwitch == null) return;
+        boolean isGesture = entry != null
+                && entry.assetType == SLAssetType.AT_GESTURE.getTypeCode()
+                && entry.assetUUID != null;
+        this.gestureActiveRow.setVisibility(isGesture ? 0 : 8);
+        if (!isGesture) return;
+        final UUID assetID = entry.assetUUID;
+        this.gestureActiveSwitch.setOnCheckedChangeListener(null);
+        this.gestureActiveSwitch.setChecked(SLGesturePlayer.isGestureActive(assetID));
+        this.gestureActiveSwitch.setOnCheckedChangeListener(
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        SLGesturePlayer.setGestureActive(assetID, checked);
+                    }
+                });
     }
 
     private final void playGesture(SLInventoryEntry sLInventoryEntry) {
@@ -322,6 +375,7 @@ public class AssetInfoFragment extends FragmentWithTitle implements ReloadableFr
                 view.findViewById(R.id.asset_stop_anim_button).setVisibility(8);
             }
             view.findViewById(R.id.asset_play_gesture_button).setVisibility((z && sLInventoryEntry.assetType == SLAssetType.AT_GESTURE.getTypeCode()) ? 0 : 8);
+            updateGestureActiveToggle(sLInventoryEntry);
             if (z && sLInventoryEntry.isWearable()) {
                 Object whatIsItemWornOn = sLInventoryEntry.whatIsItemWornOn(this.wornAttachments.getData(), this.wornWearables.getData(), false);
                 if (whatIsItemWornOn instanceof SLWearableType) {
@@ -578,6 +632,7 @@ public class AssetInfoFragment extends FragmentWithTitle implements ReloadableFr
         inflate.findViewById(R.id.asset_take_off_button).setOnClickListener(this);
         inflate.findViewById(R.id.asset_play_anim_button).setOnClickListener(this);
         inflate.findViewById(R.id.asset_play_gesture_button).setOnClickListener(this);
+        insertGestureActiveToggle(inflate);
         inflate.findViewById(R.id.asset_stop_anim_button).setOnClickListener(this);
         Intrinsics.checkNotNull(inflate);
         return inflate;

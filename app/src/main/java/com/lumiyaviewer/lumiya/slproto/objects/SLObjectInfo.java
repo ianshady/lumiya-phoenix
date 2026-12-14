@@ -97,6 +97,19 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     private int parentID;
     public int particleBlockCRC;
     public PartSysData particleData;
+    /* BUILD 9.23: delivery generation of the particle block.
+     * Incremented on EVERY delivery of a non-null block (full
+     * ObjectUpdate PSBlock, compressed legacy 0x8, compressed
+     * new-format 0x400), even when the CRC is unchanged.
+     * SLParticleSim's per-frame reconcile creates a source only
+     * for a generation it has not already consumed/expired:
+     * Firestorm creates sources on unpack (delivery), never on
+     * mere continued presence of the block, so a finite-maxAge
+     * system (teleport effects) that has expired must not be
+     * resurrected by reconcile while no new block arrives. A
+     * script re-setting the same system delivers the block
+     * again, bumps this, and the effect plays again. */
+    public int particleBlockGeneration;
     private PayInfo payInfo;
     private PrimDrawParams primDrawParams;
     private PrimDrawParams rawDrawParams;
@@ -1287,6 +1300,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                     this.particleBlockCRC = 0;
                     return;
                 } else {
+                    // BUILD 9.23: a delivered non-null block is a
+                    // new generation even at the same CRC (see
+                    // particleBlockGeneration).
+                    this.particleBlockGeneration++;
                     if (crc == this.particleBlockCRC) {
                         return;
                     }

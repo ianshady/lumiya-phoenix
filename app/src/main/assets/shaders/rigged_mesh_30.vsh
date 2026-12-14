@@ -27,7 +27,14 @@ in ivec4 vJoint;
 in vec2 vTexCoord;
 in vec3 vNormal;
 
-out mediump vec2 vTexCoordOut;
+// BUILD 9.29: highp transformed UV. A huge TE repeat (the
+// convicted face tiles 4x-256) puts |v| past 64, where
+// mediump (fp16) interpolation quantizes in whole-tile
+// bands. Fragment highp is guaranteed in ES3, so the
+// _30 trio takes it unconditionally; the ES2 family
+// stays mediump (fragment highp is not guaranteed
+// there) -- see build9.29 notes.
+out highp vec2 vTexCoordOut;
 out lowp vec4 vLightColor;
 
 out lowp vec4 vBaseColor;

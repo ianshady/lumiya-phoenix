@@ -14,6 +14,9 @@ import android.text.SpannableStringBuilder;
 import android.text.style.ClickableSpan;
 import android.view.View;
 import androidx.constraintlayout.core.motion.utils.TypedValues;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.dao.UserName;
+import com.lumiyaviewer.lumiya.react.Subscription;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
@@ -158,22 +161,49 @@ public final class SLURLLinkifier {
             }
             if ((url.length() != 0 ? i : 1) == 0) {
                 Parsed parsed = classify(url);
-                String strSubstring2 = text.substring(cursor, match.getRange().getFirst());
+                int matchStart = match.getRange().getFirst();
+                int matchEnd = matchStart + url.length();
+                // BUILD 9.21: bracket form [secondlife:///app/agent/<uuid>/about Name]
+                // carries its own label; consume it instead of leaving
+                // " Name]" as plain text after a raw-looking link.
+                String bracketLabel = null;
+                if (parsed.getKind() != Kind.SKIP && matchStart > cursor
+                        && text.charAt(matchStart - 1) == '['
+                        && matchEnd < text.length() && text.charAt(matchEnd) == ' ') {
+                    int close = text.indexOf(']', matchEnd + 1);
+                    if (close > matchEnd + 1) {
+                        bracketLabel = text.substring(matchEnd + 1, close);
+                        matchStart--;
+                        matchEnd = close + 1;
+                    }
+                }
+                String strSubstring2 = text.substring(cursor, matchStart);
                 Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
                 out.append((CharSequence) strSubstring2);
                 if (parsed.getKind() == Kind.SKIP) {
                     out.append((CharSequence) url);
                 } else {
-                    String label = parsed.getLabel();
+                    String label = bracketLabel != null ? bracketLabel : parsed.getLabel();
                     if (label == null) {
-                        label = url;
+                        // BUILD 9.21: agent links (about/mention/inspect/im)
+                        // classify with a null label, which used to fall
+                        // back to the raw URL -- object greeters showed
+                        // "secondlife:///app/agent/<uuid>/about: Hello X".
+                        // Firestorm renders the resolved avatar name as
+                        // the clickable text; do the same.
+                        if ((parsed.getKind() == Kind.PROFILE || parsed.getKind() == Kind.OPEN_IM)
+                                && parsed.getUuid() != null) {
+                            label = resolveAgentLabel(parsed.getUuid(), userManager);
+                        } else {
+                            label = url;
+                        }
                     }
                     int start = out.length();
                     out.append((CharSequence) label);
                     out.setSpan(new SLURLSpan(url, parsed, agentUUID, userManager), start, out.length(), 33);
                     hasLinks = true;
                 }
-                cursor = match.getRange().getFirst() + url.length();
+                cursor = matchEnd;
                 i = 0;
             }
         }
@@ -181,6 +211,39 @@ public final class SLURLLinkifier {
         Intrinsics.checkNotNullExpressionValue(strSubstring3, "substring(...)");
         out.append((CharSequence) strSubstring3);
         return new BodyResult(out, hasLinks);
+    }
+
+    // BUILD 9.21: display name (or legacy username when that option
+    // is on) from the name cache; on a miss, subscribe once to
+    // trigger the name fetch and show a placeholder -- the next
+    // bind of the message then renders the resolved name. Never
+    // the raw secondlife:///app/agent/... URL.
+    private final String resolveAgentLabel(UUID uuid, UserManager userManager) {
+        try {
+            UserName cached = userManager.getDaoSession().getUserNameDao().load(uuid);
+            if (cached != null) {
+                boolean legacy = GlobalOptions.INSTANCE.getInstance().getLegacyUserNames();
+                String first = legacy ? cached.getUserName() : cached.getDisplayName();
+                String second = legacy ? cached.getDisplayName() : cached.getUserName();
+                if (first != null && first.length() > 0) {
+                    return first;
+                }
+                if (second != null && second.length() > 0) {
+                    return second;
+                }
+            }
+            final Subscription[] holder = new Subscription[1];
+            holder[0] = userManager.getUserNames().subscribe(uuid, new Subscription.OnData() {
+                @Override
+                public void onData(Object obj) {
+                    if (holder[0] != null) {
+                        holder[0].unsubscribe();
+                    }
+                }
+            });
+        } catch (Exception e) {
+        }
+        return "Resident";
     }
 
     private final UUID parseUUID(String text) {

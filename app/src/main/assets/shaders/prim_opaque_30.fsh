@@ -31,7 +31,14 @@ uniform highp vec3 LightDiffuseDir;
 uniform lowp vec3 LightAmbientColor;
 uniform lowp vec3 LightDiffuseColor;
 
-in mediump vec2 vTexCoordOut;
+// BUILD 9.29: highp transformed UV. A huge TE repeat (the
+// convicted face tiles 4x-256) puts |v| past 64, where
+// mediump (fp16) interpolation quantizes in whole-tile
+// bands. Fragment highp is guaranteed in ES3, so the
+// _30 trio takes it unconditionally; the ES2 family
+// stays mediump (fragment highp is not guaranteed
+// there) -- see build9.29 notes.
+in highp vec2 vTexCoordOut;
 in lowp vec4 vLightColor;
 in lowp vec4 vBaseColor;
 in mediump vec3 vWorldNormal;
@@ -54,6 +61,12 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
 void main() {
     vec4 texel = useTexture ? texture(sTexture, vTexCoordOut) : vec4(1.0);
     if (uMatMode == 0) {
+        // BUILD 9.30: auto alpha-mask faces draw here in
+        // the opaque pass with uAlphaCutoff staged to
+        // Firestorm's 0.33; -1 (every other face) keeps
+        // the classic opaque branch discard-free.
+        if (uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff)
+            discard;
         fragmentColor = useTexture ? (vLightColor * texel) : vLightColor;
         return;
     }

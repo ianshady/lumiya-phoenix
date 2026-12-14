@@ -1,0 +1,171 @@
+package com.lumiyaviewer.lumiya.render.glres.textures;
+
+import java.nio.ByteBuffer;
+
+/**
+ * BUILD 9.30 (sculpt-tree round 6): Firestorm auto alpha-mask
+ * parity. Firestorm routes a qualifying alpha face to its
+ * opaque alpha-mask pool (LLFace::canRenderAsMask,
+ * lldrawpoolalpha minimum alpha 0.33) instead of the blended
+ * alpha pool; Phoenix had no such route, so alpha-cut foliage
+ * cards (the North Pole winter trees: plane sculpts, face
+ * repeat (4,-256)) blended their mip-averaged alpha wash in
+ * the unsorted transparent pass and read as saturated strands
+ * stretching past the canopy. Geometry, stitching, culling
+ * and UV were all verified Firestorm-exact in rounds 2-6;
+ * this classification was the remaining divergence.
+ *
+ * The histogram below is a faithful port of Firestorm
+ * LLImageGL::analyzeAlphaData (llimagegl.cpp): 16 quantized
+ * bins, the raw samples plus a 2x2 box-sampled copy counted
+ * fourfold (length doubled), mid bins 2..12 must hold at most
+ * length/48, and alpha clumped in one half without touching
+ * the absolute extreme disqualifies.
+ */
+public final class AlphaMaskPolicy {
+
+    /** Firestorm alpha-mask pool minimum alpha. */
+    public static final float CUTOFF = 0.33f;
+
+    private AlphaMaskPolicy() {
+    }
+
+    /**
+     * Whether the alpha channel of an interleaved decoded
+     * buffer qualifies as a 1-bit mask. alphaOffset is the
+     * byte offset of alpha within a pixel, stride the bytes
+     * per pixel. Odd dimensions take Firestorm's linear path
+     * (its 2x2 path asserts even); a short buffer never
+     * qualifies.
+     */
+    public static boolean analyzeAlphaMask(ByteBuffer data, int width, int height,
+                                           int alphaOffset, int stride) {
+        if (data == null || width <= 0 || height <= 0 || stride <= 0
+                || alphaOffset < 0 || alphaOffset >= stride) {
+            return false;
+        }
+        long pixels = (long) width * (long) height;
+        ByteBuffer dup = data.duplicate();
+        dup.clear();
+        if (dup.remaining() < pixels * stride) {
+            return false;
+        }
+        // Bulk copy: absolute ByteBuffer.get in a megapixel
+        // loop is needlessly slow on the GL load thread.
+        byte[] buf = new byte[(int) (pixels * stride)];
+        dup.get(buf);
+        long[] sample = new long[16];
+        long alphaTotal = 0;
+        long length = pixels;
+        if (width >= 2 && height >= 2 && (width % 2) == 0 && (height % 2) == 0) {
+            for (int y = 0; y < height; y += 2) {
+                int rowStart = y * width * stride + alphaOffset;
+                for (int x = 0; x < width; x += 2) {
+                    int current = rowStart + x * stride;
+                    int s1 = buf[current] & 0xFF;
+                    int s2 = buf[current + width * stride] & 0xFF;
+                    int s3 = buf[current + stride] & 0xFF;
+                    int s4 = buf[current + width * stride + stride] & 0xFF;
+                    alphaTotal += s1 + s2 + s3 + s4;
+                    sample[s1 / 16]++;
+                    sample[s2 / 16]++;
+                    sample[s3 / 16]++;
+                    sample[s4 / 16]++;
+                    int asum = s1 + s2 + s3 + s4;
+                    alphaTotal += asum;
+                    sample[asum / (16 * 4)] += 4;
+                }
+            }
+            length *= 2;
+        } else {
+            for (long i = 0; i < pixels; i++) {
+                int s1 = buf[(int) (i * stride) + alphaOffset] & 0xFF;
+                alphaTotal += s1;
+                sample[s1 / 16]++;
+            }
+        }
+        long midRangeTotal = 0;
+        for (int i = 2; i < 13; i++) {
+            midRangeTotal += sample[i];
+        }
+        long lowerHalfTotal = 0;
+        for (int i = 0; i < 8; i++) {
+            lowerHalfTotal += sample[i];
+        }
+        long upperHalfTotal = 0;
+        for (int i = 8; i < 16; i++) {
+            upperHalfTotal += sample[i];
+        }
+        return !(midRangeTotal > length / 48
+                || (lowerHalfTotal == length && alphaTotal != 0)
+                || (upperHalfTotal == length && alphaTotal != 255 * length));
+    }
+
+    /**
+     * BUILD 9.31 (sculpt-tree round 7): whether a face's
+     * material record disqualifies it from auto-masking,
+     * Firestorm LLFace::canRenderAsMask exactly: a glTF/PBR
+     * render material disqualifies, and a legacy LLMaterial
+     * disqualifies only in DIFFUSE_ALPHA_MODE_BLEND (1).
+     * Everything else does NOT: legacy NONE (0), MASK (2)
+     * and EMBOSS (3) records, and the shiny-byte synthesis
+     * (pbr == false, fromLegacy == false -- Firestorm has
+     * no material record for a shiny face at all; Phoenix
+     * synthesises one for specular, and 9.30's blanket
+     * "any material record" exclusion therefore shut
+     * shiny foliage out of the mask pool whenever
+     * materials were on). alphaMode is FaceMaterial's:
+     * legacy DiffuseAlphaMode for fromLegacy records, the
+     * glTF mode for pbr (unused here), 0 for shiny.
+     */
+    public static boolean materialDisqualifies(boolean pbr, boolean fromLegacy,
+                                               int alphaMode) {
+        if (pbr) {
+            return true;
+        }
+        return fromLegacy && alphaMode == 1; // DIFFUSE_ALPHA_MODE_BLEND
+    }
+
+    /**
+     * BUILD 9.31: the uAlphaCutoff to stage for a legacy /
+     * shiny material face. materialCutoff is the record's
+     * own staged value (legacy MASK cutoff, else -1 = no
+     * discard). An auto-mask-routed face must additionally
+     * cut at the mask-pool floor, so the staged value is
+     * the max of the two; without this a qualifying
+     * shiny/NONE face would enter the opaque pass with
+     * cutoff -1 and draw its transparent texels solid.
+     * Non-mask faces stage their material value unchanged.
+     */
+    public static float stagedCutoff(boolean autoMask, float materialCutoff) {
+        return autoMask ? Math.max(materialCutoff, CUTOFF) : materialCutoff;
+    }
+
+    /**
+     * Firestorm LLFace::canRenderAsMask qualifications, as
+     * Phoenix can know them at classification time: texture
+     * histogram qualifies, tint alpha is 1, glow is 0, not
+     * rigged, no DISQUALIFYING material (materialDisqualifies
+     * above: glTF/PBR or legacy BLEND only -- shiny-only
+     * and legacy NONE/MASK records qualify since 9.31),
+     * and not the HUD pass (Firestorm: isHUDAttachment
+     * never masks; Phoenix HUDs draw with pass mask 3, and
+     * the 9.29 mipmap HUD fix is a hard fence -- HUD
+     * classification is byte-identical to 9.29). Basic ES1
+     * also never masks: its opaque pass disables the alpha
+     * test, so a masked face would draw its transparent
+     * texels solid; the ES1 transparent pass already
+     * alpha-tests at 0.4, near Firestorm's 0.33.
+     */
+    public static boolean qualifies(boolean textureIsAlphaMask, boolean tintAlphaIsOne,
+                                    float glow, boolean rigged, boolean materialDisqualifies,
+                                    int passMask, boolean gl20) {
+        return textureIsAlphaMask
+                && tintAlphaIsOne
+                && glow == 0.0f
+                && !rigged
+                && !materialDisqualifies
+                && passMask != 3
+                && gl20;
+    }
+}

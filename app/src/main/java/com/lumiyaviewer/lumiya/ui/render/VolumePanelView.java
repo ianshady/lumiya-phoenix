@@ -112,7 +112,12 @@ public final class VolumePanelView extends FrameLayout {
                         case R.id.voice_volume_seek /* com.lumiyaviewer.lumiya.R.id.voice_volume_seek */:
                             GridConnectionService serviceInstance = GridConnectionService.INSTANCE.getServiceInstance();
                             if (serviceInstance != null && (client = serviceInstance.getWebRTCVoiceClient()) != null) {
-                                client.setSpeakerVolume(progress / seekBar.getMax());
+                                // BUILD 9.23: float division -- int
+                                // progress/max sent 0 for every
+                                // position below full (voice slider
+                                // dead, thumb snapped to 0 via the
+                                // audio-properties callback).
+                                client.setSpeakerVolume(progress / (float) seekBar.getMax());
                                 break;
                             }
                             break;
@@ -270,7 +275,12 @@ public final class VolumePanelView extends FrameLayout {
 
     public final void refreshFromPreferences() {
         SharedPreferences prefs = LumiyaApp.INSTANCE.getDefaultSharedPreferences();
+        // BUILD 9.23: finally-reset -- a throw mid-refresh
+        // (e.g. a pref of the wrong type) used to leave
+        // updating=true forever, silently deadening every
+        // slider and checkbox in the panel.
         this.updating = true;
+        try {
         this.binding.masterSoundCheck.setChecked(prefs.getBoolean("master_sound_enabled", true));
         this.binding.masterVolumeSeek.setProgress(percentOf(prefs.getString("master_sound_volume", "100")));
         this.binding.worldSoundCheck.setChecked(prefs.getBoolean("world_sound_enabled", true));
@@ -287,7 +297,9 @@ public final class VolumePanelView extends FrameLayout {
         if (this.binding.mediaEnabledCheck != null) {
             this.binding.mediaEnabledCheck.setChecked(prefs.getBoolean("enableMedia", true));
         }
-        this.updating = false;
+        } finally {
+            this.updating = false;
+        }
         updateMusicButtons();
     }
 

@@ -7,7 +7,12 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.EditText;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 import com.lumiyaviewer.lumiya.databinding.GesturePanelBinding;
 import com.lumiyaviewer.lumiya.phoenix.R;
@@ -15,6 +20,7 @@ import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.modules.SLGesturePlayer;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import kotlin.Metadata;
@@ -30,6 +36,11 @@ public final class GesturePanelView extends FrameLayout {
     private static final float ROW_HEIGHT_DIP = 48.0f;
     private final GesturePanelBinding binding;
     private UserManager userManager;
+    // Build 9.26: search bar at the top of the gesture window;
+    // deactivated gestures render below active ones (ordering from
+    // SLGesturePlayer.getArmedGestures), dimmed, switch to reactivate.
+    private EditText searchBox;
+    private List<SLGesturePlayer.ArmedGestureInfo> allGestures = new ArrayList<>();
 
     /* JADX WARN: 'this' call moved to the top of the method (can break code semantics) */
     public GesturePanelView(Context context) {
@@ -61,6 +72,20 @@ public final class GesturePanelView extends FrameLayout {
         GesturePanelBinding gesturePanelBindingBind = GesturePanelBinding.bind(getChildAt(0));
         Intrinsics.checkNotNullExpressionValue(gesturePanelBindingBind, "bind(...)");
         this.binding = gesturePanelBindingBind;
+        // Build 9.26: search bar inserted above the gesture list.
+        this.searchBox = new EditText(context);
+        this.searchBox.setHint("Search gestures");
+        this.searchBox.setSingleLine(true);
+        this.searchBox.setContentDescription("Search gestures");
+        int pad = (int) TypedValue.applyDimension(1, 16.0f, getResources().getDisplayMetrics());
+        this.searchBox.setPadding(pad, pad / 2, pad, pad / 2);
+        this.searchBox.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { renderGestures(); }
+        });
+        ViewGroup cardContent = (ViewGroup) this.binding.gestureScroll.getParent();
+        cardContent.addView(this.searchBox, 0);
     }
 
     public final void setUserManager(UserManager userManager) {
@@ -78,53 +103,82 @@ public final class GesturePanelView extends FrameLayout {
     }
 
     public final void refreshGestures() {
-        List<SLGesturePlayer.ArmedGestureInfo> listEmptyList;
-        int iApplyDimension;
-        SLGesturePlayer sLGesturePlayerGesturePlayer = gesturePlayer();
-        if (sLGesturePlayerGesturePlayer == null || (listEmptyList = sLGesturePlayerGesturePlayer.getArmedGestures()) == null) {
-            listEmptyList = CollectionsKt.emptyList();
+        SLGesturePlayer player = gesturePlayer();
+        List<SLGesturePlayer.ArmedGestureInfo> list = null;
+        if (player != null) {
+            list = player.getArmedGestures();
         }
+        this.allGestures = list != null ? list : new ArrayList<SLGesturePlayer.ArmedGestureInfo>();
+        renderGestures();
+    }
+
+    // Build 9.26: render active-first (deactivated below, dimmed),
+    // filtered by the search box text.
+    private final void renderGestures() {
+        String query = this.searchBox != null && this.searchBox.getText() != null
+                ? this.searchBox.getText().toString() : "";
+        List<SLGesturePlayer.ArmedGestureInfo> shown =
+                SLGesturePlayer.filterGestures(this.allGestures, query);
         LinearLayout gestureList = this.binding.gestureList;
-        Intrinsics.checkNotNullExpressionValue(gestureList, "gestureList");
         gestureList.removeAllViews();
-        if (listEmptyList.isEmpty()) {
+        if (shown.isEmpty()) {
             this.binding.gestureScroll.setVisibility(8);
             this.binding.gestureEmpty.setVisibility(0);
+            this.binding.gestureEmpty.setText(this.allGestures.isEmpty()
+                    ? "No gestures" : "No gestures match your search");
             return;
         }
         this.binding.gestureEmpty.setVisibility(8);
         this.binding.gestureScroll.setVisibility(0);
-        for (SLGesturePlayer.ArmedGestureInfo info : listEmptyList) {
-            gestureList.addView(makeRow(info.getName(), info.getAssetID()));
+        for (SLGesturePlayer.ArmedGestureInfo info : shown) {
+            gestureList.addView(makeRow(info.getName(), info.getAssetID(), info.isActive()));
         }
         ViewGroup.LayoutParams params = this.binding.gestureScroll.getLayoutParams();
-        if (listEmptyList.size() > 6) {
-            iApplyDimension = (int) TypedValue.applyDimension(1, 288.0f, getResources().getDisplayMetrics());
-        } else {
-            iApplyDimension = -2;
-        }
-        params.height = iApplyDimension;
+        params.height = shown.size() > 6
+                ? (int) TypedValue.applyDimension(1, 288.0f, getResources().getDisplayMetrics())
+                : -2;
         this.binding.gestureScroll.setLayoutParams(params);
     }
 
-    private final TextView makeRow(String name, final UUID assetID) {
-        TextView row = new TextView(getContext());
-        row.setText(name);
-        row.setTextAppearance(R.style.CardLargeDetails);
+    // Build 9.25: each row carries an activate/deactivate switch
+    // (Issue #5). Tapping the name still plays the gesture manually;
+    // the switch controls whether its chat keyword triggers it.
+    private final View makeRow(String name, final UUID assetID, boolean active) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(16);
+        final TextView label = new TextView(getContext());
+        label.setText(name);
+        label.setTextAppearance(R.style.CardLargeDetails);
+        label.setAlpha(active ? 1.0f : 0.45f);
         int horizontal = (int) TypedValue.applyDimension(1, 16.0f, getResources().getDisplayMetrics());
         int vertical = (int) TypedValue.applyDimension(1, 14.0f, getResources().getDisplayMetrics());
-        row.setPadding(horizontal, vertical, horizontal, vertical);
+        label.setPadding(horizontal, vertical, horizontal, vertical);
         TypedValue background = new TypedValue();
         if (getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true)) {
-            row.setBackgroundResource(background.resourceId);
+            label.setBackgroundResource(background.resourceId);
         }
-        row.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        row.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.render.GesturePanelView$$ExternalSyntheticLambda0
+        label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+        label.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
                 GesturePanelView.makeRow$lambda$0(GesturePanelView.this, assetID, view);
             }
         });
+        Switch toggle = new Switch(getContext());
+        toggle.setChecked(active);
+        toggle.setContentDescription("Gesture active");
+        toggle.setPadding(0, 0, horizontal, 0);
+        toggle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override // android.widget.CompoundButton.OnCheckedChangeListener
+            public final void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                SLGesturePlayer.setGestureActive(assetID, isChecked);
+                label.setAlpha(isChecked ? 1.0f : 0.45f);
+            }
+        });
+        row.addView(label);
+        row.addView(toggle);
+        row.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         return row;
     }
 

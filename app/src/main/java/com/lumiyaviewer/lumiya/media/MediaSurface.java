@@ -62,6 +62,14 @@ public interface MediaSurface {
 
     boolean isMuted();
 
+    /** BUILD 9.23: audible volume 0..1 for this surface's
+     *  media elements (the Master x Music slider product,
+     *  applied by the manager). Mute stays separate: a muted
+     *  surface is silent at any volume. Default no-op so rig
+     *  stubs need no change. */
+    default void setVolume(float volume) {
+    }
+
     String getCurrentUrl();
 
     // ---------------------------------------------------------------

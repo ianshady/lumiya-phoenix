@@ -96,6 +96,11 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
      * the holder's surface size); the renderer only records the
      * percent it was told. */
     private int renderScalePercent = 100;
+    /* BUILD 9.22: frame cap in fps (30 default / 60 / 0 =
+     * display rate), pushed from WorldViewActivity.onResume
+     * via WorldSurfaceView. Volatile: written on the UI
+     * thread, read on the render thread each frame. */
+    private volatile int frameCapFps = 30;
     /* BUILD 9.6-diag seam: the framebuffer restore at the
      * empty-first-frame return is an ES2-only call and must
      * never run in a true ES1 basic context. */
@@ -1015,14 +1020,14 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 if (sLParticleSim != null) {
                                     this.particleRenderer.draw(renderContext, sLParticleSim);
                                 }
-                                if (renderContext.getHasGL30()) {
-                                    BoundingBox.INSTANCE.PrepareOcclusionQueries(renderContext);
-                                    it5 = arrayList.iterator();
-                                    while (it5.hasNext()) {
-                                        it5.next().TestOcclusion(renderContext, frustrumInfo.mvpMatrix);
-                                    }
-                                    BoundingBox.INSTANCE.EndOcclusionQueries(renderContext);
-                                }
+                                /* BUILD 9.22: occlusion pass removed. PrepareOcclusionQueries
+                                 * disabled the depth test for the whole query draw, so an
+                                 * ANY_SAMPLES_PASSED box could never fail against scene
+                                 * geometry -- it only ever culled boxes clipped entirely
+                                 * off-screen, at the cost of a query + box draw per object
+                                 * per frame. Removal cannot hide anything that was drawn:
+                                 * DrawableObject.isInvisible was only ever set from this
+                                 * pass and now stays false. */
                                 handler = this.screenshotHandler;
                                 if (handler != null) {
                                     takeScreenshot(renderContext, handler);
@@ -1409,14 +1414,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         if (sLParticleSim != null) {
                             this.particleRenderer.draw(renderContext, sLParticleSim);
                         }
-                        if (renderContext.getHasGL30()) {
-                            BoundingBox.INSTANCE.PrepareOcclusionQueries(renderContext);
-                            it5 = arrayList.iterator();
-                            while (it5.hasNext()) {
-                                it5.next().TestOcclusion(renderContext, frustrumInfo.mvpMatrix);
-                            }
-                            BoundingBox.INSTANCE.EndOcclusionQueries(renderContext);
-                        }
+                        /* BUILD 9.22: occlusion pass removed (see the note at the
+                         * other former query site). */
                         handler = this.screenshotHandler;
                         if (handler != null) {
                             takeScreenshot(renderContext, handler);
@@ -1699,9 +1698,14 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         if (this.drawingEnabled.get() && (rc = this.renderContext.get()) != null) {
             long currentTimeMillis = System.currentTimeMillis();
             long elapsed = currentTimeMillis - this.previousFrameTime;
-            if (elapsed < 33) {
+            /* BUILD 9.22: pace to the frame-cap setting
+             * (default 30 = the historical 33 ms exactly;
+             * 60 paces to 16 ms with vsync settling the
+             * rate at swap; display imposes no limiter). */
+            long frameSleep = RenderSettings.frameSleepMs(elapsed, this.frameCapFps);
+            if (frameSleep > 0) {
                 try {
-                    Thread.sleep(((long) 33) - elapsed);
+                    Thread.sleep(frameSleep);
                 } catch (InterruptedException e) {
                 }
             }
@@ -1720,9 +1724,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             rc.clearFrameKeeps$app_debug();
             rc.getGlResourceManager().Cleanup();
             rc.frameCount++;
-            if (rc.getHasGL30()) {
-                rc.processOcclusionQueries$app_debug();
-            }
+            /* BUILD 9.22: occlusion queries removed (see the
+             * note at the former query sites) -- nothing to
+             * process here any more. */
             rc.glModelResetIdentity$app_debug();
             rc.setActiveProjectionMatrix$app_debug(rc.projectionMatrix);
             SLAvatarControl avatarCtrl = this.avatarControl;
@@ -2159,6 +2163,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         if (renderContext != null) {
             renderContext.textScaleFactor = RenderSettings.textScaleFactor(percent);
         }
+    }
+
+    /* BUILD 9.22: record the frame-cap setting (snapped to
+     * 30 / 60 / 0 = display); takes effect next frame. */
+    public final void setFrameCapFps(int cap) {
+        this.frameCapFps = RenderSettings.snapFrameCap(cap);
     }
 
     public final void setDrawPickedObject(SLObjectInfo objectInfo) {

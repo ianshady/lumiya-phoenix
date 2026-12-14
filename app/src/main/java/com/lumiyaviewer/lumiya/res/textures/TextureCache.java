@@ -54,6 +54,27 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         return INSTANCE.getInstance();
     }
 
+    /* BUILD 9.31 (sculpt-tree round 7): the decode cap for
+     * one texture class at one texture-size tier; 0 means
+     * uncapped (native maxW/maxH 0,0 -> cp_reduce 0,
+     * discard-0). Sculpt maps are GEOMETRY input, not GL
+     * textures: Firestorm forces sculpt discard 0
+     * (forceToSaveRawImage(0, F32_MAX) + setForSculpt) and
+     * the user's texture-size preference never discards
+     * sculpt geometry data. Phoenix's build-62 tier gate
+     * capped sculpt too, and the native cap loop halves
+     * BOTH axes symmetrically, so an 8x512 / 16x1024 sculpt
+     * source at tier 256 decoded to 4x256 -- four position
+     * columns across the whole card -- and that decode was
+     * baked into the unversioned sculpt-raw cache with
+     * geometry never regenerated. Sculpt is therefore
+     * exempt at every tier; every other class (Prim face
+     * textures above all -- the 9.29 HUD mipmap fence)
+     * keeps the tier cap exactly as build 62 set it. */
+    public static int decodeCapFor(TextureClass textureClass, int tierCap) {
+        return textureClass == TextureClass.Sculpt ? 0 : tierCap;
+    }
+
     private TextureCache() {
         this.cacheDirLock = new Object();
         this.isLowMemory = new AtomicBoolean(false);
@@ -170,9 +191,24 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                      * pixels and is not re-capped: a texture
                      * decoded before a tier change keeps its
                      * stored resolution until its raw entry is
-                     * regenerated. */
-                    int cap = GlobalOptions.INSTANCE.getInstance().textureSizeCap;
-                    jpeg = new OpenJPEG(source, cap, cap, params.getTextureClass() == TextureClass.Prim);
+                     * regenerated.
+                     * BUILD 9.31: Sculpt exempt (decodeCapFor
+                     * above). The uncapped form is the class
+                     * constructor, whose native args for
+                     * Sculpt are decompress(path, 0, 0, false,
+                     * 0, 0) -- applyScale is Prim-only, so no
+                     * discard phase -- exactly Firestorm's
+                     * discard-0 sculpt decode. The sculpt raw
+                     * storePath bumped to sculpt2 in the same
+                     * build so cap-reduced raws regenerate. */
+                    int cap = decodeCapFor(params.getTextureClass(),
+                            GlobalOptions.INSTANCE.getInstance().textureSizeCap);
+                    if (cap == 0) {
+                        jpeg = new OpenJPEG(source, params.getTextureClass(),
+                                OpenJPEG.ImageFormat.JPEG2000, true);
+                    } else {
+                        jpeg = new OpenJPEG(source, cap, cap, params.getTextureClass() == TextureClass.Prim);
+                    }
                 } else {
                     jpeg = new OpenJPEG(source, params.getTextureClass(), OpenJPEG.ImageFormat.JPEG2000, highQuality);
                 }

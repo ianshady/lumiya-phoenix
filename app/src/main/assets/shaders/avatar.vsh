@@ -10,7 +10,10 @@ attribute float vWeight;
 uniform bool uUseWeight;
 
 attribute vec2 vTexCoord;
-varying mediump vec2 vTexCoordOut;
+// BUILD 9.30: highp transformed UV (vertex highp is
+// guaranteed). Repeat (4,-256) puts |v| past 64, where
+// mediump interpolation quantizes in whole-tile bands.
+varying highp vec2 vTexCoordOut;
 
 attribute vec3 vNormal;
 uniform vec4 vColor;

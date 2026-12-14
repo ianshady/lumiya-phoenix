@@ -26,6 +26,9 @@ public class GLLoadedTexture extends GLResourceTexture {
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     private final boolean hasAlphaLayer;
+    /* BUILD 9.30: Firestorm alpha-mask histogram verdict
+     * (AlphaMaskPolicy); Bitmap uploads never mask. */
+    private final boolean alphaMask;
     private final int height;
     private final int width;
 
@@ -39,12 +42,94 @@ public class GLLoadedTexture extends GLResourceTexture {
         return this.hasAlphaLayer;
     }
 
+    public final boolean isAlphaMask() {
+        return this.alphaMask;
+    }
+
     public final int getHeight() {
         return this.height;
     }
 
     public final int getWidth() {
         return this.width;
+    }
+
+    /* BUILD 9.29: driver anisotropy maximum, queried once.
+     * -1 = not yet queried; 0 = extension absent. Uploads can
+     * race on the async load queue; the value is a device
+     * constant, so a benign duplicate query is harmless. */
+    private static volatile float cachedMaxAnisotropy = -1.0f;
+
+    private static float maxAnisotropy(RenderContext renderContext) {
+        float cached = cachedMaxAnisotropy;
+        if (cached >= 0.0f) {
+            return cached;
+        }
+        float result = 0.0f;
+        String extensions = renderContext.getGpuCapabilities().getGlExtensions();
+        // ES2 exposes the extension string; an ES3 context
+        // returns none through glGetString(GL_EXTENSIONS), so an
+        // empty string means "ask the driver directly" and let
+        // the error check decide. A non-empty string without
+        // the extension is a definite no -- do not query.
+        if (extensions == null || extensions.isEmpty()
+                || extensions.contains("GL_EXT_texture_filter_anisotropic")) {
+            // Drain stale errors so the query's own outcome is
+            // attributable; nothing else in this path checks them.
+            for (int i = 0; i < 8 && GLES20.glGetError() != 0; i++) {
+            }
+            float[] value = new float[1];
+            GLES20.glGetFloatv(MipmapPolicy.QUERY_MAX_ANISOTROPY, value, 0);
+            if (GLES20.glGetError() == 0) {
+                result = value[0];
+            }
+        }
+        cachedMaxAnisotropy = result;
+        return result;
+    }
+
+    /**
+     * BUILD 9.29: whether this upload gets a generated mip
+     * chain. Keyed on the context truth (supportsEs3), not the
+     * shader tier -- see MipmapPolicy.
+     */
+    private static boolean mipEligible(RenderContext renderContext, int width, int height, boolean etc1Compressed) {
+        return MipmapPolicy.eligible(width, height, etc1Compressed,
+                renderContext.getGpuCapabilities().getSupportsEs3());
+    }
+
+    /**
+     * BUILD 9.29: post-upload sampling state for a bound static
+     * texture. The trilinear min filter is set only when a mip
+     * chain was generated (MipmapPolicy.minFilter); ineligible
+     * textures keep the exact pre-9.29 filters. Wrap stays
+     * GL_REPEAT on both axes, as before. Anisotropy (cap 4) is
+     * set only on mipmapped textures in the GL20 path where
+     * EXT_texture_filter_anisotropic is exposed; the basic ES1
+     * path is left without it deliberately.
+     */
+    private static void applySamplingParameters(RenderContext renderContext, boolean mipChainGenerated) {
+        boolean basic = !renderContext.getHasGL20();
+        int magFilter = MipmapPolicy.magFilter(basic);
+        int minFilter = MipmapPolicy.minFilter(mipChainGenerated, basic);
+        if (!basic) {
+            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10240, magFilter);
+            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10241, minFilter);
+            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10242, 10497);
+            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 10497);
+            if (mipChainGenerated) {
+                float anisotropy = MipmapPolicy.anisotropyLevel(maxAnisotropy(renderContext));
+                if (anisotropy > 1.0f) {
+                    GLES20.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D,
+                            MipmapPolicy.PARAM_MAX_ANISOTROPY, anisotropy);
+                }
+            }
+        } else {
+            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10240, magFilter);
+            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10241, minFilter);
+            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10242, 10497.0f);
+            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 10497.0f);
+        }
     }
 
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
@@ -58,21 +143,22 @@ public class GLLoadedTexture extends GLResourceTexture {
             GLES10.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, this.handle);
         }
         this.hasAlphaLayer = bitmap.hasAlpha();
+        this.alphaMask = false;
         this.width = bitmap.getWidth();
         this.height = bitmap.getHeight();
         renderContext.keepTexture(bitmap);
-        GLUtils.texImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, bitmap, 0);
-        if (renderContext.getHasGL20()) {
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10240, 9729);
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10241, 9729);
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10242, 10497);
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 10497);
-        } else {
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10240, 9728.0f);
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10241, 9728.0f);
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10242, 10497.0f);
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 10497.0f);
+        boolean mips = mipEligible(renderContext, this.width, this.height, false);
+        if (!renderContext.getHasGL20() && mips) {
+            // Basic ES1 has no glGenerateMipmap; the ES 1.1
+            // GENERATE_MIPMAP parameter must be set before the
+            // base-level upload it derives the chain from.
+            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, MipmapPolicy.PARAM_GENERATE_MIPMAP, 1.0f);
         }
+        GLUtils.texImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, bitmap, 0);
+        if (renderContext.getHasGL20() && mips) {
+            GLES20.glGenerateMipmap(LegacyGlesBackend.GL_TEXTURE_2D);
+        }
+        applySamplingParameters(renderContext, mips);
         if (renderContext.getHasGL20()) {
             GLES20.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
         } else {
@@ -91,25 +177,31 @@ public class GLLoadedTexture extends GLResourceTexture {
             GLES10.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, this.handle);
         }
         this.hasAlphaLayer = openJPEG.hasAlphaLayer();
+        this.alphaMask = openJPEG.isAlphaMask();
         this.width = openJPEG.width;
         this.height = openJPEG.height;
         renderContext.keepTexture(openJPEG);
+        boolean mips = mipEligible(renderContext, this.width, this.height, openJPEG.isETC1Compressed());
+        if (!renderContext.getHasGL20() && mips) {
+            // Basic ES1: GENERATE_MIPMAP before the upload (see
+            // the Bitmap constructor). ETC1 and NPOT textures are
+            // ineligible here, so this never arms generation on
+            // a texture that cannot carry a chain.
+            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, MipmapPolicy.PARAM_GENERATE_MIPMAP, 1.0f);
+        }
         if (renderContext.getHasGL30()) {
+            // Immutable storage allocates the full chain when
+            // eligible (OpenJPEG.SetAsImmutableTexture); the
+            // generate below fills it. ETC1 stays single-level
+            // and ineligible, so no generate is issued for it.
             openJPEG.SetAsImmutableTexture();
         } else {
             openJPEG.SetAsTexture();
         }
-        if (renderContext.getHasGL20()) {
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10240, 9729);
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10241, 9729);
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10242, 10497);
-            GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 10497);
-        } else {
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10240, 9728.0f);
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10241, 9728.0f);
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10242, 10497.0f);
-            GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 10497.0f);
+        if (renderContext.getHasGL20() && mips) {
+            GLES20.glGenerateMipmap(LegacyGlesBackend.GL_TEXTURE_2D);
         }
+        applySamplingParameters(renderContext, mips);
         if (renderContext.getHasGL20()) {
             GLES20.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
         } else {

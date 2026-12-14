@@ -35,6 +35,13 @@ public final class RenderSettings {
      * the GL view beside them. GlobalOptions.materialsEnabled
      * mirrors it for the slproto-side application gate. */
     public final boolean materialsEnabled;
+    /* BUILD 9.22: the frame-cap control (key gl_frame_cap;
+     * 30 / 60 / 0 = display rate, default 30). 30 is the
+     * historical hard cap in WorldViewRenderer.onPrepareFrame,
+     * so the default path is unchanged; 60 and display are
+     * opt-in. Pushed into the GL view from
+     * WorldViewActivity.onResume beside render scale. */
+    public final int frameCap;
 
     @JvmStatic
     public static final int parseIntSetting(String str, int i) {
@@ -48,6 +55,7 @@ public final class RenderSettings {
         this.textureSize = snapTextureSize(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_texture_size", "512"), 512));
         this.renderScale = snapRenderScale(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_render_scale", "75"), 75));
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
+        this.frameCap = snapFrameCap(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_frame_cap", "30"), 30));
     }
 
     /* BUILD 62: snap a stored texture-size value to the control's
@@ -63,6 +71,34 @@ public final class RenderSettings {
      * AuroraSceneFeed's renderScalePref snapping. */
     public static int snapRenderScale(int v) {
         return (v == 50 || v == 67 || v == 75 || v == 85 || v == 100) ? v : 75;
+    }
+
+    /* BUILD 9.22: snap a stored frame-cap value to the
+     * control's steps (30 / 60 / 0 = display rate); anything
+     * else falls back to the 30 default. */
+    public static int snapFrameCap(int v) {
+        return (v == 30 || v == 60 || v == 0) ? v : 30;
+    }
+
+    /* BUILD 9.22: the minimum frame interval the render
+     * thread paces to for a cap. 30 keeps the historical
+     * 33 ms exactly; 60 paces to 16 ms and lets vsync at
+     * swap time settle the true 60 Hz; 0 (display) imposes
+     * no sleep limiter at all -- eglSwapBuffers vsync is
+     * the only pacing, so high-refresh panels run at their
+     * own rate. Sleep is only ever a limiter, never a
+     * busy-wait. */
+    public static long frameIntervalMs(int cap) {
+        return cap == 60 ? 16L : cap == 0 ? 0L : 33L;
+    }
+
+    /* BUILD 9.22: how long onPrepareFrame sleeps given the
+     * elapsed time since the previous frame start. At the
+     * default cap this is the historical expression exactly
+     * (elapsed < 33 ? 33 - elapsed : 0). */
+    public static long frameSleepMs(long elapsedMs, int cap) {
+        long interval = frameIntervalMs(cap);
+        return elapsedMs < interval ? interval - elapsedMs : 0L;
     }
 
     /* BUILD 62: one axis of the fixed surface size for a view

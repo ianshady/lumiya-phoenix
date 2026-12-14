@@ -245,6 +245,14 @@ public final class WorldSurfaceView extends GLSurfaceView {
         this.renderer.setAvatarCountLimit(i);
     }
 
+    /* BUILD 9.22: the frame-cap control's entry point, called
+     * from WorldViewActivity.onResume with the RenderSettings
+     * value, so a changed setting takes effect on entering
+     * the 3D view. */
+    public final void setFrameCap(int cap) {
+        this.renderer.setFrameCapFps(cap);
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public static final void setDisplayedHUDid$lambda$1(WorldSurfaceView this$0, int $i) {
         Intrinsics.checkNotNullParameter(this$0, "this$0");

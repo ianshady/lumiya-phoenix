@@ -4619,6 +4619,15 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
          * it drives (the application pass in SLObjectInfo and
          * the shader stage staged into RenderContext, both of
          * which read the same key through GlobalOptions). */
+        /* BUILD 9.22: push the frame-cap control into the GL
+         * view and stage it like the other controls. */
+        WorldSurfaceView worldSurfaceView922 = this.mGLView;
+        if (worldSurfaceView922 == null) {
+            Intrinsics.throwUninitializedPropertyAccessException("mGLView");
+            worldSurfaceView922 = null;
+        }
+        worldSurfaceView922.setFrameCap(renderSettings.frameCap);
+        Debug.Printf("CONTROL FRAME CAP (FRAME CAP, KEY gl_frame_cap): %s - RENDER THREAD PACES TO %d MS MINIMUM FRAME INTERVAL (0 = DISPLAY RATE, VSYNC ONLY)", renderSettings.frameCap == 0 ? "DISPLAY" : Integer.valueOf(renderSettings.frameCap) + " FPS", Long.valueOf(com.lumiyaviewer.lumiya.ui.render.RenderSettings.frameIntervalMs(renderSettings.frameCap)));
         Debug.Printf("CONTROL MATERIALS (MATERIALS, KEY gl_materials): %s - PER-FACE PBR AND LEGACY MATERIAL SHADING (SPECULAR, NORMAL MAPS, EMISSIVE, MASK CUTOFF) IN THE 3D VIEW; OFF FORCES THE PRE-7.1 DIFFUSE-ONLY PATH FOR EVERY FACE", renderSettings.materialsEnabled ? "ON" : "OFF");
         WorldSurfaceView worldSurfaceView4 = this.mGLView;
         if (worldSurfaceView4 == null) {

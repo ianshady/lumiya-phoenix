@@ -10,6 +10,7 @@ import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
 import com.lumiyaviewer.lumiya.render.avatar.AvatarTextures;
 import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
 import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
+import com.lumiyaviewer.lumiya.render.glres.textures.AlphaMaskPolicy;
 import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
 import com.lumiyaviewer.lumiya.render.shaders.FlexiPrimProgram;
 import com.lumiyaviewer.lumiya.render.shaders.PrimProgram;
@@ -54,6 +55,11 @@ public final class DrawablePrim {
     private final boolean isSingleFace;
     private final boolean riggingFitsGL20;
     private final int singleFaceColor;
+    /* BUILD 9.30: single-face TE glow, for the Firestorm
+     * auto alpha-mask qualification (glow must be 0).
+     * Multi-face glow rides FaceColorsIDs' second slot,
+     * previously written 0 and never read. */
+    private final float singleFaceGlow;
     private final float[] singleFaceMatrix;
     private final DrawableFaceTexture singleFaceTexture;
     private final DrawableGeometry volumeGeometry;
@@ -100,6 +106,7 @@ public final class DrawablePrim {
         if (textures == null) {
             this.isSingleFace = false;
             this.singleFaceColor = 0;
+            this.singleFaceGlow = 0.0f;
             this.singleFaceTexture = null;
             this.singleFaceMatrix = null;
             this.FaceColorsIDs = new int[this.FaceCount * 2];
@@ -116,6 +123,7 @@ public final class DrawablePrim {
             SLTextureEntryFace textureEntryFace2 = textures.GetFace(0);
             if (textureEntryFace2 != null) {
                 this.singleFaceColor = textureEntryFace2.getRGBA(textureEntryFace);
+                this.singleFaceGlow = textureEntryFace2.getGlow(textureEntryFace);
                 UUID textureID = textureEntryFace2.getTextureID(textureEntryFace);
                 if (textureID != null) {
                     drawableFaceTexture = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID, primDrawParams.getBakes()));
@@ -126,6 +134,7 @@ public final class DrawablePrim {
                 initFaceUVMatrix(textureEntryFace, textureEntryFace2, this.singleFaceMatrix, 0);
             } else {
                 this.singleFaceColor = 0;
+                this.singleFaceGlow = 0.0f;
                 this.singleFaceTexture = null;
             }
             this.FaceColorsIDs = null;
@@ -138,6 +147,7 @@ public final class DrawablePrim {
         }
         this.isSingleFace = false;
         this.singleFaceColor = 0;
+        this.singleFaceGlow = 0.0f;
         this.singleFaceTexture = null;
         this.singleFaceMatrix = null;
         this.FaceColorsIDs = new int[this.FaceCount * 2];
@@ -151,7 +161,7 @@ public final class DrawablePrim {
             SLTextureEntryFace textureEntryFace3 = textures.GetFace(drawableGeometry.getFaceID(j));
             if (textureEntryFace3 != null) {
                 this.FaceColorsIDs[i] = textureEntryFace3.getRGBA(textureEntryFace);
-                this.FaceColorsIDs[i + 1] = 0;
+                this.FaceColorsIDs[i + 1] = Float.floatToIntBits(textureEntryFace3.getGlow(textureEntryFace));
                 UUID textureID2 = textureEntryFace3.getTextureID(textureEntryFace);
                 if (textureID2 != null) {
                     this.FaceTextures[j] = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID2, primDrawParams.getBakes()));
@@ -228,7 +238,7 @@ public final class DrawablePrim {
      * highlight pass, or the gl_materials toggle being off all
      * reset uMatMode to 0 -- the pre-7.1 diffuse-only path,
      * which the classic shader branch reproduces verbatim. */
-    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight) {
+    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask) {
         PrimProgram prog = renderContext.getCurPrimProgram();
         if (prog == null) {
             return;
@@ -249,6 +259,14 @@ public final class DrawablePrim {
         }
         if (draw == null || highlight || !renderContext.materialsEnabled) {
             GLES20.glUniform1i(prog.uMatMode, 0);
+            /* BUILD 9.30: stage the auto alpha-mask cutoff
+             * for mask-routed faces (opaque pass, Firestorm
+             * 0.33); -1 restores the classic branch exactly
+             * (prim_opaque no discard, prim discard < 0.1).
+             * Highlight never masks. Staged for every face
+             * so no face inherits a previous face's cutoff. */
+            GLES20.glUniform1f(prog.uAlphaCutoff,
+                    autoMask && !highlight ? AlphaMaskPolicy.CUTOFF : -1.0f);
             return;
         }
         FaceMaterial m = draw.material;
@@ -277,8 +295,15 @@ public final class DrawablePrim {
             GLES20.glUniform1f(prog.uEnvIntensity, m.envIntensity);
             GLES20.glUniform3f(prog.uEmissiveFactor, 0.0f, 0.0f, 0.0f);
             /* Legacy alphaMode carries Linden's
-             * DiffuseAlphaMode enum (MASK == 2), not glTF's. */
-            GLES20.glUniform1f(prog.uAlphaCutoff, m.alphaMode == 2 ? m.alphaCutoff : -1.0f);
+             * DiffuseAlphaMode enum (MASK == 2), not glTF's.
+             * BUILD 9.31: a shiny/legacy-NONE/MASK face can
+             * now be auto-mask-routed (Firestorm parity);
+             * stage max(material cutoff, mask floor) for it
+             * or it would draw transparent texels solid in
+             * the opaque pass. Highlight never reaches this
+             * branch (early return above). */
+            GLES20.glUniform1f(prog.uAlphaCutoff, AlphaMaskPolicy.stagedCutoff(autoMask,
+                    m.alphaMode == 2 ? m.alphaCutoff : -1.0f));
             if (draw.mapUnit1 != null) {
                 useSpec = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
                 if (m.specularMatrix != null) {
@@ -319,8 +344,8 @@ public final class DrawablePrim {
     }
 
 
-    private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw) {
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
+    private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow) {
+        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20());
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
@@ -336,12 +361,29 @@ public final class DrawablePrim {
             if (drawableFaceTexture != null && drawableFaceTexture.GLDraw(renderContext)) {
                 z2 = true;
             }
-        } else if (renderContext.getHasGL20()) {
-            PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
-            Intrinsics.checkNotNull(curPrimProgram2);
-            GLES20.glUniform4f(curPrimProgram2.vColor, 1.0f, 0.0f, 0.0f, 0.6f);
         } else {
-            GLES10.glColor4f(1.0f, 0.0f, 0.0f, 0.6f);
+            /* BUILD 9.27 (sculpt-tree highlight): bind the face
+             * texture in the selection highlight too, so the
+             * existing alpha cut (prim.fsh discard below 0.1;
+             * basic-path glAlphaFunc GREATER 0.4) shapes the red
+             * fill. Without it, alpha-cut sculpt shells (plane
+             * tree prims, torus hair) filled every stretched
+             * shell triangle in red -- the exploded-triangle
+             * highlight. Firestorm never fills the shell in
+             * selection (silhouette ribbons only); alpha-shaped
+             * fill is the mobile equivalent that keeps the
+             * selection readable. No texture loaded yet: fall
+             * back to the plain red fill as before. */
+            if (renderContext.getHasGL20()) {
+                PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
+                Intrinsics.checkNotNull(curPrimProgram2);
+                GLES20.glUniform4f(curPrimProgram2.vColor, 1.0f, 0.0f, 0.0f, 0.6f);
+            } else {
+                GLES10.glColor4f(1.0f, 0.0f, 0.0f, 0.6f);
+            }
+            if (drawableFaceTexture != null && drawableFaceTexture.GLDraw(renderContext)) {
+                z2 = true;
+            }
         }
         if (z2 != this.drawingTextureEnabled || this.firstFace) {
             if (renderContext.getHasGL20()) {
@@ -366,7 +408,7 @@ public final class DrawablePrim {
             this.firstFace = false;
         }
         if (renderContext.getHasGL20()) {
-            applyFaceMaterial(renderContext, matDraw, z);
+            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()));
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
             GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
@@ -391,8 +433,8 @@ public final class DrawablePrim {
         return faceRenderMask;
     }
 
-    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw) {
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture);
+    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow) {
+        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, true);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
@@ -403,7 +445,7 @@ public final class DrawablePrim {
         PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
         Intrinsics.checkNotNull(curPrimProgram2);
         GLES20.glUniformMatrix4fv(curPrimProgram2.uTexMatrix, 1, false, floats, i3);
-        applyFaceMaterial(renderContext, matDraw, false);
+        applyFaceMaterial(renderContext, matDraw, false, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, true));
         if (i == -1) {
             drawableGeometry.GLDrawAll20(renderContext);
         } else {
@@ -412,15 +454,51 @@ public final class DrawablePrim {
         return faceRenderMask;
     }
 
-    private final int getFaceRenderMask(int i, DrawableFaceTexture drawableFaceTexture) {
+    /* BUILD 9.30: Firestorm auto alpha-mask routing. A
+     * qualifying alpha face (AlphaMaskPolicy.qualifies:
+     * histogram mask, tint alpha 1, glow 0, unrigged, no
+     * disqualifying material, not the HUD pass, GL20)
+     * draws in the opaque pass with the 0.33 cutoff staged
+     * by applyFaceMaterial, exactly Firestorm's alpha-mask
+     * pool. Everything else classifies as before 9.30 --
+     * in particular HUD faces (pass mask 3) and basic ES1,
+     * so the 9.29 mipmap HUD fix cannot regress through
+     * classification. A mask verdict also counts as an
+     * alpha layer for 2-component textures, which
+     * hasAlphaLayer excludes.
+     * BUILD 9.31: "no material" narrowed to Firestorm's
+     * actual rule (AlphaMaskPolicy.materialDisqualifies):
+     * only glTF/PBR and legacy BLEND disqualify. A
+     * shiny-synthesised record or a legacy NONE/MASK
+     * record no longer shuts the face out of the pool. */
+    private final boolean isAutoMaskFace(int i, DrawableFaceTexture drawableFaceTexture,
+                                         FaceMaterialDraw matDraw, float glow,
+                                         int passMask, boolean gl20) {
+        boolean materialDisqualifies = matDraw != null
+                && AlphaMaskPolicy.materialDisqualifies(
+                        matDraw.material.pbr, matDraw.material.fromLegacy,
+                        matDraw.material.alphaMode);
+        return drawableFaceTexture != null && AlphaMaskPolicy.qualifies(
+                drawableFaceTexture.isAlphaMask(),
+                ((-16777216) & i) == 0,
+                glow, this.isRiggedMesh, materialDisqualifies, passMask, gl20);
+    }
+
+    private final int getFaceRenderMask(int i, DrawableFaceTexture drawableFaceTexture,
+                                        FaceMaterialDraw matDraw, float glow,
+                                        int passMask, boolean gl20) {
         if ((i & ViewCompat.MEASURED_STATE_MASK) == -16777216) {
             return 0;
         }
         boolean hasAlphaLayer = ((-16777216) & i) != 0;
         if (!hasAlphaLayer && drawableFaceTexture != null) {
-            hasAlphaLayer = drawableFaceTexture.getHasAlphaLayer();
+            hasAlphaLayer = drawableFaceTexture.getHasAlphaLayer()
+                    || drawableFaceTexture.isAlphaMask();
         }
-        return hasAlphaLayer ? 2 : 1;
+        if (!hasAlphaLayer) {
+            return 1;
+        }
+        return isAutoMaskFace(i, drawableFaceTexture, matDraw, glow, passMask, gl20) ? 1 : 2;
     }
 
     private final void initFaceUVMatrix(SLTextureEntryFace textureEntryFace, SLTextureEntryFace textureEntryFace2, float[] floats2, int i) {
@@ -475,7 +553,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw);
+            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow);
         }
         int drawFace = 0;
         int i3 = 0;
@@ -488,7 +566,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null);
+            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]));
             i3++;
         }
         return drawFace;
@@ -534,7 +612,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw);
+            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow);
         }
         int drawFaceFast = 0;
         int i3 = 0;
@@ -547,7 +625,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null);
+            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]));
             i3++;
         }
         return drawFaceFast;
@@ -566,7 +644,7 @@ public final class DrawablePrim {
             DrawableFaceTexture[] drawableFaceTextureArr = this.FaceTextures;
             Intrinsics.checkNotNull(drawableFaceTextureArr);
             DrawableFaceTexture drawableFaceTexture = drawableFaceTextureArr[j];
-            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture);
+            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, Float.intBitsToFloat(iArr[j * 2 + 1]), i, true);
             i2 |= faceRenderMask;
             if ((faceRenderMask & i) != 0) {
                 if (!z) {
@@ -583,7 +661,7 @@ public final class DrawablePrim {
                 float[] fArr = this.FaceUVMatrices;
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
-                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false);
+                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false);
                 drawableGeometry.GLDrawRiggedFace30(renderContext, j);
             } else {
             }

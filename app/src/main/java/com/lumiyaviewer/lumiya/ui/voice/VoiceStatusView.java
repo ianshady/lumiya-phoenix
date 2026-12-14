@@ -149,7 +149,10 @@ public final class VoiceStatusView extends FrameLayout {
                 WebRTCVoiceClient client;
                 Intrinsics.checkNotNullParameter(seekBar, "seekBar");
                 if (fromUser && !VoiceStatusView.this.updatingAudioVolume) {
-                    float volume = progress / seekBar.getMax();
+                    // BUILD 9.23: float division (see
+                    // VolumePanelView) -- int division sent 0
+                    // below full scale.
+                    float volume = progress / (float) seekBar.getMax();
                     GridConnectionService serviceInstance = GridConnectionService.INSTANCE.getServiceInstance();
                     if (serviceInstance == null || (client = serviceInstance.getWebRTCVoiceClient()) == null) {
                         return;

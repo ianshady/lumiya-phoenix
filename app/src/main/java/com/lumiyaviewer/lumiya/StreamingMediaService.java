@@ -48,6 +48,13 @@ public final class StreamingMediaService extends Service {
     private static final int MSG_ON_AUDIO_FOCUS_CHANGE = 100;
     private AudioManagerWrapper audioManagerWrapper;
     private boolean isPausedForTransientLoss;
+    // Build 9.24: steady-state duck tracking. Firestorm has no
+    // voice ducking at all (music gain is independent of voice),
+    // so a duck request while our own voice session is active is
+    // ignored rather than applied. External duck requests (e.g.
+    // a navigation prompt) still duck, once, relative to the
+    // slider volume, until focus gain restores it.
+    private boolean isDuckedForFocusLoss;
     private UUID lastActiveAgentUUID;
     private ParcelData lastParcelData;
     private Notification notify;
@@ -105,13 +112,36 @@ public final class StreamingMediaService extends Service {
         return 0.0f;
     }
 
+    // The single volume every writer applies: slider volume,
+    // ducked only by a tracked external focus loss and never
+    // while voice is active. Routing options changes through
+    // here stops a pref write from unducking mid-duck (one of
+    // the writers that could fight the duck before 9.24).
+    private final float appliedMusicVolume() {
+        float volume = effectiveMusicVolume();
+        if (this.isDuckedForFocusLoss
+                && !GlobalOptions.INSTANCE.getInstance().voiceEnabled) {
+            volume *= 0.2f;
+        }
+        return volume;
+    }
+
+    private final void applyMusicVolume() {
+        this.mediaWrapper.setVolume(appliedMusicVolume());
+    }
+
     @EventHandler
     public final void onGlobalOptionsChanged(GlobalOptions.GlobalOptionsChangedEvent event) {
         Intrinsics.checkNotNullParameter(event, "event");
         if (!GlobalOptions.INSTANCE.getInstance().musicEnabled) {
             stopServiceAndMedia();
         } else {
-            this.mediaWrapper.setVolume(effectiveMusicVolume());
+            if (GlobalOptions.INSTANCE.getInstance().voiceEnabled) {
+                // Voice just turned on (or is on): any duck in
+                // force ends here, once, and stays ended.
+                this.isDuckedForFocusLoss = false;
+            }
+            applyMusicVolume();
         }
     }
 
@@ -119,7 +149,16 @@ public final class StreamingMediaService extends Service {
         Debug.Log("StreamingMediaService: focusChange = " + focusChange);
         switch (focusChange) {
             case -3:
-                this.mediaWrapper.setVolume(0.2f);
+                if (GlobalOptions.INSTANCE.getInstance().voiceEnabled) {
+                    // Own voice session: Firestorm parity is no
+                    // duck. Repeated duck requests (voice
+                    // activity cycling the system duck) must not
+                    // move the stream volume at all.
+                    this.isDuckedForFocusLoss = false;
+                } else {
+                    this.isDuckedForFocusLoss = true;
+                }
+                applyMusicVolume();
                 break;
             case -2:
                 this.isPausedForTransientLoss = true;
@@ -127,6 +166,7 @@ public final class StreamingMediaService extends Service {
                 break;
             case -1:
                 this.isPausedForTransientLoss = false;
+                this.isDuckedForFocusLoss = false;
                 isPlayingMedia.setData(SubscriptionSingleKey.Value, false);
                 this.mediaWrapper.stop();
                 AudioManagerWrapper audioManagerWrapper = this.audioManagerWrapper;
@@ -139,7 +179,8 @@ public final class StreamingMediaService extends Service {
                 stopSelf();
                 break;
             case 1:
-                this.mediaWrapper.setVolume(effectiveMusicVolume());
+                this.isDuckedForFocusLoss = false;
+                applyMusicVolume();
                 if (this.isPausedForTransientLoss) {
                     this.mediaWrapper.resume();
                     this.isPausedForTransientLoss = false;
@@ -150,6 +191,7 @@ public final class StreamingMediaService extends Service {
 
     private final void stopServiceAndMedia() {
         this.isPausedForTransientLoss = false;
+        this.isDuckedForFocusLoss = false;
         isPlayingMedia.setData(SubscriptionSingleKey.Value, false);
         this.mediaWrapper.stop();
         AudioManagerWrapper audioManagerWrapper = this.audioManagerWrapper;
@@ -216,7 +258,8 @@ public final class StreamingMediaService extends Service {
         }
         safeRegisterReceiver();
         isPlayingMedia.setData(SubscriptionSingleKey.Value, true);
-        this.mediaWrapper.setVolume(effectiveMusicVolume());
+        this.isDuckedForFocusLoss = false;
+        applyMusicVolume();
         this.mediaWrapper.play(url);
     }
 

@@ -47,6 +47,17 @@ public final class SLParticleSim extends SLModule {
     private final ConcurrentHashMap.KeySetView<Integer, Boolean> pendingKills;
     private final Random random;
     private final HashMap<Integer, SourceState> sources;
+    /* BUILD 9.23: expired-source tombstones, localID ->
+     * particleBlockGeneration that already ran to its maxAge.
+     * Reconcile runs every frame over objects that still carry
+     * particleData; without this, a finite system was removed
+     * on expiry and re-created fresh next frame, looping
+     * forever (teleport effects running constantly). Firestorm
+     * only (re)creates a source when a block is unpacked, so
+     * creation here requires a newer delivery generation.
+     * Pruned when the object stops carrying particle data, is
+     * killed, or the circuit clears. */
+    private final HashMap<Integer, Integer> expiredGenerations;
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -108,6 +119,7 @@ public final class SLParticleSim extends SLModule {
         super(agentCircuit);
         Intrinsics.checkNotNullParameter(agentCircuit, "agentCircuit");
         this.sources = new HashMap<>();
+        this.expiredGenerations = new HashMap<>();
         this.pendingKills = ConcurrentHashMap.newKeySet();
         this.freeList = new ArrayDeque<>();
         this.particles = new ArrayList<>();
@@ -125,6 +137,7 @@ public final class SLParticleSim extends SLModule {
         private PartSysData data;
         private boolean dead;
         private int frameSkip;
+        private int generation;
         private boolean hasObjRot;
         private float lastPartTime;
         private float lastUpdateTime;
@@ -333,6 +346,14 @@ public final class SLParticleSim extends SLModule {
         public final void setFrameSkip(int i) {
             this.frameSkip = i;
         }
+
+        public final int getGeneration() {
+            return this.generation;
+        }
+
+        public final void setGeneration(int i) {
+            this.generation = i;
+        }
     }
 
     public final int sourceCount() {
@@ -367,6 +388,7 @@ public final class SLParticleSim extends SLModule {
 
     private final void clearAll() {
         this.sources.clear();
+        this.expiredGenerations.clear();
         this.pendingKills.clear();
         for (Particle p : this.particles) {
             this.freeList.add(p);
@@ -392,6 +414,7 @@ public final class SLParticleSim extends SLModule {
         if (!pendingKills.isEmpty()) {
             for (Integer id : this.pendingKills) {
                 this.sources.remove(id);
+                this.expiredGenerations.remove(id);
             }
             this.pendingKills.clear();
         }
@@ -425,7 +448,15 @@ public final class SLParticleSim extends SLModule {
             }
             Iterator<SourceState> it = this.sources.values().iterator();
             while (it.hasNext()) {
-                if (it.next().getDead()) {
+                SourceState src = it.next();
+                if (src.getDead()) {
+                    // BUILD 9.23: expiry is terminal for this
+                    // delivery generation (see
+                    // expiredGenerations); reconcile must not
+                    // re-create it from the still-carried block.
+                    this.expiredGenerations.put(
+                            Integer.valueOf(src.getLocalID()),
+                            Integer.valueOf(src.getGeneration()));
                     it.remove();
                 }
             }
@@ -481,13 +512,32 @@ public final class SLParticleSim extends SLModule {
                     seen.add(Integer.valueOf(localID));
                     SourceState existing = this.sources.get(Integer.valueOf(localID));
                     if (existing == null) {
-                        if (!isHUDAttachment(obj)) {
+                        // BUILD 9.23: do not resurrect a source
+                        // that already expired at this delivery
+                        // generation; a re-set system arrives as
+                        // a newer generation and creates afresh.
+                        Integer expired = this.expiredGenerations.get(Integer.valueOf(localID));
+                        if (!isHUDAttachment(obj)
+                                && (expired == null
+                                    || expired.intValue() != obj.particleBlockGeneration)) {
                             SourceState src = new SourceState(localID, data, obj.particleBlockCRC);
+                            src.setGeneration(obj.particleBlockGeneration);
                             refreshSourcePosition(src, obj, map);
                             this.sources.put(Integer.valueOf(localID), src);
+                            this.expiredGenerations.remove(Integer.valueOf(localID));
                         }
                     } else {
                         if (existing.getCrc() != obj.particleBlockCRC) {
+                            if (existing.getDead()) {
+                                // BUILD 9.23: an expired source
+                                // receiving a changed block is a
+                                // fresh system (Firestorm drops
+                                // the dead source and unpacks a
+                                // new one), even when maxAge and
+                                // startAge are unchanged.
+                                existing.setLastUpdateTime(0.0f);
+                                existing.setLastPartTime(0.0f);
+                            }
                             PartSysData old = existing.getData();
                             boolean z = true;
                             if (!(data.maxAge == 0.0f)) {
@@ -508,6 +558,13 @@ public final class SLParticleSim extends SLModule {
                             existing.setCrc(obj.particleBlockCRC);
                             existing.setDead(false);
                         }
+                        // BUILD 9.23: a live source consumes every
+                        // newer delivery generation without reset
+                        // (same-CRC re-delivery is not a restart,
+                        // Firestorm unpackPSS parity), so its
+                        // eventual expiry tombstones the latest
+                        // generation, not a stale one.
+                        existing.setGeneration(obj.particleBlockGeneration);
                         refreshSourcePosition(existing, obj, map);
                     }
                 }
@@ -517,6 +574,19 @@ public final class SLParticleSim extends SLModule {
                 while (it.hasNext()) {
                     if (!seen.contains(it.next())) {
                         it.remove();
+                    }
+                }
+            }
+            if (!this.expiredGenerations.isEmpty()) {
+                // BUILD 9.23: tombstones live only while the
+                // object still carries the expired block; a
+                // cleared system (llParticleSystem([])) or a
+                // departed object drops the tombstone so a
+                // later re-set plays again.
+                Iterator<Integer> it2 = this.expiredGenerations.keySet().iterator();
+                while (it2.hasNext()) {
+                    if (!seen.contains(it2.next())) {
+                        it2.remove();
                     }
                 }
             }

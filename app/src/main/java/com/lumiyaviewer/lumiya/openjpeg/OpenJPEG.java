@@ -13,6 +13,7 @@ import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.GLTexture;
 import com.lumiyaviewer.lumiya.render.TextureMemoryTracker;
 import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
+import com.lumiyaviewer.lumiya.render.glres.textures.MipmapPolicy;
 import com.lumiyaviewer.lumiya.render.tex.TextureClass;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -399,12 +400,52 @@ public final class OpenJPEG implements GLTexture {
         return out;
     }
 
+    /**
+     * BUILD 9.29: whether the decoded buffer holds ETC1-
+     * compressed data (CompressETC1 ran). Compressed textures
+     * cannot glGenerateMipmap and stay single-level; see
+     * MipmapPolicy.
+     */
+    public final boolean isETC1Compressed() {
+        return this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL;
+    }
+
+    /* BUILD 9.30: cached Firestorm alpha-mask histogram
+     * verdict for this decoded image; -1 unknown, 0 no,
+     * 1 yes. Computed once from the interleaved raw buffer
+     * (alpha at +1 for 2-component, +3 for 4+; 1- and
+     * 3-component images have no alpha channel to mask).
+     * ETC1-compressed buffers hold compressed blocks, not
+     * pixels, and never qualify. See AlphaMaskPolicy. */
+    private volatile int alphaMaskVerdict = -1;
+
+    public final boolean isAlphaMask() {
+        int verdict = this.alphaMaskVerdict;
+        if (verdict >= 0) {
+            return verdict == 1;
+        }
+        boolean result = false;
+        if (!isETC1Compressed() && this.rawBuffer != null
+                && (this.num_components == 2 || this.num_components >= 4)) {
+            int alphaOffset = this.num_components == 2 ? 1 : 3;
+            result = com.lumiyaviewer.lumiya.render.glres.textures.AlphaMaskPolicy
+                    .analyzeAlphaMask(this.rawBuffer, this.width, this.height,
+                            alphaOffset, this.num_components);
+        }
+        this.alphaMaskVerdict = result ? 1 : 0;
+        return result;
+    }
+
     public final int SetAsImmutableTexture() {
         int internalFormat;
         int format;
         ByteBuffer buf = this.rawBuffer;
         if (buf != null) {
             if (this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL) {
+                // BUILD 9.29: ETC1 (stored as ETC2) cannot
+                // generate mipmaps from compressed data; the
+                // single level and the caller's non-mipmap
+                // filter stand exactly as before.
                 GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D, 1, 37492, this.width, this.height);
                 GLES30.glCompressedTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, 37492, buf.capacity(), buf);
             } else {
@@ -439,7 +480,17 @@ public final class OpenJPEG implements GLTexture {
                         break;
                 }
                 int finalType = (this.bytes_per_pixel == 2 && this.num_components == 3) ? 33635 : type;
-                GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D, 1, internalFormat, this.width, this.height);
+                // BUILD 9.29: allocate the FULL mip chain, not
+                // the single level that made generation
+                // impossible. This path only runs in an ES3
+                // context (GLLoadedTexture gates on hasGL30), so
+                // NPOT chains are legal; the caller issues
+                // glGenerateMipmap after the base-level upload.
+                // The 2-component fallback above returns through
+                // the mutable path, where the same caller-side
+                // generate applies.
+                int levels = MipmapPolicy.storageLevels(this.width, this.height, false, true);
+                GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D, levels, internalFormat, this.width, this.height);
                 GLES30.glTexSubImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, format, finalType, uploadBuf);
                 if (this.num_components == 1) {
                     GLES30.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 36418, 1);

@@ -18,6 +18,9 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     private final DrawableTextureParams drawableTextureParams;
     private GLTextureCache glTextureCache;
     private volatile boolean hasAlphaLayer;
+    /* BUILD 9.30: Firestorm alpha-mask histogram verdict
+     * of the loaded texture (AlphaMaskPolicy). */
+    private volatile boolean alphaMask;
     private volatile GLLoadedTexture loadedTexture;
     private boolean textureRequested;
 
@@ -35,6 +38,7 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         this.textureRequested = false;
         this.loadedTexture = null;
         this.hasAlphaLayer = false;
+        this.alphaMask = false;
     }
 
     public final boolean GLDraw(RenderContext renderContext) {
@@ -76,9 +80,11 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         if (resource instanceof GLLoadedTexture) {
             this.loadedTexture = (GLLoadedTexture) resource;
             this.hasAlphaLayer = ((GLLoadedTexture) resource).getHasAlphaLayer();
+            this.alphaMask = ((GLLoadedTexture) resource).isAlphaMask();
         } else if (resource == null) {
             this.loadedTexture = null;
             this.hasAlphaLayer = false;
+            this.alphaMask = false;
             if (!success) {
                 this.textureRequested = false;
             }
@@ -88,6 +94,21 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     /* JADX INFO: renamed from: hasAlphaLayer, reason: from getter */
     public final boolean getHasAlphaLayer() {
         return this.hasAlphaLayer;
+    }
+
+    /* BUILD 9.30: whether this face's texture qualifies for
+     * Firestorm auto alpha-mask routing. A live media
+     * surface substituting for the placeholder texture
+     * disqualifies: the placeholder's histogram says
+     * nothing about the media frame. */
+    public final boolean isAlphaMask() {
+        if (!this.alphaMask) {
+            return false;
+        }
+        return !(this.drawableTextureParams.getTextureClass() == TextureClass.Prim
+                && this.drawableTextureParams.getAvatarUUID() == null
+                && MediaSurfaceManager.INSTANCE.hasLiveSurface(
+                        this.drawableTextureParams.getUuid()));
     }
 
     /* BUILD 39 (release line): params accessor for TextureRefresher. */

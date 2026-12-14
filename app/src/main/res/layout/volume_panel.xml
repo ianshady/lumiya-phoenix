@@ -8,7 +8,7 @@
             <SeekBar android:layout_gravity="center_vertical" android:id="@id/master_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
         </LinearLayout>
         <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
-            <TextView android:layout_gravity="center_vertical" android:id="@id/world_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Sounds" style="@style/CardLargeDetails" />
+            <TextView android:layout_gravity="center_vertical" android:id="@id/world_label" android:layout_width="84.0dip" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:text="Avatar" style="@style/CardLargeDetails" />
             <CheckBox android:id="@id/world_sound_check" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             <SeekBar android:layout_gravity="center_vertical" android:id="@id/world_volume_seek" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="10.0dip" android:max="100" android:layout_weight="1.0" />
         </LinearLayout>

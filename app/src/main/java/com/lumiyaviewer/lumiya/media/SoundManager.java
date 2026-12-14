@@ -365,9 +365,28 @@ public final class SoundManager {
             return 0;
         }
         try {
-            int streamId = pool.play(soundId, play.getVolume(), play.getVolume(), 1, play.getLoop() ? -1 : 0, 1.0f);
+            // BUILD 9.23: recompute the channel volume at start
+            // time from the raw gain, not the volume frozen
+            // when the play was queued -- a slider move while
+            // the asset was loading/fetching now applies to
+            // the sound that actually starts.
+            float volume = RangesKt.coerceIn(
+                    play.getRawGain() * channelVolume(play.getSoundClass()),
+                    0.0f, 1.0f);
+            int streamId = pool.play(soundId, volume, volume, 1, play.getLoop() ? -1 : 0, 1.0f);
             if (streamId != 0 && play.getAttachedObjectID() != null) {
-                attachedStreams.put(play.getAttachedObjectID(), new AttachedState(streamId, play.getVolume(), play.getRawGain(), play.getSoundClass(), play.getSoundID(), 0.0f, 32, null));
+                // BUILD 9.23: one attached stream per object --
+                // stop any previous stream before replacing it,
+                // or a duplicate start orphans a loop at its
+                // old volume that no slider/refresh/stop can
+                // ever reach again.
+                AttachedState previous = attachedStreams.put(play.getAttachedObjectID(), new AttachedState(streamId, volume, play.getRawGain(), play.getSoundClass(), play.getSoundID(), 0.0f, 32, null));
+                if (previous != null && previous.getStreamId() != streamId) {
+                    try {
+                        pool.stop(previous.getStreamId());
+                    } catch (Throwable th2) {
+                    }
+                }
             }
             return streamId;
         } catch (Throwable th) {

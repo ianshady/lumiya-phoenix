@@ -32,7 +32,16 @@ uniform vec3 LightDiffuseDir;
 uniform lowp vec3 LightAmbientColor;
 uniform lowp vec3 LightDiffuseColor;
 
+// BUILD 9.30: highp transformed UV where the fragment
+// stage supports it (ES3 contexts always do; the 9.29
+// _30 trio only reaches rigged mesh, non-rigged prims
+// draw through this shader). Mediump fallback keeps
+// ES2-only devices compiling exactly as before.
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 vTexCoordOut;
+#else
 varying mediump vec2 vTexCoordOut;
+#endif
 varying lowp vec4 vLightColor;
 varying lowp vec4 vBaseColor;
 varying mediump vec3 vWorldNormal;
@@ -58,6 +67,12 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
 void main() {
     vec4 texel = useTexture ? texture2D(sTexture, vTexCoordOut) : vec4(1.0);
     if (uMatMode == 0) {
+        // BUILD 9.30: auto alpha-mask faces draw here in
+        // the opaque pass with uAlphaCutoff staged to
+        // Firestorm's 0.33; -1 (every other face) keeps
+        // the classic opaque branch discard-free.
+        if (uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff)
+            discard;
         gl_FragColor = useTexture ? (vLightColor * texel) : vLightColor;
         return;
     }

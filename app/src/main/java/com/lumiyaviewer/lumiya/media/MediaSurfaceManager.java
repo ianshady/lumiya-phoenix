@@ -246,6 +246,24 @@ public final class MediaSurfaceManager {
      *  owns this texture ID and has a frame, bind its
      *  dynamic texture and return true. Any other answer
      *  leaves the static placeholder path untouched. */
+    /** BUILD 9.30: whether bindMediaTexture would substitute
+     *  a live surface for this texture ID right now (same
+     *  conditions, minus the bind and its side effects).
+     *  Auto alpha-mask classification must not mask-route a
+     *  face whose placeholder texture qualifies while live
+     *  media is showing on it. */
+    public boolean hasLiveSurface(UUID textureID) {
+        if (textureID == null || !this.bindings.containsKey(textureID)) {
+            return false;
+        }
+        if (!MediaPolicy.masterEnabled()) {
+            return false;
+        }
+        MediaSurface surface = this.surfaces.get(textureID);
+        return surface != null && !surface.isBlocked() && surface.hasFrame()
+                && surface.latestFrame() != null;
+    }
+
     public boolean bindMediaTexture(RenderContext renderContext, UUID textureID) {
         if (textureID == null) {
             return false;
@@ -472,8 +490,31 @@ public final class MediaSurfaceManager {
                 nearest = e.getKey();
             }
         }
+        float volume = effectiveMediaVolume();
         for (Map.Entry<UUID, MediaSurface> e : this.surfaces.entrySet()) {
             e.getValue().setMuted(!e.getKey().equals(nearest));
+            e.getValue().setVolume(volume);
+        }
+    }
+
+    /** BUILD 9.23: web-media volume is the Master x Music
+     *  slider product (the same product parcel music uses in
+     *  StreamingMediaService); master sound off silences it.
+     *  Before this, no slider reached web media at all --
+     *  surfaces were binary nearest-mute only, so a video
+     *  screen ignored Master/Music/Sounds alike. The Media
+     *  toggle (enableMedia) still gates surfaces entirely;
+     *  the parcel-music toggle does not gate web media. */
+    public static float effectiveMediaVolume() {
+        try {
+            GlobalOptions options = GlobalOptions.INSTANCE.getInstance();
+            if (!options.masterSoundEnabled) {
+                return 0.0f;
+            }
+            float v = options.masterSoundVolume * options.mediaVolume;
+            return Math.max(0.0f, Math.min(1.0f, v));
+        } catch (Throwable th) {
+            return 1.0f;
         }
     }
 
@@ -484,6 +525,8 @@ public final class MediaSurfaceManager {
     @EventHandler
     public void onGlobalOptionsChanged(GlobalOptions.GlobalOptionsChangedEvent event) {
         onMasterToggleChanged(MediaPolicy.masterEnabled());
+        // BUILD 9.23: slider moves land live on live surfaces.
+        recomputeAudioFocus();
     }
 
     /** The toggle's live edge, public for the rig: off stops

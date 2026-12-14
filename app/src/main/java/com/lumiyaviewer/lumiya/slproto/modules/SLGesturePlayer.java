@@ -5,7 +5,9 @@ import kotlin.collections.KtCollectionsDefaults;
 
 import kotlin.text.KtTextDefaults;
 
+import android.content.SharedPreferences;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.LumiyaApp;
 import com.lumiyaviewer.lumiya.dao.CachedAsset;
 import com.lumiyaviewer.lumiya.orm.InventoryEntryList;
 import com.lumiyaviewer.lumiya.orm.InventoryQuery;
@@ -79,6 +81,45 @@ public class SLGesturePlayer extends SLModule {
     private final HashSet<UUID> wantedAssetIDs;
     private final HashMap<UUID, String> wantedNames;
     private static final long[] ARM_RETRY_DELAYS_MS = {15000, 45000, 120000};
+    // Build 9.25: per-gesture activate/deactivate (Issue #5). The
+    // inactive set is persisted by gesture asset UUID; anything not
+    // in the set is active, so existing gestures keep triggering
+    // until explicitly deactivated. Firestorm semantics: only
+    // active gestures trigger from chat keywords.
+    public static final String PREF_INACTIVE_GESTURES = "inactive_gestures";
+
+    public static boolean isGestureActive(UUID assetID) {
+        if (assetID == null) {
+            return true;
+        }
+        try {
+            Set<String> inactive = LumiyaApp.getDefaultSharedPreferences()
+                    .getStringSet(PREF_INACTIVE_GESTURES, null);
+            return inactive == null || !inactive.contains(assetID.toString());
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    public static void setGestureActive(UUID assetID, boolean active) {
+        if (assetID == null) {
+            return;
+        }
+        try {
+            SharedPreferences prefs = LumiyaApp.getDefaultSharedPreferences();
+            Set<String> inactive = new HashSet<>(
+                    prefs.getStringSet(PREF_INACTIVE_GESTURES, new HashSet<String>()));
+            if (active) {
+                inactive.remove(assetID.toString());
+            } else {
+                inactive.add(assetID.toString());
+            }
+            prefs.edit().putStringSet(PREF_INACTIVE_GESTURES, inactive).apply();
+        } catch (Exception e) {
+            Debug.Printf("SLGesturePlayer: could not persist gesture active=%s for %s: %s",
+                    Boolean.valueOf(active), assetID, e.getMessage());
+        }
+    }
 
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public SLGesturePlayer(SLAgentCircuit agentCircuit, SLAvatarControl avatarControl, SLSoundPlayer soundPlayer) {
@@ -161,14 +202,24 @@ public class SLGesturePlayer extends SLModule {
     /* JADX INFO: compiled from: SLGesturePlayer.kt */
     @Metadata(d1 = {"\u0000\u0018\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0006\u0018\u00002\u00020\u0001B\u0015\u0012\u0006\u0010\u0002\u001a\u00020\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005¢\u0006\u0002\u0010\u0006R\u0011\u0010\u0004\u001a\u00020\u0005¢\u0006\b\n\u0000\u001a\u0004\b\u0007\u0010\bR\u0011\u0010\u0002\u001a\u00020\u0003¢\u0006\b\n\u0000\u001a\u0004\b\t\u0010\n¨\u0006\u000b"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/modules/SLGesturePlayer$ArmedGestureInfo;", "", "name", "", "assetID", "Ljava/util/UUID;", "(Ljava/lang/String;Ljava/util/UUID;)V", "getAssetID", "()Ljava/util/UUID;", "getName", "()Ljava/lang/String;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     public static final class ArmedGestureInfo {
+        private final boolean active;
         private final UUID assetID;
         private final String name;
 
         public ArmedGestureInfo(String name, UUID assetID) {
+            this(name, assetID, true);
+        }
+
+        public ArmedGestureInfo(String name, UUID assetID, boolean active) {
             Intrinsics.checkNotNullParameter(name, "name");
             Intrinsics.checkNotNullParameter(assetID, "assetID");
             this.name = name;
             this.assetID = assetID;
+            this.active = active;
+        }
+
+        public final boolean isActive() {
+            return this.active;
         }
 
         public final UUID getAssetID() {
@@ -840,11 +891,38 @@ public class SLGesturePlayer extends SLModule {
         }
     }
 
+    // Build 9.26: panel ordering -- active gestures first, then
+    // deactivated ones below (each group alphabetical), so a
+    // deactivated gesture stays visible and can be reactivated.
+    public static List<ArmedGestureInfo> sortActiveFirst(List<ArmedGestureInfo> in) {
+        ArrayList<ArmedGestureInfo> out = new ArrayList<>(in);
+        java.util.Collections.sort(out, new Comparator<ArmedGestureInfo>() {
+            @Override public int compare(ArmedGestureInfo a, ArmedGestureInfo b) {
+                if (a.isActive() != b.isActive()) return a.isActive() ? -1 : 1;
+                return a.getName().toLowerCase(Locale.ROOT)
+                        .compareTo(b.getName().toLowerCase(Locale.ROOT));
+            }
+        });
+        return out;
+    }
+
+    // Build 9.26: panel search -- case-insensitive name substring;
+    // blank query returns the list unchanged (order preserved).
+    public static List<ArmedGestureInfo> filterGestures(List<ArmedGestureInfo> in, String query) {
+        if (query == null || query.trim().isEmpty()) return in;
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        ArrayList<ArmedGestureInfo> out = new ArrayList<>();
+        for (ArmedGestureInfo info : in) {
+            if (info.getName().toLowerCase(Locale.ROOT).contains(q)) out.add(info);
+        }
+        return out;
+    }
+
     public final List<ArmedGestureInfo> getArmedGestures() {
         ArrayList result = new ArrayList();
         synchronized (this.armedLock) {
             for (ArmedGesture armed : this.armedByAsset.values()) {
-                result.add(new ArmedGestureInfo(armed.getName(), armed.getAssetID()));
+                result.add(new ArmedGestureInfo(armed.getName(), armed.getAssetID(), isGestureActive(armed.getAssetID())));
             }
             Unit unit = Unit.INSTANCE;
         }
@@ -870,7 +948,7 @@ public class SLGesturePlayer extends SLModule {
                 }
             });
         }
-        return result;
+        return sortActiveFirst(result);
     }
 
     public final boolean playArmedGesture(UUID assetID) {
@@ -920,7 +998,17 @@ public class SLGesturePlayer extends SLModule {
             Intrinsics.checkNotNullExpressionValue(ROOT, "ROOT");
             String lowerCase = token.toLowerCase(ROOT);
             Intrinsics.checkNotNullExpressionValue(lowerCase, "toLowerCase(...)");
-            List matches = (List) snapshot.get(lowerCase);
+            List rawMatches = (List) snapshot.get(lowerCase);
+            List matches = null;
+            if (rawMatches != null) {
+                matches = new ArrayList();
+                for (Object candidate : rawMatches) {
+                    ArmedGesture armed = (ArmedGesture) candidate;
+                    if (isGestureActive(armed.getAssetID())) {
+                        matches.add(armed);
+                    }
+                }
+            }
             if (matches != null && !matches.isEmpty()) {
                 ArmedGesture chosen = (ArmedGesture) (matches.size() == 1 ? matches.get(0) : matches.get(Random.Default.nextInt(matches.size())));
                 playParsedGesture(chosen.getGesture());

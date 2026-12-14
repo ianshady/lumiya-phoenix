@@ -62,7 +62,16 @@ public class TextureUDPTransfer {
         this.lastReceivedPacket = System.currentTimeMillis();
         try {
             if (this.nextExpectedPacket == 0 && this.outputStream == null) {
-                this.outputStream = new FileOutputStream(this.outputFile);
+                /* BUILD 9.31: write to .part, rename on
+                 * completion -- the HTTP fetch's discipline.
+                 * Writing incrementally to the final .jp2
+                 * path meant a stalled transfer left a
+                 * truncated codestream that the compressed
+                 * cache thereafter returned as-is and the
+                 * decoder baked into the raw cache
+                 * permanently (sculpt maps included). */
+                this.outputStream = new FileOutputStream(
+                        new File(this.outputFile.getAbsolutePath() + ".part"));
             }
             if (this.outputStream != null) {
                 FileOutputStream fileOutputStream = this.outputStream;
@@ -75,6 +84,8 @@ public class TextureUDPTransfer {
                 if (fileOutputStream2 != null) {
                     fileOutputStream2.close();
                 }
+                new File(this.outputFile.getAbsolutePath() + ".part")
+                        .renameTo(this.outputFile);
                 this.completed = true;
                 Debug.Log("TextureUDP: completed download, size = " + this.gotSize);
             }

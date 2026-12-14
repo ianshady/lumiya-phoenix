@@ -25,6 +25,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import com.lumiyaviewer.lumiya.Debug;
+import java.util.Locale;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMediaEntry;
 
 /**
@@ -305,6 +306,9 @@ public final class WebViewMediaSurface implements MediaSurface {
     private volatile boolean blocked = false;
     private volatile boolean destroyed = false;
     private volatile boolean muted = true;
+    // BUILD 9.23: Master x Music slider volume for this
+    // surface's media elements (see MediaSurface.setVolume).
+    private volatile float volume = 1.0f;
     private volatile String currentUrl;
 
     /** BUILD 8.3-diag: the IME-host attachment failed in
@@ -1186,8 +1190,13 @@ public final class WebViewMediaSurface implements MediaSurface {
         if (view == null) {
             return;
         }
+        // BUILD 9.23: volume rides the same sweep as mute, so
+        // page loads and slider moves both land on every
+        // media element. Locale.US: a comma decimal separator
+        // would break the script.
         String js = "javascript:(function(){try{var es=document.querySelectorAll('video,audio');"
                 + "for(var i=0;i<es.length;i++){es[i].muted=" + (this.muted ? "true" : "false")
+                + ";es[i].volume=" + String.format(Locale.US, "%.3f", this.volume)
                 + ";}}catch(e){}})()";
         try {
             view.evaluateJavascript(js.substring("javascript:".length()), null);
@@ -1269,6 +1278,23 @@ public final class WebViewMediaSurface implements MediaSurface {
     @Override
     public boolean isMuted() {
         return this.muted;
+    }
+
+    @Override
+    public void setVolume(float volume) {
+        float clamped = Math.max(0.0f, Math.min(1.0f, volume));
+        if (this.volume == clamped) {
+            return;
+        }
+        this.volume = clamped;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!destroyed) {
+                    applyMute();
+                }
+            }
+        });
     }
 
     @Override

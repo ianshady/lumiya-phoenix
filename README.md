@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.20** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.31** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.20** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.31** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -226,7 +226,14 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.20** is the current release. Since 9.18 it adds the new phoenix
+**Build 9.31** is the current release. Since 9.20 it adds a frame-rate cap
+setting (30/60/display), gesture activate/deactivate switches with search and
+an inventory-page toggle, a riding camera that follows while seated, agent
+links in chat showing resident names, particle effects that stop when they
+finish, corrected sound sliders, mipmapped textures (fixing HUD texture
+glitches), alpha-mask foliage rendering, and full-resolution sculpt-map
+decoding so sculpted trees and similar prims render in their proper shape.
+Build 9.20 before it adds the new phoenix
 launcher icon, fixes particle systems (the compressed object-update path now
 parses the particle block, and particles draw in basic rendering too), and
 gives basic rendering a sky dome with gradient, haze, and clouds instead of
@@ -243,6 +250,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

@@ -496,8 +496,17 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     @Override // android.content.SharedPreferences.OnSharedPreferenceChangeListener
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String str) {
         Intrinsics.checkNotNullParameter(sharedPreferences, "sharedPreferences");
-        updateFromPreferences(LumiyaApp.INSTANCE.getContext(), sharedPreferences);
-        EventBus.INSTANCE.getInstance().publish(new GlobalOptionsChangedEvent(sharedPreferences));
+        // BUILD 9.23: publish in finally -- a throw anywhere in
+        // the long updateFromPreferences (pref type mismatch,
+        // cache-dir work) used to kill the change event, so
+        // live volume/toggle listeners (parcel music, web
+        // media, attached sounds) never heard the slider move
+        // even though the fields themselves had updated.
+        try {
+            updateFromPreferences(LumiyaApp.INSTANCE.getContext(), sharedPreferences);
+        } finally {
+            EventBus.INSTANCE.getInstance().publish(new GlobalOptionsChangedEvent(sharedPreferences));
+        }
     }
 
     private final float parseVolumePercent(String value) {
