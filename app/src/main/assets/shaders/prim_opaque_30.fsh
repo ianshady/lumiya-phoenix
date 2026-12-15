@@ -60,6 +60,21 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
 
 void main() {
     vec4 texel = useTexture ? texture(sTexture, vTexCoordOut) : vec4(1.0);
+    // BUILD 9.32: selection outline (Fresnel rim, see
+    // SelectionOutline). Texel alpha cut preserved from
+    // 9.27 so alpha-cut shells outline their shape.
+    if (uMatMode == 3) {
+        if (useTexture && texel.a < 0.1)
+            discard;
+        vec3 Nr = normalize(vWorldNormal);
+        vec3 Vr = normalize(uCameraPosition - vWorldPosition);
+        float rim = pow(1.0 - min(abs(dot(Nr, Vr)), 1.0), 2.5);
+        float rimAlpha = 0.85 * rim;
+        if (rimAlpha < 0.03)
+            discard;
+        fragmentColor = vec4(1.0, 0.0, 0.0, rimAlpha);
+        return;
+    }
     if (uMatMode == 0) {
         // BUILD 9.30: auto alpha-mask faces draw here in
         // the opaque pass with uAlphaCutoff staged to

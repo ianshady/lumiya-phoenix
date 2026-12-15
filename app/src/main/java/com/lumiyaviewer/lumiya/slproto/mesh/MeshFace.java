@@ -149,9 +149,17 @@ public class MeshFace {
 
     public final void PrepareInfluenceBuffer$app_debug(MeshWeightsBuffer meshWeightsBuffer, int i) {
         Intrinsics.checkNotNullParameter(meshWeightsBuffer, "meshWeightsBuffer");
+        /* BUILD 9.33: empty/NoGeometry face (see
+         * DrawableGeometry) has no weights and contributes
+         * no vertices to the influence buffers; no-op
+         * before touching the native library, mirroring
+         * UpdateRigged below. */
+        if (this.weightBuffer == null || this.numVertices == 0
+                || this.numIndices == 0) {
+            return;
+        }
         OpenJPEG.Companion companion = OpenJPEG.INSTANCE;
         DirectByteBuffer directByteBuffer = this.weightBuffer;
-        Intrinsics.checkNotNull(directByteBuffer);
         ByteBuffer byteBufferAsByteBuffer = directByteBuffer.asByteBuffer();
         Intrinsics.checkNotNullExpressionValue(byteBufferAsByteBuffer, "asByteBuffer(...)");
         int i2 = this.numVertices;
@@ -164,7 +172,8 @@ public class MeshFace {
 
     public final void PrepareInfluenceBuffer$app_debug(DirectByteBuffer directByteBuffer, int i) {
         Intrinsics.checkNotNullParameter(directByteBuffer, "directByteBuffer");
-        if (this.weightBuffer != null) {
+        if (this.weightBuffer != null && this.numVertices > 0
+                && this.numIndices > 0) {
             OpenJPEG.Companion companion = OpenJPEG.INSTANCE;
             ByteBuffer byteBufferAsByteBuffer = this.weightBuffer.asByteBuffer();
             Intrinsics.checkNotNullExpressionValue(byteBufferAsByteBuffer, "asByteBuffer(...)");
@@ -179,7 +188,12 @@ public class MeshFace {
     public final void UpdateRigged(DirectByteBuffer directByteBuffer, int i, float[] fArr, float[] fArr2) {
         Intrinsics.checkNotNullParameter(fArr, "fArr");
         Intrinsics.checkNotNullParameter(fArr2, "fArr2");
-        if (this.weightBuffer == null || this.vertexBuffer == null || directByteBuffer == null) {
+        /* BUILD 9.33: an empty face contributes no vertices
+         * to the combined buffer (DrawableGeometry records
+         * it 0/0 at the next face's start), so morphing it
+         * would write over its neighbour. */
+        if (this.weightBuffer == null || this.vertexBuffer == null || directByteBuffer == null
+                || this.numVertices == 0 || this.numIndices == 0) {
             return;
         }
         OpenJPEG.Companion companion = OpenJPEG.INSTANCE;

@@ -424,15 +424,22 @@ public class MeshData {
         if (faceList == null) {
             return new MeshWeightsBuffer(0);
         }
+        /* BUILD 9.33: only contributing faces (vertices AND
+         * indices, the DrawableGeometry rule) occupy the
+         * influence buffers, so offsets stay aligned with
+         * DrawableGeometry's per-face vertex starts when a
+         * mesh carries an empty/NoGeometry submesh. */
         for (MeshFace meshFace : faceList) {
-            if (meshFace != null) {
+            if (meshFace != null && meshFace.getNumVertices() > 0
+                    && meshFace.getNumIndices() > 0) {
                 count += meshFace.getNumVertices();
             }
         }
         MeshWeightsBuffer meshWeightsBuffer = new MeshWeightsBuffer(count);
         int offset = 0;
         for (MeshFace meshFace2 : faceList) {
-            if (meshFace2 != null) {
+            if (meshFace2 != null && meshFace2.getNumVertices() > 0
+                    && meshFace2.getNumIndices() > 0) {
                 meshFace2.PrepareInfluenceBuffer$app_debug(meshWeightsBuffer, offset);
                 offset += meshFace2.getNumVertices();
             }

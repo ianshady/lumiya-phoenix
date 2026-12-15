@@ -23,19 +23,24 @@ public class Build910SeamsTest {
 
     @Test
     public void alphaGateSeamUnchanged() throws Exception {
+        // BUILD 9.30: classification gained material/glow/
+        // pass/GL20 inputs for Firestorm auto alpha-mask;
+        // null texture still classifies exactly as before.
         Method m = DrawablePrim.class.getDeclaredMethod(
-                "getFaceRenderMask", int.class, DrawableFaceTexture.class);
+                "getFaceRenderMask", int.class, DrawableFaceTexture.class,
+                Class.forName("com.lumiyaviewer.lumiya.render.drawable.DrawablePrim$FaceMaterialDraw"),
+                float.class, int.class, boolean.class);
         m.setAccessible(true);
         java.lang.reflect.Field uf = Unsafe.class.getDeclaredField("theUnsafe");
         uf.setAccessible(true);
         DrawablePrim prim = (DrawablePrim) ((Unsafe) uf.get(null))
                 .allocateInstance(DrawablePrim.class);
         // Stored top byte 0xFF means actual alpha 0: culled.
-        assertEquals(0, (int) (Integer) m.invoke(prim, 0xFF000000, null));
+        assertEquals(0, (int) (Integer) m.invoke(prim, 0xFF000000, null, null, 0f, 1, true));
         // Stored 0 means actual white opaque: opaque pass.
-        assertEquals(1, (int) (Integer) m.invoke(prim, 0, null));
+        assertEquals(1, (int) (Integer) m.invoke(prim, 0, null, null, 0f, 1, true));
         // Stored top byte 0x80 means actual alpha 127: transparent pass.
-        assertEquals(2, (int) (Integer) m.invoke(prim, 0x80000000, null));
+        assertEquals(2, (int) (Integer) m.invoke(prim, 0x80000000, null, null, 0f, 1, true));
     }
 
     @Test

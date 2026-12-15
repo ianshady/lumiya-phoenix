@@ -241,7 +241,10 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             if (handler != null) {
                 handler.sendMessage(handler.obtainMessage(2, objectIntersectInfo.objInfo));
             }
-            this.agentCircuit.get().TouchObjectFace(objectIntersectInfo.objInfo, objectIntersectInfo.intersectInfo.faceID, 0.0f, f5, f6, objectIntersectInfo.intersectInfo.u, objectIntersectInfo.intersectInfo.v, objectIntersectInfo.intersectInfo.s, objectIntersectInfo.intersectInfo.t);
+            this.agentCircuit.get().TouchObjectFace(objectIntersectInfo.objInfo, objectIntersectInfo.intersectInfo.faceID, 0.0f, f5, f6, objectIntersectInfo.intersectInfo.u, objectIntersectInfo.intersectInfo.v, objectIntersectInfo.intersectInfo.s, objectIntersectInfo.intersectInfo.t,
+                    objectIntersectInfo.intersectInfo.nx, objectIntersectInfo.intersectInfo.ny, objectIntersectInfo.intersectInfo.nz,
+                    objectIntersectInfo.intersectInfo.bx, objectIntersectInfo.intersectInfo.by, objectIntersectInfo.intersectInfo.bz,
+                    0.0f, 0.0f, 0.0f);
         } catch (SubscriptionData.DataNotReadyException e) {
             Debug.Warning(e);
         }

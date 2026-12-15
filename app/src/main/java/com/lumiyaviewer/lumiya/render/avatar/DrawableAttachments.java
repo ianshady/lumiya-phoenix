@@ -292,9 +292,30 @@ public final class DrawableAttachments {
                     }
                     if ((drawFlags & 2) != 0) {
                         renderContext.setupRiggedMeshProgram(false);
+                        // BUILD 9.37 (LaraX sheer onion layer,
+                        // round-8 audits): Firestorm runs the
+                        // whole frame at GL_LEQUAL with depth
+                        // write on, so a sheer rigged layer
+                        // authored coplanar with the opaque body
+                        // surface passes at equal depth and blends
+                        // over the skin. Phoenix never set a depth
+                        // func here, inheriting the GL default
+                        // GL_LESS (513): the layer's fragments
+                        // failed strict LESS against the pass-1
+                        // skin depth and were rejected wholesale
+                        // (visible only while a body alpha toggle
+                        // removed the skin depth). Scope LEQUAL
+                        // (515) to this blended rigged pass and
+                        // restore LESS immediately after; depth
+                        // write stays on, Firestorm parity --
+                        // rigged alpha writes depth there too.
+                        // Pass 1, HUD pass 3 and list order are
+                        // untouched.
+                        GLES30.glDepthFunc(515);
                         for (DrawableObject obj2 : ordinary) {
                             obj2.DrawRigged30(renderContext, 2);
                         }
+                        GLES30.glDepthFunc(513);
                     }
                     renderContext.clearRiggedMeshProgram();
                 }

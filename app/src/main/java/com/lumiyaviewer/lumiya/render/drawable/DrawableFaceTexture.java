@@ -8,6 +8,8 @@ import com.lumiyaviewer.lumiya.render.glres.textures.GLTextureCache;
 import com.lumiyaviewer.lumiya.render.tex.DrawableTextureParams;
 import com.lumiyaviewer.lumiya.render.tex.TextureClass;
 import com.lumiyaviewer.lumiya.res.ResourceConsumer;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
 
@@ -21,12 +23,54 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     /* BUILD 9.30: Firestorm alpha-mask histogram verdict
      * of the loaded texture (AlphaMaskPolicy). */
     private volatile boolean alphaMask;
+    /* BUILD 9.34: loaded texture's alpha channel is 255
+     * at every texel (no transparency information). */
+    private volatile boolean alphaOpaque;
+    /* BUILD 9.36: the alpha verdicts above are sticky --
+     * overwritten only when a new texture lands, never
+     * cleared on unload (GLCleanup / null delivery).
+     * Classification reads them per frame; zeroing them on
+     * unload flipped a sheer applier layer from the blended
+     * pass to opaque mid-reload, where its unloaded
+     * placeholder geometry drew solid white over the skin
+     * (LaraX layer vanishing seconds after re-wear).
+     * Firestorm's pool comes from TE + image components,
+     * assigned at drawable update and never reset by
+     * discard; sticky verdicts are the equivalent.
+     * everLoaded records that a verdict was ever observed
+     * (landed here, or seeded from the cache below), which
+     * is what licenses suppressing the placeholder. */
+    private volatile boolean everLoaded;
     private volatile GLLoadedTexture loadedTexture;
     private boolean textureRequested;
+
+    /* BUILD 9.36: bounded verdict cache keyed by texture
+     * UUID, written when a texture lands and read when a
+     * holder is constructed, so a fresh holder (TE rebuild,
+     * detach/re-wear) classifies correctly before its first
+     * load instead of drawing the opaque placeholder for
+     * that window. The verdict is a property of the texture
+     * image; a landing always overwrites the seeded value.
+     * Clear-on-overflow keeps it bounded without eviction
+     * bookkeeping. */
+    private static final int VERDICT_CACHE_CAP = 4096;
+    private static final ConcurrentHashMap<UUID, Integer> verdictCache =
+            new ConcurrentHashMap<>();
 
     public DrawableFaceTexture(DrawableTextureParams drawableTextureParams) {
         Intrinsics.checkNotNullParameter(drawableTextureParams, "drawableTextureParams");
         this.drawableTextureParams = drawableTextureParams;
+        UUID uuid = drawableTextureParams.getUuid();
+        if (uuid != null && (uuid.getMostSignificantBits() != 0
+                || uuid.getLeastSignificantBits() != 0)) {
+            Integer verdict = verdictCache.get(uuid);
+            if (verdict != null) {
+                this.hasAlphaLayer = (verdict & 1) != 0;
+                this.alphaMask = (verdict & 2) != 0;
+                this.alphaOpaque = (verdict & 4) != 0;
+                this.everLoaded = true;
+            }
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.render.glres.GLCleanable
@@ -37,8 +81,10 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         }
         this.textureRequested = false;
         this.loadedTexture = null;
-        this.hasAlphaLayer = false;
-        this.alphaMask = false;
+        /* BUILD 9.36: alpha verdicts and everLoaded are
+         * deliberately retained (sticky, see field comment):
+         * classification must not change because the texture
+         * is reloading. */
     }
 
     public final boolean GLDraw(RenderContext renderContext) {
@@ -81,10 +127,22 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
             this.loadedTexture = (GLLoadedTexture) resource;
             this.hasAlphaLayer = ((GLLoadedTexture) resource).getHasAlphaLayer();
             this.alphaMask = ((GLLoadedTexture) resource).isAlphaMask();
+            this.alphaOpaque = ((GLLoadedTexture) resource).isAlphaOpaque();
+            this.everLoaded = true;
+            UUID uuid = this.drawableTextureParams.getUuid();
+            if (uuid != null && (uuid.getMostSignificantBits() != 0
+                    || uuid.getLeastSignificantBits() != 0)) {
+                if (verdictCache.size() >= VERDICT_CACHE_CAP) {
+                    verdictCache.clear();
+                }
+                verdictCache.put(uuid, (this.hasAlphaLayer ? 1 : 0)
+                        | (this.alphaMask ? 2 : 0)
+                        | (this.alphaOpaque ? 4 : 0));
+            }
         } else if (resource == null) {
             this.loadedTexture = null;
-            this.hasAlphaLayer = false;
-            this.alphaMask = false;
+            /* BUILD 9.36: verdicts retained on null delivery
+             * too (sticky); only a landing overwrites them. */
             if (!success) {
                 this.textureRequested = false;
             }
@@ -105,10 +163,53 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         if (!this.alphaMask) {
             return false;
         }
-        return !(this.drawableTextureParams.getTextureClass() == TextureClass.Prim
+        return !hasLiveMediaSurface();
+    }
+
+    /* BUILD 9.34: whether this face's texture alpha is
+     * 255 everywhere. A live media surface substituting
+     * for the placeholder disqualifies, exactly as for
+     * isAlphaMask: the placeholder's alpha says nothing
+     * about the media frame. */
+    public final boolean isAlphaOpaque() {
+        if (!this.alphaOpaque) {
+            return false;
+        }
+        return !hasLiveMediaSurface();
+    }
+
+    /* A live media surface substituting for this face's
+     * texture: the placeholder texture's verdicts say
+     * nothing about the media frame. */
+    private boolean hasLiveMediaSurface() {
+        return this.drawableTextureParams.getTextureClass() == TextureClass.Prim
                 && this.drawableTextureParams.getAvatarUUID() == null
                 && MediaSurfaceManager.INSTANCE.hasLiveSurface(
-                        this.drawableTextureParams.getUuid()));
+                        this.drawableTextureParams.getUuid());
+    }
+
+    /* BUILD 9.36: whether the draw paths should skip this
+     * face's geometry while its texture is unloaded. An
+     * unloaded face otherwise draws solid placeholder
+     * geometry (useTexture=false, texel alpha 1) -- for a
+     * known-alpha sheer layer that is a white shell writing
+     * depth over the skin beneath, in whichever pass
+     * classification put it. Firestorm binds the default
+     * image in the alpha pool instead; drawing nothing
+     * until the texture lands is strictly closer. Only
+     * ever-loaded (or cache-seeded) known-alpha non-opaque
+     * faces suppress: never-loaded faces keep today's grey
+     * loading placeholder, opaque/skin faces keep theirs,
+     * and a live media surface always draws. Callers gate
+     * this off HUD pass 3 and the ES1 path, and check it
+     * only after the bind attempt that (re-)requests the
+     * texture, so suppression can never starve the reload. */
+    public final boolean suppressPlaceholderDraw() {
+        return this.everLoaded
+                && this.loadedTexture == null
+                && (this.hasAlphaLayer || this.alphaMask)
+                && !this.alphaOpaque
+                && !hasLiveMediaSurface();
     }
 
     /* BUILD 39 (release line): params accessor for TextureRefresher. */

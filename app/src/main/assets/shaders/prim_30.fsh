@@ -60,12 +60,36 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
 
 void main() {
     vec4 texel = useTexture ? texture(sTexture, vTexCoordOut) : vec4(1.0);
+    // BUILD 9.32: selection outline (Fresnel rim, see
+    // SelectionOutline). Texel alpha cut preserved from
+    // 9.27 so alpha-cut shells outline their shape.
+    if (uMatMode == 3) {
+        if (useTexture && texel.a < 0.1)
+            discard;
+        vec3 Nr = normalize(vWorldNormal);
+        vec3 Vr = normalize(uCameraPosition - vWorldPosition);
+        float rim = pow(1.0 - min(abs(dot(Nr, Vr)), 1.0), 2.5);
+        float rimAlpha = 0.85 * rim;
+        if (rimAlpha < 0.03)
+            discard;
+        fragmentColor = vec4(1.0, 0.0, 0.0, rimAlpha);
+        return;
+    }
     if (uMatMode == 0) {
         lowp vec4 color = useTexture ? (vLightColor * texel) : vLightColor;
         // BUILD 9.30: a staged auto alpha-mask cutoff
-        // (0.33) raises the classic 0.1 discard; -1 keeps
-        // the classic branch exactly.
-        if (color.a < max(0.1, uAlphaCutoff))
+        // (0.33) raises the discard floor; -1 keeps the
+        // classic branch exactly.
+        // BUILD 9.34: the blended discard floor is
+        // Firestorm's MINIMUM_ALPHA 0.004, not 0.1 (that
+        // is its impostor value). Sheer rigged layers and
+        // tattoo ink live in the 0.004-0.1 band once mip
+        // averaging has taken its cut; 0.1 deleted them.
+        // This shader is the rigged GL30 transparent
+        // program only -- prim.fsh (HUD pass 3, world,
+        // GL20) keeps 0.1 byte-for-byte, and the selection
+        // outline cut above is unchanged.
+        if (color.a < max(0.004, uAlphaCutoff))
             discard;
         else
             fragmentColor = color;
@@ -75,7 +99,7 @@ void main() {
     if (uAlphaCutoff >= 0.0) {
         if (base.a < uAlphaCutoff)
             discard;
-    } else if (base.a < 0.1) {
+    } else if (base.a < 0.004) {
         discard;
     }
     vec3 N = normalize(vWorldNormal);

@@ -1936,7 +1936,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
      * rebuilds from the material-carrying params. */
     private final boolean deliverPrimDrawParams(PrimDrawParams next, String callerTag) {
         boolean materialChanged = deliveryRecordsChanged(this.primDrawParams, next);
-        if (!materialChanged && Objects.equal(this.primDrawParams, next)) {
+        boolean equal = Objects.equal(this.primDrawParams, next);
+        if (!materialChanged && equal) {
             return false;
         }
         this.primDrawParams = next;
@@ -1973,6 +1974,17 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     }
 
     private final PrimDrawParams withGLTFMaterials(PrimDrawParams raw) {
+        return withGLTFMaterials(raw, true);
+    }
+
+    // BUILD 9.34: rewriteTE false registers the object's
+    // glTF materials (so their alphaMode is available for
+    // face classification) without applying the material's
+    // base colour to the texture entry -- the Materials
+    // shading toggle is off, so appearance stays the raw
+    // TE exactly; only classification data is retained.
+    private final PrimDrawParams withGLTFMaterials(PrimDrawParams raw,
+            boolean rewriteTE) {
         GLTFMaterial material;
         this.rawDrawParams = raw;
         PrimVolumeParams volumeParams = raw.getVolumeParams();
@@ -1987,6 +1999,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if (!Intrinsics.areEqual(set, this.registeredMaterialIDs)) {
             this.registeredMaterialIDs = set;
             GLTFMaterialStore.INSTANCE.registerObject(this.localID, getId(), this, set);
+        }
+        if (!rewriteTE) {
+            return raw;
         }
         SLTextureEntry textures = raw.getTextures();
         if (textures == null) {
@@ -2038,9 +2053,18 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     // gets no record yet -- the store's listener re-runs this
     // pass when it lands.
     //
-    // Toggle OFF (step 0, audit gate 1): the raw params,
-    // untouched -- no store registration, no gltfFace, no
-    // records.
+    // Toggle OFF: BUILD 9.34 narrows step 0 -- the raw
+    // params' texture entry stays untouched (no gltfFace
+    // rewrite, no shiny synthesis, shading mode 0 at the
+    // draw), but resolved legacy/glTF material records are
+    // retained for face classification alone. Firestorm
+    // has no Materials toggle: alphaMode always decides
+    // the pool, and discarding it put a mesh body's skin
+    // in the blended pass with a sheer clothing layer,
+    // which then depth-erased the skin (LaraX stockings).
+    // Registration therefore runs either way; an object
+    // with no resolved material still returns the raw
+    // params object-for-object.
     private final PrimDrawParams withMaterials(PrimDrawParams raw) {
         return withMaterials(raw, false);
     }
@@ -2062,17 +2086,16 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     // false.
     private final PrimDrawParams withMaterials(PrimDrawParams raw, boolean terseDelivery,
             boolean teCarried) {
-        if (!GlobalOptions.INSTANCE.getInstance().materialsEnabled) {
-            this.rawDrawParams = raw;
-            // BUILD 8.0-diag: media is a SEPARATE setting from
-            // Materials (the media toggle, not gl_materials);
-            // the media pass runs either way.
-            return withMedia(raw, terseDelivery, teCarried);
-        }
-        PrimDrawParams effective = withGLTFMaterials(raw);
+        boolean materialsOn =
+                GlobalOptions.INSTANCE.getInstance().materialsEnabled;
+        // BUILD 8.0-diag: media is a SEPARATE setting from
+        // Materials (the media toggle, not gl_materials);
+        // the media pass runs either way (below).
+        PrimDrawParams effective = withGLTFMaterials(raw, materialsOn);
         SLTextureEntry textures = raw.getTextures();
         if (textures == null) {
-            return effective;
+            return materialsOn ? effective
+                    : withMedia(effective, terseDelivery, teCarried);
         }
         SLTextureEntryFace defaultFace = textures.getDefaultTexture();
         PrimVolumeParams volumeParams = raw.getVolumeParams();
@@ -2108,7 +2131,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                                 face.getOffsetU(defaultFace), face.getOffsetV(defaultFace),
                                 face.getRotation(defaultFace)));
                     }
-                } else {
+                } else if (materialsOn) {
                     int shiny = (face.getMaterial(defaultFace) >> 6) & 3;
                     fm = FaceMaterial.fromShiny(shiny);
                 }

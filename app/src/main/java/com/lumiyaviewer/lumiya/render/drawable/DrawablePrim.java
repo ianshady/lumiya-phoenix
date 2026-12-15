@@ -238,7 +238,7 @@ public final class DrawablePrim {
      * highlight pass, or the gl_materials toggle being off all
      * reset uMatMode to 0 -- the pre-7.1 diffuse-only path,
      * which the classic shader branch reproduces verbatim. */
-    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask) {
+    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask) {
         PrimProgram prog = renderContext.getCurPrimProgram();
         if (prog == null) {
             return;
@@ -258,15 +258,40 @@ public final class DrawablePrim {
             return;
         }
         if (draw == null || highlight || !renderContext.materialsEnabled) {
-            GLES20.glUniform1i(prog.uMatMode, 0);
+            /* BUILD 9.32: highlight stages the selection
+             * outline rim (uMatMode 3, SelectionOutline)
+             * instead of the red fill, with the camera
+             * position the rim needs. */
+            GLES20.glUniform1i(prog.uMatMode, highlight ? 3 : 0);
+            if (highlight) {
+                LLVector3 cam = renderContext.frameCamera;
+                GLES20.glUniform3f(prog.uCameraPosition, cam.getX(), cam.getY(), cam.getZ());
+            }
             /* BUILD 9.30: stage the auto alpha-mask cutoff
              * for mask-routed faces (opaque pass, Firestorm
              * 0.33); -1 restores the classic branch exactly
              * (prim_opaque no discard, prim discard < 0.1).
              * Highlight never masks. Staged for every face
-             * so no face inherits a previous face's cutoff. */
+             * so no face inherits a previous face's cutoff.
+             * BUILD 9.34: with Materials shading off, a MASK
+             * record retained for classification still stages
+             * its cutoff (classificationCutoff) -- the face
+             * classified opaque by alphaMode must cut its
+             * alpha-cut texels there, not draw them solid.
+             * Shading stays mode 0; no material maps bind.
+             * BUILD 9.35: that cutoff stages in pass 1 ONLY.
+             * 9.34 staged it in the blended pass too, where a
+             * tint-partial MASK face (tint < 1 forces pass 2)
+             * discarded t*a below the cutoff -- a sheer
+             * applier layer at cutoff 0.5 vanished entirely.
+             * Firestorm stages the mask cutoff only in its
+             * alpha-mask pass; the alpha pool discards only
+             * below MINIMUM_ALPHA 0.004. HUD pass 3 stages -1
+             * exactly as before (subsumed by the pass-1 gate). */
             GLES20.glUniform1f(prog.uAlphaCutoff,
-                    autoMask && !highlight ? AlphaMaskPolicy.CUTOFF : -1.0f);
+                    autoMask && !highlight ? AlphaMaskPolicy.CUTOFF
+                            : !highlight
+                                    ? classificationCutoff(draw, passMask) : -1.0f);
             return;
         }
         FaceMaterial m = draw.material;
@@ -282,7 +307,12 @@ public final class DrawablePrim {
             GLES20.glUniform1f(prog.uMetallic, m.metallicFactor);
             GLES20.glUniform1f(prog.uRoughness, m.roughnessFactor);
             GLES20.glUniform3f(prog.uEmissiveFactor, m.emissiveFactor[0], m.emissiveFactor[1], m.emissiveFactor[2]);
-            GLES20.glUniform1f(prog.uAlphaCutoff, m.alphaMode == GLTFMaterial.ALPHA_MODE_MASK ? m.alphaCutoff : -1.0f);
+            /* BUILD 9.35: MASK cutoff in pass 1 only, as in
+             * the Materials-off arm above -- a tint-partial
+             * MASK face in blended pass 2 blends at the
+             * 0.004 floor (Firestorm alpha pool), it is not
+             * cut at the mask cutoff. */
+            GLES20.glUniform1f(prog.uAlphaCutoff, classificationCutoff(draw, passMask));
             if (draw.mapUnit1 != null) {
                 useMR = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
                 if (m.metallicRoughnessMatrix != null) {
@@ -301,9 +331,13 @@ public final class DrawablePrim {
              * stage max(material cutoff, mask floor) for it
              * or it would draw transparent texels solid in
              * the opaque pass. Highlight never reaches this
-             * branch (early return above). */
+             * branch (early return above).
+             * BUILD 9.35: the material cutoff inside is
+             * pass-1-gated (classificationCutoff), as in the
+             * other arms; auto-mask routing is pass 1 by
+             * construction, so its floor is unaffected. */
             GLES20.glUniform1f(prog.uAlphaCutoff, AlphaMaskPolicy.stagedCutoff(autoMask,
-                    m.alphaMode == 2 ? m.alphaCutoff : -1.0f));
+                    classificationCutoff(draw, passMask)));
             if (draw.mapUnit1 != null) {
                 useSpec = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
                 if (m.specularMatrix != null) {
@@ -385,6 +419,20 @@ public final class DrawablePrim {
                 z2 = true;
             }
         }
+        /* BUILD 9.36: known-alpha face whose texture is
+         * reloading draws no placeholder geometry (solid
+         * white shell over the skin beneath -- the LaraX
+         * vanish). Checked after the GLDraw bind attempt
+         * above, which is what re-requests the texture, and
+         * gated off the selection highlight, HUD pass 3 and
+         * the ES1 path, which draw exactly as before. The
+         * render mask is still returned so pass scheduling
+         * is unaffected. */
+        if (!z2 && !z && i4 != 3 && renderContext.getHasGL20()
+                && drawableFaceTexture != null
+                && drawableFaceTexture.suppressPlaceholderDraw()) {
+            return faceRenderMask;
+        }
         if (z2 != this.drawingTextureEnabled || this.firstFace) {
             if (renderContext.getHasGL20()) {
                 if (z2) {
@@ -408,7 +456,7 @@ public final class DrawablePrim {
             this.firstFace = false;
         }
         if (renderContext.getHasGL20()) {
-            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()));
+            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()), i4);
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
             GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
@@ -442,10 +490,18 @@ public final class DrawablePrim {
         Intrinsics.checkNotNull(curPrimProgram);
         GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
         renderContext.bindFaceTexture(drawableFaceTexture);
+        /* BUILD 9.36: no placeholder geometry for a
+         * known-alpha face while its texture reloads (see
+         * DrawFace); HUD pass 3 draws exactly as before.
+         * The bind above already re-requested the texture. */
+        if (i4 != 3 && drawableFaceTexture != null
+                && drawableFaceTexture.suppressPlaceholderDraw()) {
+            return faceRenderMask;
+        }
         PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
         Intrinsics.checkNotNull(curPrimProgram2);
         GLES20.glUniformMatrix4fv(curPrimProgram2.uTexMatrix, 1, false, floats, i3);
-        applyFaceMaterial(renderContext, matDraw, false, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, true));
+        applyFaceMaterial(renderContext, matDraw, false, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, true), i4);
         if (i == -1) {
             drawableGeometry.GLDrawAll20(renderContext);
         } else {
@@ -484,21 +540,95 @@ public final class DrawablePrim {
                 glow, this.isRiggedMesh, materialDisqualifies, passMask, gl20);
     }
 
+    /* BUILD 9.34 (LaraX sheer-layer skin erasure):
+     * Firestorm classification parity
+     * (LLPipeline::getPoolTypeFromTE). Material alphaMode
+     * decides the pool -- legacy NONE/MASK/EMBOSS and glTF
+     * OPAQUE/MASK faces are opaque/mask even when the
+     * texture has an alpha channel; legacy/glTF BLEND is
+     * blended even without one; tint alpha < 1 forces
+     * blended whatever the mode; with no material (or the
+     * shiny synthesis) texture alpha decides, except an
+     * alpha channel that is 255 at every texel carries no
+     * transparency and does not make an alpha layer.
+     * Before this, a mesh body's 4-component skin texture
+     * put the body in the same blended pass as a sheer
+     * clothing layer; the layer, drawn first in unsorted
+     * attachment order, blended over the floor and wrote
+     * depth, and the skin behind it was depth-rejected --
+     * floor visible through the legs under the stockings.
+     * Opaque-before-blended is the guarantee; rigged
+     * blended depth-write stays on (Firestorm parity).
+     * Material records are retained for classification
+     * even with the Materials shading toggle off
+     * (SLObjectInfo.withMaterials); shading still honours
+     * the toggle in applyFaceMaterial.
+     * HUD pass 3 and basic ES1 keep the pre-9.34 rule
+     * exactly -- the 9.29 mipmap HUD fence and the ES1
+     * alpha test are untouched. */
     private final int getFaceRenderMask(int i, DrawableFaceTexture drawableFaceTexture,
                                         FaceMaterialDraw matDraw, float glow,
                                         int passMask, boolean gl20) {
         if ((i & ViewCompat.MEASURED_STATE_MASK) == -16777216) {
             return 0;
         }
-        boolean hasAlphaLayer = ((-16777216) & i) != 0;
-        if (!hasAlphaLayer && drawableFaceTexture != null) {
-            hasAlphaLayer = drawableFaceTexture.getHasAlphaLayer()
-                    || drawableFaceTexture.isAlphaMask();
+        boolean tintPartial = ((-16777216) & i) != 0;
+        boolean texAlpha = drawableFaceTexture != null
+                && (drawableFaceTexture.getHasAlphaLayer()
+                        || drawableFaceTexture.isAlphaMask());
+        if (passMask == 3 || !gl20) {
+            if (!tintPartial && !texAlpha) {
+                return 1;
+            }
+            return isAutoMaskFace(i, drawableFaceTexture, matDraw, glow, passMask, gl20) ? 1 : 2;
         }
-        if (!hasAlphaLayer) {
+        if (tintPartial) {
+            return 2;
+        }
+        int materialClass = matDraw != null
+                ? AlphaMaskPolicy.materialAlphaClass(
+                        matDraw.material.pbr, matDraw.material.fromLegacy,
+                        matDraw.material.alphaMode)
+                : -1;
+        if (materialClass >= 0) {
+            return materialClass == 1 ? 2 : 1;
+        }
+        if (!texAlpha || drawableFaceTexture.isAlphaOpaque()) {
             return 1;
         }
         return isAutoMaskFace(i, drawableFaceTexture, matDraw, glow, passMask, gl20) ? 1 : 2;
+    }
+
+    /* BUILD 9.34: the alpha cutoff a MASK material stages
+     * for classification alone, when Materials shading is
+     * off: legacy MASK (DiffuseAlphaMode 2) and glTF MASK
+     * (ALPHA_MODE_MASK 1) carry their cutoff into the
+     * opaque pass, or alpha-cut texels of a body classified
+     * opaque would draw solid. -1 for every other record
+     * (and for the shiny synthesis).
+     * BUILD 9.35: pass 1 ONLY, in every staging arm
+     * (Materials off classification, Materials on glTF and
+     * legacy). A MASK face reaches blended pass 2 only via
+     * tint alpha < 1, and Firestorm's alpha pool stages no
+     * mask cutoff there -- its shader discards only below
+     * MINIMUM_ALPHA 0.004. Staging the cutoff in pass 2
+     * (9.34) discarded t*a below it and erased a sheer
+     * applier layer whole. Tint-1 MASK faces still cut at
+     * their authored cutoff in pass 1, Firestorm parity.
+     * HUD pass 3 stages -1, as it did with Materials off
+     * before; classification there is untouched. */
+    private static float classificationCutoff(FaceMaterialDraw draw, int passMask) {
+        if (draw == null || passMask != 1) {
+            return -1.0f;
+        }
+        FaceMaterial m = draw.material;
+        if (m.pbr) {
+            return m.alphaMode == 1 ? m.alphaCutoff : -1.0f;
+        }
+        if (m.fromLegacy) {
+            return m.alphaMode == 2 ? m.alphaCutoff : -1.0f;
+        }
+        return -1.0f;
     }
 
     private final void initFaceUVMatrix(SLTextureEntryFace textureEntryFace, SLTextureEntryFace textureEntryFace2, float[] floats2, int i) {
@@ -655,13 +785,24 @@ public final class DrawablePrim {
                 Intrinsics.checkNotNull(curPrimProgram);
                 GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i4 & 255)) / 255.0f, (255 - ((i4 >> 8) & 255)) / 255.0f, (255 - ((i4 >> 16) & 255)) / 255.0f, (255 - ((i4 >> 24) & 255)) / 255.0f);
                 renderContext.bindFaceTexture(drawableFaceTexture);
+                /* BUILD 9.36: no placeholder geometry for a
+                 * known-alpha rigged face while its texture
+                 * reloads (see DrawFace) -- the LaraX sheer
+                 * layer must fade out/in over the skin, never
+                 * draw as a solid shell. HUD pass 3 draws
+                 * exactly as before; the mask above is still
+                 * reported for pass scheduling. */
+                if (i != 3 && drawableFaceTexture != null
+                        && drawableFaceTexture.suppressPlaceholderDraw()) {
+                    continue;
+                }
                 PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
                 Intrinsics.checkNotNull(curPrimProgram2);
                 int i5 = curPrimProgram2.uTexMatrix;
                 float[] fArr = this.FaceUVMatrices;
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
-                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false);
+                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i);
                 drawableGeometry.GLDrawRiggedFace30(renderContext, j);
             } else {
             }

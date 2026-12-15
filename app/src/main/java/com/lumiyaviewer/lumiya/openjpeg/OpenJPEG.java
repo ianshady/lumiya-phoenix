@@ -411,29 +411,43 @@ public final class OpenJPEG implements GLTexture {
     }
 
     /* BUILD 9.30: cached Firestorm alpha-mask histogram
-     * verdict for this decoded image; -1 unknown, 0 no,
-     * 1 yes. Computed once from the interleaved raw buffer
-     * (alpha at +1 for 2-component, +3 for 4+; 1- and
-     * 3-component images have no alpha channel to mask).
-     * ETC1-compressed buffers hold compressed blocks, not
-     * pixels, and never qualify. See AlphaMaskPolicy. */
-    private volatile int alphaMaskVerdict = -1;
+     * verdict for this decoded image; -1 unknown, else
+     * AlphaMaskPolicy verdict bits (BUILD 9.34 adds the
+     * all-255-alpha bit). Computed once from the
+     * interleaved raw buffer (alpha at +1 for 2-component,
+     * +3 for 4+; 1- and 3-component images have no alpha
+     * channel to mask). ETC1-compressed buffers hold
+     * compressed blocks, not pixels, and never qualify.
+     * See AlphaMaskPolicy. */
+    private volatile int alphaVerdict = -1;
 
-    public final boolean isAlphaMask() {
-        int verdict = this.alphaMaskVerdict;
+    private int alphaVerdict() {
+        int verdict = this.alphaVerdict;
         if (verdict >= 0) {
-            return verdict == 1;
+            return verdict;
         }
-        boolean result = false;
+        int result = 0;
         if (!isETC1Compressed() && this.rawBuffer != null
                 && (this.num_components == 2 || this.num_components >= 4)) {
             int alphaOffset = this.num_components == 2 ? 1 : 3;
             result = com.lumiyaviewer.lumiya.render.glres.textures.AlphaMaskPolicy
-                    .analyzeAlphaMask(this.rawBuffer, this.width, this.height,
+                    .analyzeAlpha(this.rawBuffer, this.width, this.height,
                             alphaOffset, this.num_components);
         }
-        this.alphaMaskVerdict = result ? 1 : 0;
+        this.alphaVerdict = result;
         return result;
+    }
+
+    public final boolean isAlphaMask() {
+        return (alphaVerdict()
+                & com.lumiyaviewer.lumiya.render.glres.textures.AlphaMaskPolicy.ALPHA_MASK) != 0;
+    }
+
+    /* BUILD 9.34: alpha channel present but 255 at every
+     * texel -- no transparency information (skin/bake). */
+    public final boolean isAlphaOpaque() {
+        return (alphaVerdict()
+                & com.lumiyaviewer.lumiya.render.glres.textures.AlphaMaskPolicy.ALPHA_OPAQUE) != 0;
     }
 
     public final int SetAsImmutableTexture() {

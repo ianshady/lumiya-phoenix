@@ -93,6 +93,27 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         this$0.collectReferences();
     }
 
+    /* BUILD 9.33: detach consumer from its pending request
+     * unless that request is for equal params (a re-request
+     * of the same resource joins the in-flight request
+     * instead of restarting it). */
+    public final void CancelRequestUnlessParams(ResourceConsumer consumer,
+            ResourceParams params) {
+        if (consumer == null) {
+            return;
+        }
+        synchronized (this.lock) {
+            ResourceRequest<ResourceParams, ResourceType> pending =
+                    (ResourceRequest<ResourceParams, ResourceType>)
+                            this.consumerMap.getIfPresent(consumer);
+            if (pending != null && params != null
+                    && params.equals(pending.getParams$app_debug())) {
+                return;
+            }
+        }
+        CancelRequest(consumer);
+    }
+
     public final void CancelRequest(ResourceConsumer consumer) {
         if (consumer != null) {
             synchronized (this.lock) {

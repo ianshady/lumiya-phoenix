@@ -27,6 +27,10 @@ public final class AlphaMaskPolicy {
     /** Firestorm alpha-mask pool minimum alpha. */
     public static final float CUTOFF = 0.33f;
 
+    /* BUILD 9.34: analyzeAlpha verdict bits. */
+    public static final int ALPHA_MASK = 1;
+    public static final int ALPHA_OPAQUE = 2;
+
     private AlphaMaskPolicy() {
     }
 
@@ -40,15 +44,34 @@ public final class AlphaMaskPolicy {
      */
     public static boolean analyzeAlphaMask(ByteBuffer data, int width, int height,
                                            int alphaOffset, int stride) {
+        return (analyzeAlpha(data, width, height, alphaOffset, stride)
+                & ALPHA_MASK) != 0;
+    }
+
+    /**
+     * BUILD 9.34: the histogram verdict plus whether the
+     * alpha channel is 255 at every texel. An all-255 alpha
+     * channel carries no transparency information: a skin /
+     * bake texture that merely HAS a fourth component must
+     * not classify its face into the blended pass, where a
+     * sheer rigged layer drawn first writes depth and the
+     * skin behind it is depth-rejected (the LaraX stocking
+     * fault -- floor visible through the legs). Mip levels
+     * of an all-255 channel stay 255, so the verdict is
+     * sampling-stable. One sheer or alpha-cut texel defeats
+     * it; those faces keep their existing routing.
+     */
+    public static int analyzeAlpha(ByteBuffer data, int width, int height,
+                                   int alphaOffset, int stride) {
         if (data == null || width <= 0 || height <= 0 || stride <= 0
                 || alphaOffset < 0 || alphaOffset >= stride) {
-            return false;
+            return 0;
         }
         long pixels = (long) width * (long) height;
         ByteBuffer dup = data.duplicate();
         dup.clear();
         if (dup.remaining() < pixels * stride) {
-            return false;
+            return 0;
         }
         // Bulk copy: absolute ByteBuffer.get in a megapixel
         // loop is needlessly slow on the GL load thread.
@@ -96,9 +119,43 @@ public final class AlphaMaskPolicy {
         for (int i = 8; i < 16; i++) {
             upperHalfTotal += sample[i];
         }
-        return !(midRangeTotal > length / 48
+        int verdict = 0;
+        if (!(midRangeTotal > length / 48
                 || (lowerHalfTotal == length && alphaTotal != 0)
-                || (upperHalfTotal == length && alphaTotal != 255 * length));
+                || (upperHalfTotal == length && alphaTotal != 255 * length))) {
+            verdict |= ALPHA_MASK;
+        }
+        // alphaTotal counts every texel once on the linear
+        // path and twice on the 2x2 path, where length is
+        // likewise doubled -- 255*length is all-255 either way.
+        if (alphaTotal == 255 * length) {
+            verdict |= ALPHA_OPAQUE;
+        }
+        return verdict;
+    }
+
+    /**
+     * BUILD 9.34: Firestorm pool classification by material
+     * alphaMode (LLPipeline::getPoolTypeFromTE). Returns 1
+     * for a blended face (legacy DIFFUSE_ALPHA_MODE_BLEND,
+     * glTF ALPHA_MODE_BLEND), 0 for an opaque/mask face
+     * (legacy NONE/MASK/EMBOSS, glTF OPAQUE/MASK -- these
+     * never enter the alpha pool on texture alpha alone),
+     * and -1 where there is no material to classify by: no
+     * record, or the shiny-byte synthesis, which Firestorm
+     * has no material record for at all. Tint alpha < 1
+     * still forces the blended pool in every case; that
+     * half of the rule lives in DrawablePrim.
+     */
+    public static int materialAlphaClass(boolean pbr, boolean fromLegacy,
+                                         int alphaMode) {
+        if (pbr) {
+            return alphaMode == 2 ? 1 : 0; // glTF BLEND
+        }
+        if (fromLegacy) {
+            return alphaMode == 1 ? 1 : 0; // legacy BLEND
+        }
+        return -1;
     }
 
     /**

@@ -61,9 +61,34 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType> extends 
         Intrinsics.checkNotNullParameter(consumer, "consumer");
         Object finalResult = this.finalResults.getIfPresent(params);
         if (finalResult != null) {
+            /* BUILD 9.32 (LaraX layer hunt): cancel any
+             * earlier still-pending request for this
+             * consumer before the synchronous cache-hit
+             * delivery. Without it the consumer stayed
+             * registered on the pending request and its
+             * stale result landed afterwards, overwriting
+             * the cached one -- e.g. a worn layer drawable
+             * reverting to alpha 0 while current params
+             * say alpha 1, stuck until the next TE change. */
+            CancelRequest(consumer);
             consumer.OnResourceReady(finalResult, false);
             return;
         }
+        /* BUILD 9.33: same stale-landing guard on the
+         * cache-miss arm. Detach the consumer from any
+         * earlier still-pending request before registering
+         * this one: otherwise the stale request completing
+         * first delivers its result AND its consumerMap
+         * invalidation detaches the consumer from this
+         * live request, so the current result is cached
+         * but never delivered -- the drawable stays at
+         * the stale params (e.g. alpha 0) until the next
+         * change. The consumerMap holds one request per
+         * consumer per cache by design, so this only
+         * makes the existing replacement synchronous. A
+         * re-request of equal params joins the in-flight
+         * request instead of restarting it. */
+        CancelRequestUnlessParams(consumer, params);
         Object intermediateResult = this.intermediateResults.getIfPresent(params);
         if (intermediateResult != null) {
             consumer.OnResourceReady(intermediateResult, true);

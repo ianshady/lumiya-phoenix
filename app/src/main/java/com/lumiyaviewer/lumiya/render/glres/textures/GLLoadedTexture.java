@@ -29,6 +29,9 @@ public class GLLoadedTexture extends GLResourceTexture {
     /* BUILD 9.30: Firestorm alpha-mask histogram verdict
      * (AlphaMaskPolicy); Bitmap uploads never mask. */
     private final boolean alphaMask;
+    /* BUILD 9.34: alpha channel 255 at every texel
+     * (AlphaMaskPolicy); Bitmap uploads never claim it. */
+    private final boolean alphaOpaque;
     private final int height;
     private final int width;
 
@@ -44,6 +47,10 @@ public class GLLoadedTexture extends GLResourceTexture {
 
     public final boolean isAlphaMask() {
         return this.alphaMask;
+    }
+
+    public final boolean isAlphaOpaque() {
+        return this.alphaOpaque;
     }
 
     public final int getHeight() {
@@ -144,6 +151,7 @@ public class GLLoadedTexture extends GLResourceTexture {
         }
         this.hasAlphaLayer = bitmap.hasAlpha();
         this.alphaMask = false;
+        this.alphaOpaque = false;
         this.width = bitmap.getWidth();
         this.height = bitmap.getHeight();
         renderContext.keepTexture(bitmap);
@@ -178,6 +186,7 @@ public class GLLoadedTexture extends GLResourceTexture {
         }
         this.hasAlphaLayer = openJPEG.hasAlphaLayer();
         this.alphaMask = openJPEG.isAlphaMask();
+        this.alphaOpaque = openJPEG.isAlphaOpaque();
         this.width = openJPEG.width;
         this.height = openJPEG.height;
         renderContext.keepTexture(openJPEG);

@@ -2987,21 +2987,33 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         SendMessage(objectDeGrab);
     }
 
-    public final void TouchObjectFace(SLObjectInfo sLObjectInfo, int i, float f, float f2, float f3, float f4, float f5, float f6, float f7) {
+    /* BUILD 9.32 (games touch): Firestorm parity payload.
+     * Position is the pick intersection in region/agent
+     * coordinates (not the object origin), Normal/Binormal
+     * are world-axis unit directions (not hardcoded),
+     * GrabOffset is root-to-prim in the root frame, and
+     * ObjectDeGrab carries the same SurfaceInfo as the
+     * grab (lltoolgrab.cpp send_ObjectGrab_message /
+     * send_ObjectDeGrab_message). ST is the raw surface
+     * coordinate, UV is ST through the face texture entry;
+     * games like Go place from UV/ST + face. */
+    public final void TouchObjectFace(SLObjectInfo sLObjectInfo, int i, float f, float f2, float f3, float f4, float f5, float f6, float f7,
+            float nx, float ny, float nz, float bx, float by, float bz,
+            float gx, float gy, float gz) {
         Intrinsics.checkNotNullParameter(sLObjectInfo, "sLObjectInfo");
         Debug.Printf("Touch: Object %d, face %d, pos (%f, %f, %f), uv (%f, %f)", Integer.valueOf(sLObjectInfo.getLocalID()), Integer.valueOf(i), Float.valueOf(f), Float.valueOf(f2), Float.valueOf(f3), Float.valueOf(f4), Float.valueOf(f5));
         ObjectGrab objectGrab = new ObjectGrab();
         objectGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
         objectGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
         objectGrab.ObjectData_Field.LocalID = sLObjectInfo.getLocalID();
-        objectGrab.ObjectData_Field.GrabOffset = new LLVector3();
+        objectGrab.ObjectData_Field.GrabOffset = new LLVector3(gx, gy, gz);
         ObjectGrab.SurfaceInfo surfaceInfo = new ObjectGrab.SurfaceInfo();
         surfaceInfo.FaceIndex = i;
         surfaceInfo.Position = new LLVector3(f, f2, f3);
         surfaceInfo.UVCoord = new LLVector3(f4, f5, 0.0f);
         surfaceInfo.STCoord = new LLVector3(f6, f7, 0.0f);
-        surfaceInfo.Normal = new LLVector3(1.0f, 0.0f, 0.0f);
-        surfaceInfo.Binormal = new LLVector3(0.0f, 0.0f, 1.0f);
+        surfaceInfo.Normal = new LLVector3(nx, ny, nz);
+        surfaceInfo.Binormal = new LLVector3(bx, by, bz);
         objectGrab.SurfaceInfo_Fields.add(surfaceInfo);
         objectGrab.setReliable(true);
         SendMessage(objectGrab);
@@ -3009,6 +3021,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         objectDeGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
         objectDeGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
         objectDeGrab.ObjectData_Field.LocalID = sLObjectInfo.getLocalID();
+        ObjectDeGrab.SurfaceInfo deSurface = new ObjectDeGrab.SurfaceInfo();
+        deSurface.FaceIndex = i;
+        deSurface.Position = new LLVector3(f, f2, f3);
+        deSurface.UVCoord = new LLVector3(f4, f5, 0.0f);
+        deSurface.STCoord = new LLVector3(f6, f7, 0.0f);
+        deSurface.Normal = new LLVector3(nx, ny, nz);
+        deSurface.Binormal = new LLVector3(bx, by, bz);
+        objectDeGrab.SurfaceInfo_Fields.add(deSurface);
         objectDeGrab.setReliable(true);
         SendMessage(objectDeGrab);
     }

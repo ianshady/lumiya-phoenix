@@ -109,6 +109,14 @@ import java.util.regex.Pattern;
 // the un-pinned 7.2 bytes (the vertex pin passes there: the
 // correction never touched the vertex shader).
 //
+// BUILD 9.29 -- PIN CHANGE, DELIBERATE. The trio's transformed-
+// UV varying goes mediump -> highp (sculpt trees round 5: a
+// repeat=(4,-256) face interpolates |v| past 64, where fp16
+// quantizes in whole-tile bands; fragment highp is guaranteed
+// in ES3). Declaration + comment only, all three files, both
+// stages matched. The ES2 family stays mediump (fragment
+// highp not guaranteed there). Pins below are the 9.29 bytes.
+//
 // Main-method harness (MaterialShaderStageTest precedent).
 // Arg 0, when given, is the tree root.
 public class ShaderCompileGateTest {
@@ -279,11 +287,17 @@ public class ShaderCompileGateTest {
     // (pbr-rescue/ladder-fixed/rungG_full72 -- device-proven,
     // see header). These replaced the 7.0-source pins in
     // build 7.5, deliberately; the shipped files must hash
-    // to exactly these values.
+    // to exactly these values. BUILD 9.29 replaced them again
+    // for the highp vTexCoordOut change (see header).
+    // BUILD 9.30 replaced the two fragment pins again for
+    // the auto alpha-mask cutoff staging (mode-0 discard).
+    // BUILD 9.34 replaced the prim_30 pin again for the
+    // Firestorm 0.004 blended discard floor (rigged GL30
+    // transparent program only; prim.fsh untouched).
     static final String[][] ES3_TRIO_SHA256 = {
-        {"rigged_mesh_30.vsh", "dbfc71cd5040ab0c55dbf7df9dfe101040b3f9a726859b89d09695c6b150d860"},
-        {"prim_30.fsh", "e452a73a66b2775ccb029db1e742085cf271d52ba7a19da713dae8eb63c98c7c"},
-        {"prim_opaque_30.fsh", "f5e84010412626dedb3e452cb1bc63690074bb0af2c774187fdc6a54319ba376"},
+        {"rigged_mesh_30.vsh", "c118e9d50e6898e1bdbf8ebc86199522baabcda5d1b8a8c1fec99c538106a735"},
+        {"prim_30.fsh", "6acb61a9863c5a5e8712a9d31f28a15473c02011c893f6a4ef7823376e78faec"},
+        {"prim_opaque_30.fsh", "4fc256e9ad5bbaf2ff7d725988d512ec33c1545859721a396b137982ffea5ebb"},
     };
 
     static String sha256Hex(byte[] data) throws Exception {
@@ -340,8 +354,9 @@ public class ShaderCompileGateTest {
         String[] files = dir.list((d, n) -> n.endsWith(".vsh") || n.endsWith(".fsh"));
         java.util.Arrays.sort(files);
 
-        // BUILD 7.5: the ES3 rigged trio must be byte-identical
-        // to the corrected rung-G sources (see header). Raw
+        // BUILD 7.5 (pins refreshed 9.29): the ES3 rigged trio
+        // must be byte-identical to the pinned sources (see
+        // header). Raw
         // shipped bytes, no preprocessing -- identity is a
         // byte property.
         for (String[] pin : ES3_TRIO_SHA256) {
@@ -349,7 +364,7 @@ public class ShaderCompileGateTest {
             String actual = sha256Hex(raw);
             check("es3-trio-identity " + pin[0], pin[1].equals(actual),
                     "sha256 " + actual + (pin[1].equals(actual)
-                            ? " == corrected 7.5 source (rung-G)" : " != pinned corrected sha256 " + pin[1]));
+                            ? " == pinned source (7.5 rung-G + 9.29 highp UV)" : " != pinned corrected sha256 " + pin[1]));
         }
 
         boolean[][] variants = {{true, true}, {false, false}};

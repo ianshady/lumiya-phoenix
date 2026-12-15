@@ -15,6 +15,15 @@ public final class IntersectInfo {
     public final LLVector4 intersectPoint;
     public final float s;
     public final float t;
+    /* BUILD 9.32: prim-local unit normal/binormal of the
+     * hit triangle (zero when face not known). Transformed
+     * to world axes by TouchSurface at touch time. */
+    public final float nx;
+    public final float ny;
+    public final float nz;
+    public final float bx;
+    public final float by;
+    public final float bz;
     public final float u;
     public final float v;
 
@@ -26,6 +35,12 @@ public final class IntersectInfo {
         this.s = source.s;
         this.t = source.t;
         this.faceKnown = source.faceKnown;
+        this.nx = source.nx;
+        this.ny = source.ny;
+        this.nz = source.nz;
+        this.bx = source.bx;
+        this.by = source.by;
+        this.bz = source.bz;
         if (this.faceKnown) {
             float[] coordinates = {this.s, this.t, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
             Matrix.multiplyMV(coordinates, 4, textureMatrix, offset, coordinates, 0);
@@ -46,9 +61,21 @@ public final class IntersectInfo {
         this.s = 0.0f;
         this.t = 0.0f;
         this.faceKnown = false;
+        this.nx = 0.0f;
+        this.ny = 0.0f;
+        this.nz = 0.0f;
+        this.bx = 0.0f;
+        this.by = 0.0f;
+        this.bz = 0.0f;
     }
 
     public IntersectInfo(LLVector4 intersectPoint, int faceID, float u, float v) {
+        this(intersectPoint, faceID, u, v, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    /* BUILD 9.32: hit with prim-local normal/binormal. */
+    public IntersectInfo(LLVector4 intersectPoint, int faceID, float u, float v,
+            float nx, float ny, float nz, float bx, float by, float bz) {
         Intrinsics.checkNotNullParameter(intersectPoint, "intersectPoint");
         this.intersectPoint = intersectPoint;
         this.faceID = faceID;
@@ -57,5 +84,11 @@ public final class IntersectInfo {
         this.s = u;
         this.t = v;
         this.faceKnown = true;
+        this.nx = nx;
+        this.ny = ny;
+        this.nz = nz;
+        this.bx = bx;
+        this.by = by;
+        this.bz = bz;
     }
 }

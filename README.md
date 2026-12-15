@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.31** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.37** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.31** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.37** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -57,10 +57,10 @@ profiles, and search, which are Lumiya's own.
   Advanced off is also fixed. Basic sessions also draw a sky dome (gradient,
   haze, and clouds) and particle systems instead of a plain blue sky. This
   addresses [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4);
-  on the Galaxy A54 class of hardware that reported it, sculpties and control
-  positioning are confirmed fixed on 9.18 and the world is created properly,
-  with the sky/particle fixes awaiting confirmation there — if you are on
-  such a device, please test and report on the issue.
+  on the Galaxy A54 class of hardware that reported it, sculpties, control
+  positioning, the world, and the sky are confirmed working; particle
+  generation still does not work on that device class (see Known issues) —
+  if you are on such a device, please test and report on the issue.
 
 ### Voice
 
@@ -145,8 +145,12 @@ parsed and dropped. Phoenix implements it:
 - **Single-tap interaction** — A single tap interacts with objects in the
   world instead of requiring a touch-hold; touch-hold still works for
   interacting with avatars, including your own. Tapping a media face focuses
-  it for interaction, and the red selection highlight no longer covers media
-  faces.
+  it for interaction. A tap on a touchable object sends the script touch at
+  the tapped point on the face (face, UV, position, and normal), so in-world
+  games that read where you touched — a Go board, for example — can place a
+  move where you tap.
+- **Outline selection** — Selected objects show a rim outline instead of a
+  red fill covering the view; alpha-cut shapes outline their shape.
 - **Deselect button** — Appears beside the ground-sit button whenever
   something is selected; tap to clear the selection.
 
@@ -204,7 +208,7 @@ parsed and dropped. Phoenix implements it:
 | Chat | Two-way chat panel inside the 3D view | Separate chat screen only |
 | Conference chat | Add people to a chat, roster, invite cards, picker with search | 1:1 and group IM only; invites dropped |
 | Chat links | SLURLs and profile web links are tappable | Plain text |
-| Touch | Single tap interacts with objects; deselect button | Touch-hold to interact |
+| Touch | Single tap interacts at the tapped point; outline selection; deselect button | Touch-hold to interact |
 | Sitting | Ground sit | No ground sit |
 | Running | Run toggle (AlwaysRun) | No run control |
 | Animations | AnimSync manual resync button | No resync |
@@ -212,6 +216,23 @@ parsed and dropped. Phoenix implements it:
 | Animated mesh | Animesh support | None |
 | Performance settings | Texture size tiers and render scale | None |
 | Basic rendering | ES 1.x context + renderable config; toggle crash fixed | Blank blue world in basic fallback |
+
+## Known issues
+
+- Land music can pulse between normal and very low volume while voice is
+  active; reports with details (headphones/speaker, microphone live or
+  muted) are welcome.
+- Basic rendering on the Galaxy A54 class reported in
+  [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4): sky and
+  sculpties are confirmed working there, but particle generation still does
+  not work on that device class.
+- Conference chat: the participant picker covers friends only (no people
+  search yet), and there is no conference voice or typing indicators.
+- The voice indicator has not yet been tested with other participants in
+  the channel; reports welcome.
+- Avatar Center animesh vertical placement remains parked.
+- Inventory multi-select (selecting many items at once, e.g. to wear an
+  outfit) is not built yet.
 
 ## Building
 
@@ -226,7 +247,11 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.31** is the current release. Since 9.20 it adds a frame-rate cap
+**Build 9.37** is the current release. Since 9.31 it adds script-touch
+placement at the tapped point for in-world games, outline selection instead
+of the red fill, and fixes Maitreya LaraX applier tattoo/clothing layers
+rendering invisible or erasing the body under them (device-confirmed).
+Build 9.31 before it, since 9.20, adds a frame-rate cap
 setting (30/60/display), gesture activate/deactivate switches with search and
 an inventory-page toggle, a riding camera that follows while seated, agent
 links in chat showing resident names, particle effects that stop when they
@@ -250,6 +275,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

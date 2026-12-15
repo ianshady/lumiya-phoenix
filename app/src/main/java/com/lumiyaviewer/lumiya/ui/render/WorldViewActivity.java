@@ -57,6 +57,7 @@ import com.lumiyaviewer.lumiya.react.SubscriptionSingleKey;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
 import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
 import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
+import com.lumiyaviewer.lumiya.render.picking.TouchSurface;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
@@ -3256,8 +3257,46 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (intersectInfo == null || !intersectInfo.intersectInfo.faceKnown) {
             data.TouchObject(objectInfo.getLocalID());
         } else {
-            LLVector3 absolutePosition = objectInfo.getAbsolutePosition();
-            data.TouchObjectFace(objectInfo, intersectInfo.intersectInfo.faceID, absolutePosition.getX(), absolutePosition.getY(), absolutePosition.getZ(), intersectInfo.intersectInfo.u, intersectInfo.intersectInfo.v, intersectInfo.intersectInfo.s, intersectInfo.intersectInfo.t);
+            /* BUILD 9.32 (games touch): Position is the
+             * actual pick intersection in region coords,
+             * Normal/Binormal world-axis directions,
+             * GrabOffset root-to-prim -- Firestorm parity.
+             * Through 9.31 Position was the object origin
+             * and Normal/Binormal were hardcoded, so a game
+             * board reading llDetectedTouchPos placed every
+             * move at the prim centre. */
+            com.lumiyaviewer.lumiya.render.picking.IntersectInfo hit = intersectInfo.intersectInfo;
+            float[] worldMatrix = objectInfo.getWorldMatrix();
+            LLVector3 scale = objectInfo.getObjectCoords().get(1);
+            float[] pos;
+            float[] nor;
+            float[] bin;
+            if (worldMatrix != null && scale != null) {
+                pos = TouchSurface.regionPosition(worldMatrix,
+                        scale.getX(), scale.getY(), scale.getZ(),
+                        hit.intersectPoint.getX(), hit.intersectPoint.getY(), hit.intersectPoint.getZ());
+                nor = TouchSurface.worldDirection(worldMatrix,
+                        scale.getX(), scale.getY(), scale.getZ(), hit.nx, hit.ny, hit.nz);
+                bin = TouchSurface.worldDirection(worldMatrix,
+                        scale.getX(), scale.getY(), scale.getZ(), hit.bx, hit.by, hit.bz);
+            } else {
+                LLVector3 absolutePosition = objectInfo.getAbsolutePosition();
+                pos = new float[]{absolutePosition.getX(), absolutePosition.getY(), absolutePosition.getZ()};
+                nor = new float[]{hit.nx, hit.ny, hit.nz};
+                bin = new float[]{hit.bx, hit.by, hit.bz};
+            }
+            SLObjectInfo root = objectInfo.getRootPrim();
+            LLVector3 rootPos = root.getAbsolutePosition();
+            LLVector3 primPos = objectInfo.getAbsolutePosition();
+            com.lumiyaviewer.lumiya.slproto.types.LLQuaternion rootRot = root.getRotation();
+            float[] grab = TouchSurface.grabOffset(
+                    rootPos.getX(), rootPos.getY(), rootPos.getZ(),
+                    primPos.getX(), primPos.getY(), primPos.getZ(),
+                    rootRot.getX(), rootRot.getY(), rootRot.getZ(), rootRot.getW());
+            data.TouchObjectFace(objectInfo, hit.faceID,
+                    pos[0], pos[1], pos[2], hit.u, hit.v, hit.s, hit.t,
+                    nor[0], nor[1], nor[2], bin[0], bin[1], bin[2],
+                    grab[0], grab[1], grab[2]);
         }
     }
 
@@ -3779,15 +3818,27 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * tap did through 9.0. Long-press is untouched. */
     public final void handleTapPickResult(ObjectIntersectInfo info) {
         if (tapPickShouldInteract(info)) {
-            handlePickedObject(info);
-        } else if (info != null && info.objInfo != null) {
-            handlePickedObject(null);
+            boolean mediaFace = handlePickedObject(info);
+            /* BUILD 9.32 (games touch): a single tap now
+             * actually TOUCHES a touchable object -- through
+             * 9.31 the tap only selected it and the script
+             * touch fired solely from the object panel's
+             * Touch button, at the stale selection point, so
+             * a Go board could never receive the tapped
+             * intersection. Media faces never generate
+             * script touch (Firestorm media swallow);
+             * avatars keep hold-to-interact. */
+            if (TouchSurface.tapShouldTouch(info.objInfo.isAvatar(),
+                    mediaFace, info.objInfo.isTouchable(),
+                    info.objInfo.getRootPrim().isTouchable())) {
+                touchObject(info.objInfo, info);
+            }
         } else {
             handlePickedObject(null);
         }
     }
 
-    public final void handlePickedObject(ObjectIntersectInfo objectIntersectInfo) {
+    public final boolean handlePickedObject(ObjectIntersectInfo objectIntersectInfo) {
         this.pickedIntersectInfo = objectIntersectInfo;
         WorldSurfaceView worldSurfaceView = null;
         this.pickedObject = objectIntersectInfo != null ? objectIntersectInfo.objInfo : null;
@@ -3878,6 +3929,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
         worldSurfaceView.setDrawPickedObject$app_debug(highlightObject);
         updateObjectPanel();
+        return mediaFace;
     }
 
     /* JADX INFO: Access modifiers changed from: private */

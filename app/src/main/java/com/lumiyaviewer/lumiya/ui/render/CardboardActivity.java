@@ -2916,7 +2916,10 @@ public class CardboardActivity extends DetailsActivity implements ObjectPopupsMa
             data.TouchObject(sLObjectInfo.getLocalID());
         } else {
             LLVector3 absolutePosition = sLObjectInfo.getAbsolutePosition();
-            data.TouchObjectFace(sLObjectInfo, objectIntersectInfo.intersectInfo.faceID, absolutePosition.getX(), absolutePosition.getY(), absolutePosition.getZ(), objectIntersectInfo.intersectInfo.u, objectIntersectInfo.intersectInfo.v, objectIntersectInfo.intersectInfo.s, objectIntersectInfo.intersectInfo.t);
+            data.TouchObjectFace(sLObjectInfo, objectIntersectInfo.intersectInfo.faceID, absolutePosition.getX(), absolutePosition.getY(), absolutePosition.getZ(), objectIntersectInfo.intersectInfo.u, objectIntersectInfo.intersectInfo.v, objectIntersectInfo.intersectInfo.s, objectIntersectInfo.intersectInfo.t,
+                    objectIntersectInfo.intersectInfo.nx, objectIntersectInfo.intersectInfo.ny, objectIntersectInfo.intersectInfo.nz,
+                    objectIntersectInfo.intersectInfo.bx, objectIntersectInfo.intersectInfo.by, objectIntersectInfo.intersectInfo.bz,
+                    0.0f, 0.0f, 0.0f);
         }
     }
 

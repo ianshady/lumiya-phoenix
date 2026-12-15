@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="zzzz_pref_gl_frame_cap">
+        <item>30 fps (default)</item>
+        <item>60 fps</item>
+        <item>Display rate</item>
+    </string-array>
+    <string-array name="zzzz_pref_gl_frame_cap_values">
+        <item>30</item>
+        <item>60</item>
+        <item>0</item>
+    </string-array>
+</resources>

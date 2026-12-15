@@ -2,7 +2,7 @@ import os, zipfile, sys
 
 BT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BT, "classes")
-OUT = os.path.join(BT, "classes-91.jar")
+OUT = os.path.join(BT, "classes-127.jar")
 
 entries = []
 for root, dirs, files in os.walk(SRC):

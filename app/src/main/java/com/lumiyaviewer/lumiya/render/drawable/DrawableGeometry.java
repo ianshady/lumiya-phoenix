@@ -88,7 +88,20 @@ public final class DrawableGeometry implements GLCleanable {
         for (int j = 0; j < i3; j++) {
             MeshFace face = meshData2.getFace(j);
             Intrinsics.checkNotNull(face);
-            if (face.getVertexBuffer() != null) {
+            /* BUILD 9.33: a face contributes geometry only
+             * with both vertices and indices. An empty /
+             * NoGeometry submesh (0/0, null buffers -- a
+             * legitimate SL mesh face, Firestorm draws
+             * nothing for it) previously threw "Empty mesh"
+             * and killed the whole prim, so e.g. a worn
+             * onion layer with one empty submesh never
+             * rendered at all. Empty faces are recorded
+             * 0/0 below and excluded from the totals; a
+             * mesh with no contributing face still throws
+             * the zero-totals CreateFailureException. */
+            if (face.getVertexBuffer() != null
+                    && face.getNumVertices() > 0
+                    && face.getNumIndices() > 0) {
                 i += face.getNumVertices();
                 i2 += face.getNumIndices();
             }
@@ -117,10 +130,11 @@ public final class DrawableGeometry implements GLCleanable {
             DirectByteBuffer vertices = face2.getVertexBuffer();
             DirectByteBuffer texCoords = face2.getTexCoordsBuffer();
             int numVertices = face2.getNumVertices();
-            if (face2.getNumVertices() == 0 || face2.getNumIndices() == 0) {
-                throw new CreateFailureException("Empty mesh");
-            }
-            if (vertices != null) {
+            boolean emptyFace = vertices == null
+                    || numVertices == 0 || face2.getNumIndices() == 0;
+            int faceVertices = emptyFace ? 0 : numVertices;
+            int faceIndices = emptyFace ? 0 : face2.getNumIndices();
+            if (!emptyFace) {
                 int i9 = i5 * 6;
                 int i10 = numVertices * 6;
                 directByteBuffer.copyFromFloat(i9, vertices, 0, i10);
@@ -149,13 +163,13 @@ public final class DrawableGeometry implements GLCleanable {
             int i12 = i11 + 1;
             this.FaceIndexStartsCounts[i11] = i4;
             i6 = i12 + 1;
-            this.FaceIndexStartsCounts[i12] = face2.getNumIndices();
+            this.FaceIndexStartsCounts[i12] = faceIndices;
             int i13 = i7 + 1;
             this.FaceVertexStartsCounts[i7] = i5;
             i7 = i13 + 1;
-            this.FaceVertexStartsCounts[i13] = numVertices;
-            i5 += numVertices;
-            i4 += face2.getNumIndices();
+            this.FaceVertexStartsCounts[i13] = faceVertices;
+            i5 += faceVertices;
+            i4 += faceIndices;
             k++;
             meshData2 = meshData;
             i = i;
@@ -668,7 +682,52 @@ public final class DrawableGeometry implements GLCleanable {
         float y4 = y2 + ((y3 - lLVector11.getY()) * rayIntersectInfo.t);
         LLVector2 lLVector12 = vector2s[0];
         Intrinsics.checkNotNull(lLVector12);
-        return new IntersectInfo(lLVector4, hitFace, x5, y4 + lLVector12.getY());
+        /* BUILD 9.32 (games touch): prim-local normal and
+         * binormal of the hit triangle, Firestorm
+         * LLPickInfo parity (normal from the intersect,
+         * binormal from the surface tangent frame). Normal
+         * is the triangle winding normal; binormal is the
+         * dP/dt surface direction orthogonalised against
+         * it. Degenerate UVs fall back to any perpendicular. */
+        float[] hv = new float[9];
+        for (int i19 = 0; i19 < 3; i19++) {
+            int vi = (this.facesCombined ? this.IndexBuffer.getShort(i15 + hitTri + i19) : this.IndexBuffer.getShort(i15 + hitTri + i19) + this.FaceVertexStartsCounts[hitFace * 2]) * 6;
+            hv[i19 * 3] = this.VertexBuffer.getFloat(vi);
+            hv[i19 * 3 + 1] = this.VertexBuffer.getFloat(vi + 1);
+            hv[i19 * 3 + 2] = this.VertexBuffer.getFloat(vi + 2);
+        }
+        float e1x = hv[3] - hv[0], e1y = hv[4] - hv[1], e1z = hv[5] - hv[2];
+        float e2x = hv[6] - hv[0], e2y = hv[7] - hv[1], e2z = hv[8] - hv[2];
+        float nnx = e1y * e2z - e1z * e2y;
+        float nny = e1z * e2x - e1x * e2z;
+        float nnz = e1x * e2y - e1y * e2x;
+        float nl = (float) Math.sqrt(nnx * nnx + nny * nny + nnz * nnz);
+        if (nl > 0.0f) { nnx /= nl; nny /= nl; nnz /= nl; }
+        float ds1 = vector2s[1].getX() - vector2s[0].getX();
+        float dt1 = vector2s[1].getY() - vector2s[0].getY();
+        float ds2 = vector2s[2].getX() - vector2s[0].getX();
+        float dt2 = vector2s[2].getY() - vector2s[0].getY();
+        float det = ds1 * dt2 - ds2 * dt1;
+        float bbx = 0.0f, bby = 0.0f, bbz = 0.0f;
+        if (Math.abs(det) > 1.0e-12f) {
+            bbx = (e2x * ds1 - e1x * ds2) / det;
+            bby = (e2y * ds1 - e1y * ds2) / det;
+            bbz = (e2z * ds1 - e1z * ds2) / det;
+            float dot = bbx * nnx + bby * nny + bbz * nnz;
+            bbx -= dot * nnx; bby -= dot * nny; bbz -= dot * nnz;
+        }
+        float bl = (float) Math.sqrt(bbx * bbx + bby * bby + bbz * bbz);
+        if (bl <= 0.0f && nl > 0.0f) {
+            float ax = Math.abs(nnx) < 0.9f ? 1.0f : 0.0f;
+            float ay = Math.abs(nnx) < 0.9f ? 0.0f : 1.0f;
+            bbx = nny * 0.0f - nnz * ay;
+            bby = nnz * ax - nnx * 0.0f;
+            bbz = nnx * ay - nny * ax;
+            bl = (float) Math.sqrt(bbx * bbx + bby * bby + bbz * bbz);
+        }
+        if (bl > 0.0f) { bbx /= bl; bby /= bl; bbz /= bl; }
+        return new IntersectInfo(lLVector4, hitFace, x5, y4 + lLVector12.getY(),
+                nnx, nny, nnz, bbx, bby, bbz);
     }
 
     public final boolean UpdateRigged(RenderContext renderContext, AvatarSkeleton avatarSkeleton) {

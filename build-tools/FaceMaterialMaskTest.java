@@ -157,10 +157,15 @@ public class FaceMaterialMaskTest {
     }
 
     static int mask(DrawablePrim prim, int color, DrawableFaceTexture tex) throws Exception {
+        // BUILD 9.30: classification gained material/glow/
+        // pass/GL20 inputs (auto alpha-mask); this helper
+        // passes no material, glow 0, world pass, GL20.
         Method m = DrawablePrim.class.getDeclaredMethod("getFaceRenderMask",
-                int.class, DrawableFaceTexture.class);
+                int.class, DrawableFaceTexture.class,
+                Class.forName("com.lumiyaviewer.lumiya.render.drawable.DrawablePrim$FaceMaterialDraw"),
+                float.class, int.class, boolean.class);
         m.setAccessible(true);
-        return (Integer) m.invoke(prim, color, tex);
+        return (Integer) m.invoke(prim, color, tex, null, 0f, 1, true);
     }
 
     /** Construct a prim and assert face 0's stored byte and mask. */

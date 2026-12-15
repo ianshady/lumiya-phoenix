@@ -55,8 +55,11 @@ import sun.misc.Unsafe;
  * variants) and both compressed .jp2 paths, clear the fetch-failure
  * bookkeeping (cooldown / streak / settled-failure), invalidate the
  * decoded-image cache (TextureCache) and the GL texture cache, and
- * reset the face holders (requested flag cleared, alpha-layer flag
- * cleared, loaded texture dropped) so they re-request. The control
+ * reset the face holders (requested flag cleared, loaded texture
+ * dropped) so they re-request. BUILD 9.36: the alpha-layer verdict
+ * is deliberately NOT cleared -- verdicts are sticky across unload
+ * so classification cannot flip opaque mid-reload (the LaraX
+ * sheer-layer vanish); only a landing overwrites them. The control
  * texture V must be untouched in every layer. An empty store refreshes
  * 0 textures without throwing, and a second press is a no-op-safe
  * repeat selecting the same set.
@@ -277,7 +280,11 @@ public class TextureRefreshTest {
         Field reqField = DrawableFaceTexture.class.getDeclaredField("textureRequested");
         reqField.setAccessible(true);
         assertFalse("face must be reset to re-request", reqField.getBoolean(facesA[0]));
-        assertFalse("face alpha-layer flag must be reset", alphaField.getBoolean(facesA[0]));
+        // BUILD 9.36: alpha verdict sticky across the refresh
+        // unload (was: reset, which flipped sheer layers to
+        // opaque placeholder geometry mid-reload).
+        assertTrue("face alpha-layer verdict must be retained (sticky)",
+                alphaField.getBoolean(facesA[0]));
         assertNull("face loaded texture must be dropped",
                 getField(facesA[0], DrawableFaceTexture.class, "loadedTexture"));
 
