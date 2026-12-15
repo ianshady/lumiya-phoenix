@@ -319,9 +319,9 @@ public class MaterialDeliveryTest {
                 primRecord(firstPrim, geometry, 0));
         assertNull("first build: built prim has no PBR draw record",
                 primRecord(firstPrim, geometry, 1));
-        store.primCache.CompleteRequest(first, firstPrim, Collections.emptySet());
+        store.primCache.CompleteRequest(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(first, 0), firstPrim, Collections.emptySet());
         assertSame("first build prim is the cached entry",
-                firstPrim, finalResults(store.primCache).getIfPresent(first));
+                firstPrim, finalResults(store.primCache).getIfPresent(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(first, 0)));
 
         DrawListPrimEntry entry = (DrawListPrimEntry) obj.getDrawListEntry();
         DrawableObject drawable = entry.getDrawableAttachment(store, null);
@@ -343,7 +343,7 @@ public class MaterialDeliveryTest {
         assertEquals(1.0f, pbr.metallicFactor, 0.0f);
         assertEquals(0.05f, pbr.roughnessFactor, 0.0f);
         assertNotSame("the stale material-less prim was invalidated",
-                firstPrim, finalResults(store.primCache).getIfPresent(first));
+                firstPrim, finalResults(store.primCache).getIfPresent(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(first, 0)));
 
         // The rebuild the invalidation makes room for, built the
         // way PrimCache.PrimRequest builds it.
@@ -352,9 +352,9 @@ public class MaterialDeliveryTest {
         FaceMaterial pbrDraw = primRecord(pbrPrim, geometry, 1);
         assertNotNull("rebuilt prim carries the PBR record", pbrDraw);
         assertTrue(pbrDraw.pbr);
-        store.primCache.CompleteRequest(afterPbr, pbrPrim, Collections.emptySet());
+        store.primCache.CompleteRequest(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(afterPbr, 0), pbrPrim, Collections.emptySet());
         assertSame("rebuilt prim is now the cached entry",
-                pbrPrim, finalResults(store.primCache).getIfPresent(first));
+                pbrPrim, finalResults(store.primCache).getIfPresent(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(first, 0)));
 
         // ---- land the legacy asset through the real cap path;
         // the store itself fires the object's legacy poke ----
@@ -385,7 +385,7 @@ public class MaterialDeliveryTest {
         assertEquals(LEGACY_NORM, legacy.normalTexture);
         assertNotNull("the PBR record survived the legacy poke", afterLegacy.faceMaterial(1));
         assertNotSame("the PBR-era prim was invalidated by the legacy arrival",
-                pbrPrim, finalResults(store.primCache).getIfPresent(first));
+                pbrPrim, finalResults(store.primCache).getIfPresent(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(first, 0)));
 
         DrawablePrim fullPrim = new DrawablePrim(afterLegacy, geometry);
         FaceMaterial legacyDraw = primRecord(fullPrim, geometry, 0);
@@ -403,7 +403,7 @@ public class MaterialDeliveryTest {
         // ---- recreation: a fresh DrawableObject created from
         // getPrimDrawParams() receives a record-carrying prim ----
         DrawableStore store2 = newStore();
-        store2.primCache.CompleteRequest(afterLegacy, fullPrim, Collections.emptySet());
+        store2.primCache.CompleteRequest(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(afterLegacy, 0), fullPrim, Collections.emptySet());
         DrawableObject recreated = new DrawableObject(store2, obj, null);
         assertSame("recreated drawable received the record-carrying prim",
                 fullPrim, getField(recreated, DrawableObject.class, "drawablePrim"));

@@ -196,8 +196,8 @@ public class TextureRefreshTest {
         PrimDrawParams paramsB = params(TEX_Y, TEX_Z);
         DrawablePrim primA = new DrawablePrim(paramsA, geometry);
         DrawablePrim primB = new DrawablePrim(paramsB, geometry);
-        store.primCache.CompleteRequest(paramsA, primA, Collections.emptySet());
-        store.primCache.CompleteRequest(paramsB, primB, Collections.emptySet());
+        store.primCache.CompleteRequest(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(paramsA, 0), primA, Collections.emptySet());
+        store.primCache.CompleteRequest(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(paramsB, 0), primB, Collections.emptySet());
 
         // Avatar fixture: one body part holding baked texture W.
         DrawableTextureParams bakedW = DrawableTextureParams.create(

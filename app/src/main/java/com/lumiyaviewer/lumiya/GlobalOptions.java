@@ -73,6 +73,14 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * alongside textureSizeCap. SLObjectInfo's application gate
      * and the renderer's material stage read this field. */
     public boolean materialsEnabled = false;
+    /* BUILD 9.45: dynamic angular LOD kill switch (3D
+     * performance options, key gl_dynamic_lod, default ON).
+     * SpatialTreeNode's tier decision and DrawableObject's
+     * tier guard read this field at draw-list rebuild /
+     * params-request time; OFF pins every prim at FULL
+     * detail, the exact pre-9.45 geometry path, so a bad
+     * threshold verdict is a setting flip, not a rebuild. */
+    public boolean dynamicLodEnabled = true;
     /* BUILD 8.0-diag (web media, Nessa's addendum
      * 2026-12-09): the master web-media toggle (key
      * enableMedia), surfaced in BOTH the in-world sound
@@ -579,6 +587,9 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         // material stage stays dark: rendering is builds
         // <= 7.0 exactly.
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
+        // BUILD 9.45: dynamic LOD kill switch (see the
+        // field). Default ON.
+        this.dynamicLodEnabled = sharedPreferences.getBoolean("gl_dynamic_lod", true);
         // BUILD 8.0-diag: the master web-media toggle (see
         // the field). Default ON, Firestorm parity.
         this.mediaEnabled = sharedPreferences.getBoolean("enableMedia", true);

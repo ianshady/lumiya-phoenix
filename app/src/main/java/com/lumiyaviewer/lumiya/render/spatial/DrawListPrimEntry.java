@@ -22,6 +22,20 @@ public class DrawListPrimEntry extends DrawListObjectEntry {
 
     @Override // com.lumiyaviewer.lumiya.render.spatial.DrawListEntry
     public void addToDrawList(DrawList drawList) {
+        addToDrawList(drawList, LodTier.FULL,
+                Float.POSITIVE_INFINITY, 0L);
+    }
+
+    /* BUILD 9.45: draw-list entry carrying the rebuild's
+     * raw LOD decision (SpatialTreeNode, beside DrawCull).
+     * The drawable applies hysteresis and re-requests only
+     * on an applied-tier change; a freshly created drawable
+     * requested FULL in its constructor and the tier
+     * re-request supersedes it through the stale-landing
+     * guards. Paths with no decision (own-avatar node)
+     * delegate FULL above. */
+    public final void addToDrawList(DrawList drawList, int rawTier,
+                                    float tan, long nowMs) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
         WeakReference<DrawableObject> weakReference = this.drawableObject;
         DrawableObject drawableObject = weakReference != null ? weakReference.get() : null;
@@ -29,6 +43,7 @@ public class DrawListPrimEntry extends DrawListObjectEntry {
             drawableObject = new DrawableObject(drawList.drawableStore, this.objectInfo, null);
             this.drawableObject = new WeakReference<>(drawableObject);
         }
+        drawableObject.applyLodTier(rawTier, tan, nowMs);
         drawList.objects.add(drawableObject);
     }
 

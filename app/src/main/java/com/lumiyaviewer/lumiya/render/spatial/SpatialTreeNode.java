@@ -1,6 +1,8 @@
 package com.lumiyaviewer.lumiya.render.spatial;
 
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.utils.InlineList;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -254,6 +256,14 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                                    SLObjectInfo pickedObject) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
         float[] scratch = new float[6];
+        /* BUILD 9.45: one timestamp + kill-switch read per
+         * node walk; the tier decision itself is per prim,
+         * beside the cull, on the same box/camera/exemptions
+         * plus flexi. Rigged/unknown mesh is gated again in
+         * DrawableObject (asset knowledge lives there). */
+        long nowMs = System.currentTimeMillis();
+        boolean lodEnabled = GlobalOptions.INSTANCE.getInstance()
+                .dynamicLodEnabled;
         for (DrawListEntry first = getFirst(); first != null; first = first.getNext()) {
             if (cullPlanes != null
                     && first instanceof DrawListPrimEntry) {
@@ -269,6 +279,20 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                         camX, camY, camZ, exempt, scratch)) {
                     continue;
                 }
+                boolean lodExempt = exempt;
+                if (!lodExempt) {
+                    PrimDrawParams params = obj.getPrimDrawParams();
+                    lodExempt = params != null
+                            && params.getVolumeParams() != null
+                            && params.getVolumeParams().isFlexible();
+                }
+                int rawTier = LodTier.rawTier(first.boundingBox,
+                        camX, camY, camZ, lodExempt, lodEnabled);
+                float tan = LodTier.tanForBox(first.boundingBox,
+                        camX, camY, camZ);
+                ((DrawListPrimEntry) first).addToDrawList(drawList,
+                        rawTier, tan, nowMs);
+                continue;
             }
             first.addToDrawList(drawList);
         }

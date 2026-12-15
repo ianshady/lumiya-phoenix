@@ -12,6 +12,7 @@ import com.lumiyaviewer.lumiya.render.glres.buffers.GLVertexArrayObject;
 import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
 import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
 import com.lumiyaviewer.lumiya.render.shaders.PrimProgram;
+import com.lumiyaviewer.lumiya.render.spatial.LodTier;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram30;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshData;
@@ -186,8 +187,21 @@ public final class DrawableGeometry implements GLCleanable {
     }
 
     public DrawableGeometry(PrimVolumeParams primVolumeParams, OpenJPEG openJPEG) throws CreateFailureException {
+        this(primVolumeParams, openJPEG,
+                LodTier.FULL);
+    }
+
+    /* BUILD 9.45: tiered prim/sculpt geometry. Detail is
+     * the only tier input: prim 4/2/1, sculpt 4/3/2
+     * (32/16/8-side grid). The sculpt map handed in here
+     * is the same uncapped decode at every tier (9.31
+     * fence) -- only the grid sampling it coarsens. */
+    public DrawableGeometry(PrimVolumeParams primVolumeParams, OpenJPEG openJPEG, int lodTier) throws CreateFailureException {
         Intrinsics.checkNotNullParameter(primVolumeParams, "primVolumeParams");
-        PrimVolume create = PrimVolume.INSTANCE.create(primVolumeParams, 4.0f, false, false, openJPEG);
+        float detail = primVolumeParams.isSculpt()
+                ? LodTier.sculptDetail(lodTier)
+                : LodTier.primDetail(lodTier);
+        PrimVolume create = PrimVolume.INSTANCE.create(primVolumeParams, detail, false, false, openJPEG);
         if (create == null) {
             throw new CreateFailureException("Failed to create volume");
         }

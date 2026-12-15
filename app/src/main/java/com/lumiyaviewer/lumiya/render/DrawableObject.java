@@ -5,6 +5,7 @@ import android.opengl.Matrix;
 import androidx.core.view.InputDeviceCompat;
 import com.google.common.base.Objects;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
 import com.lumiyaviewer.lumiya.render.animesh.ControlAvatar;
 import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
@@ -20,6 +21,8 @@ import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
 import com.lumiyaviewer.lumiya.render.picking.IntersectPickable;
 import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
 import com.lumiyaviewer.lumiya.res.ResourceConsumer;
+import com.lumiyaviewer.lumiya.render.spatial.LodTier;
+import com.lumiyaviewer.lumiya.res.geometry.GeometryCache;
 import com.lumiyaviewer.lumiya.res.geometry.PrimCache;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
 import com.lumiyaviewer.lumiya.slproto.objects.HoverText;
@@ -60,6 +63,15 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     private final SLObjectInfo objInfo;
     private GLQuery occlusionQuery;
     private volatile AvatarBakes resolvedBakes;
+    /* BUILD 9.45: dynamic LOD hysteresis state for this
+     * prim (LodTier.State). Transitions are serialised on
+     * lodLock; the geometry re-request happens outside it
+     * (a cache hit delivers synchronously into
+     * OnResourceReady). The applied tier only ever changes
+     * the PrimCache wrapper key -- params identity, and
+     * every consumer keying on it, is untouched. */
+    private final LodTier.State lodState = new LodTier.State();
+    private final Object lodLock = new Object();
 
     public DrawableObject(DrawableStore drawableStore, SLObjectInfo objInfo, DrawableAvatar attachedTo) {
         Intrinsics.checkNotNullParameter(drawableStore, "drawableStore");
@@ -273,6 +285,22 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             return;
         }
         this.attachedTo = wearer;
+        if (wearer != null) {
+            // BUILD 9.45: worn/HUD prims are LOD-exempt; a
+            // drawable tiered down in the world list returns
+            // to FULL the moment an attachment path claims
+            // it, not at the next draw-list rebuild.
+            boolean lodChanged;
+            synchronized (this.lodLock) {
+                lodChanged = this.lodState.forceFull();
+            }
+            if (lodChanged) {
+                PrimDrawParams params = this.objInfo.getPrimDrawParams();
+                if (params != null) {
+                    setPrimDrawParams(params, "lod-attach");
+                }
+            }
+        }
         DrawablePrim prim = this.drawablePrim;
         if (wearer != null && prim != null && prim.getIsRiggedMesh()) {
             this.foldNotifiedPrim = prim;
@@ -463,6 +491,66 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         this.hoverText = hoverText;
     }
 
+    /* BUILD 9.45: the tier guard -- every exemption in one
+     * place, re-checked on both the draw-list decision
+     * path and the params-change path, so a prim that
+     * becomes exempt (media arrives, flexi set, linkset
+     * flagged animated, mesh asset turns out rigged) can
+     * never be requested below FULL. Rigged-ness is never
+     * guessed: a mesh tiers only once GeometryCache has
+     * recorded its asset as known non-rigged. */
+    private int guardTier(int tier, PrimDrawParams params) {
+        if (tier == LodTier.FULL || params == null) {
+            return LodTier.FULL;
+        }
+        if (!GlobalOptions.INSTANCE.getInstance().dynamicLodEnabled) {
+            return LodTier.FULL;
+        }
+        if (this.attachedTo != null
+                || this.objInfo.getIsAttachment()
+                || this.objInfo.isAnimatedLinkset()
+                || this.objInfo.hasMediaFace()
+                || this.objInfo.getHoverText() != null
+                || this.objInfo.particleData != null) {
+            return LodTier.FULL;
+        }
+        PrimVolumeParams volume = params.getVolumeParams();
+        if (volume == null || volume.isFlexible()) {
+            return LodTier.FULL;
+        }
+        if (volume.isMesh()
+                && !GeometryCache.isKnownNonRiggedMesh(volume.SculptID)) {
+            return LodTier.FULL;
+        }
+        return tier;
+    }
+
+    /* BUILD 9.45: feed the draw-list rebuild's raw tier
+     * decision through hysteresis; on an applied-tier
+     * change, re-request the current params under the new
+     * wrapper key. Requesting never nulls drawablePrim,
+     * so the old tier keeps drawing until the new one
+     * lands, and ResourceMemoryCache's stale-landing
+     * guards order rapid tier changes. */
+    public final void applyLodTier(int rawTier, float tan, long nowMs) {
+        PrimDrawParams params = this.objInfo.getPrimDrawParams();
+        int effective = guardTier(rawTier, params);
+        boolean initialDirect = false;
+        if (params != null && params.getVolumeParams() != null) {
+            PrimVolumeParams volume = params.getVolumeParams();
+            initialDirect = !volume.isMesh()
+                    || GeometryCache.isKnownNonRiggedMesh(volume.SculptID);
+        }
+        boolean changed;
+        synchronized (this.lodLock) {
+            changed = this.lodState.update(effective, tan, nowMs,
+                    initialDirect);
+        }
+        if (changed && params != null) {
+            setPrimDrawParams(params, "lod");
+        }
+    }
+
     public static /* synthetic */ void setPrimDrawParams$default(DrawableObject drawableObject, PrimDrawParams primDrawParams, String str, int i, Object obj) {
         if ((i & 2) != 0) {
             str = "full";
@@ -482,7 +570,18 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
         PrimCache primCache = this.drawableStore.primCache;
         Intrinsics.checkNotNull(params);
-        primCache.RequestResource(params, this);
+        // BUILD 9.45: request under the applied tier's
+        // wrapper key. The guard re-runs here so a params
+        // change that makes this prim exempt syncs the
+        // state back to FULL instead of requesting low.
+        int tier;
+        synchronized (this.lodLock) {
+            tier = guardTier(this.lodState.tier(), params);
+            if (tier != this.lodState.tier()) {
+                this.lodState.forceFull();
+            }
+        }
+        primCache.RequestResource(new PrimCache.Key(params, tier), this);
         PrimVolumeParams volumeParams = params.getVolumeParams();
         Intrinsics.checkNotNull(volumeParams);
         if (volumeParams.isFlexible()) {
@@ -509,7 +608,13 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         if (bakes != null) {
             params = params.withBakes(bakes);
         }
-        this.drawableStore.primCache.InvalidateCachedResult(params);
+        // BUILD 9.45: drop every tier's cached prim, or a
+        // later tier switch would resurrect the stale
+        // material state this invalidation exists to kill.
+        for (int tier = LodTier.FULL; tier <= LodTier.LOW; tier++) {
+            this.drawableStore.primCache.InvalidateCachedResult(
+                    new PrimCache.Key(params, tier));
+        }
     }
 
 }

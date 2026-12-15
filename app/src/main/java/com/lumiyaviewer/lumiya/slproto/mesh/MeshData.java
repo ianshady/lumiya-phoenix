@@ -125,10 +125,61 @@ public class MeshData {
     /* JADX WARN: Code duplicated, block: B:94:0x0277  */
     /* JADX WARN: Code duplicated, block: B:97:0x0285 A[Catch: LLSDException -> 0x02b1, TryCatch #8 {LLSDException -> 0x02b1, blocks: (B:84:0x024b, B:86:0x0262, B:95:0x027b, B:97:0x0285, B:100:0x029f, B:103:0x02a8), top: B:220:0x024b }] */
     /* JADX WARN: Code duplicated, block: B:98:0x0299  */
+    /* BUILD 9.45: pure LOD-block selection. Requested
+     * ordinal first, then walk DOWN (lower detail) before
+     * UP, Firestorm getActualMeshLOD order -- but the up
+     * walk stops at the user's ceiling ordinal, so a
+     * tiered request can never decode above the Mesh
+     * rendering setting. present[] is indexed by ordinal
+     * (high 0 .. lowest 3). Returns -1 when nothing at or
+     * below the ceiling exists, or the ceiling is
+     * disabled (4). */
+    public static int selectLodOrdinal(int requestedOrdinal,
+                                       int ceilingOrdinal,
+                                       boolean[] present) {
+        if (ceilingOrdinal >= 4 || present == null) {
+            return -1;
+        }
+        int requested = requestedOrdinal;
+        if (requested < ceilingOrdinal) {
+            requested = ceilingOrdinal;
+        }
+        if (requested > 3) {
+            requested = 3;
+        }
+        for (int ordinal = requested; ordinal <= 3; ordinal++) {
+            if (ordinal < present.length && present[ordinal]) {
+                return ordinal;
+            }
+        }
+        for (int ordinal = requested - 1;
+                ordinal >= ceilingOrdinal; ordinal--) {
+            if (ordinal < present.length && present[ordinal]) {
+                return ordinal;
+            }
+        }
+        return -1;
+    }
+
     public MeshData(File file) throws IOException, LLSDValueTypeException {
+        this(file, GlobalOptions.INSTANCE.getInstance().meshRendering,
+                GlobalOptions.INSTANCE.getInstance().meshRendering);
+    }
+
+    /* BUILD 9.45: decode at a requested LOD (dynamic LOD
+     * tier) under the user's ceiling. The asset file
+     * already carries every LOD block, so a tier decode is
+     * local work only -- no extra fetch. glTF-style
+     * submeshes assets have no LOD blocks and stay
+     * tier-invariant below. */
+    public MeshData(File file,
+                    GlobalOptions.MeshRendering requested,
+                    GlobalOptions.MeshRendering ceiling)
+            throws IOException, LLSDValueTypeException {
         Intrinsics.checkNotNullParameter(file, "file");
-        GlobalOptions.MeshRendering meshRendering = GlobalOptions.INSTANCE.getInstance().meshRendering;
-        if (meshRendering == GlobalOptions.MeshRendering.disabled) {
+        GlobalOptions.MeshRendering meshRendering = requested;
+        if (meshRendering == GlobalOptions.MeshRendering.disabled
+                || ceiling == GlobalOptions.MeshRendering.disabled) {
             throw new IOException("Mesh rendering is disabled");
         }
         Debug.Printf("loading file '%s'", file.toString());
@@ -162,32 +213,18 @@ public class MeshData {
                 this.faces = faceArr;
             } else {
                 LLSDNode lsdNode = null;
-                String lodNameVal = meshRendering.getLodName();
-                if (lodNameVal != null && fromBinary.keyExists(lodNameVal)) {
-                    lsdNode = fromBinary.byKey(lodNameVal);
+                GlobalOptions.MeshRendering[] valuesCustom = GlobalOptions.MeshRendering.values();
+                boolean[] present = new boolean[4];
+                for (int ordinal = 0; ordinal < 4; ordinal++) {
+                    String lodName = valuesCustom[ordinal].getLodName();
+                    present[ordinal] = lodName != null
+                            && fromBinary.keyExists(lodName);
                 }
-                if (lsdNode == null) {
-                    GlobalOptions.MeshRendering[] valuesCustom = GlobalOptions.MeshRendering.values();
-                    int ordinal = meshRendering.ordinal() + 1;
-                    while (ordinal < valuesCustom.length) {
-                        String lodName = valuesCustom[ordinal].getLodName();
-                        if (lodName != null && fromBinary.keyExists(lodName)) {
-                            lsdNode = fromBinary.byKey(lodName);
-                            break;
-                        }
-                        ordinal++;
-                    }
-                    if (lsdNode == null) {
-                        int ordinal2 = meshRendering.ordinal() - 1;
-                        while (ordinal2 >= 0) {
-                            String lodName2 = valuesCustom[ordinal2].getLodName();
-                            if (lodName2 != null && fromBinary.keyExists(lodName2)) {
-                                lsdNode = fromBinary.byKey(lodName2);
-                                break;
-                            }
-                            ordinal2--;
-                        }
-                    }
+                int selected = selectLodOrdinal(meshRendering.ordinal(),
+                        ceiling.ordinal(), present);
+                if (selected >= 0) {
+                    lsdNode = fromBinary.byKey(
+                            valuesCustom[selected].getLodName());
                 }
                 if (lsdNode == null) {
                     throw new IOException("Mesh LOD not found");

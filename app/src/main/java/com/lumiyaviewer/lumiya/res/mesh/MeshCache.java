@@ -31,7 +31,64 @@ import okhttp3.ResponseBody;
 /* JADX INFO: compiled from: MeshCache.kt */
 /* JADX INFO: loaded from: classes19.dex */
 @Metadata(d1 = {"\u0000@\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0002\b\u0004\n\u0002\u0010\u0000\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\u0018\u0000 \u00182\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0001:\u0002\u0018\u0019B\u0005¢\u0006\u0002\u0010\u0004J\u001a\u0010\f\u001a\u0004\u0018\u00010\u00032\u0006\u0010\r\u001a\u00020\u00022\u0006\u0010\u000e\u001a\u00020\u000fH\u0014J8\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00112\u0006\u0010\r\u001a\u00020\u00022\u0012\u0010\u0012\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00132\u0006\u0010\u000e\u001a\u00020\u000fH\u0014J\u0010\u0010\u0014\u001a\u00020\u000f2\u0006\u0010\r\u001a\u00020\u0002H\u0014J\u0010\u0010\u0015\u001a\u00020\u00162\b\u0010\u0017\u001a\u0004\u0018\u00010\u0006R\"\u0010\u0007\u001a\u0004\u0018\u00010\u00062\b\u0010\u0005\u001a\u0004\u0018\u00010\u0006@BX\u0086\u000e¢\u0006\b\n\u0000\u001a\u0004\b\b\u0010\tR\u000e\u0010\n\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u001a"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/mesh/MeshCache;", "Lcom/lumiyaviewer/lumiya/res/ResourceFileCache;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;", "()V", "<set-?>", "", "capURL", "getCapURL", "()Ljava/lang/String;", "capURLlock", "", "createResourceFromFile", "params", "file", "Ljava/io/File;", "createResourceGenRequest", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "getResourceFile", "setCapURL", "", "url", "Companion", "MeshDownloadRequest", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
+public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> {
+
+    /* BUILD 9.45: wrapper cache key -- mesh asset UUID
+     * plus the requested MeshRendering ordinal (dynamic
+     * LOD tier under the user ceiling). The on-disk file
+     * is still keyed by UUID alone (getResourceFile
+     * below): the asset carries every LOD block, so tiers
+     * share one download and differ only in decode. */
+    public static final class Key {
+        public final UUID uuid;
+        public final int lodOrdinal;
+
+        public Key(UUID uuid, int lodOrdinal) {
+            this.uuid = uuid;
+            this.lodOrdinal = lodOrdinal;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (other == this) {
+                return true;
+            }
+            if (!(other instanceof Key)) {
+                return false;
+            }
+            Key that = (Key) other;
+            return this.lodOrdinal == that.lodOrdinal
+                    && (this.uuid == null ? that.uuid == null
+                            : this.uuid.equals(that.uuid));
+        }
+
+        @Override
+        public int hashCode() {
+            return (this.uuid == null ? 0 : this.uuid.hashCode()) * 31
+                    + this.lodOrdinal;
+        }
+    }
+
+    /* BUILD 9.45: decode at the key's requested ordinal
+     * under the current user ceiling. Ordinal is clamped
+     * into the enum; disabled (4) throws inside MeshData
+     * exactly as the global disabled setting did. */
+    static MeshData decodeForKey(Key key, File file)
+            throws java.io.IOException {
+        GlobalOptions.MeshRendering[] values =
+                GlobalOptions.MeshRendering.values();
+        int ordinal = key.lodOrdinal;
+        if (ordinal < 0) {
+            ordinal = 0;
+        }
+        if (ordinal >= values.length) {
+            ordinal = values.length - 1;
+        }
+        MeshData meshData = new MeshData(file, values[ordinal],
+                GlobalOptions.INSTANCE.getInstance().meshRendering);
+        meshData.setMeshId(key.uuid);
+        return meshData;
+    }
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -51,13 +108,13 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
 
     /* JADX INFO: compiled from: MeshCache.kt */
     @Metadata(d1 = {"\u00004\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0002\b\u0003\b\u0082\u0004\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00012\u00020\u0004B)\u0012\u0006\u0010\u0005\u001a\u00020\u0002\u0012\u0012\u0010\u0006\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0007\u0012\u0006\u0010\b\u001a\u00020\t¢\u0006\u0002\u0010\nJ\b\u0010\r\u001a\u00020\u000eH\u0016J\b\u0010\u000f\u001a\u00020\u000eH\u0016J\b\u0010\u0010\u001a\u00020\u000eH\u0016R\u0014\u0010\u000b\u001a\b\u0012\u0002\b\u0003\u0018\u00010\fX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\b\u001a\u00020\tX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0011"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/mesh/MeshCache$MeshDownloadRequest;", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;", "Ljava/lang/Runnable;", "uuid", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "outputFile", "Ljava/io/File;", "(Lcom/lumiyaviewer/lumiya/res/mesh/MeshCache;Ljava/util/UUID;Lcom/lumiyaviewer/lumiya/res/ResourceManager;Ljava/io/File;)V", "downloadTask", "Ljava/util/concurrent/Future;", "cancelRequest", "", "execute", "run", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-    private final class MeshDownloadRequest extends ResourceRequest<UUID, MeshData> implements Runnable {
+    private final class MeshDownloadRequest extends ResourceRequest<MeshCache.Key, MeshData> implements Runnable {
         private volatile Future<?> downloadTask;
         private final File outputFile;
         final /* synthetic */ MeshCache this$0;
 
         /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
-        public MeshDownloadRequest(MeshCache this$0, UUID uuid, ResourceManager<UUID, MeshData> manager, File outputFile) {
+        public MeshDownloadRequest(MeshCache this$0, MeshCache.Key uuid, ResourceManager<MeshCache.Key, MeshData> manager, File outputFile) {
             super(uuid, manager);
             Intrinsics.checkNotNullParameter(uuid, "uuid");
             Intrinsics.checkNotNullParameter(manager, "manager");
@@ -102,7 +159,7 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
                 Unit unit = Unit.INSTANCE;
             }
             File partFile = new File(this.outputFile.getAbsolutePath() + ".tmp");
-            String url = str + "/?mesh_id=" + getParams$app_debug();
+            String url = str + "/?mesh_id=" + getParams$app_debug().uuid;
             Debug.Printf("Fetching mesh: %s", url);
             for (int attempt = 0; attempt < 2 && !Thread.currentThread().isInterrupted(); attempt++) {
                 try {
@@ -134,8 +191,7 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
                                 // UNIFIED10 (Fix 1): carry the mesh asset
                                 // UUID (this request's resource key) into
                                 // MeshData for override provenance.
-                                MeshData meshData = new MeshData(this.outputFile);
-                                meshData.setMeshId(getParams$app_debug());
+                                MeshData meshData = decodeForKey(getParams$app_debug(), this.outputFile);
                                 completeRequest(meshData);
                                 return;
                             }
@@ -196,15 +252,14 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
 
     /* JADX INFO: Access modifiers changed from: protected */
     @Override // com.lumiyaviewer.lumiya.res.ResourceFileCache
-    public MeshData createResourceFromFile(UUID params, File file) {
+    public MeshData createResourceFromFile(MeshCache.Key params, File file) {
         Intrinsics.checkNotNullParameter(params, "params");
         Intrinsics.checkNotNullParameter(file, "file");
         try {
             // UNIFIED10 (Fix 1): carry the mesh asset UUID (the resource
             // key) into MeshData for override provenance.
-            MeshData meshData = new MeshData(file);
-            meshData.setMeshId(params);
-            return meshData;
+            // BUILD 9.45: decode at the key's LOD ordinal.
+            return decodeForKey(params, file);
         } catch (IOException e) {
             return null;
         }
@@ -212,7 +267,7 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
 
     /* JADX INFO: Access modifiers changed from: protected */
     @Override // com.lumiyaviewer.lumiya.res.ResourceFileCache
-    public ResourceRequest<UUID, MeshData> createResourceGenRequest(UUID params, ResourceManager<UUID, MeshData> manager, File file) {
+    public ResourceRequest<MeshCache.Key, MeshData> createResourceGenRequest(MeshCache.Key params, ResourceManager<MeshCache.Key, MeshData> manager, File file) {
         Intrinsics.checkNotNullParameter(params, "params");
         Intrinsics.checkNotNullParameter(manager, "manager");
         Intrinsics.checkNotNullParameter(file, "file");
@@ -221,12 +276,12 @@ public final class MeshCache extends ResourceFileCache<UUID, MeshData> {
 
     /* JADX INFO: Access modifiers changed from: protected */
     @Override // com.lumiyaviewer.lumiya.res.ResourceFileCache
-    public File getResourceFile(UUID params) {
+    public File getResourceFile(MeshCache.Key params) {
         Intrinsics.checkNotNullParameter(params, "params");
-        int hashCode = params.hashCode();
+        int hashCode = params.uuid.hashCode();
         File baseDir2 = INSTANCE.getBaseDir();
         StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
-        String str = String.format("%02x/%s.mesh", Arrays.copyOf(new Object[]{Integer.valueOf(((hashCode >> 24) ^ (((hashCode >> 8) ^ hashCode) ^ (hashCode >> 16))) & 255), params.toString()}, 2));
+        String str = String.format("%02x/%s.mesh", Arrays.copyOf(new Object[]{Integer.valueOf(((hashCode >> 24) ^ (((hashCode >> 8) ^ hashCode) ^ (hashCode >> 16))) & 255), params.uuid.toString()}, 2));
         Intrinsics.checkNotNullExpressionValue(str, "format(...)");
         return new File(baseDir2, str);
     }
