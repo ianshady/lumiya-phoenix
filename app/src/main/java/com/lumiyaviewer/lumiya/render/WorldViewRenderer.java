@@ -1845,7 +1845,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     }
                 }
                 float pixelMeterRatio = rc.viewportRect[3] / (((float) Math.tan(Math.toRadians(((double) rc.FOVAngle) / 2.0d))) * 2.0f);
-                sim.step(dtMs / 1000.0f, visible, rc.frameCamera, pixelMeterRatio);
+                // BUILD 9.41: own-avatar position so worn
+                // emitters follow the drawn attachment.
+                sim.step(dtMs / 1000.0f, visible, rc.frameCamera, pixelMeterRatio, rc.myAviPosition);
             }
             processObjectPick();
         }

@@ -11,6 +11,8 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -18,6 +20,11 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -35,6 +42,7 @@ import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.dao.ChatMessage;
 import com.lumiyaviewer.lumiya.eventbus.EventBus;
 import com.lumiyaviewer.lumiya.eventbus.EventHandler;
+import com.lumiyaviewer.lumiya.orm.InventoryDB;
 import com.lumiyaviewer.lumiya.orm.InventoryEntryList;
 import com.lumiyaviewer.lumiya.orm.InventoryQuery;
 import com.lumiyaviewer.lumiya.phoenix.R;
@@ -54,6 +62,7 @@ import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryType;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarPropertiesReply;
 import com.lumiyaviewer.lumiya.slproto.messages.PickInfoReply;
+import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarAppearance;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
 import com.lumiyaviewer.lumiya.slproto.modules.SLUserProfiles;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3d;
@@ -68,9 +77,14 @@ import com.lumiyaviewer.lumiya.ui.common.ReloadableFragment;
 import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
 import com.lumiyaviewer.lumiya.utils.UUIDPool;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import kotlin.Metadata;
 import kotlin.jvm.JvmStatic;
 import kotlin.jvm.internal.DefaultConstructorMarker;
@@ -96,6 +110,50 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     private final LoadableMonitor loadableMonitor;
     private final View.OnClickListener saveAsClickListener;
     private InventorySaveInfo saveInfo;
+    // Build 9.38 inventory overhaul Phase 1+2 state. Filter and
+    // selection live here (not in InventoryQuery/DB); see
+    // InventoryFilterSelection and inventory-overhaul/spec.md.
+    private final InventoryFilterSelection.Filter invFilter =
+            new InventoryFilterSelection.Filter();
+    private final InventoryFilterSelection.Selection invSelection =
+            new InventoryFilterSelection.Selection();
+    private InventoryEntryList lastEntryList;
+    // Build 9.39: an active filter scopes to ALL inventory, not
+    // the current folder's direct children (9.38: at root, folders
+    // only + folders hidden under worn/recent/type = every filter
+    // 0, worn and unworn alike). Global list via the search-style
+    // query (contains "" drops the parent condition) plus the
+    // search-process subscription that drives the fetch walk.
+    private final SubscriptionData<InventoryQuery, InventoryEntryList>
+            globalEntryList = new SubscriptionData<>(
+                    UIThreadExecutor.INSTANCE.getInstance(),
+                    (Subscription.OnData<InventoryEntryList>)
+                            list -> onGlobalEntryList(list),
+                    null, 4, null);
+    private final SubscriptionData<SubscriptionSingleKey, Boolean>
+            filterSearchProcess = new SubscriptionData<>(
+                    UIThreadExecutor.INSTANCE.getInstance(),
+                    null, null, 6, null);
+    private InventoryEntryList lastGlobalEntryList;
+    private InventoryQuery globalQuery;
+    private List<SLInventoryEntry> visibleEntries;
+    // Build 9.40: pruned filtered view navigation. While a filter
+    // is active the list shows one level of the pruned tree
+    // (folders containing matches + direct matches); tapping a
+    // folder pushes it here instead of navigateToFolder (which
+    // clears filter/selection). Empty stack = inventory root.
+    private final List<UUID> filteredFolderStack = new ArrayList<>();
+    private final List<String> filteredFolderNames = new ArrayList<>();
+    private int filteredMatchCount;
+    private Button filterUpButton;
+    private Set<UUID> restoredSelectionUuids;
+    private View filterBar;
+    private TextView filterSummary;
+    private Button filterClearButton;
+    private View selectionBar;
+    private TextView selectionSummary;
+    private Button wearSelectedButton;
+    private Button addSelectedButton;
     private final SubscriptionData<SubscriptionSingleKey, Boolean> searchRunning;
     private final SubscriptionData<SubscriptionSingleKey, ImmutableMap<UUID, String>> wornAttachments;
     private final SubscriptionData<SubscriptionSingleKey, Table<SLWearableType, UUID, SLWearable>> wornWearables;
@@ -446,7 +504,556 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         return false;
     }
 
+
+    // ---- Build 9.38 inventory overhaul Phase 1+2 ----
+
+    /** Filter + multi-select are normal-browsing tools only: never
+     * in select-item/transfer mode, save mode, or the split-screen
+     * master (folders) pane. */
+    private boolean inventoryToolsEnabled() {
+        if (isForSelectItem() || isSaveMode()) {
+            return false;
+        }
+        return !(isMasterFragment() && isSplitScreen());
+    }
+
+    private boolean isSaveMode() {
+        if (this.saveInfo != null) {
+            return true;
+        }
+        FragmentActivity activity = getActivity();
+        return activity != null && activity.getIntent() != null
+                && activity.getIntent().hasExtra("forSaveInfo");
+    }
+
+    private InventoryDB inventoryDatabase() {
+        UserManager userManager = getUserManager();
+        return userManager != null
+                ? userManager.getInventoryManager().getDatabase() : null;
+    }
+
+    private SLInventoryEntry resolveLinkEntry(SLInventoryEntry entry,
+            InventoryDB database) {
+        if (entry == null || entry.assetType != 24 || database == null) {
+            return null;
+        }
+        try {
+            return database.resolveLink(entry);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Function<SLInventoryEntry, SLInventoryEntry> linkResolver() {
+        final InventoryDB database = inventoryDatabase();
+        return entry -> resolveLinkEntry(entry, database);
+    }
+
+    private boolean isWornEntry(SLInventoryEntry entry) {
+        return entry.whatIsItemWornOn(this.wornAttachments.getData(),
+                this.wornWearables.getData(), false) != null;
+    }
+
+    private List<SLInventoryEntry> entriesOf(InventoryEntryList list) {
+        List<SLInventoryEntry> entries = new ArrayList<>();
+        if (list != null) {
+            for (int i = 0; i < list.size(); i++) {
+                SLInventoryEntry entry = list.get(i);
+                if (entry != null) {
+                    entries.add(entry);
+                }
+            }
+        }
+        return entries;
+    }
+
+    private List<SLInventoryEntry> currentVisibleEntries() {
+        return this.visibleEntries != null
+                ? this.visibleEntries : entriesOf(this.lastEntryList);
+    }
+
+    private boolean isSearchingScope() {
+        Bundle arguments = getArguments();
+        return arguments != null
+                && arguments.getBoolean(IS_SEARCHING_KEY)
+                && arguments.getString(SEARCH_STRING_KEY) != null
+                && !arguments.getString(SEARCH_STRING_KEY).trim().isEmpty();
+    }
+
+    private boolean newestFirstSort() {
+        Context context = getContext();
+        return context == null
+                || InventoryFragmentHelper.INSTANCE
+                        .getSortOrder(context) == 0;
+    }
+
+    /** Build 9.39: keep the all-inventory subscription alive
+     * exactly while a filter is active. Build 9.40: also during
+     * name search -- pruning needs the ancestor folders, which
+     * the flat name-query results do not carry; the search text
+     * composes as a name predicate over the global scope. */
+    private void ensureGlobalFilterSubscription(boolean tools) {
+        boolean want = tools && this.invFilter.isActive();
+        UserManager userManager = want ? getUserManager() : null;
+        if (!want || userManager == null) {
+            if (this.globalQuery != null) {
+                this.globalEntryList.unsubscribe();
+                this.filterSearchProcess.unsubscribe();
+                this.globalQuery = null;
+                this.lastGlobalEntryList = null;
+            }
+            return;
+        }
+        InventoryQuery query = InventoryQuery.INSTANCE.create(
+                null, "", true, true, newestFirstSort(),
+                (SLAssetType) null);
+        if (!query.equals(this.globalQuery)) {
+            this.globalQuery = query;
+            this.lastGlobalEntryList = null;
+            this.globalEntryList.subscribe(
+                    userManager.getInventoryManager()
+                            .getInventoryEntries(), query);
+            this.filterSearchProcess.subscribe(
+                    userManager.getInventoryManager().getSearchProcess(),
+                    SubscriptionSingleKey.Value);
+        }
+    }
+
+    private void onGlobalEntryList(InventoryEntryList list) {
+        this.lastGlobalEntryList = list;
+        if (this.invSelection.active
+                || this.restoredSelectionUuids != null) {
+            this.invSelection.rebind(entriesOf(list),
+                    this.restoredSelectionUuids);
+            if (list != null && list.size() > 0) {
+                this.restoredSelectionUuids = null;
+            }
+        }
+        applyFilterAndSelection();
+        updateLoadingStatus();
+    }
+
+    private UUID currentFilteredFolder() {
+        return this.filteredFolderStack.isEmpty() ? null
+                : this.filteredFolderStack.get(
+                        this.filteredFolderStack.size() - 1);
+    }
+
+    private String searchNameContains() {
+        if (!isSearchingScope()) {
+            return null;
+        }
+        Bundle arguments = getArguments();
+        return arguments != null
+                ? arguments.getString(SEARCH_STRING_KEY) : null;
+    }
+
+    /** Recompute the filtered view and both bars from current
+     * filter/selection state. Unfiltered = raw query list, exactly
+     * as before 9.38. Filtered (9.40) = one level of the pruned
+     * tree over all inventory: folders containing matches plus
+     * direct matches (9.39 listed every match flat, which Nessa
+     * found very messy; Firestorm lists the folders). */
+    private void applyFilterAndSelection() {
+        if (this.adapter == null) {
+            return;
+        }
+        boolean tools = inventoryToolsEnabled();
+        ensureGlobalFilterSubscription(tools);
+        if (!tools || !this.invFilter.isActive()) {
+            this.visibleEntries = null;
+            this.filteredMatchCount = 0;
+            this.adapter.setFilteredData(null);
+        } else {
+            InventoryFilterSelection.PrunedView view =
+                    InventoryFilterSelection.prunedView(
+                            this.invFilter,
+                            entriesOf(this.lastGlobalEntryList),
+                            linkResolver(),
+                            entry -> isWornEntry(entry),
+                            System.currentTimeMillis() / 1000L,
+                            newestFirstSort(),
+                            currentFilteredFolder(),
+                            searchNameContains());
+            this.visibleEntries = view.entries;
+            this.filteredMatchCount = view.matchCount;
+            this.adapter.setFilteredData(view.entries);
+            if (!this.filteredFolderNames.isEmpty()) {
+                setTitle(this.filteredFolderNames.get(
+                        this.filteredFolderNames.size() - 1), null);
+            } else if (this.lastEntryList != null
+                    && !isForSelectItem()) {
+                setTitle(this.lastEntryList.getTitle(), null);
+            }
+        }
+        this.adapter.setSelection(new HashSet<>(this.invSelection.uuids()),
+                tools && this.invSelection.active);
+        updateInventoryBars(tools);
+        // BUILD 9.42: refresh loading/empty state on every
+        // apply, not only on callers that remembered to.
+        // Apply-only paths (worn-set change under a worn
+        // filter, search-scope change) could empty the view
+        // while the empty message stayed null: a blank list
+        // with no spinner and no message. Guarded:
+        // updateLoadingStatus requires context + arguments.
+        if (getContext() != null && getArguments() != null) {
+            updateLoadingStatus();
+        }
+    }
+
+    private void updateInventoryBars(boolean tools) {
+        if (this.filterBar != null) {
+            this.filterBar.setVisibility(tools ? View.VISIBLE : View.GONE);
+            if (tools && this.filterSummary != null) {
+                String text = this.invFilter.describe();
+                if (this.invFilter.isActive()) {
+                    text += " (" + this.filteredMatchCount
+                            + (this.filteredMatchCount == 1
+                                    ? " match" : " matches")
+                            + (isSearchingScope() ? " in search"
+                                    : " in all inventory")
+                            + ")";
+                    for (String name : this.filteredFolderNames) {
+                        text += " / " + name;
+                    }
+                }
+                this.filterSummary.setText(text);
+            }
+            if (this.filterClearButton != null) {
+                this.filterClearButton.setVisibility(
+                        this.invFilter.isActive() ? View.VISIBLE : View.GONE);
+            }
+            if (this.filterUpButton != null) {
+                this.filterUpButton.setVisibility(
+                        this.invFilter.isActive()
+                                && !this.filteredFolderStack.isEmpty()
+                                ? View.VISIBLE : View.GONE);
+            }
+        }
+        if (this.selectionBar != null) {
+            boolean show = tools && this.invSelection.active;
+            this.selectionBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show && this.selectionSummary != null) {
+                InventoryFilterSelection.WearPlan plan =
+                        InventoryFilterSelection.buildWearPlan(
+                                this.invSelection.entries(), linkResolver());
+                this.selectionSummary.setText(this.invSelection.count()
+                        + " selected (" + plan.entries.size() + " wearable)");
+                if (this.wearSelectedButton != null) {
+                    this.wearSelectedButton.setEnabled(!plan.entries.isEmpty());
+                }
+                if (this.addSelectedButton != null) {
+                    this.addSelectedButton.setEnabled(!plan.entries.isEmpty());
+                }
+            }
+        }
+    }
+
+    /** The one predictable reset: folder navigation clears filter
+     * and selection. Search changes clear selection only. */
+    private void clearFilterAndSelection() {
+        this.invFilter.clear();
+        this.filteredFolderStack.clear();
+        this.filteredFolderNames.clear();
+        this.invSelection.exit();
+        this.restoredSelectionUuids = null;
+        applyFilterAndSelection();
+    }
+
+    private int dp(int value) {
+        Context context = getContext();
+        float density = context != null
+                ? context.getResources().getDisplayMetrics().density : 1.0f;
+        return Math.round(value * density);
+    }
+
+    private Button barButton(Context context, String text,
+            View.OnClickListener listener) {
+        Button button = new Button(context);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private void buildInventoryBars(View root) {
+        Context context = getContext();
+        if (context == null || !(root instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout layout = (LinearLayout) root;
+
+        // BUILD 9.41 (Nessa 2026-12-14): the summary was
+        // squeezed between the buttons and wrapped ugly. Two
+        // rows now: buttons on top, summary full-width below
+        // at 13sp, at most two lines ellipsized. Same handlers,
+        // visibility and text as 9.40.
+        LinearLayout filter = new LinearLayout(context);
+        filter.setOrientation(LinearLayout.VERTICAL);
+        filter.setPadding(dp(8), dp(2), dp(8), dp(2));
+        LinearLayout filterRow = new LinearLayout(context);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        this.filterUpButton = barButton(context, "Up", v -> {
+            if (!this.filteredFolderStack.isEmpty()) {
+                this.filteredFolderStack.remove(
+                        this.filteredFolderStack.size() - 1);
+                this.filteredFolderNames.remove(
+                        this.filteredFolderNames.size() - 1);
+                applyFilterAndSelection();
+                updateLoadingStatus();
+            }
+        });
+        this.filterUpButton.setVisibility(View.GONE);
+        filterRow.addView(this.filterUpButton);
+        filterRow.addView(barButton(context, "Filter",
+                v -> showFilterDialog()));
+        // BUILD 9.43 (inventory blank on 9.41/9.42, convicted
+        // from diag log): spacer height must be exact 0, never
+        // WRAP_CONTENT -- plain View.onMeasure uses
+        // getDefaultSize, which returns the full AT_MOST spec
+        // size, so a WRAP_CONTENT spacer expanded to the whole
+        // screen height, the filter bar ate the screen and the
+        // weighted list measured 0.
+        filterRow.addView(new View(context),
+                new LinearLayout.LayoutParams(0, 0, 1.0f));
+        this.filterClearButton = barButton(context, "Clear", v -> {
+            this.invFilter.clear();
+            this.filteredFolderStack.clear();
+            this.filteredFolderNames.clear();
+            applyFilterAndSelection();
+            updateLoadingStatus();
+        });
+        filterRow.addView(this.filterClearButton);
+        filter.addView(filterRow,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+        this.filterSummary = new TextView(context);
+        this.filterSummary.setPadding(dp(8), dp(2), dp(8), dp(2));
+        this.filterSummary.setTextSize(
+                TypedValue.COMPLEX_UNIT_SP, 13.0f);
+        this.filterSummary.setMaxLines(2);
+        this.filterSummary.setEllipsize(TextUtils.TruncateAt.END);
+        filter.addView(this.filterSummary,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+        this.filterBar = filter;
+        // BUILD 9.42 hardening (inventory blank on 9.41, no
+        // conviction -- see build9.42 notes): explicit
+        // MATCH_PARENT x WRAP_CONTENT instead of relying on
+        // generateDefaultLayoutParams for both bars.
+        layout.addView(filter, 0,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout selection = new LinearLayout(context);
+        selection.setOrientation(LinearLayout.VERTICAL);
+        selection.setPadding(dp(8), dp(2), dp(8), dp(2));
+        LinearLayout row1 = new LinearLayout(context);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        this.selectionSummary = new TextView(context);
+        this.selectionSummary.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row1.addView(this.selectionSummary,
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        row1.addView(barButton(context, "All", v -> {
+            this.invSelection.selectAllVisible(currentVisibleEntries());
+            applyFilterAndSelection();
+        }));
+        row1.addView(barButton(context, "Clear", v -> {
+            this.invSelection.clear();
+            applyFilterAndSelection();
+        }));
+        row1.addView(barButton(context, "Done", v -> {
+            this.invSelection.exit();
+            applyFilterAndSelection();
+        }));
+        selection.addView(row1);
+        LinearLayout row2 = new LinearLayout(context);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        this.wearSelectedButton = barButton(context, "Wear exactly this",
+                v -> confirmWearSelected(true));
+        row2.addView(this.wearSelectedButton,
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        this.addSelectedButton = barButton(context, "Add to outfit",
+                v -> confirmWearSelected(false));
+        row2.addView(this.addSelectedButton,
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        selection.addView(row2);
+        selection.setVisibility(View.GONE);
+        this.selectionBar = selection;
+        layout.addView(selection, 1,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private Spinner filterSpinner(Context context, String[] labels,
+            int selected) {
+        Spinner spinner = new Spinner(context);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(context,
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(selected);
+        return spinner;
+    }
+
+    private void showFilterDialog() {
+        Context context = getContext();
+        if (context == null || !inventoryToolsEnabled()) {
+            return;
+        }
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20), dp(8), dp(20), dp(8));
+        String[] titles = {"Type", "Worn", "Recent", "Links", "Sort"};
+        Spinner[] spinners = {
+            filterSpinner(context,
+                    InventoryFilterSelection.CATEGORY_LABELS,
+                    this.invFilter.category),
+            filterSpinner(context,
+                    InventoryFilterSelection.WORN_LABELS,
+                    this.invFilter.worn),
+            filterSpinner(context,
+                    InventoryFilterSelection.RECENT_LABELS,
+                    this.invFilter.recent),
+            filterSpinner(context,
+                    InventoryFilterSelection.LINKS_LABELS,
+                    this.invFilter.links),
+            filterSpinner(context,
+                    new String[]{"Newest first", "Alphabetical"},
+                    InventoryFragmentHelper.INSTANCE
+                            .getSortOrder(context) == 0 ? 0 : 1)
+        };
+        for (int i = 0; i < titles.length; i++) {
+            TextView label = new TextView(context);
+            label.setText(titles[i]);
+            body.addView(label);
+            body.addView(spinners[i]);
+        }
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(body);
+        new AlertDialog.Builder(context)
+                .setTitle("Filter inventory")
+                .setView(scroll)
+                .setPositiveButton("Apply", (dialog, which) -> {
+                    this.invFilter.category =
+                            spinners[0].getSelectedItemPosition();
+                    this.invFilter.worn =
+                            spinners[1].getSelectedItemPosition();
+                    this.invFilter.recent =
+                            spinners[2].getSelectedItemPosition();
+                    this.invFilter.links =
+                            spinners[3].getSelectedItemPosition();
+                    int sort = spinners[4].getSelectedItemPosition();
+                    if (sort != InventoryFragmentHelper.INSTANCE
+                            .getSortOrder(context)) {
+                        InventoryFragmentHelper.INSTANCE
+                                .setSortOrder$app_debug(context, sort);
+                        EventBus.INSTANCE.getInstance().publish(
+                                new InventorySortOrderChangedEvent(sort));
+                    }
+                    this.filteredFolderStack.clear();
+                    this.filteredFolderNames.clear();
+                    applyFilterAndSelection();
+                    updateLoadingStatus();
+                })
+                .setNeutralButton("Clear filter", (dialog, which) -> {
+                    this.invFilter.clear();
+                    this.filteredFolderStack.clear();
+                    this.filteredFolderNames.clear();
+                    applyFilterAndSelection();
+                    updateLoadingStatus();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Wear exactly this (replaceAll) or Add to outfit, as one
+     * ChangeOutfit call with the pre-built wear list. */
+    private void confirmWearSelected(final boolean replaceAll) {
+        final InventoryFilterSelection.WearPlan plan =
+                InventoryFilterSelection.buildWearPlan(
+                        this.invSelection.entries(), linkResolver());
+        if (plan.entries.isEmpty()) {
+            Toast.makeText(getContext(),
+                    "Nothing wearable selected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (this.agentCircuit.getData() == null) {
+            Toast.makeText(getContext(),
+                    "Not connected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder message = new StringBuilder();
+        if (replaceAll) {
+            message.append("Wear exactly these ")
+                    .append(plan.entries.size())
+                    .append(" items? Everything else you are wearing"
+                            + " (clothing layers and attachments)"
+                            + " will be removed.");
+        } else {
+            message.append("Add these ").append(plan.entries.size())
+                    .append(" items to your current outfit?");
+        }
+        if (plan.bodyParts > 0) {
+            message.append("\n\n").append(plan.bodyParts)
+                    .append(" body part(s) included: shape/skin/hair/eyes"
+                            + " will be replaced.");
+        }
+        if (plan.entries.size() > 50) {
+            message.append("\n\nThat is a lot of items to wear at once.");
+        }
+        if (plan.skipped > 0) {
+            message.append("\n\n").append(plan.skipped)
+                    .append(" selected item(s) cannot be worn"
+                            + " and will be skipped.");
+        }
+        new AlertDialog.Builder(getContext())
+                .setMessage(message.toString())
+                .setPositiveButton(replaceAll ? "Wear" : "Add",
+                        (dialog, which) -> {
+                            SLAgentCircuit data =
+                                    this.agentCircuit.getData();
+                            if (data == null || data.getModules() == null) {
+                                return;
+                            }
+                            SLAvatarAppearance appearance =
+                                    data.getModules().getAvatarAppearance();
+                            appearance.ChangeOutfit(plan.entries, replaceAll, null);
+                            this.invSelection.exit();
+                            applyFilterAndSelection();
+                            Toast.makeText(getContext(),
+                                    replaceAll ? "Wearing selected items"
+                                            : "Added to outfit",
+                                    Toast.LENGTH_SHORT).show();
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private boolean onItemLongClicked(int position) {
+        if (!inventoryToolsEnabled() || this.adapter == null) {
+            return false;
+        }
+        SLInventoryEntry item = this.adapter.getItem(position);
+        if (item == null
+                || InventoryFilterSelection.isFolderEntry(item)) {
+            return false;
+        }
+        this.invSelection.enter(item);
+        applyFilterAndSelection();
+        return true;
+    }
+
     private final void navigateToFolder(UUID uuid) {
+        clearFilterAndSelection();
         Bundle arguments = getArguments();
         Intrinsics.checkNotNull(arguments);
         arguments.putString(FOLDER_ID_KEY, uuid.toString());
@@ -481,10 +1088,19 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         } else {
             setTitle(inventoryEntryList.getTitle(), null);
         }
+        this.lastEntryList = inventoryEntryList;
+        if (this.invSelection.active || this.restoredSelectionUuids != null) {
+            this.invSelection.rebind(entriesOf(inventoryEntryList),
+                    this.restoredSelectionUuids);
+            if (inventoryEntryList.size() > 0) {
+                this.restoredSelectionUuids = null;
+            }
+        }
         if (this.adapter != null) {
             InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
             Intrinsics.checkNotNull(inventoryFolderAdapter);
             inventoryFolderAdapter.setData(inventoryEntryList);
+            applyFilterAndSelection();
         }
         updateLoadingStatus();
         updateFolderActionItems();
@@ -500,6 +1116,9 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
             Intrinsics.checkNotNull(inventoryFolderAdapter);
             inventoryFolderAdapter.setWornAttachments(immutableMap);
+            if (this.invFilter.worn != InventoryFilterSelection.WORN_ANY) {
+                applyFilterAndSelection();
+            }
         }
     }
 
@@ -509,6 +1128,9 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
             Intrinsics.checkNotNull(inventoryFolderAdapter);
             inventoryFolderAdapter.setWornWearables(table);
+            if (this.invFilter.worn != InventoryFilterSelection.WORN_ANY) {
+                applyFilterAndSelection();
+            }
         }
     }
 
@@ -602,6 +1224,10 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             this.searchRunning.unsubscribe();
             this.wornAttachments.unsubscribe();
             this.wornWearables.unsubscribe();
+            this.globalEntryList.unsubscribe();
+            this.filterSearchProcess.unsubscribe();
+            this.globalQuery = null;
+            this.lastGlobalEntryList = null;
             InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
             if (inventoryFolderAdapter != null) {
                 inventoryFolderAdapter.setDatabase(null);
@@ -725,10 +1351,16 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             }
             InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
             boolean isEmpty = inventoryFolderAdapter != null ? inventoryFolderAdapter.isEmpty() : true;
-            this.loadableMonitor.setExtraLoading(isEmpty ? z2 : false);
+            boolean globalPending = this.invFilter.isActive()
+                    && inventoryToolsEnabled()
+                    && this.lastGlobalEntryList == null;
+            this.loadableMonitor.setExtraLoading(
+                    isEmpty ? (z2 || globalPending) : false);
             this.loadableMonitor.setButteryProgressBar(isEmpty ? false : z2);
             LoadableMonitor loadableMonitor = this.loadableMonitor;
-            if (z3) {
+            if (this.invFilter.isActive() && inventoryToolsEnabled()) {
+                string = "No items match the filter";
+            } else if (z3) {
                 if (isSplitScreen()) {
                     string = ctx.getString(isMasterFragment() ? R.string.no_inventory_folders_found : R.string.no_inventory_items_found);
                 } else {
@@ -787,6 +1419,31 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         SLInventoryEntry item;
         InventoryFolderAdapter currentAdapter = this.adapter;
         if (currentAdapter == null || (item = currentAdapter.getItem(i)) == null) {
+            return;
+        }
+        if (inventoryToolsEnabled() && this.invFilter.isActive()
+                && InventoryFilterSelection.isFolderEntry(item)) {
+            // Build 9.40: drill into the pruned tree, keeping the
+            // filter and any multi-selection (navigateToFolder
+            // would clear both). Folder links drill into their
+            // target folder.
+            UUID target = item.isFolder ? item.uuid
+                    : (item.isLink() && item.invType == 8
+                            ? item.assetUUID : item.uuid);
+            if (target != null) {
+                this.filteredFolderStack.add(target);
+                this.filteredFolderNames.add(
+                        item.name != null ? item.name : "");
+                applyFilterAndSelection();
+                updateLoadingStatus();
+            }
+            return;
+        }
+        if (this.invSelection.active && inventoryToolsEnabled()) {
+            if (!InventoryFilterSelection.isFolderEntry(item)) {
+                this.invSelection.toggle(item);
+                applyFilterAndSelection();
+            }
             return;
         }
         Debug.Printf("Inventory: Item click: item isFolder %b invType %d typeDefault %d assetType %d", Boolean.valueOf(item.isFolder), Integer.valueOf(item.invType), Integer.valueOf(item.typeDefault), Integer.valueOf(item.assetType));
@@ -1001,6 +1658,72 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         setHasOptionsMenu(true);
+        if (bundle != null) {
+            this.invFilter.category = bundle.getInt("invFilterCategory", 0);
+            this.invFilter.worn = bundle.getInt("invFilterWorn", 0);
+            this.invFilter.recent = bundle.getInt("invFilterRecent", 0);
+            this.invFilter.links = bundle.getInt("invFilterLinks", 0);
+            this.invSelection.active =
+                    bundle.getBoolean("invSelectionActive", false);
+            ArrayList<String> stackUuids =
+                    bundle.getStringArrayList("invFilterFolderStack");
+            ArrayList<String> stackNames =
+                    bundle.getStringArrayList("invFilterFolderNames");
+            if (stackUuids != null && stackNames != null
+                    && stackUuids.size() == stackNames.size()) {
+                for (int i = 0; i < stackUuids.size(); i++) {
+                    try {
+                        this.filteredFolderStack.add(
+                                UUID.fromString(stackUuids.get(i)));
+                        this.filteredFolderNames.add(stackNames.get(i));
+                    } catch (IllegalArgumentException ignored) {
+                        this.filteredFolderStack.clear();
+                        this.filteredFolderNames.clear();
+                        break;
+                    }
+                }
+            }
+            ArrayList<String> uuids =
+                    bundle.getStringArrayList("invSelectionUuids");
+            if (uuids != null && !uuids.isEmpty()) {
+                this.restoredSelectionUuids = new HashSet<>();
+                for (String uuid : uuids) {
+                    try {
+                        this.restoredSelectionUuids.add(UUID.fromString(uuid));
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onSaveInstanceState(Bundle bundle) {
+        super.onSaveInstanceState(bundle);
+        bundle.putInt("invFilterCategory", this.invFilter.category);
+        bundle.putInt("invFilterWorn", this.invFilter.worn);
+        bundle.putInt("invFilterRecent", this.invFilter.recent);
+        bundle.putInt("invFilterLinks", this.invFilter.links);
+        bundle.putBoolean("invSelectionActive", this.invSelection.active);
+        ArrayList<String> stackUuids = new ArrayList<>();
+        for (UUID uuid : this.filteredFolderStack) {
+            stackUuids.add(uuid.toString());
+        }
+        bundle.putStringArrayList("invFilterFolderStack", stackUuids);
+        bundle.putStringArrayList("invFilterFolderNames",
+                new ArrayList<>(this.filteredFolderNames));
+        ArrayList<String> uuids = new ArrayList<>();
+        for (UUID uuid : this.invSelection.uuids()) {
+            uuids.add(uuid.toString());
+        }
+        if (this.restoredSelectionUuids != null) {
+            for (UUID uuid : this.restoredSelectionUuids) {
+                if (!this.invSelection.contains(uuid)) {
+                    uuids.add(uuid.toString());
+                }
+            }
+        }
+        bundle.putStringArrayList("invSelectionUuids", uuids);
     }
 
     @Override // androidx.fragment.app.Fragment
@@ -1032,13 +1755,27 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         loadableMonitor.setLoadingLayout((LoadingLayout) viewFindViewById, getString(R.string.no_folder_selected), getString(R.string.inventory_folder_fail));
         InventoryFolderAdapter newAdapter = new InventoryFolderAdapter(layoutInflater, false);
         this.adapter = newAdapter;
+        // BUILD 9.42: a recreated view gets a fresh adapter;
+        // seed it from the retained entry list so it never
+        // sits blank-empty waiting for redelivery (the
+        // subscription redelivery replaces it when it lands).
+        if (this.lastEntryList != null) {
+            newAdapter.setData(this.lastEntryList);
+        }
         View viewFindViewById2 = inflate.findViewById(R.id.item_list);
         Intrinsics.checkNotNull(viewFindViewById2, "null cannot be cast to non-null type android.widget.ListView");
         ((ListView) viewFindViewById2).setAdapter((ListAdapter) newAdapter);
         View viewFindViewById3 = inflate.findViewById(R.id.item_list);
         Intrinsics.checkNotNull(viewFindViewById3, "null cannot be cast to non-null type android.widget.ListView");
         ((ListView) viewFindViewById3).setOnItemClickListener(this.itemClickListener);
+        ((ListView) viewFindViewById3).setOnItemLongClickListener(
+                (parent, view, position, id) -> onItemLongClicked(position));
         inflate.findViewById(R.id.save_as_button).setOnClickListener(this.saveAsClickListener);
+        buildInventoryBars(inflate);
+        applyFilterAndSelection();
+        if (getArguments() != null) {
+            updateLoadingStatus();
+        }
         return inflate;
     }
 
@@ -1047,6 +1784,7 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         Intrinsics.checkNotNullParameter(inventorySortOrderChangedEvent, "inventorySortOrderChangedEvent");
         if (getFragmentStarted()) {
             showInventoryList(getInventoryQuery());
+            applyFilterAndSelection();
         }
     }
 
@@ -1125,6 +1863,16 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                     selectPictureForUpload();
                     return true;
                 case R.id.inventory_go_up_item /* com.lumiyaviewer.lumiya.R.id.inventory_go_up_item */:
+                    if (this.invFilter.isActive()
+                            && !this.filteredFolderStack.isEmpty()) {
+                        this.filteredFolderStack.remove(
+                                this.filteredFolderStack.size() - 1);
+                        this.filteredFolderNames.remove(
+                                this.filteredFolderNames.size() - 1);
+                        applyFilterAndSelection();
+                        updateLoadingStatus();
+                        return true;
+                    }
                     if (folder.parentUUID != null && !Objects.equal(folder.parentUUID, UUIDPool.ZeroUUID)) {
                         Debug.Printf("InventoryFragment: navigate up to %s (current is %s)", folder.parentUUID, folder.uuid);
                         UUID uuid2 = folder.parentUUID;
@@ -1174,7 +1922,21 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         if (bundle != null) {
             Bundle arguments = getArguments();
             Intrinsics.checkNotNull(arguments);
+            String oldFolder = arguments.getString(FOLDER_ID_KEY);
+            String oldSearch = arguments.getString(SEARCH_STRING_KEY);
             arguments.putAll(bundle);
+            String newFolder = arguments.getString(FOLDER_ID_KEY);
+            String newSearch = arguments.getString(SEARCH_STRING_KEY);
+            if (oldFolder != null && !oldFolder.equals(newFolder)) {
+                clearFilterAndSelection();
+            } else if (oldSearch == null ? newSearch != null
+                    : !oldSearch.equals(newSearch)) {
+                this.filteredFolderStack.clear();
+                this.filteredFolderNames.clear();
+                this.invSelection.exit();
+                this.restoredSelectionUuids = null;
+                applyFilterAndSelection();
+            }
         }
         if (getFragmentStarted()) {
             showInventoryList(getInventoryQuery());
@@ -1182,6 +1944,10 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     }
 
     public final void setSearchString(String str) {
+        this.filteredFolderStack.clear();
+        this.filteredFolderNames.clear();
+        this.invSelection.exit();
+        this.restoredSelectionUuids = null;
         Bundle arguments = getArguments();
         Intrinsics.checkNotNull(arguments);
         arguments.putBoolean(IS_SEARCHING_KEY, str != null);

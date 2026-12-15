@@ -4,13 +4,13 @@ W = os.path.expanduser("~/workspace/lumiya-rebuild-work")
 PROJ = os.path.expanduser("~/workspace/lumiya-port-line")
 BT = os.path.join(PROJ, "build-tools")
 
-shutil.copy2(BT + "/base-149.apk", BT + "/unsigned-149.apk")
+shutil.copy2(BT + "/base-154.apk", BT + "/unsigned-154.apk")
 added = {"dex": 0, "so": 0, "assets": 0, "jarres": 0}
 skipped_dup = []
-with zipfile.ZipFile(BT + "/unsigned-149.apk", "a", zipfile.ZIP_DEFLATED) as z:
+with zipfile.ZipFile(BT + "/unsigned-154.apk", "a", zipfile.ZIP_DEFLATED) as z:
     have = set(z.namelist())
-    for f in sorted(os.listdir(BT + "/dex-149")):
-        z.write(os.path.join(BT + "/dex-149", f), f); added["dex"] += 1; have.add(f)
+    for f in sorted(os.listdir(BT + "/dex-154")):
+        z.write(os.path.join(BT + "/dex-154", f), f); added["dex"] += 1; have.add(f)
     jniroot = os.path.join(PROJ, "app/src/main/jniLibs")
     for abi in sorted(os.listdir(jniroot)):
         for f in sorted(os.listdir(os.path.join(jniroot, abi))):

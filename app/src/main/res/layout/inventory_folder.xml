@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="fill_parent"
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <com.lumiyaviewer.lumiya.ui.common.LoadingLayout android:id="@id/loading_layout" android:layout_width="fill_parent" android:layout_height="fill_parent" android:layout_weight="1.0" app:withButteryProgressBar="true">
+    <com.lumiyaviewer.lumiya.ui.common.LoadingLayout android:id="@id/loading_layout" android:layout_width="fill_parent" android:layout_height="0dp" android:layout_weight="1.0" app:withButteryProgressBar="true">
         <ListView android:id="@id/item_list" android:layout_width="fill_parent" android:layout_height="fill_parent" />
     </com.lumiyaviewer.lumiya.ui.common.LoadingLayout>
     <LinearLayout android:orientation="horizontal" android:id="@id/save_as_layout" android:background="?CardViewDetailsBackground" android:paddingLeft="10.0dip" android:paddingTop="10.0dip" android:paddingRight="10.0dip" android:paddingBottom="10.0dip" android:visibility="gone" android:layout_width="fill_parent" android:layout_height="wrap_content">

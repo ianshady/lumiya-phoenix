@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build 39: compile the gate test sources into testclasses-149.
+# Build 9.40 (series 152): compile the gate test sources into testclasses-152.
 # Source selection mirrors the build-37/38 boards: most classes from
 # lumiya-rebuild-work/robo/{src,tests}; Unified2FeaturesTest,
 # C31InternTest and ShapeAnimCompositionHarnessTest from the newer
@@ -9,9 +9,10 @@ cd $HOME/workspace/lumiya-port-line/build-tools
 JDK=$HOME/workspace/tools/jdk-17.0.21.1+2/bin
 W=$HOME/workspace/lumiya-rebuild-work
 U12=$HOME/workspace/lumiya-unified12-build/build-tools
-CP=$(cat robo-cp-149.txt)
-rm -rf testclasses-149; mkdir -p testclasses-149
-$JDK/javac -encoding UTF-8 -proc:none -cp "$CP" -d testclasses-149 \
+CP=$(cat robo-cp-152.txt)
+rm -rf testclasses-152; mkdir -p testclasses-152
+$JDK/javac -encoding UTF-8 -proc:none -cp "$CP" -d testclasses-152 \
+  Build940SeamsTest.java \
   $W/robo/src/LaunchTest.java \
   $W/robo/src/WorldViewTest.java \
   $W/robo/tests/LeakTest.java \
@@ -63,7 +64,7 @@ $JDK/javac -encoding UTF-8 -proc:none -cp "$CP" -d testclasses-149 \
   Build910SeamsTest.java \
   Build915SeamsTest.java \
   Build916SeamsTest.java \
-  Build937SeamsTest.java Build936SeamsTest.java Build935SeamsTest.java Build934SeamsTest.java Build933SeamsTest.java Build932SeamsTest.java Build931SeamsTest.java Build930SeamsTest.java Build929SeamsTest.java Build928SeamsTest.java Build927SeamsTest.java Build926SeamsTest.java Build925SeamsTest.java \
+  Build939SeamsTest.java Build938SeamsTest.java Build937SeamsTest.java Build936SeamsTest.java Build935SeamsTest.java Build934SeamsTest.java Build933SeamsTest.java Build932SeamsTest.java Build931SeamsTest.java Build930SeamsTest.java Build929SeamsTest.java Build928SeamsTest.java Build927SeamsTest.java Build926SeamsTest.java Build925SeamsTest.java \
   Build924SeamsTest.java \
   Build923SeamsTest.java \
   Build922SeamsTest.java \
@@ -91,5 +92,5 @@ $JDK/javac -encoding UTF-8 -proc:none -cp "$CP" -d testclasses-149 \
   ShaderCompileGateTest.java \
   GpuTierPrecedenceTest.java \
   FacingFlipHarness.java \
-  > javac-tests-149.log 2>&1
-echo "javac-tests exit:$? errors:$(grep -c 'error:' javac-tests-149.log)"
+  > javac-tests-152.log 2>&1
+echo "javac-tests exit:$? errors:$(grep -c 'error:' javac-tests-152.log)"

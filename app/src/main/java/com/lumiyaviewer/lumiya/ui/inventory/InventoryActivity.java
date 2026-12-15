@@ -208,33 +208,9 @@ public class InventoryActivity extends MasterDetailsActivity {
         }
     }
 
-    private final void selectSortOrder() {
-        final int sortOrder = InventoryFragmentHelper.INSTANCE.getSortOrder(this);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle(R.string.sort_order_caption);
-        builder.setSingleChoiceItems(new CharSequence[]{"Newest first", "Alphabetical"}, sortOrder, new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.InventoryActivity$$ExternalSyntheticLambda0
-            @Override // android.content.DialogInterface.OnClickListener
-            public final void onClick(DialogInterface dialogInterface, int i) {
-                InventoryActivity.selectSortOrder$lambda$0(InventoryActivity.this, sortOrder, dialogInterface, i);
-            }
-        });
-        builder.create().show();
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final void selectSortOrder$lambda$0(InventoryActivity this$0, int $sortOrder, DialogInterface dialogInterface, int i) {
-        Intrinsics.checkNotNullParameter(this$0, "this$0");
-        Intrinsics.checkNotNull(dialogInterface);
-        this$0.onSortOrderClicked($sortOrder, dialogInterface, i);
-    }
-
-    private final void onSortOrderClicked(int i, DialogInterface dialogInterface, int i2) {
-        if (i != i2) {
-            InventoryFragmentHelper.INSTANCE.setSortOrder$app_debug(this, i2);
-            EventBus.INSTANCE.getInstance().publish(new InventorySortOrderChangedEvent(i2));
-        }
-        dialogInterface.dismiss();
-    }
+    // Build 9.40: original sort menu/dialog removed (Nessa:
+    // "still doesn't function but can also be removed");
+    // sorting lives in the filter dialog, same pref/event.
 
     public final void updateSearchAction() {
         String str;
@@ -373,16 +349,6 @@ public class InventoryActivity extends MasterDetailsActivity {
             }
         });
         return true;
-    }
-
-    @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, android.app.Activity
-    public boolean onOptionsItemSelected(MenuItem menuItem) {
-        Intrinsics.checkNotNullParameter(menuItem, "menuItem");
-        if (menuItem.getItemId() == R.id.item_sort_order) {
-            selectSortOrder();
-            return true;
-        }
-        return super.onOptionsItemSelected(menuItem);
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity, com.lumiyaviewer.lumiya.ui.common.DetailsActivity, com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.activity.ComponentActivity, androidx.core.app.ComponentActivity, android.app.Activity

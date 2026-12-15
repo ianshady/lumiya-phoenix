@@ -1,12 +1,16 @@
 package com.lumiyaviewer.lumiya.slproto.modules;
 
+import android.opengl.Matrix;
 import com.google.android.material.internal.ViewUtils;
 import com.google.vr.vrcore.controller.api.AutomatedControllerConstants;
 import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
+import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.SLGridConnection;
 import com.lumiyaviewer.lumiya.slproto.SLParcelInfo;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.prims.PartData;
 import com.lumiyaviewer.lumiya.slproto.prims.PartSysData;
@@ -58,6 +62,13 @@ public final class SLParticleSim extends SLModule {
      * Pruned when the object stops carrying particle data, is
      * killed, or the circuit clears. */
     private final HashMap<Integer, Integer> expiredGenerations;
+    /* BUILD 9.41: scratch for world-matrix source resolution,
+     * lazily allocated once -- no per-frame allocation in the
+     * sim (step runs on the render thread). */
+    private float[] resolveWorldScratch;
+    private float[] resolveBaseScratch;
+    private float[] resolveMulScratch;
+    private float[] resolveQuatScratch;
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -397,6 +408,13 @@ public final class SLParticleSim extends SLModule {
     }
 
     public final void step(float dtRaw, Set<Integer> visibleLocalIDs, LLVector3 cameraPos, float pixelMeterRatio) {
+        step(dtRaw, visibleLocalIDs, cameraPos, pixelMeterRatio, null);
+    }
+
+    /* BUILD 9.41: myAviPosition threaded to source resolution
+     * so worn emitters on the own avatar follow the same
+     * position the renderer draws them at. */
+    public final void step(float dtRaw, Set<Integer> visibleLocalIDs, LLVector3 cameraPos, float pixelMeterRatio, LLVector3 myAviPosition) {
         Intrinsics.checkNotNullParameter(visibleLocalIDs, "visibleLocalIDs");
         Intrinsics.checkNotNullParameter(cameraPos, "cameraPos");
         if (this.clearPending) {
@@ -408,7 +426,7 @@ public final class SLParticleSim extends SLModule {
             this.fpsEstimate += (fps - this.fpsEstimate) * 0.05f;
         }
         float dt = Math.min(dtRaw, 0.1f);
-        reconcile();
+        reconcile(myAviPosition);
         ConcurrentHashMap.KeySetView<Integer, Boolean> pendingKills = this.pendingKills;
         Intrinsics.checkNotNullExpressionValue(pendingKills, "pendingKills");
         if (!pendingKills.isEmpty()) {
@@ -496,7 +514,7 @@ public final class SLParticleSim extends SLModule {
     }
 
     /* JADX WARN: Code duplicated, block: B:37:0x0096 A[Catch: ConcurrentModificationException -> 0x00d5, TryCatch #0 {ConcurrentModificationException -> 0x00d5, blocks: (B:8:0x0014, B:9:0x001c, B:11:0x0022, B:14:0x002d, B:16:0x0046, B:19:0x004d, B:20:0x0063, B:22:0x006b, B:27:0x007d, B:32:0x008a, B:37:0x0096, B:38:0x009c, B:39:0x00a7), top: B:53:0x0014 }] */
-    private final void reconcile() {
+    private final void reconcile(LLVector3 myAviPosition) {
         SLParcelInfo parcelInfo;
         SLGridConnection gridConn = getGridConn();
         if (gridConn == null || (parcelInfo = gridConn.parcelInfo) == null) {
@@ -522,7 +540,7 @@ public final class SLParticleSim extends SLModule {
                                     || expired.intValue() != obj.particleBlockGeneration)) {
                             SourceState src = new SourceState(localID, data, obj.particleBlockCRC);
                             src.setGeneration(obj.particleBlockGeneration);
-                            refreshSourcePosition(src, obj, map);
+                            refreshSourcePosition(src, obj, map, myAviPosition);
                             this.sources.put(Integer.valueOf(localID), src);
                             this.expiredGenerations.remove(Integer.valueOf(localID));
                         }
@@ -565,7 +583,7 @@ public final class SLParticleSim extends SLModule {
                         // eventual expiry tombstones the latest
                         // generation, not a stale one.
                         existing.setGeneration(obj.particleBlockGeneration);
-                        refreshSourcePosition(existing, obj, map);
+                        refreshSourcePosition(existing, obj, map, myAviPosition);
                     }
                 }
             }
@@ -594,33 +612,302 @@ public final class SLParticleSim extends SLModule {
         }
     }
 
-    private final void refreshSourcePosition(SourceState src, SLObjectInfo obj, Map<UUID, ? extends SLObjectInfo> nearby) {
-        LLVector3 pos = obj.getAbsolutePosition();
-        src.setPosX(pos.getX());
-        src.setPosY(pos.getY());
-        src.setPosZ(pos.getZ());
-        LLQuaternion rot = obj.getRotation();
-        if (rot != null) {
+    /* BUILD 9.41 (Nessa 2026-12-14): worn attachment emitter
+     * particles did not follow their source. The position read
+     * here was getAbsolutePosition() -- the parent chain summed
+     * with no rotation at any level, no attachment joint, no
+     * avatar turning -- so a worn emitter's spawn point stayed
+     * in world axes while the attachment moved, and a child
+     * prim of a rotating linkset orbited wrong. Firestorm keys
+     * spawn and FOLLOW_SRC off getRenderPosition() every
+     * update (llviewerpartsource.cpp); the maintained
+     * equivalents here are the object worldMatrix (non-
+     * attachment; root prims identical to the legacy read) and
+     * the drawable attachment-point world matrix composed with
+     * the object's local world matrix (worn). objRot comes
+     * from the same matrix, so cone direction follows too.
+     * Legacy absolute position remains only when no matrix
+     * exists. Visible set, spawn gating, tombstones and
+     * parsing are untouched. */
+    private final void refreshSourcePosition(SourceState src,
+            SLObjectInfo obj, Map<UUID, ? extends SLObjectInfo> nearby,
+            LLVector3 myAviPosition) {
+        if (this.resolveWorldScratch == null) {
+            this.resolveWorldScratch = new float[16];
+            this.resolveBaseScratch = new float[16];
+            this.resolveMulScratch = new float[16];
+            this.resolveQuatScratch = new float[4];
+        }
+        float[] world = this.resolveWorldScratch;
+        if (resolveWorldMatrix(obj, myAviPosition, world,
+                this.resolveBaseScratch, this.resolveMulScratch)) {
+            src.setPosX(world[12]);
+            src.setPosY(world[13]);
+            src.setPosZ(world[14]);
+            quaternionFromWorldMatrix(world, this.resolveQuatScratch);
             src.setHasObjRot(true);
-            src.setObjRotX(rot.getX());
-            src.setObjRotY(rot.getY());
-            src.setObjRotZ(rot.getZ());
-            src.setObjRotW(rot.getW());
+            src.setObjRotX(this.resolveQuatScratch[0]);
+            src.setObjRotY(this.resolveQuatScratch[1]);
+            src.setObjRotZ(this.resolveQuatScratch[2]);
+            src.setObjRotW(this.resolveQuatScratch[3]);
         } else {
-            src.setHasObjRot(false);
+            LLVector3 pos = obj.getAbsolutePosition();
+            src.setPosX(pos.getX());
+            src.setPosY(pos.getY());
+            src.setPosZ(pos.getZ());
+            LLQuaternion rot = obj.getRotation();
+            if (rot != null) {
+                src.setHasObjRot(true);
+                src.setObjRotX(rot.getX());
+                src.setObjRotY(rot.getY());
+                src.setObjRotZ(rot.getZ());
+                src.setObjRotW(rot.getW());
+            } else {
+                src.setHasObjRot(false);
+            }
         }
         UUID targetID = src.getData().targetUUID;
         SLObjectInfo target = (targetID == null || Intrinsics.areEqual(targetID, NULL_UUID)) ? null : nearby.get(targetID);
         if (target != null) {
-            LLVector3 tp = target.getAbsolutePosition();
-            src.setTgtX(tp.getX());
-            src.setTgtY(tp.getY());
-            src.setTgtZ(tp.getZ());
+            if (resolveWorldMatrix(target, myAviPosition, world,
+                    this.resolveBaseScratch, this.resolveMulScratch)) {
+                src.setTgtX(world[12]);
+                src.setTgtY(world[13]);
+                src.setTgtZ(world[14]);
+            } else {
+                LLVector3 tp = target.getAbsolutePosition();
+                src.setTgtX(tp.getX());
+                src.setTgtY(tp.getY());
+                src.setTgtZ(tp.getZ());
+            }
             return;
         }
-        src.setTgtX(pos.getX());
-        src.setTgtY(pos.getY());
-        src.setTgtZ(pos.getZ());
+        src.setTgtX(src.getPosX());
+        src.setTgtY(src.getPosY());
+        src.setTgtZ(src.getPosZ());
+    }
+
+    private boolean resolveWorldMatrix(SLObjectInfo obj,
+            LLVector3 myAviPosition, float[] out, float[] base,
+            float[] mul) {
+        SLObjectInfo avatar = ancestorAvatar(obj);
+        DrawableAvatar drawable = avatar != null
+                ? SpatialIndex.INSTANCE.getInstance()
+                        .getDrawableAvatar(avatar)
+                : null;
+        return resolveWorldMatrix(obj, myAviPosition, drawable, out,
+                base, mul);
+    }
+
+    private static SLObjectInfo ancestorAvatar(SLObjectInfo obj) {
+        SLObjectInfo cur = obj;
+        int guard = 0;
+        while (cur != null && guard < 64) {
+            SLObjectInfo parent = cur.getParentObject();
+            if (parent == null) {
+                return null;
+            }
+            if (parent.isAvatar()) {
+                return parent;
+            }
+            cur = parent;
+            guard++;
+        }
+        return null;
+    }
+
+    /* Compose seam (package-visible for the rig): out =
+     * base x local, through scratch so out may alias neither. */
+    static void composeWorldMatrix(float[] base, float[] local,
+            float[] out, float[] scratch) {
+        Matrix.multiplyMM(scratch, 0, base, 0, local, 0);
+        System.arraycopy(scratch, 0, out, 0, 16);
+    }
+
+    /* Resolve an object's world matrix for particle spawn /
+     * follow. Attachment (ancestor avatar): the attachment
+     * root's point id selects the joint matrix; HUD points
+     * bail (HUD emitters are excluded, a HUD target keeps the
+     * legacy read). With a drawable avatar the base is the
+     * attachment point world matrix; without one (or before
+     * its skeleton is built) the base falls back to the avatar
+     * world matrix -- still rotation-correct, just not
+     * joint-posed. The object's own worldMatrix is the local
+     * chain under the avatar (updateWorldMatrix treats an
+     * avatar parent as identity), so base x local is the drawn
+     * placement. Non-attachment: the maintained worldMatrix
+     * (root prims identical to legacy); an avatar source uses
+     * avatarWorldMatrix. False when no matrix exists -- the
+     * caller keeps the legacy absolute position. */
+    static boolean resolveWorldMatrix(SLObjectInfo obj,
+            LLVector3 myAviPosition, DrawableAvatar drawable,
+            float[] out, float[] base, float[] mul) {
+        SLObjectInfo cur = obj;
+        SLObjectInfo root = null;
+        SLObjectInfo avatar = null;
+        int guard = 0;
+        while (cur != null && guard < 64) {
+            SLObjectInfo parent = cur.getParentObject();
+            if (parent == null) {
+                break;
+            }
+            if (parent.isAvatar()) {
+                avatar = parent;
+                root = cur;
+                break;
+            }
+            cur = parent;
+            guard++;
+        }
+        if (avatar != null) {
+            int pointID = root.getAttachmentID();
+            if (isHUDAttachmentPoint(pointID)) {
+                return false;
+            }
+            float[] local = obj.getWorldMatrix();
+            if (local == null) {
+                return false;
+            }
+            if (drawable != null && drawable
+                    .getAttachmentPointWorldMatrix(pointID,
+                            myAviPosition, base)) {
+                composeWorldMatrix(base, local, out, mul);
+                return true;
+            }
+            if (avatarWorldMatrix(avatar, myAviPosition, base, mul)) {
+                composeWorldMatrix(base, local, out, mul);
+                return true;
+            }
+            return false;
+        }
+        if (obj.isAvatar()) {
+            return avatarWorldMatrix(obj, myAviPosition, out, mul);
+        }
+        float[] worldMatrix = obj.getWorldMatrix();
+        if (worldMatrix == null) {
+            return false;
+        }
+        System.arraycopy(worldMatrix, 0, out, 0, 16);
+        return true;
+    }
+
+    /* Avatar world matrix, mirroring DrawableAvatarStub
+     * .getWorldMatrix without allocating: own avatar unseated
+     * is translate(myAviPosition) x rotation-inverse (the
+     * position the renderer draws); seated or other avatars
+     * copy the maintained worldMatrix (vehicle chain included
+     * when seated). */
+    static boolean avatarWorldMatrix(SLObjectInfo avatar,
+            LLVector3 myAviPosition, float[] out, float[] mul) {
+        if (avatar instanceof SLObjectAvatarInfo
+                && ((SLObjectAvatarInfo) avatar).getIsMyAvatarField()
+                && avatar.getParentID() == 0
+                && myAviPosition != null) {
+            LLQuaternion rotation = avatar.getRotation();
+            if (rotation == null) {
+                return false;
+            }
+            Matrix.setIdentityM(out, 0);
+            Matrix.translateM(out, 0, myAviPosition.getX(),
+                    myAviPosition.getY(), myAviPosition.getZ());
+            Matrix.multiplyMM(mul, 0, out, 0,
+                    rotation.getInverseMatrix(), 0);
+            System.arraycopy(mul, 0, out, 0, 16);
+            return true;
+        }
+        float[] worldMatrix = avatar.getWorldMatrix();
+        if (worldMatrix == null) {
+            return false;
+        }
+        System.arraycopy(worldMatrix, 0, out, 0, 16);
+        return true;
+    }
+
+    static boolean isHUDAttachmentPoint(int pointID) {
+        if (pointID < 1 || pointID >= 56) {
+            return false;
+        }
+        SLAttachmentPoint point =
+                SLAttachmentPoint.attachmentPoints[pointID];
+        return point != null && point.getIsHUD();
+    }
+
+    /* objRot from a world matrix: quaternion of the normalized
+     * 3x3, taken as-is. Despite its name, LLQuaternion
+     * .getInverseMatrix() -- what calculateWorldMatrix
+     * composes -- is the standard R(q) in column-major (its
+     * getMatrix() is the transpose), the same rotation
+     * quatRotate(dir, q) applies. So the extracted quaternion
+     * makes a root prim's cone direction identical to the
+     * legacy raw-rotation read, while composed chains rotate
+     * correctly. Rig-pinned in ParticleFollowRigTest (the
+     * conjugate was tried first and the rig rejected it). */
+    static void quaternionFromWorldMatrix(float[] m, float[] q) {
+        float l0 = (float) Math.sqrt(m[0] * m[0] + m[1] * m[1]
+                + m[2] * m[2]);
+        float l1 = (float) Math.sqrt(m[4] * m[4] + m[5] * m[5]
+                + m[6] * m[6]);
+        float l2 = (float) Math.sqrt(m[8] * m[8] + m[9] * m[9]
+                + m[10] * m[10]);
+        if (l0 < 1.0E-6f || l1 < 1.0E-6f || l2 < 1.0E-6f) {
+            q[0] = 0.0f;
+            q[1] = 0.0f;
+            q[2] = 0.0f;
+            q[3] = 1.0f;
+            return;
+        }
+        // Column-major: r[row][col] = m[col * 4 + row].
+        float r00 = m[0] / l0;
+        float r10 = m[1] / l0;
+        float r20 = m[2] / l0;
+        float r01 = m[4] / l1;
+        float r11 = m[5] / l1;
+        float r21 = m[6] / l1;
+        float r02 = m[8] / l2;
+        float r12 = m[9] / l2;
+        float r22 = m[10] / l2;
+        float trace = r00 + r11 + r22;
+        float x;
+        float y;
+        float z;
+        float w;
+        if (trace > 0.0f) {
+            float s = (float) Math.sqrt(trace + 1.0f) * 2.0f;
+            w = 0.25f * s;
+            x = (r21 - r12) / s;
+            y = (r02 - r20) / s;
+            z = (r10 - r01) / s;
+        } else if (r00 > r11 && r00 > r22) {
+            float s = (float) Math.sqrt(1.0f + r00 - r11 - r22) * 2.0f;
+            w = (r21 - r12) / s;
+            x = 0.25f * s;
+            y = (r01 + r10) / s;
+            z = (r02 + r20) / s;
+        } else if (r11 > r22) {
+            float s = (float) Math.sqrt(1.0f + r11 - r00 - r22) * 2.0f;
+            w = (r02 - r20) / s;
+            x = (r01 + r10) / s;
+            y = 0.25f * s;
+            z = (r12 + r21) / s;
+        } else {
+            float s = (float) Math.sqrt(1.0f + r22 - r00 - r11) * 2.0f;
+            w = (r10 - r01) / s;
+            x = (r02 + r20) / s;
+            y = (r12 + r21) / s;
+            z = 0.25f * s;
+        }
+        float len = (float) Math.sqrt(x * x + y * y + z * z + w * w);
+        if (len < 1.0E-6f) {
+            q[0] = 0.0f;
+            q[1] = 0.0f;
+            q[2] = 0.0f;
+            q[3] = 1.0f;
+            return;
+        }
+        q[0] = x / len;
+        q[1] = y / len;
+        q[2] = z / len;
+        q[3] = w / len;
     }
 
     private final boolean isHUDAttachment(SLObjectInfo obj) {

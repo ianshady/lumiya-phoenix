@@ -1356,6 +1356,7 @@
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/common/UserFunctions.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/common/UserFunctionsFragment.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/common/UserListFragment.java
+/home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/common/CompactTopBar.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/grids/GridEditDialog.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/grids/GridList.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/grids/ManageGridsActivity.java
@@ -1371,6 +1372,7 @@
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/inventory/TextureViewFragment.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/inventory/UploadImageAsyncTask.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/inventory/UploadImageParams.java
+/home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/inventory/InventoryFilterSelection.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/login/LoginActivity.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/login/LogoutDialog.java
 /home/hatch/workspace/lumiya-port-line/app/src/main/java/com/lumiyaviewer/lumiya/ui/login/TOSActivity.java

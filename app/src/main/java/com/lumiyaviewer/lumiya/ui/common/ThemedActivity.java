@@ -2,6 +2,8 @@ package com.lumiyaviewer.lumiya.ui.common;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.View;
+import androidx.appcompat.widget.Toolbar;
 import androidx.appcompat.app.AppCompatActivity;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.GlobalOptions;
@@ -29,6 +31,38 @@ public class ThemedActivity extends AppCompatActivity {
         Debug.Printf("Theme: activity theme 0x%x", Integer.valueOf(this.selectedThemeId));
         setTheme(this instanceof ThemeMapper ? ((ThemeMapper) this).mapThemeResourceId(this.selectedThemeId) : this.selectedThemeId);
         super.onCreate(savedInstanceState);
+        postCompactTopBar();
+    }
+
+    /* BUILD 9.41 (Nessa 2026-12-14): the 75% compact top bar
+     * applies across the whole app, not just the world view.
+     * Posted on the decor view so the AppCompat action bar
+     * exists by the time it runs; NoActionBar/dialog themes
+     * have no action_bar and are a no-op. WorldView's own
+     * toolbar carries a different id (R.id.toolbar), so it is
+     * never double-shrunk here. Idempotent: the height is
+     * recomputed from the theme actionBarSize every time,
+     * never derived from the bar's current height, so calling
+     * from both onCreate and onResume cannot compound. */
+    private void postCompactTopBar() {
+        if (getWindow() == null) {
+            return;
+        }
+        final View decor = getWindow().getDecorView();
+        if (decor == null) {
+            return;
+        }
+        decor.post(new Runnable() {
+            @Override
+            public void run() {
+                View bar = decor.findViewById(
+                        androidx.appcompat.R.id.action_bar);
+                if (bar instanceof Toolbar) {
+                    CompactTopBar.apply(ThemedActivity.this,
+                            (Toolbar) bar);
+                }
+            }
+        });
     }
 
     @Override // androidx.fragment.app.FragmentActivity, android.app.Activity
@@ -37,9 +71,11 @@ public class ThemedActivity extends AppCompatActivity {
         int themeResourceId = GlobalOptions.INSTANCE.getInstance().themeResourceId;
         Debug.Printf("Theme: resume, new activity theme 0x%x", Integer.valueOf(themeResourceId));
         if (this.selectedThemeId == themeResourceId || this.selectedThemeId == -1) {
+            postCompactTopBar();
             return;
         }
         onThemeChangedEvent(new ThemeChangedEvent(themeResourceId));
+        postCompactTopBar();
     }
 
     @Override // androidx.appcompat.app.AppCompatActivity, androidx.fragment.app.FragmentActivity, android.app.Activity

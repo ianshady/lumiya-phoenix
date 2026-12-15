@@ -1,26 +1,27 @@
 #!/bin/bash
-# Build 9.37 (series 149): aapt2 link, stamped 201 / "9.37".
-# Resources unchanged: merged-149.zip = merged-148.zip verbatim
-# (9.37 touches Java only; assets ship via assemble).
-# Symbol check: symbols-149 == symbols-111 + 2 icon additions
+# Build 9.42 (series 154): aapt2 link, stamped 206 / "9.42".
+# Resources: merged-154.zip = merged-153.zip with the
+# layout_inventory_folder flat recompiled (LoadingLayout
+# height fill_parent -> 0dp, weight 1.0 kept); rest verbatim.
+# Symbol check: symbols-152 == symbols-111 + 2 icon additions
 # + exactly the 2 frame-cap arrays; nothing missing/changed.
 cd $HOME/workspace/lumiya-port-line/build-tools
 SDK=$HOME/workspace/tools/android-sdk
-$SDK/build-tools/34.0.0/aapt2 link -o base-149.apk \
+$SDK/build-tools/34.0.0/aapt2 link -o base-154.apk \
   -I $SDK/platforms/android-34/android.jar \
   --manifest manifest-124.xml \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 201 --version-name 9.37 \
+  --version-code 206 --version-name 9.42 \
   --stable-ids stable-ids-95.txt \
-  --output-text-symbols symbols-149.txt \
-  merged-149.zip
+  --output-text-symbols symbols-154.txt \
+  merged-154.zip
 ec=$?
 echo "aapt2 link exit:$ec"
 if [ $ec -ne 0 ]; then exit $ec; fi
 python3 - <<'PYEOF'
 old = {}
 new = {}
-for dest, fn in ((old, "symbols-111.txt"), (new, "symbols-149.txt")):
+for dest, fn in ((old, "symbols-111.txt"), (new, "symbols-154.txt")):
     for line in open(fn):
         p = line.split()
         if len(p) >= 4 and p[0] in ("int", "int[]"):

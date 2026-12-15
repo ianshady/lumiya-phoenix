@@ -36,6 +36,7 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.prims.AvatarBakes;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
+import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.utils.IdentityMatrix;
 import com.lumiyaviewer.lumiya.utils.LinkedTreeNode;
@@ -85,6 +86,9 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private AvatarShapeParams lastBuiltShapeParams;
     private long lastWatchdogMs;
     private final float[] localAviWorldMatrix;
+    // BUILD 9.41: scratch for getAttachmentPointWorldMatrix
+    // (render thread only, like the draw path).
+    private float[] attachmentWorldScratch;
     private final Map<MeshIndex, DrawableAvatarPart> parts;
     private float pelvisTranslateX;
     private float pelvisTranslateY;
@@ -240,6 +244,82 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         return this.skeleton;
     }
 
+    /* BUILD 9.41: attachment point world matrix for particle
+     * sources on worn emitters -- exactly the composition
+     * drawParts + DrawableAttachments draw with:
+     * avatarWorld x pelvisTranslate x attachmentMatrix.
+     * avatarWorld mirrors DrawableAvatarStub.getWorldMatrix
+     * without its per-call allocation: own avatar unseated
+     * translates by myAviPosition and multiplies the rotation
+     * inverse; otherwise the maintained avatarObject world
+     * matrix is copied. Returns false (caller falls back) when
+     * the skeleton or the point's attachment matrix is not
+     * built yet, or no avatar world matrix exists. */
+    public final boolean getAttachmentPointWorldMatrix(int pointID,
+            LLVector3 myAviPosition, float[] out) {
+        AvatarSkeleton avatarSkeleton = this.skeleton;
+        if (avatarSkeleton == null || out == null || out.length < 16) {
+            return false;
+        }
+        float[] attachmentMatrix =
+                avatarSkeleton.getAttachmentMatrix$app_debug(pointID);
+        if (attachmentMatrix == null
+                || avatarSkeleton.getRootBone() == null) {
+            return false;
+        }
+        if (this.attachmentWorldScratch == null) {
+            this.attachmentWorldScratch = new float[16];
+        }
+        if (this.avatarObject.getIsMyAvatarField()
+                && this.avatarObject.getParentID() == 0
+                && myAviPosition != null) {
+            LLQuaternion rotation = this.avatarObject.getRotation();
+            if (rotation == null) {
+                return false;
+            }
+            Matrix.setIdentityM(out, 0);
+            Matrix.translateM(out, 0, myAviPosition.getX(),
+                    myAviPosition.getY(), myAviPosition.getZ());
+            Matrix.multiplyMM(this.attachmentWorldScratch, 0, out, 0,
+                    rotation.getInverseMatrix(), 0);
+            System.arraycopy(this.attachmentWorldScratch, 0, out, 0, 16);
+        } else {
+            float[] avatarWorld = this.avatarObject.getWorldMatrix();
+            if (avatarWorld == null) {
+                return false;
+            }
+            System.arraycopy(avatarWorld, 0, out, 0, 16);
+        }
+        computePelvisTranslate(avatarSkeleton);
+        Matrix.translateM(out, 0, this.pelvisTranslateX,
+                this.pelvisTranslateY, this.pelvisTranslateZ);
+        Matrix.multiplyMM(this.attachmentWorldScratch, 0, out, 0,
+                attachmentMatrix, 0);
+        System.arraycopy(this.attachmentWorldScratch, 0, out, 0, 16);
+        return true;
+    }
+
+    /* BUILD 9.41: pelvis translate shared by drawParts and
+     * getAttachmentPointWorldMatrix -- one formula, so the
+     * particle source sits where the attachment is drawn. */
+    private void computePelvisTranslate(AvatarSkeleton avatarSkeleton) {
+        float pelvisToFoot;
+        if (this.avatarObject.getParentID() == 0) {
+            pelvisToFoot = ((-avatarSkeleton.getBodySize()) / 2.0f) + avatarSkeleton.getPelvisToFoot() + avatarSkeleton.getPelvisOffset();
+        } else {
+            pelvisToFoot = 0.0f;
+        }
+        SLSkeletonBone rootBone = avatarSkeleton.getRootBone();
+        Intrinsics.checkNotNull(rootBone);
+        this.pelvisTranslateX = -rootBone.getPositionX();
+        SLSkeletonBone rootBone2 = avatarSkeleton.getRootBone();
+        Intrinsics.checkNotNull(rootBone2);
+        this.pelvisTranslateY = -rootBone2.getPositionY();
+        SLSkeletonBone rootBone3 = avatarSkeleton.getRootBone();
+        Intrinsics.checkNotNull(rootBone3);
+        this.pelvisTranslateZ = (-rootBone3.getPositionZ()) + pelvisToFoot;
+    }
+
     public final DrawableHUD getDrawableHUD() {
         return this.drawableHUD;
     }
@@ -275,25 +355,11 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     }
 
     private final void drawParts(RenderContext renderContext) {
-        float pelvisToFoot;
         AvatarSkeleton avatarSkeleton = this.skeleton;
         if (avatarSkeleton == null) {
             return;
         }
-        if (this.avatarObject.getParentID() == 0) {
-            pelvisToFoot = ((-avatarSkeleton.getBodySize()) / 2.0f) + avatarSkeleton.getPelvisToFoot() + avatarSkeleton.getPelvisOffset();
-        } else {
-            pelvisToFoot = 0.0f;
-        }
-        SLSkeletonBone rootBone = avatarSkeleton.getRootBone();
-        Intrinsics.checkNotNull(rootBone);
-        this.pelvisTranslateX = -rootBone.getPositionX();
-        SLSkeletonBone rootBone2 = avatarSkeleton.getRootBone();
-        Intrinsics.checkNotNull(rootBone2);
-        this.pelvisTranslateY = -rootBone2.getPositionY();
-        SLSkeletonBone rootBone3 = avatarSkeleton.getRootBone();
-        Intrinsics.checkNotNull(rootBone3);
-        this.pelvisTranslateZ = (-rootBone3.getPositionZ()) + pelvisToFoot;
+        computePelvisTranslate(avatarSkeleton);
         renderContext.glObjWorldTranslatef(this.pelvisTranslateX, this.pelvisTranslateY, this.pelvisTranslateZ);
         renderContext.objWorldMatrix.getMatrix(this.localAviWorldMatrix, 0);
         glPrepare(renderContext, avatarSkeleton.getJointMatrix());

@@ -19,6 +19,8 @@ import com.lumiyaviewer.lumiya.slproto.inventory.SLAssetType;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryType;
 import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarAppearance;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -36,6 +38,12 @@ public class InventoryFolderAdapter extends BaseAdapter implements View.OnClickL
     private final boolean wornCheckboxes;
     private UUID wornOutfitFolder;
     private Table<SLWearableType, UUID, SLWearable> wornWearables;
+    // Build 9.38: filtered view of data (null = unfiltered) and
+    // multi-select rendering. Only InventoryFragment sets these;
+    // the outfits worn-checkbox mode never does.
+    private List<SLInventoryEntry> filteredData;
+    private Set<UUID> selectionUuids;
+    private boolean selectionActive;
 
     /* JADX INFO: compiled from: InventoryFolderAdapter.kt */
     @Metadata(d1 = {"\u0000\u0016\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\bf\u0018\u00002\u00020\u0001J\u0010\u0010\u0002\u001a\u00020\u00032\u0006\u0010\u0004\u001a\u00020\u0005H&¨\u0006\u0006"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFolderAdapter$OnItemCheckboxClickListener;", "", "onItemCheckboxClicked", "", "inventoryEntry", "Lcom/lumiyaviewer/lumiya/slproto/inventory/SLInventoryEntry;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
@@ -56,12 +64,30 @@ public class InventoryFolderAdapter extends BaseAdapter implements View.OnClickL
 
     @Override // android.widget.Adapter
     public int getCount() {
-        return this.data.size();
+        return this.filteredData != null ? this.filteredData.size() : this.data.size();
     }
 
     @Override // android.widget.Adapter
     public SLInventoryEntry getItem(int i) {
+        if (this.filteredData != null) {
+            return i >= 0 && i < this.filteredData.size() ? this.filteredData.get(i) : null;
+        }
         return this.data.get(i);
+    }
+
+    /** Build 9.38: show this filtered subset instead of the raw
+     * query list; null restores the raw list. */
+    public void setFilteredData(List<SLInventoryEntry> filtered) {
+        this.filteredData = filtered;
+        notifyDataSetChanged();
+    }
+
+    /** Build 9.38: multi-select rendering state (inventory only;
+     * ignored while wornCheckboxes is on, i.e. in Outfits). */
+    public void setSelection(Set<UUID> uuids, boolean active) {
+        this.selectionUuids = uuids;
+        this.selectionActive = active;
+        notifyDataSetChanged();
     }
 
     @Override // android.widget.Adapter
@@ -157,9 +183,27 @@ public class InventoryFolderAdapter extends BaseAdapter implements View.OnClickL
                     view.findViewById(R.id.item_worn_checkbox).setVisibility(8);
                     view.findViewById(R.id.item_worn_checkbox).setTag(R.id.tag_outfit_object, null);
                 }
+            } else if (this.selectionActive && !this.wornCheckboxes
+                    && !InventoryFilterSelection.isFolderEntry(item)) {
+                // Build 9.38 multi-select: checkbox = selected (not
+                // worn), row highlighted; taps are handled by the
+                // list, so the checkbox itself is inert.
+                boolean selected = this.selectionUuids != null
+                        && item.uuid != null
+                        && this.selectionUuids.contains(item.uuid);
+                CheckBox checkBox = (CheckBox) view.findViewById(R.id.item_worn_checkbox);
+                checkBox.setVisibility(0);
+                checkBox.setChecked(selected);
+                checkBox.setEnabled(true);
+                checkBox.setClickable(false);
+                checkBox.setFocusable(false);
+                checkBox.setOnClickListener(null);
+                view.findViewById(R.id.itemWornIcon).setVisibility(isItemWorn(item) ? 0 : 8);
+                view.setBackgroundColor(selected ? 0x402196F3 : 0);
             } else {
                 view.findViewById(R.id.item_worn_checkbox).setVisibility(8);
                 view.findViewById(R.id.itemWornIcon).setVisibility(isItemWorn(item) ? 0 : 8);
+                view.setBackgroundColor(0);
             }
         }
         Intrinsics.checkNotNull(view);

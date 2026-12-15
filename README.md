@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.37** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.43** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.37** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.43** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -44,7 +44,7 @@ profiles, and search, which are Lumiya's own.
   67% / 50%, default 75%), so the world view can be tuned to the phone.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
-  is compact (75% height), and the system navigation bar is hidden in the 3D
+  is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
   view so it no longer covers the movement buttons (an edge swipe reveals it
   transiently).
 - **Sculpted prims** — Sculpt maps are sampled at float precision (matching the
@@ -154,6 +154,17 @@ parsed and dropped. Phoenix implements it:
 - **Deselect button** — Appears beside the ground-sit button whenever
   something is selected; tap to clear the selection.
 
+### Inventory
+
+- **Filters** — Composable inventory filters (type/category, worn/not worn,
+  recent, links) scoped across all inventory, with sorting in the filter
+  dialog. Under a filter, folders containing matches are listed
+  Firestorm-style — tap to drill in, Up to return — instead of a flat list
+  of every matching item. (Device-confirmed.)
+- **Multi-select wear/add** — Long-press to select multiple items, then
+  **Wear exactly this** or **Add to outfit** applies the whole selection in
+  one operation. (Built and rig-verified; device verdict pending.)
+
 ### Avatar controls
 
 - **Ground sit** — Sit on the ground from the world view, with proper state
@@ -209,6 +220,7 @@ parsed and dropped. Phoenix implements it:
 | Conference chat | Add people to a chat, roster, invite cards, picker with search | 1:1 and group IM only; invites dropped |
 | Chat links | SLURLs and profile web links are tappable | Plain text |
 | Touch | Single tap interacts at the tapped point; outline selection; deselect button | Touch-hold to interact |
+| Inventory | Composable filters, folder pruning, multi-select wear/add | Name search and basic filtering |
 | Sitting | Ground sit | No ground sit |
 | Running | Run toggle (AlwaysRun) | No run control |
 | Animations | AnimSync manual resync button | No resync |
@@ -231,8 +243,6 @@ parsed and dropped. Phoenix implements it:
 - The voice indicator has not yet been tested with other participants in
   the channel; reports welcome.
 - Avatar Center animesh vertical placement remains parked.
-- Inventory multi-select (selecting many items at once, e.g. to wear an
-  outfit) is not built yet.
 
 ## Building
 
@@ -247,7 +257,14 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.37** is the current release. Since 9.31 it adds script-touch
+**Build 9.43** is the current release. Since 9.37 it overhauls inventory:
+composable filters scoped across all inventory with Firestorm-style folder
+pruning (device-confirmed), long-press multi-select with Wear exactly this /
+Add to outfit (device verdict pending), the compact 75% top bar across the
+whole app, particles following worn attachment emitters (device verdict
+pending), and a fix for the blank inventory screen in 9.41/9.42
+(device-confirmed: inventory works again). Build 9.37 before it, since 9.31,
+adds script-touch
 placement at the tapped point for in-world games, outline selection instead
 of the red fill, and fixes Maitreya LaraX applier tattoo/clothing layers
 rendering invisible or erasing the body under them (device-confirmed).
@@ -275,6 +292,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.
