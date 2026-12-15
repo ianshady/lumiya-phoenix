@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.render.spatial;
 
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.utils.InlineList;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -218,8 +219,57 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
     }
 
     public final void addDrawables(DrawList drawList) {
+        addDrawables(drawList, null, 0.0f, 0.0f, 0.0f, null);
+    }
+
+    /* BUILD 9.44 (FPS audit #3): per-object frustum +
+     * angular cull at draw-list build (DrawCull). Only prim
+     * entries are candidates -- avatar entries (own avatar
+     * rides MyAvatarTreeNode, never culled; other avatars
+     * carry name tags/voice dots and attachments past their
+     * box) and terrain patches always enter the list exactly
+     * as before. Prim exemptions, each load-bearing:
+     *  - pickedObject: DrawIfPicked iterates the draw list
+     *    for the selection outline;
+     *  - getIsAttachment(): every worn prim, HUD included --
+     *    HUD boxes are not world boxes, worn rigged geometry
+     *    follows joints past the prim box, and the 9.29 HUD
+     *    wheel fence is not put at risk for submission cost
+     *    the avatar path pays anyway;
+     *  - isAnimatedLinkset(): animesh roots and their
+     *    children skin against a control skeleton past the
+     *    prim box (pelvis placement fence);
+     *  - hover text: drawn from the draw list, offset above
+     *    the prim;
+     *  - media faces: a live surface must never leave the
+     *    list (media fence);
+     *  - particleData: the particle sim's visible set is
+     *    built from drawList.objects -- culling an emitter
+     *    would kill its particles, which extend past the box.
+     * Everything else is decided by DrawCull on the entry's
+     * own bounding box. */
+    public final void addDrawables(DrawList drawList,
+                                   FrustrumPlanes cullPlanes,
+                                   float camX, float camY, float camZ,
+                                   SLObjectInfo pickedObject) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
+        float[] scratch = new float[6];
         for (DrawListEntry first = getFirst(); first != null; first = first.getNext()) {
+            if (cullPlanes != null
+                    && first instanceof DrawListPrimEntry) {
+                SLObjectInfo obj =
+                        ((DrawListPrimEntry) first).getObjectInfo();
+                boolean exempt = obj == pickedObject
+                        || obj.getIsAttachment()
+                        || obj.isAnimatedLinkset()
+                        || obj.getHoverText() != null
+                        || obj.hasMediaFace()
+                        || obj.particleData != null;
+                if (DrawCull.shouldCull(first.boundingBox, cullPlanes,
+                        camX, camY, camZ, exempt, scratch)) {
+                    continue;
+                }
+            }
             first.addToDrawList(drawList);
         }
     }

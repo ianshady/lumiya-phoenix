@@ -1720,6 +1720,17 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return this.hoverText;
     }
 
+    /* BUILD 9.44 (FPS audit #3): whether any face of this
+     * prim carries web media, from the state withMedia
+     * maintains -- mediaSignature is the hash of the
+     * (face, texture ID) media set (0 = no media faces) and
+     * mediaEntries lands when the ObjectMedia response does.
+     * Read by the draw-list cull exemption: a media surface
+     * must never be culled out of the draw list. */
+    public final boolean hasMediaFace() {
+        return this.mediaSignature != 0 || this.mediaEntries != null;
+    }
+
     @Override // com.lumiyaviewer.lumiya.utils.Identifiable
     public UUID getId() {
         UUID uuid = this.uuid;

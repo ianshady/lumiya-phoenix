@@ -1797,6 +1797,11 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     }
                 }
             }
+            /* BUILD 9.44 (FPS audit #3): keep the spatial
+             * index's picked prim current for the per-object
+             * cull exemption (identity-checked inside; a
+             * change forces one draw-list rebuild). */
+            rc.getDrawableStore().spatialObjectIndex.setPickedObject(this.drawPickedObject);
             this.currentDrawList = rc.getDrawableStore().spatialObjectIndex.getObjectsInFrustrum();
             DrawList drawList2 = this.currentDrawList;
             if (drawList2 != null) {

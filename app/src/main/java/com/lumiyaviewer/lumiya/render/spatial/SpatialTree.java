@@ -1,6 +1,7 @@
 package com.lumiyaviewer.lumiya.render.spatial;
 
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.utils.InlineList;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -19,6 +20,16 @@ public final class SpatialTree {
     private final SpatialTreeNode rootNode;
     private final SpatialObjectIndex spatialObjectIndex;
     private boolean treeWalkNeeded;
+    /* BUILD 9.44 (FPS audit #3): cull context of the most
+     * recent walk -- planes + camera for the per-object
+     * DrawCull decision in SpatialTreeNode.addDrawables, and
+     * the picked prim, which is exempt so DrawIfPicked (it
+     * iterates the draw list) always finds it. */
+    private FrustrumPlanes cullPlanes;
+    private float cullCamX;
+    private float cullCamY;
+    private float cullCamZ;
+    private volatile SLObjectInfo pickedObject;
 
     public SpatialTree(int numBins, float sizeX, float sizeY, float sizeZ, SpatialObjectIndex spatialObjectIndex) {
         Intrinsics.checkNotNullParameter(spatialObjectIndex, "spatialObjectIndex");
@@ -83,7 +94,9 @@ public final class SpatialTree {
         this.myAvatarTreeNode.addDrawables(drawList);
         for (SpatialTreeNode bin : this.bins) {
             for (SpatialTreeNode node = bin; node != null; node = node.getNextDepth()) {
-                node.addDrawables(drawList);
+                node.addDrawables(drawList, this.cullPlanes,
+                        this.cullCamX, this.cullCamY, this.cullCamZ,
+                        this.pickedObject);
             }
         }
         this.drawListChanged = false;
@@ -146,7 +159,34 @@ public final class SpatialTree {
         Intrinsics.checkNotNullParameter(frustrumPlanes, "frustrumPlanes");
         Debug.Printf("SpatialTree: walkTree: starting to walk.", new Object[0]);
         this.drawDistance = drawDistance;
+        this.cullPlanes = frustrumPlanes;
         this.rootNode.walkTree(frustrumPlanes, 1, this.depthBuf);
         this.treeWalkNeeded = false;
+    }
+
+    /* BUILD 9.44: walk with the full frustum info so the
+     * per-object cull gets the camera position (viewX/Y/Z is
+     * frameCamera) alongside the planes. */
+    public final void walkTree(FrustrumPlanes frustrumPlanes,
+                               FrustrumInfo frustrumInfo) {
+        Intrinsics.checkNotNullParameter(frustrumInfo, "frustrumInfo");
+        this.cullCamX = frustrumInfo.viewX;
+        this.cullCamY = frustrumInfo.viewY;
+        this.cullCamZ = frustrumInfo.viewZ;
+        walkTree(frustrumPlanes, frustrumInfo.viewDistance);
+    }
+
+    /* BUILD 9.44: record the picked prim for the cull
+     * exemption. Returns true when it changed, so the caller
+     * can force a draw-list rebuild -- a prim culled before
+     * it was picked must re-enter the list or its selection
+     * outline (DrawIfPicked over drawList.objects) is lost. */
+    public final boolean setPickedObject(SLObjectInfo objectInfo) {
+        if (this.pickedObject == objectInfo) {
+            return false;
+        }
+        this.pickedObject = objectInfo;
+        setDrawListChanged();
+        return true;
     }
 }

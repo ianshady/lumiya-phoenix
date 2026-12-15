@@ -71,4 +71,29 @@ public final class FrustrumPlanes {
         }
         return 1;
     }
+
+    /* BUILD 9.44 (FPS audit #3): wholly-outside test for one
+     * box against every plane, with no early INTERSECT exit.
+     * testBoundingBox above returns INTERSECT as soon as one
+     * plane straddles the box, without checking the remaining
+     * planes -- right for the node walk (a straddling node is
+     * kept and its children tested), but it would keep a prim
+     * wholly outside in x merely for straddling in z. Here a
+     * box is outside iff some plane has even its maximum-
+     * distance corner (the pnIndex corner testBoundingBox
+     * checks first) behind it. Same planes, same corner
+     * arithmetic; the node walk is unchanged. */
+    public final boolean isBoxOutside(float[] box) {
+        Intrinsics.checkNotNullParameter(box, "box");
+        int pnIndexBase = 0;
+        int paramsIndex = 0;
+        for (int j = 0; j < 6; j++) {
+            if (planeDistance(paramsIndex, pnIndexBase, box) < 0.0f) {
+                return true;
+            }
+            paramsIndex += 4;
+            pnIndexBase += 6;
+        }
+        return false;
+    }
 }

@@ -69,6 +69,20 @@ public final class DrawablePrim {
      * material records -- the pre-7.1 state of every prim. */
     private final FaceMaterialDraw[] faceMaterialDraws;
     private final FaceMaterialDraw singleFaceMaterialDraw;
+    /* BUILD 9.44 (FPS audit #4): per-DrawFast20 uniform
+     * submission cache (passes 1/2 only; HUD pass 3 stages
+     * exactly as before). Reset at every DrawFast20 entry, so
+     * no state can leak across prims or programs: within one
+     * prim draw the program is fixed, and each cache entry is
+     * recorded only at the point the upload actually happens
+     * (a placeholder-suppressed face returns before the
+     * tex-matrix/material staging and must not claim it). */
+    private boolean uniformCacheEnabled;
+    private boolean cachedColorValid;
+    private int cachedColor;
+    private boolean cachedTexMatrixValid;
+    private final float[] cachedTexMatrix = new float[16];
+    private int cachedClassicAutoMask;
 
     /* BUILD 7.1 (materials): one face's material record plus
      * the texture holders for its maps. Unit assignment in the
@@ -481,14 +495,23 @@ public final class DrawablePrim {
         return faceRenderMask;
     }
 
-    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow) {
+    /* BUILD 9.44: lastFace > i submits the merged run
+     * [i, lastFace] (identical submission state, verified by
+     * the caller) as one index-range draw; lastFace == i is
+     * the historical single-face draw. */
+    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow, int lastFace) {
         int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, true);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
         PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
         Intrinsics.checkNotNull(curPrimProgram);
-        GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
+        if (!this.uniformCacheEnabled || !this.cachedColorValid
+                || this.cachedColor != i2) {
+            GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
+            this.cachedColor = i2;
+            this.cachedColorValid = true;
+        }
         renderContext.bindFaceTexture(drawableFaceTexture);
         /* BUILD 9.36: no placeholder geometry for a
          * known-alpha face while its texture reloads (see
@@ -500,14 +523,94 @@ public final class DrawablePrim {
         }
         PrimProgram curPrimProgram2 = renderContext.getCurPrimProgram();
         Intrinsics.checkNotNull(curPrimProgram2);
-        GLES20.glUniformMatrix4fv(curPrimProgram2.uTexMatrix, 1, false, floats, i3);
-        applyFaceMaterial(renderContext, matDraw, false, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, true), i4);
+        if (!this.uniformCacheEnabled || !this.cachedTexMatrixValid
+                || !texMatrixEquals(floats, i3)) {
+            GLES20.glUniformMatrix4fv(curPrimProgram2.uTexMatrix, 1, false, floats, i3);
+            System.arraycopy(floats, i3, this.cachedTexMatrix, 0, 16);
+            this.cachedTexMatrixValid = true;
+        }
+        boolean autoMask = isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, true);
+        /* Classic staging (no material record) uploads only
+         * uMatMode=0 and the auto-mask/classification cutoff;
+         * with matDraw null the cutoff is decided by autoMask
+         * alone, so an identical repeat upload is skippable.
+         * A material record always stages in full (its
+         * classification cutoff and maps are per-face) and
+         * invalidates the classic cache entry. */
+        if (this.uniformCacheEnabled && matDraw == null
+                && this.cachedClassicAutoMask == (autoMask ? 1 : 0)) {
+            // identical classic staging already in the program
+        } else {
+            applyFaceMaterial(renderContext, matDraw, false, autoMask, i4);
+            this.cachedClassicAutoMask = matDraw == null
+                    ? (autoMask ? 1 : 0) : -1;
+        }
         if (i == -1) {
             drawableGeometry.GLDrawAll20(renderContext);
+        } else if (lastFace > i) {
+            drawableGeometry.GLDrawFaceRange20(renderContext, i, lastFace);
         } else {
             drawableGeometry.GLDrawFace20(renderContext, i);
         }
         return faceRenderMask;
+    }
+
+    private final boolean texMatrixEquals(float[] floats, int offset) {
+        for (int k = 0; k < 16; k++) {
+            if (floats[offset + k] != this.cachedTexMatrix[k]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /* BUILD 9.44: may faces a and b (consecutive geometry
+     * faces of this prim) share one submission? Every piece
+     * of per-face state DrawFaceFast20 stages must be
+     * identical: colour, glow, diffuse texture (by params --
+     * same static texture and same media substitution key),
+     * UV matrix, classification mask, auto-mask verdict and
+     * placeholder suppression; and neither face may carry a
+     * material record (per-face maps/cutoffs stage in full).
+     * Geometry contiguity is DrawableGeometry's check. */
+    private final boolean sameFaceSubmissionState(int a, int b, int passMask) {
+        int[] colors = this.FaceColorsIDs;
+        DrawableFaceTexture[] textures = this.FaceTextures;
+        float[] uv = this.FaceUVMatrices;
+        if (colors == null || textures == null || uv == null) {
+            return false;
+        }
+        if (this.faceMaterialDraws != null
+                && (this.faceMaterialDraws[a] != null
+                        || this.faceMaterialDraws[b] != null)) {
+            return false;
+        }
+        int colorA = colors[a * 2];
+        int colorB = colors[b * 2];
+        if (colorA != colorB || colors[a * 2 + 1] != colors[b * 2 + 1]) {
+            return false;
+        }
+        DrawableFaceTexture texA = textures[a];
+        DrawableFaceTexture texB = textures[b];
+        if (texA == null || texB == null) {
+            if (texA != texB) {
+                return false;
+            }
+        } else if (!texA.sameTextureAs(texB)
+                || !texA.sameSuppressionAs(texB)) {
+            return false;
+        }
+        for (int k = 0; k < 16; k++) {
+            if (uv[a * 16 + k] != uv[b * 16 + k]) {
+                return false;
+            }
+        }
+        float glowA = Float.intBitsToFloat(colors[a * 2 + 1]);
+        float glowB = Float.intBitsToFloat(colors[b * 2 + 1]);
+        return getFaceRenderMask(colorA, texA, null, glowA, passMask, true)
+                == getFaceRenderMask(colorB, texB, null, glowB, passMask, true)
+                && isAutoMaskFace(colorA, texA, null, glowA, passMask, true)
+                == isAutoMaskFace(colorB, texB, null, glowB, passMask, true);
     }
 
     /* BUILD 9.30: Firestorm auto alpha-mask routing. A
@@ -737,12 +840,20 @@ public final class DrawablePrim {
             GLES20.glUniformMatrix4fv(flexiPrimProgram2.uSectionMatrices, matrices.length / 16, false, matrices, 0);
         }
         drawableGeometry.GLBindBuffers20(renderContext);
+        /* BUILD 9.44 (FPS audit #4): uniform cache + face-run
+         * merge, passes 1/2 only. Pass 3 (HUD attachments,
+         * the 9.29 wheel fence) submits exactly as before:
+         * no cache, no merge. */
+        this.uniformCacheEnabled = i == 1 || i == 2;
+        this.cachedColorValid = false;
+        this.cachedTexMatrixValid = false;
+        this.cachedClassicAutoMask = -1;
         if (this.isSingleFace) {
             int i2 = this.singleFaceColor;
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow);
+            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, -1);
         }
         int drawFaceFast = 0;
         int i3 = 0;
@@ -755,8 +866,23 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]));
-            i3++;
+            /* Extend a run of consecutive faces with identical
+             * submission state over contiguous indices
+             * (facesCombined prim/sculpt geometry only; mesh
+             * and rigged geometry never merge). The run head
+             * stages state once and submits one draw; the
+             * returned mask is the head's, which every run
+             * face shares by construction. */
+            int lastFace = i3;
+            if (this.uniformCacheEnabled) {
+                while (lastFace + 1 < i4
+                        && drawableGeometry.canMergeFaceRange(i3, lastFace + 1)
+                        && sameFaceSubmissionState(i3, lastFace + 1, i)) {
+                    lastFace++;
+                }
+            }
+            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), lastFace);
+            i3 = lastFace + 1;
         }
         return drawFaceFast;
     }

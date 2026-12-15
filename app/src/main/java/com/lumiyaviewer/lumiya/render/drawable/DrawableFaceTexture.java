@@ -217,4 +217,31 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         return this.drawableTextureParams;
     }
 
+    /* BUILD 9.44 (FPS audit #4): two holders name the same
+     * texture when their params are equal (AutoValue equality
+     * over uuid/class/bake identity). Every geometry face gets
+     * its own holder even for one shared texture, so identity
+     * comparison alone never sees the sharing. Same params
+     * means the same static texture AND the same media
+     * substitution key (GLDraw substitutes by uuid), so a
+     * merged/bound-once run of such faces binds exactly what
+     * each face would have bound alone. Load state can still
+     * differ per holder; callers that merge must also require
+     * equal placeholder suppression (suppressPlaceholderDraw)
+     * and equal classification verdicts. */
+    public final boolean sameTextureAs(DrawableFaceTexture other) {
+        return other != null
+                && this.drawableTextureParams.equals(
+                        other.drawableTextureParams);
+    }
+
+    /* BUILD 9.44: placeholder-suppression equality for the
+     * face-run merge -- a run must not mix a suppressed face
+     * with a drawn one. */
+    public final boolean sameSuppressionAs(DrawableFaceTexture other) {
+        return other != null
+                && suppressPlaceholderDraw()
+                        == other.suppressPlaceholderDraw();
+    }
+
 }

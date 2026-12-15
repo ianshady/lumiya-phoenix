@@ -165,7 +165,7 @@ public final class SpatialObjectIndex {
                     FrustrumPlanes fp = SpatialObjectIndex.this.frustrumPlanes;
                     FrustrumInfo fi = SpatialObjectIndex.this.frustrumInfo;
                     if (fp != null && fi != null) {
-                        SpatialObjectIndex.this.spatialTree.walkTree(fp, fi.viewDistance);
+                        SpatialObjectIndex.this.spatialTree.walkTree(fp, fi);
                     }
                 }
                 if (SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
@@ -281,6 +281,17 @@ public final class SpatialObjectIndex {
 
     public final void setAvatarCountLimit(int avatarCountLimit) {
         this.avatarCountLimit = avatarCountLimit;
+    }
+
+    /* BUILD 9.44 (FPS audit #3): picked prim for the
+     * per-object cull exemption; a change forces a draw-list
+     * rebuild so the newly picked prim is in the list for
+     * DrawIfPicked even if it was culled a moment before. */
+    public final void setPickedObject(SLObjectInfo objectInfo) {
+        if (this.spatialTree.setPickedObject(objectInfo)
+                && this.initialUpdateCompleted && !this.indexDisabled) {
+            this.drawListUpdateRequested.set(true);
+        }
     }
 
     public final void setViewport(FrustrumInfo frustrumInfo, FrustrumPlanes frustrumPlanes) {

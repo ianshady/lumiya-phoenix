@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.43** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.44** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.43** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.44** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -58,9 +58,10 @@ profiles, and search, which are Lumiya's own.
   haze, and clouds) and particle systems instead of a plain blue sky. This
   addresses [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4);
   on the Galaxy A54 class of hardware that reported it, sculpties, control
-  positioning, the world, and the sky are confirmed working; particle
-  generation still does not work on that device class (see Known issues) —
-  if you are on such a device, please test and report on the issue.
+  positioning, the world, and the sky are confirmed working; particles
+  work there too but can take a while to become operational after login
+  (see Known issues) — if you are on such a device, please test and
+  report on the issue.
 
 ### Voice
 
@@ -235,9 +236,9 @@ parsed and dropped. Phoenix implements it:
   active; reports with details (headphones/speaker, microphone live or
   muted) are welcome.
 - Basic rendering on the Galaxy A54 class reported in
-  [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4): sky and
-  sculpties are confirmed working there, but particle generation still does
-  not work on that device class.
+  [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4): sky,
+  sculpties, and particles are confirmed working there, but particles can
+  take a while to become operational after login; that delay remains open.
 - Conference chat: the participant picker covers friends only (no people
   search yet), and there is no conference voice or typing indicators.
 - The voice indicator has not yet been tested with other participants in
@@ -257,7 +258,13 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.43** is the current release. Since 9.37 it overhauls inventory:
+**Build 9.44** is the current release. Since 9.43 it continues the
+performance work: per-object frustum and angular-size culling (attachments,
+HUD, media faces, and particle emitters exempt) and merged face-run
+submission with a uniform cache, so busy scenes submit less work that
+cannot be seen. Device-checked: "Seems to work fine." No profiling was
+done and no FPS numbers are claimed. Build 9.43 before it, since 9.37,
+overhauls inventory:
 composable filters scoped across all inventory with Firestorm-style folder
 pruning (device-confirmed), long-press multi-select with Wear exactly this /
 Add to outfit (device verdict pending), the compact 75% top bar across the
@@ -292,6 +299,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

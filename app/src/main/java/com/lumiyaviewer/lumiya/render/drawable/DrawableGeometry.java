@@ -557,6 +557,52 @@ public final class DrawableGeometry implements GLCleanable {
         this.IndexBuffer.DrawElements20(4, this.FaceIndexStartsCounts[i2 + 2], 5123, this.FaceIndexStartsCounts[i2 + 1] * 2);
     }
 
+    /* BUILD 9.44 (FPS audit #4): a run of consecutive faces
+     * [first, last] can be submitted as ONE draw when the
+     * geometry is facesCombined (prim/sculpt: one VAO, indices
+     * already rebased into the shared vertex buffer) and the
+     * faces' index ranges are contiguous. Mesh geometry is
+     * never facesCombined -- its per-face VAOs bake the vertex
+     * offset and its indices are face-relative, so merging
+     * there would need index rebasing (a geometry change);
+     * rigged faces are likewise untouched. Submission-only:
+     * same indices, same order, one DrawElements. */
+    public final boolean canMergeFaceRange(int first, int last) {
+        if (!this.facesCombined || first < 0 || last < first
+                || last >= this.FaceCount) {
+            return false;
+        }
+        for (int i = first; i < last; i++) {
+            int start = this.FaceIndexStartsCounts[i * 3 + 1];
+            int count = this.FaceIndexStartsCounts[i * 3 + 2];
+            int nextStart = this.FaceIndexStartsCounts[(i + 1) * 3 + 1];
+            if (start + count != nextStart) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public final void GLDrawFaceRange20(RenderContext renderContext,
+                                        int first, int last) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        int start = this.FaceIndexStartsCounts[first * 3 + 1];
+        int end = this.FaceIndexStartsCounts[last * 3 + 1]
+                + this.FaceIndexStartsCounts[last * 3 + 2];
+        if (renderContext.getHasGL30()) {
+            if (this.vertexArrayObject != null) {
+                GLVertexArrayObject vao = this.vertexArrayObject;
+                Intrinsics.checkNotNull(vao);
+                vao.Bind(0);
+                this.IndexBuffer.DrawElements20(4, end - start, 5123,
+                        start * 2);
+                vao.Unbind();
+            }
+            return;
+        }
+        this.IndexBuffer.DrawElements20(4, end - start, 5123, start * 2);
+    }
+
     public final void GLDrawRiggedFace30(RenderContext renderContext, int i) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (this.vertexArrayObject != null) {
