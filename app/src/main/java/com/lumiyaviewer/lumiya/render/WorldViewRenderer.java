@@ -126,6 +126,14 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private final int fontSize;
     private volatile float forcedTime;
     private int fpsFrameCount;
+    /* BUILD 9.46: the 10-frame FPS estimate below, kept for
+     * the FPS counter overlay (FpsOverlay). Written on the
+     * render thread, read on the UI thread. */
+    private volatile float currentFps;
+
+    public final float getCurrentFps() {
+        return this.currentFps;
+    }
     private int[] framebuffers;
     private GpuCapabilities gpuCapabilities;
     private HeadTransformCompat headTransformCompat;
@@ -1719,7 +1727,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             if (this.fpsFrameCount >= 10) {
                 this.fpsFrameCount = 0;
                 if (this.thisFrameTime != this.lastFrameTime) {
-                    Debug.Printf("Renderer: FPS %.2f frame time %d", Float.valueOf(10000.0f / (this.thisFrameTime - this.lastFrameTime)), Long.valueOf(this.thisFrameTime - this.lastFrameTime));
+                    this.currentFps = 10000.0f / (this.thisFrameTime - this.lastFrameTime);
+                    Debug.Printf("Renderer: FPS %.2f frame time %d", Float.valueOf(this.currentFps), Long.valueOf(this.thisFrameTime - this.lastFrameTime));
                     this.lastFrameTime = this.thisFrameTime;
                 }
             }

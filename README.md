@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.45** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.46** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.45** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.46** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -258,15 +258,17 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.45** is the current release. Since 9.44 it adds dynamic
-distance detail (LOD): distant prims, sculpts, and unrigged meshes render
-at reduced detail tiers and step back up on approach, with hysteresis so
-tiers do not flicker; rigged mesh, attachments, HUD, media faces, and
-particle emitters are exempt. A "Distance detail (LOD)" switch in 3D
-performance options (default on) restores the exact 9.44 detail path.
-Device-checked: "All working fine." The gain is modest at the default
-20 m draw distance and grows at raised draw distance; no profiling was
-done and no FPS numbers are claimed. Build 9.44 before it, since 9.43,
+**Build 9.46** is the current release. Since 9.45 it reduces
+control-avatar (animesh/linkset) polling to once per frame per linkset
+instead of per prim per pass, tidies the 3D settings and performance
+options pages into grouped sections, and adds an optional FPS counter:
+a small draggable box over the 3D view, toggled by "Show FPS counter"
+in the 3D settings and off by default, with its position remembered.
+Device-checked: "Everything working." No profiling was done and no FPS
+numbers are claimed. Build 9.45 before it, since 9.44, adds dynamic
+distance detail (LOD) with a "Distance detail (LOD)" switch in 3D
+performance options (default on) restoring the exact 9.44 detail path.
+Build 9.44 before it, since 9.43,
 continues the performance work: per-object frustum and angular-size
 culling and merged face-run submission. Build 9.43 before it, since 9.37,
 overhauls inventory:
@@ -304,6 +306,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

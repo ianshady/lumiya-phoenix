@@ -336,8 +336,15 @@ public final class ControlAvatar {
 
     /** Firestorm LLControlAvatar::getAnimatedVolumes. */
     public List<SLObjectInfo> getAnimatedVolumes() {
+        return getAnimatedVolumes(collectLinkset());
+    }
+
+    // BUILD 9.46: same membership over an already-collected
+    // linkset, so one evaluation walks the tree once (see
+    // runAnimations) instead of once per poll.
+    private List<SLObjectInfo> getAnimatedVolumes(List<SLObjectInfo> linkset) {
         List<SLObjectInfo> out = new ArrayList<>();
-        for (SLObjectInfo obj : collectLinkset()) {
+        for (SLObjectInfo obj : linkset) {
             if (obj == this.rootObject || obj.isAnimatedObject()) {
                 out.add(obj);
             }
@@ -409,15 +416,28 @@ public final class ControlAvatar {
         if (this.dead) {
             return;
         }
+        refreshRiggedMeshes(collectLinkset());
+    }
+
+    // BUILD 9.46: the fold poll over an already-collected
+    // linkset (runAnimations collects once for both polls).
+    // The change test keeps the exact set semantics of the
+    // old HashSet comparison -- same members in any order is
+    // no change -- but as an allocation-free identity scan:
+    // linksets are small, and this ran per prim per pass.
+    private void refreshRiggedMeshes(List<SLObjectInfo> linkset) {
+        if (this.dead) {
+            return;
+        }
         List<DrawableObject> found = new ArrayList<>();
-        for (SLObjectInfo obj : collectLinkset()) {
+        for (SLObjectInfo obj : linkset) {
             DrawableObject drawable = drawableOf(obj);
             if (drawable != null && drawable.isRiggedMesh()) {
                 found.add(drawable);
             }
         }
         List<DrawableObject> current = this.riggedMeshes;
-        if (found.size() != current.size() || !new HashSet<>(found).equals(new HashSet<>(current))) {
+        if (!sameIdentitySet(found, current)) {
             this.riggedMeshes = found;
             this.riggedMeshesVersion.incrementAndGet();
             requestReconcile();
@@ -435,6 +455,30 @@ public final class ControlAvatar {
             this.riggedMeshesVersion.incrementAndGet();
             requestReconcile();
         }
+    }
+
+    // Identity set equality without allocating: every member
+    // of each list appears (by reference) in the other.
+    // Duplicates, should a drawable ever be collected twice,
+    // behave as they did under the HashSet comparison.
+    private static boolean sameIdentitySet(List<DrawableObject> a,
+                                           List<DrawableObject> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (DrawableObject x : a) {
+            boolean seen = false;
+            for (DrawableObject y : b) {
+                if (x == y) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // BUILD 53 (change 3): ask for a reconciliation pass. Advisory
@@ -813,9 +857,9 @@ public final class ControlAvatar {
     }
 
     /** Consume any per-volume signaled-set changes. */
-    private void maybeUpdateAnimations() {
+    private void maybeUpdateAnimations(List<SLObjectInfo> linkset) {
         boolean changed = false;
-        for (SLObjectInfo volume : getAnimatedVolumes()) {
+        for (SLObjectInfo volume : getAnimatedVolumes(linkset)) {
             int version = volume.getObjectAnimationVersion();
             Integer seen = this.seenSignaledVersions.get(Integer.valueOf(volume.getLocalID()));
             if (seen == null || seen.intValue() != version) {
@@ -870,7 +914,49 @@ public final class ControlAvatar {
         this.composedSkeleton = skel;
     }
 
+    // BUILD 9.46 (FPS audit #8): evaluate once per frame per
+    // linkset. drawPrim reaches runAnimations per prim per
+    // pass (and per eye in VR), and each call re-ran both
+    // polls -- two recursive linkset walks plus the fold
+    // comparison -- before the throttle decision. The first
+    // prim drawn in a frame now evaluates; the rest of the
+    // frame reuses that evaluation (same skeleton, same
+    // pose, same fold). RenderContext.frameCount advances in
+    // WorldViewRenderer.onPrepareFrame before every draw, so
+    // it is the frame identity; the context identity is part
+    // of the key so a fresh surface/session re-evaluates. A
+    // null context (off-render-thread callers, the rig)
+    // always evaluates, exactly as before. Mid-frame
+    // arrivals -- a late mesh, a signaled-set change, a
+    // reconciled skeleton swap, a force-animate -- land on
+    // the next frame's first prim instead of mid-frame; the
+    // reconciliation contract (build 53) already allows
+    // that delay, and the skeleton exists from construction
+    // either way, so no fence state can reappear. The
+    // drawPrim composed-skeleton defence is per prim and
+    // untouched. Render-thread confined, like modelMatrix.
+    private RenderContext lastEvaluatedContext;
+    private int lastEvaluatedFrame;
+    private boolean hasEvaluatedFrame;
+    private int evaluationCount;
+
+    /** Evaluations actually run (rig view of the 9.46 memo). */
+    public int evaluationCount() {
+        return this.evaluationCount;
+    }
+
     private void runAnimations(RenderContext renderContext) {
+        if (renderContext != null) {
+            if (this.hasEvaluatedFrame
+                    && this.lastEvaluatedContext == renderContext
+                    && this.lastEvaluatedFrame == renderContext.frameCount) {
+                return;
+            }
+            this.hasEvaluatedFrame = true;
+            this.lastEvaluatedContext = renderContext;
+            this.lastEvaluatedFrame = renderContext.frameCount;
+        }
+        this.evaluationCount++;
         AvatarSkeleton updated = this.updatedSkeleton.getAndSet(null);
         boolean swapped = false;
         if (updated != null) {
@@ -886,7 +972,9 @@ public final class ControlAvatar {
             // (flat-fold-audit.md). The fresh skeleton is composed
             // unconditionally below, in this same call.
         }
-        maybeUpdateAnimations();
+        // BUILD 9.46: one linkset walk serves both polls.
+        List<SLObjectInfo> linkset = collectLinkset();
+        maybeUpdateAnimations(linkset);
         // BUILD 47 (F2 -- CAV fold collects late prims, census-vs-
         // build46-audit.md): refreshRiggedMeshes used to run only while
         // the collected set was EMPTY (or on an animation's first play),
@@ -905,7 +993,7 @@ public final class ControlAvatar {
         // a reconciliation pass. There is no build request here
         // any more, because there is no build: the skeleton
         // exists from construction (change 2).
-        refreshRiggedMeshes();
+        refreshRiggedMeshes(linkset);
         AvatarSkeleton skel = this.skeleton;
         if (skel == null) {
             // The asset-less construction-failure environment

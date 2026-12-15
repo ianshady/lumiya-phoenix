@@ -140,6 +140,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private int displayedHUDid;
     private SLDrawDistance drawDistance;
     private FadingTextViewLog fadingTextViewLog;
+    /* BUILD 9.46: the draggable FPS counter box (null until
+     * initContentView installs it). */
+    private FpsOverlay fpsOverlay;
     private GestureDetectorCompat gestureDetector;
     private float hudOffsetX;
     private float hudOffsetY;
@@ -1046,6 +1049,55 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
     }
 
+    /* BUILD 9.46: install the FPS counter box into the root
+     * layout, below the chat panel (so chat stays above it)
+     * and above the 3D surface. It starts GONE; onResume
+     * shows it only while the 3D settings toggle
+     * (show_fps_counter, default OFF) is on. The box itself
+     * handles its own drag touches and persisted position
+     * (FpsOverlay); nothing else in the layout is touched. */
+    private final void installFpsOverlay(WorldViewBinding binding) {
+        try {
+            android.view.View root = binding.getRoot();
+            if (!(root instanceof android.view.ViewGroup)) {
+                return;
+            }
+            android.view.ViewGroup rootGroup = (android.view.ViewGroup) root;
+            final WorldViewActivity self = this;
+            FpsOverlay overlay = new FpsOverlay(this,
+                    PreferenceManager.getDefaultSharedPreferences(getBaseContext()),
+                    new java.util.function.Supplier<Float>() {
+                        @Override
+                        public Float get() {
+                            WorldSurfaceView gl = self.mGLView;
+                            return Float.valueOf(gl != null ? gl.getCurrentFps() : 0.0f);
+                        }
+                    });
+            int chatIndex = rootGroup.indexOfChild(binding.chatPanelView);
+            if (chatIndex >= 0) {
+                rootGroup.addView(overlay, chatIndex);
+            } else {
+                rootGroup.addView(overlay);
+            }
+            // Keep the persisted fraction placed across
+            // rotation/resize of the root.
+            rootGroup.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(android.view.View v, int l, int t, int r, int b,
+                                           int ol, int ot, int orr, int ob) {
+                    if (self.fpsOverlay != null
+                            && self.fpsOverlay.getVisibility() == android.view.View.VISIBLE) {
+                        self.fpsOverlay.applyPosition();
+                    }
+                }
+            });
+            this.fpsOverlay = overlay;
+        } catch (Throwable t) {
+            Debug.Printf("FPS overlay install failed (%s)", String.valueOf(t));
+            this.fpsOverlay = null;
+        }
+    }
+
     private final void initContentView() {
         WorldViewBinding worldViewBindingInflate = WorldViewBinding.inflate(getLayoutInflater());
         Intrinsics.checkNotNullExpressionValue(worldViewBindingInflate, "inflate(...)");
@@ -1057,6 +1109,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBinding = null;
         }
         setContentView(worldViewBinding.getRoot());
+        installFpsOverlay(worldViewBinding);
         // BUILD 9.3-diag (scope A, full-screen fill):
         // neutralize the content column's fitsSystemWindows
         // NOW, before the first window-insets dispatch can
@@ -4439,6 +4492,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
     protected void onPause() {
         Debug.Printf("WorldViewActivity: onPause", new Object[0]);
+        // BUILD 9.46: stop the FPS box update loop while
+        // paused; onResume re-shows it per the toggle.
+        if (this.fpsOverlay != null) {
+            this.fpsOverlay.setEnabledVisible(false);
+        }
         if (this.chatPanelOpen) {
             closeChatPanel();
         }
@@ -4520,6 +4578,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         Debug.Printf("WorldViewActivity: onResume", new Object[0]);
         SharedPreferences defaultSharedPreferences = PreferenceManager.getDefaultSharedPreferences(getBaseContext());
         this.chatOver3D = defaultSharedPreferences.getBoolean("chat_over_3d", true);
+        // BUILD 9.46: FPS counter toggle (3D settings page,
+        // default OFF) -- show/hide the draggable box.
+        if (this.fpsOverlay != null) {
+            this.fpsOverlay.setEnabledVisible(FpsOverlay.isEnabled(defaultSharedPreferences));
+        }
         this.arrowsToTurn = defaultSharedPreferences.getBoolean("arrows_rotate_avatar", false);
         this.camButtonEnabled = defaultSharedPreferences.getBoolean("cam_button_enabled", false);
         applyGroupTitlesOptionOnResume();

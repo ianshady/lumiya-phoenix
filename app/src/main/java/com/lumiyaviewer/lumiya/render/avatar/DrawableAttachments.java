@@ -212,6 +212,15 @@ public final class DrawableAttachments {
             // avatar afterwards, so the two skeletons' programs and
             // joint buffers never interleave.
             List<DrawableObject> wornAnimesh = new ArrayList<>();
+            // BUILD 9.46: the partition's control-avatar
+            // resolution, kept aligned with wornAnimesh so the
+            // GL30 passes below reuse it instead of resolving
+            // again per prim per pass (root walk + registry
+            // lookup each time). One routing answer per prim
+            // for the whole Draw -- invariant A's single
+            // decision point, now also a single lookup.
+            List<ControlAvatar> wornCavs = new ArrayList<>();
+            List<ControlAvatar> partitionCavs = new ArrayList<>();
             List<DrawableObject> ordinary = new ArrayList<>();
             boolean hasOrdinary = false;
             UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
@@ -251,8 +260,10 @@ public final class DrawableAttachments {
                 // partition to trigger out of, and drawPrim's
                 // runAnimations poll keeps the fold reconciled
                 // continuously (change 3).
+                partitionCavs.add(partitionCav);
                 if (partitionCav != null) {
                     wornAnimesh.add(obj);
+                    wornCavs.add(partitionCav);
                 } else {
                     ordinary.add(obj);
                     hasOrdinary = true;
@@ -326,9 +337,11 @@ public final class DrawableAttachments {
                 if (!wornAnimesh.isEmpty()) {
                     int cavFlags = 0;
                     List<DrawableObject> cavDrawn = new ArrayList<>();
-                    for (DrawableObject obj : wornAnimesh) {
-                        ControlAvatar cav = controlAvatarFor(obj);
-                        int flags = cav != null ? cav.drawPrim(renderContext, obj, 1) : -1;
+                    List<ControlAvatar> cavDrawnCavs = new ArrayList<>();
+                    for (int wi = 0; wi < wornAnimesh.size(); wi++) {
+                        DrawableObject obj = wornAnimesh.get(wi);
+                        ControlAvatar cav = wornCavs.get(wi);
+                        int flags = cav.drawPrim(renderContext, obj, 1);
                         if (flags < 0) {
                             // Control skeleton not built yet: rigid
                             // bind-pose draw for this frame, as on
@@ -340,27 +353,28 @@ public final class DrawableAttachments {
                         } else {
                             cavFlags |= flags;
                             cavDrawn.add(obj);
+                            cavDrawnCavs.add(cav);
                         }
                     }
                     if ((cavFlags & 2) != 0) {
-                        for (DrawableObject obj : cavDrawn) {
-                            ControlAvatar cav = controlAvatarFor(obj);
-                            if (cav != null) {
-                                cav.drawPrim(renderContext, obj, 2);
-                            }
+                        for (int ci = 0; ci < cavDrawn.size(); ci++) {
+                            cavDrawnCavs.get(ci).drawPrim(renderContext, cavDrawn.get(ci), 2);
                         }
                     }
                 }
             } else {
-                UnmodifiableIterator<DrawableObject> it3 = this.rigged.iterator();
-                while (it3.hasNext()) {
-                    DrawableObject obj3 = it3.next();
+                // BUILD 9.46: reuse the partition resolution
+                // (partitionCavs, aligned with this.rigged);
+                // draw order is the original rigged order,
+                // exactly as the re-resolving loop drew it.
+                for (int ri = 0; ri < this.rigged.size(); ri++) {
+                    DrawableObject obj3 = this.rigged.get(ri);
                     // BUILD 37: ordinary attachments skin to the
                     // wearer; worn-animesh prims go through their
                     // control avatar (drawPrim handles GL20 itself),
                     // with the rigid draw while its skeleton is not
                     // built yet.
-                    ControlAvatar cav = controlAvatarFor(obj3);
+                    ControlAvatar cav = partitionCavs.get(ri);
                     // BUILD 51: same fix as the GL30 partition --
                     // build 45's wearer-skeleton fallback for unbuilt
                     // CAVs is removed here too. An unbuilt CAV prim

@@ -253,6 +253,12 @@ public final class WorldSurfaceView extends GLSurfaceView {
         this.renderer.setFrameCapFps(cap);
     }
 
+    /* BUILD 9.46: FPS counter overlay's read of the
+     * renderer's 10-frame estimate. */
+    public final float getCurrentFps() {
+        return this.renderer.getCurrentFps();
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public static final void setDisplayedHUDid$lambda$1(WorldSurfaceView this$0, int $i) {
         Intrinsics.checkNotNullParameter(this$0, "this$0");
