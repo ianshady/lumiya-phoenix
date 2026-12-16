@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.48: gradient top bar (square corners; the 75%
+     CompactTopBar geometry is unchanged). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient android:angle="270"
+        android:startColor="@color/warm_grad_start"
+        android:endColor="@color/warm_primary_dark" />
+</shape>

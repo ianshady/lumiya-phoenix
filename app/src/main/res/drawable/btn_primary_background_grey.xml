@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.48: gradient primary button, 10dp corners. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270"
+                android:startColor="@color/grey_primary_dark"
+                android:endColor="@color/grey_primary_dark" />
+            <corners android:radius="10.0dip" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270"
+                android:startColor="@color/grey_grad_start"
+                android:endColor="@color/grey_primary_dark" />
+            <corners android:radius="10.0dip" />
+            <stroke android:width="2.0dip"
+                android:color="@color/grey_accent" />
+        </shape>
+    </item>
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/grey_cardable_bg" />
+            <corners android:radius="10.0dip" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270"
+                android:startColor="@color/grey_grad_start"
+                android:endColor="@color/grey_primary_dark" />
+            <corners android:radius="10.0dip" />
+        </shape>
+    </item>
+</selector>

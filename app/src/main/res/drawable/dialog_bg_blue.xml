@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.48: rounded 12dp dialog surface. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/blue_card_bg" />
+    <corners android:radius="12.0dip" />
+    <stroke android:width="1.0dip"
+        android:color="@color/blue_stroke" />
+</shape>

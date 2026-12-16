@@ -44,11 +44,11 @@ public final class TOSActivity extends ThemedActivity implements View.OnClickLis
         findViewById(R.id.tos_accept_button).setOnClickListener(this);
         findViewById(R.id.tos_decline_button).setOnClickListener(this);
         WebView webView = (WebView) findViewById(R.id.tos_view);
-        webView.setBackgroundColor(Color.parseColor(isLightTheme() ? "#FFFFFF" : "#000000"));
+        webView.setBackgroundColor(Color.parseColor(isLightTheme() ? "#F2EFE8" : "#212529"));
         if (isLightTheme()) {
-            style = "\tbackground-color: #FFFFFF;\n\tcolor: #000000;\n";
+            style = "\tbackground-color: #F2EFE8;\n\tcolor: #2F343A;\n";
         } else {
-            style = "\tbackground-color: #000000;\n\tcolor: #FFFFFF;\n";
+            style = "\tbackground-color: #212529;\n\tcolor: #E7EAEC;\n";
         }
         try {
             InputStream open = getAssets().open("tos/index.html");

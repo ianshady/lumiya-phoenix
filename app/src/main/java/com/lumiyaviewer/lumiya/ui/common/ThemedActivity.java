@@ -21,7 +21,14 @@ public class ThemedActivity extends AppCompatActivity {
     private int selectedThemeId = -1;
 
     protected final boolean isLightTheme() {
-        return this.selectedThemeId != com.lumiyaviewer.lumiya.R.style.Theme_Lumiya;
+        /* BUILD 9.48: explicit light-family check. The old
+         * "anything that is not the blue theme is light"
+         * test would have misread every new dark theme
+         * (grey/warm/teal) as light. */
+        return this.selectedThemeId == com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_LightSoft
+                || this.selectedThemeId == com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_PinkSoft
+                || this.selectedThemeId == com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light
+                || this.selectedThemeId == com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Pink;
     }
 
     /* JADX WARN: Multi-variable type inference failed */

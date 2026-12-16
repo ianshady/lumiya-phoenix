@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.48: 10dp rounded counter, primary gradient. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient android:angle="270"
+        android:startColor="@color/teal_primary"
+        android:endColor="@color/teal_primary_dark" />
+    <corners android:radius="10.0dip" />
+</shape>

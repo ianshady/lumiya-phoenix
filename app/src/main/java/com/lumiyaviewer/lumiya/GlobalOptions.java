@@ -5,6 +5,8 @@ import kotlin.text.KtTextDefaults;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.util.TypedValue;
+import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
@@ -120,6 +122,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public boolean showTimestamps;
     public boolean terrainTextures;
     public int themeResourceId;
+    /* BUILD 9.48: chat font size scale (Settings -> Chat,
+     * key chat_font_size; 0.85/1.0/1.15/1.30). Read at
+     * chat bind time like showTimestamps. */
+    public float chatFontScale = 1.0f;
     public boolean useFXAA;
     public boolean voiceEnabled;
     public boolean worldSoundEnabled;
@@ -135,7 +141,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     }
 
     private GlobalOptions() {
-        this.themeResourceId = com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light;
+        this.themeResourceId = com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Grey;
         this.showTimestamps = true;
         this.compressedTextures = true;
         this.textureSizeCap = 512;
@@ -434,6 +440,63 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         return this.themeResourceId;
     }
 
+    public final float getChatFontScale() {
+        return this.chatFontScale;
+    }
+
+    /* BUILD 9.48 GUI overhaul: stored theme key -> style.
+     * Existing choices keep their keys (dark = Legacy Blue
+     * softened, light = Soft Light, pink = Soft Pink);
+     * unset/unknown resolves to Graphite Grey, the new
+     * default. No stored value is rewritten. */
+    public static int themeResourceIdForName(String themeName) {
+        if ("midnight".equals(themeName)) {
+            return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Midnight;
+        }
+        if ("dark".equals(themeName)) {
+            return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Blue;
+        }
+        if ("warm".equals(themeName)) {
+            return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Warm;
+        }
+        if ("teal".equals(themeName)) {
+            return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Teal;
+        }
+        if ("light".equals(themeName)) {
+            return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_LightSoft;
+        }
+        if ("pink".equals(themeName)) {
+            return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_PinkSoft;
+        }
+        return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Grey;
+    }
+
+    /* BUILD 9.48: chat font size percent -> scale, snapped
+     * to the four offered sizes; anything else is Default. */
+    public static float parseChatFontScale(String value) {
+        if ("85".equals(value)) {
+            return 0.85f;
+        }
+        if ("115".equals(value)) {
+            return 1.15f;
+        }
+        if ("130".equals(value)) {
+            return 1.30f;
+        }
+        return 1.0f;
+    }
+
+    /* BUILD 9.48: apply the chat font scale to a view whose
+     * layout size is baseSp. Called on every bind so
+     * recycled holders never keep a stale size. */
+    public static void applyChatFontScale(TextView view,
+            float baseSp, float scale) {
+        if (view != null) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                    baseSp * scale);
+        }
+    }
+
     public final boolean getUseFXAA() {
         return this.useFXAA;
     }
@@ -566,17 +629,14 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             edit.apply();
         }
         int prevTheme = this.themeResourceId;
-        String themeName = Strings.nullToEmpty(sharedPreferences.getString("theme", "light"));
-        if (Intrinsics.areEqual(themeName, "dark")) {
-            i = com.lumiyaviewer.lumiya.R.style.Theme_Lumiya;
-        } else {
-            i = Intrinsics.areEqual(themeName, "pink") ? com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Pink : com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light;
-        }
+        String themeName = Strings.nullToEmpty(sharedPreferences.getString("theme", "grey"));
+        i = themeResourceIdForName(themeName);
         this.themeResourceId = i;
         this.legacyUserNames = sharedPreferences.getBoolean("legacyUserNames", false);
         this.showGroupChatBubbles = sharedPreferences.getBoolean("show_group_chat_bubbles", false);
         this.showGroupTitles = sharedPreferences.getBoolean("show_group_titles", true);
         this.showTimestamps = sharedPreferences.getBoolean("chatTimestamps", true);
+        this.chatFontScale = parseChatFontScale(sharedPreferences.getString("chat_font_size", "100"));
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
         this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);
         this.textureSizeCap = parseTextureSizeCap(sharedPreferences.getString("gl_texture_size", "512"));

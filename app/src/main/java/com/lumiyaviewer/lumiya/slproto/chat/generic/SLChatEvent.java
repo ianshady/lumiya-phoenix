@@ -426,6 +426,23 @@ public abstract class SLChatEvent implements View.OnLongClickListener {
         SpannableStringBuilder spannableStringBuilder;
         Intrinsics.checkNotNullParameter(chatEventViewHolder, "chatEventViewHolder");
         Intrinsics.checkNotNullParameter(userManager, "userManager");
+        /* BUILD 9.48: chat font size, applied at bind time
+         * (like timestamps below) on every bind so recycled
+         * holders never keep a stale size. Base sizes are
+         * the layout literals: body 16sp (plain 14sp),
+         * timestamp 10sp, secondary lines 16sp. */
+        float chatFontScale = GlobalOptions.INSTANCE.getInstance().getChatFontScale();
+        float bodyBaseSp = getViewType() == ChatMessageViewType.VIEW_TYPE_PLAIN ? 14.0f : 16.0f;
+        GlobalOptions.applyChatFontScale(chatEventViewHolder.getTextView(), bodyBaseSp, chatFontScale);
+        GlobalOptions.applyChatFontScale(chatEventViewHolder.getTimestampView(), 10.0f, chatFontScale);
+        if (chatEventViewHolder instanceof ChatScriptDialogViewHolder) {
+            GlobalOptions.applyChatFontScale(((ChatScriptDialogViewHolder) chatEventViewHolder).dialogResultTextView, 16.0f, chatFontScale);
+        } else if (chatEventViewHolder instanceof ChatTextBoxViewHolder) {
+            GlobalOptions.applyChatFontScale(((ChatTextBoxViewHolder) chatEventViewHolder).dialogResultTextView, 16.0f, chatFontScale);
+            GlobalOptions.applyChatFontScale((TextView) chatEventViewHolder.itemView.findViewById(R.id.llTextBoxEdit), 16.0f, chatFontScale);
+        } else if (chatEventViewHolder instanceof ChatYesNoEventViewHolder) {
+            GlobalOptions.applyChatFontScale(((ChatYesNoEventViewHolder) chatEventViewHolder).getQuestionMsg(), 16.0f, chatFontScale);
+        }
         ChatterPicView chatterPicView2 = chatEventViewHolder.getChatSourceIcon();
         if (this.sourceField.getSourceType() == ChatMessageSource.ChatMessageSourceType.User) {
             equal = Intrinsics.areEqual(this.sourceField.getUuid(), this.agentUUIDField);

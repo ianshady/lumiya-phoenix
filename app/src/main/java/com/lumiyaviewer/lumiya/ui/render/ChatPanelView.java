@@ -2,6 +2,8 @@ package com.lumiyaviewer.lumiya.ui.render;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -23,6 +25,7 @@ import com.google.android.material.tabs.TabLayout;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.UnmodifiableIterator;
 import com.google.vr.cardboard.VrSettingsProviderContract;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.databinding.ChatPanelBinding;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.react.Subscription;
@@ -33,6 +36,7 @@ import com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager;
 import com.lumiyaviewer.lumiya.slproto.users.manager.ChatterDisplayData;
 import com.lumiyaviewer.lumiya.slproto.users.manager.ChatterList;
 import com.lumiyaviewer.lumiya.slproto.users.manager.ChatterListType;
+import com.lumiyaviewer.lumiya.slproto.users.manager.UnreadMessageInfo;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.chat.ChatLayoutManager;
 import com.lumiyaviewer.lumiya.ui.chat.ChatRecyclerAdapter;
@@ -73,6 +77,30 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
     /* JADX INFO: renamed from: scrollToBottomRunnable$delegate, reason: from kotlin metadata */
     private final Lazy scrollToBottomRunnable;
     public boolean scrollToBottomRunnablePosted;
+    /* BUILD 9.49: per-tab unread counts + flash state for
+     * the new-message tab indicator. */
+    private final HashMap<ChatterID, Integer> tabUnread =
+            new HashMap<>();
+    private boolean unreadFlashPhase;
+    private boolean unreadFlashPosted;
+    private Subscription<ChatterID, UnreadMessageInfo>
+            localUnreadSubscription;
+    private final Runnable unreadFlashRunnable = new Runnable() {
+        @Override
+        public void run() {
+            ChatPanelView.this.unreadFlashPhase =
+                    !ChatPanelView.this.unreadFlashPhase;
+            ChatPanelView.this.refreshTabStyles();
+            if (ChatPanelView.this.hasUnreadUnselectedTab()
+                    && ChatPanelView.this.getVisibility() == 0) {
+                ChatPanelView.this.mHandler.postDelayed(this, 600L);
+            } else {
+                ChatPanelView.this.unreadFlashPosted = false;
+                ChatPanelView.this.unreadFlashPhase = false;
+                ChatPanelView.this.refreshTabStyles();
+            }
+        }
+    };
     private final ArrayList<ChatterID> tabChatters;
     private final HashMap<ChatterID, String> tabTitles;
     private final TextWatcher textWatcher;
@@ -314,8 +342,15 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             return;
         }
         setVisibility(0);
+        /* BUILD 9.48: chat font size for the panel input;
+         * rows rebind through selectChatter below and tab
+         * titles are scaled in makeTabView. */
+        GlobalOptions.applyChatFontScale(this.binding.chatPanelInput,
+                16.0f,
+                GlobalOptions.INSTANCE.getInstance().getChatFontScale());
         this.tabChatters.clear();
         this.tabTitles.clear();
+        this.tabUnread.clear();
         ChatterID.ChatterIDLocal local = ChatterID.INSTANCE.getLocalChatterID(manager.getUserID());
         this.tabChatters.add(local);
         HashMap<ChatterID, String> map = this.tabTitles;
@@ -325,6 +360,30 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         this.activeChatterID = null;
         selectChatter(local);
         rebuildTabs();
+        if (this.localUnreadSubscription == null) {
+            /* Local chat is not in the Active list; its unread
+             * count comes from the same pool the contacts
+             * list uses for its local row. */
+            final ChatterID localId = local;
+            this.localUnreadSubscription = manager.getChatterList()
+                    .getActiveChattersManager().getUnreadCounts()
+                    .subscribe(localId,
+                            UIThreadExecutor.INSTANCE.getInstance(),
+                            new Subscription.OnData() {
+                                @Override
+                                public final void onData(Object obj) {
+                                    UnreadMessageInfo info =
+                                            (UnreadMessageInfo) obj;
+                                    ChatPanelView.this.tabUnread.put(
+                                            localId, Integer.valueOf(
+                                                    info != null
+                                                            ? info.getUnreadCount()
+                                                            : 0));
+                                    ChatPanelView.this.refreshTabStyles();
+                                    ChatPanelView.this.updateUnreadFlash();
+                                }
+                            });
+        }
         if (this.activeChattersSubscription == null) {
             this.activeChattersSubscription = manager.getChatterList().getChatterList().subscribe(ChatterListType.Active, UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData() { // from class: com.lumiyaviewer.lumiya.ui.render.ChatPanelView$$ExternalSyntheticLambda0
                 @Override // com.lumiyaviewer.lumiya.react.Subscription.OnData
@@ -363,8 +422,16 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             subscription.unsubscribe();
         }
         this.activeChattersSubscription = null;
+        Subscription<ChatterID, UnreadMessageInfo> localSub =
+                this.localUnreadSubscription;
+        if (localSub != null) {
+            localSub.unsubscribe();
+        }
+        this.localUnreadSubscription = null;
+        stopUnreadFlash();
         this.tabChatters.clear();
         this.tabTitles.clear();
+        this.tabUnread.clear();
         this.binding.chatPanelTabs.removeAllTabs();
         setVisibility(8);
     }
@@ -382,6 +449,13 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             subscription.unsubscribe();
         }
         this.activeChattersSubscription = null;
+        Subscription<ChatterID, UnreadMessageInfo> localSub2 =
+                this.localUnreadSubscription;
+        if (localSub2 != null) {
+            localSub2.unsubscribe();
+        }
+        this.localUnreadSubscription = null;
+        stopUnreadFlash();
         super.onDetachedFromWindow();
     }
 
@@ -390,12 +464,19 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         if (getVisibility() != 0) {
             return;
         }
+        boolean unreadChanged = false;
         ArrayList<ChatterID> desired = new ArrayList();
         HashMap titles = new HashMap();
         UnmodifiableIterator<ChatterDisplayData> it = list.iterator();
         while (it.hasNext()) {
             ChatterDisplayData data = it.next();
             ChatterID chatterID = data.getChatterID();
+            Integer prevUnread = this.tabUnread.put(chatterID,
+                    Integer.valueOf(data.getUnreadCount()));
+            if (prevUnread == null
+                    || prevUnread.intValue() != data.getUnreadCount()) {
+                unreadChanged = true;
+            }
             if (chatterID.getChatterType() != ChatterID.ChatterType.Local) {
                 desired.add(chatterID);
                 HashMap map = titles;
@@ -434,6 +515,10 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             }
         }
         if (!changed) {
+            if (unreadChanged) {
+                refreshTabStyles();
+                updateUnreadFlash();
+            }
             return;
         }
         if (this.activeChatterID != null && !CollectionsKt.contains(this.tabChatters, this.activeChatterID) && (local = (ChatterID) CollectionsKt.firstOrNull((List) this.tabChatters)) != null) {
@@ -441,6 +526,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         }
         rebuildTabs();
         updateInputHint();
+        updateUnreadFlash();
     }
 
     private final void rebuildTabs() {
@@ -468,6 +554,8 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         container.setPadding(dp(12), 0, dp(isLocal ? 12 : 4), 0);
         TextView title = new TextView(getContext());
         title.setId(R.id.chat_panel_tab_title);
+        GlobalOptions.applyChatFontScale(title, 14.0f,
+                GlobalOptions.INSTANCE.getInstance().getChatFontScale());
         title.setText(this.tabTitles.get(chatterID));
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -500,12 +588,19 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         this$0.closeConversation(chatterID);
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
+    /* BUILD 9.49: tab styles + new-message flash. An
+     * unselected tab with unread messages flashes a
+     * rounded accent-shade background (theme colorAccent)
+     * with bold on-primary text, alternating with the
+     * normal dim style every 600 ms (updateUnreadFlash);
+     * selecting the tab clears it. */
     public final void refreshTabStyles() {
         TabLayout chatPanelTabs = this.binding.chatPanelTabs;
         Intrinsics.checkNotNullExpressionValue(chatPanelTabs, "chatPanelTabs");
         int base = resolveLabelColor();
         int dim = Color.argb(150, Color.red(base), Color.green(base), Color.blue(base));
+        int accent = resolveThemeColor(R.attr.colorAccent, base);
+        int onAccent = resolveThemeColor(R.attr.onPrimaryColor, base);
         int i = 0;
         int tabCount = chatPanelTabs.getTabCount();
         while (i < tabCount) {
@@ -513,12 +608,76 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             if (tab != null) {
                 View customView = tab.getCustomView();
                 TextView title = customView != null ? (TextView) customView.findViewById(R.id.chat_panel_tab_title) : null;
+                Object tag = tab.getTag();
+                Integer unread = tag instanceof ChatterID
+                        ? this.tabUnread.get((ChatterID) tag) : null;
+                boolean hasUnread = unread != null
+                        && unread.intValue() > 0
+                        && i != chatPanelTabs.getSelectedTabPosition();
+                if (customView != null) {
+                    if (hasUnread && this.unreadFlashPhase) {
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setShape(GradientDrawable.RECTANGLE);
+                        bg.setCornerRadius(dp(8));
+                        bg.setColor(accent);
+                        customView.setBackground(bg);
+                    } else {
+                        customView.setBackground(null);
+                    }
+                }
                 if (title != null) {
-                    title.setTextColor(i == chatPanelTabs.getSelectedTabPosition() ? base : dim);
+                    title.setTypeface(null, hasUnread
+                            ? Typeface.BOLD : Typeface.NORMAL);
+                    title.setTextColor(hasUnread && this.unreadFlashPhase
+                            ? onAccent
+                            : (i == chatPanelTabs.getSelectedTabPosition()
+                                    ? base : dim));
                 }
             }
             i++;
         }
+    }
+
+    private final boolean hasUnreadUnselectedTab() {
+        for (ChatterID id : this.tabChatters) {
+            Integer unread = this.tabUnread.get(id);
+            if (unread != null && unread.intValue() > 0
+                    && !Intrinsics.areEqual(id, this.activeChatterID)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private final void updateUnreadFlash() {
+        if (hasUnreadUnselectedTab() && getVisibility() == 0) {
+            if (!this.unreadFlashPosted) {
+                this.unreadFlashPosted = true;
+                this.unreadFlashPhase = true;
+                refreshTabStyles();
+                this.mHandler.postDelayed(this.unreadFlashRunnable, 600L);
+            }
+        } else {
+            stopUnreadFlash();
+            refreshTabStyles();
+        }
+    }
+
+    private final void stopUnreadFlash() {
+        this.mHandler.removeCallbacks(this.unreadFlashRunnable);
+        this.unreadFlashPosted = false;
+        this.unreadFlashPhase = false;
+    }
+
+    private final int resolveThemeColor(int attr, int fallback) {
+        TypedValue value = new TypedValue();
+        if (getContext().getTheme().resolveAttribute(attr, value, true)) {
+            if (value.resourceId != 0) {
+                return ContextCompat.getColor(getContext(), value.resourceId);
+            }
+            return value.data;
+        }
+        return fallback;
     }
 
     private final int resolveLabelColor() {
@@ -549,6 +708,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             manager.getChatterList().getActiveChattersManager().removeDisplayedChatter(previous);
         }
         this.activeChatterID = chatterID;
+        this.tabUnread.put(chatterID, Integer.valueOf(0));
         this.scrollToBottomNeeded = false;
         this.hasMoreItems = false;
         this.binding.chatPanelScrollBottom.setVisibility(8);
@@ -566,6 +726,8 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         this.binding.chatPanelTyping.setChatterID(chatterID);
         updateInputHint();
         updateVisibleRange();
+        refreshTabStyles();
+        updateUnreadFlash();
     }
 
     private final void closeConversation(ChatterID chatterID) {
@@ -577,6 +739,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         manager.getChatterList().getActiveChattersManager().markChatterInactive(chatterID, false);
         if (this.tabChatters.remove(chatterID)) {
             this.tabTitles.remove(chatterID);
+            this.tabUnread.remove(chatterID);
             if (Intrinsics.areEqual(this.activeChatterID, chatterID) && (local = (ChatterID) CollectionsKt.firstOrNull((List) this.tabChatters)) != null) {
                 selectChatter(local);
             }

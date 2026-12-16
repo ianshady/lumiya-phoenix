@@ -293,6 +293,10 @@
     </attr>
     <attr name="buttonPanelSideLayout" format="reference" />
     <attr name="buttonShapeMoveControl" format="reference" />
+    <!-- BUILD 9.49: run/talk toggle selector (has the
+         state_selected ON item the normal move-control
+         selector lacks), themed per theme. -->
+    <attr name="buttonShapeMoveControlRun" format="reference" />
     <attr name="buttonStyle" format="reference" />
     <attr name="buttonStyleSmall" format="reference" />
     <attr name="buttonTint" format="color" />
@@ -1543,4 +1547,11 @@
     <attr name="yearStyle" format="reference" />
     <attr name="yearTodayStyle" format="reference" />
     <attr name="yesNoPreferenceStyle" format="reference" />
+    <!-- BUILD 9.48: per-theme drawable/colour attrs for
+         the gradient top bar, primary buttons, rounded
+         text fields and on-primary text. -->
+    <attr name="topBarBackground" format="reference" />
+    <attr name="primaryButtonBackground" format="reference" />
+    <attr name="editTextBackground" format="reference" />
+    <attr name="onPrimaryColor" format="reference|color" />
 </resources>

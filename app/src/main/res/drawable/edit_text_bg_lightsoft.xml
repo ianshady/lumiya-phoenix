@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.48: rounded 10dp text field, accent stroke
+     while focused. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/lightsoft_cardable_bg" />
+            <corners android:radius="10.0dip" />
+            <stroke android:width="1.5dip"
+                android:color="@color/lightsoft_accent" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/lightsoft_cardable_bg" />
+            <corners android:radius="10.0dip" />
+            <stroke android:width="1.0dip"
+                android:color="@color/lightsoft_stroke" />
+        </shape>
+    </item>
+</selector>

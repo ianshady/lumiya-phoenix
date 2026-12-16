@@ -301,4 +301,41 @@
         <item>60</item>
         <item>0</item>
     </string-array>
+    <!-- BUILD 9.48: theme picker (6 themes; stored keys
+         dark/light/pink preserved, grey is the default for
+         unset/new) and chat font size. zzzzz_ names sort
+         after the build-62 zz_/zzz_ and 9.22 zzzz_ arrays
+         so aapt2 appends them at fresh IDs. Compiled from
+         build-tools/merged-res-160/values/gui948_values.xml
+         into the appended flat in merged-160.zip. -->
+    <string-array name="zzzzz_pref_theme_entries">
+        <item>Graphite Grey</item>
+        <item>Midnight</item>
+        <item>Legacy Blue</item>
+        <item>Warm Dark</item>
+        <item>Deep Teal</item>
+        <item>Soft Light</item>
+        <item>Soft Pink</item>
+    </string-array>
+    <string-array name="zzzzz_pref_theme_values">
+        <item>grey</item>
+        <item>midnight</item>
+        <item>dark</item>
+        <item>warm</item>
+        <item>teal</item>
+        <item>light</item>
+        <item>pink</item>
+    </string-array>
+    <string-array name="zzzzz_pref_chat_font_size">
+        <item>Small</item>
+        <item>Default</item>
+        <item>Large</item>
+        <item>Extra large</item>
+    </string-array>
+    <string-array name="zzzzz_pref_chat_font_size_values">
+        <item>85</item>
+        <item>100</item>
+        <item>115</item>
+        <item>130</item>
+    </string-array>
 </resources>

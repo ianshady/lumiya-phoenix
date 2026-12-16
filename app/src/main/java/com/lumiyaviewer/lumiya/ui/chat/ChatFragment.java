@@ -19,6 +19,7 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.core.app.ActivityCompat;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.RecyclerView;
@@ -740,6 +741,19 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
     public void onResume() {
         UserManager userManager;
         super.onResume();
+        /* BUILD 9.48: chat font size may have changed in
+         * Settings (a separate activity, so no live event
+         * reaches this fragment); rebind visible rows and
+         * rescale the input on return. */
+        if (this.adapter != null) {
+            this.adapter.notifyDataSetChanged();
+        }
+        if (getView() != null) {
+            GlobalOptions.applyChatFontScale(
+                    (TextView) getView().findViewById(R.id.sendMessageText),
+                    16.0f,
+                    GlobalOptions.INSTANCE.getInstance().getChatFontScale());
+        }
         this.markDisplayedChatterID = getChatterID();
         ChatterID markDisplayedChatterID = this.markDisplayedChatterID;
         if (markDisplayedChatterID != null && (userManager = markDisplayedChatterID.getUserManager()) != null) {

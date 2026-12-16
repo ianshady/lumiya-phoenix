@@ -411,6 +411,7 @@
         <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
         <item name="TranslucentBackground">#bb000000</item>
         <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run</item>
         <item name="chatBubbleBackground">@color/chat_bubble_background_dark</item>
         <item name="chatBubbleMyBackground">@color/chat_bubble_my_background_dark</item>
         <item name="chatBubbleText">@color/chat_bubble_text_dark</item>
@@ -443,6 +444,7 @@
         <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu</item>
         <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar</item>
         <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run</item>
         <item name="chatBubbleBackground">@color/chat_bubble_background_light</item>
         <item name="chatBubbleMyBackground">@color/chat_bubble_my_background_light</item>
         <item name="chatBubbleText">@color/chat_bubble_text_light</item>
@@ -462,6 +464,7 @@
         <item name="android:colorButtonNormal">@color/primary_pink</item>
         <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Pink</item>
         <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_pink</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run</item>
         <item name="chatBubbleBackground">@color/chat_bubble_background_pink</item>
         <item name="chatBubbleMyBackground">@color/chat_bubble_my_background_pink</item>
         <item name="colorAccent">@color/accent_pink</item>
@@ -502,4 +505,734 @@
     <style name="Widget.Design.CoordinatorLayout" parent="@android:style/Widget">
         <item name="statusBarBackground">?colorPrimaryDark</item>
     </style>
-    </resources>
+        <!-- BUILD 9.48 GUI overhaul themes. Additive styles:
+         the pre-9.48 Theme.Lumiya[.Light|.Pink] blocks stay
+         in place unused so no resource ID moves; code maps
+         the stored keys (dark/light/pink) onto the softened
+         Blue/LightSoft/PinkSoft styles and unset/unknown
+         onto Graphite Grey. Dark-family themes parent
+         Icons.Dark, light-family Icons.Light, so menu icon
+         variants stay readable. Explicit text/control
+         colours replace the AppCompat near-pure defaults. -->
+    <style name="Widget.Lumiya.Button" parent="@style/Widget.AppCompat.Button">
+        <item name="android:background">?primaryButtonBackground</item>
+        <item name="android:textColor">?onPrimaryColor</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">44.0dip</item>
+        <item name="android:paddingLeft">18.0dip</item>
+        <item name="android:paddingRight">18.0dip</item>
+    </style>
+    <style name="Widget.Lumiya.EditText" parent="@style/Widget.AppCompat.EditText">
+        <item name="android:background">?editTextBackground</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:paddingLeft">12.0dip</item>
+        <item name="android:paddingRight">12.0dip</item>
+        <item name="android:paddingTop">10.0dip</item>
+        <item name="android:paddingBottom">10.0dip</item>
+    </style>
+    <style name="Widget.Lumiya.CardView" parent="@style/CardView">
+        <item name="cardCornerRadius">12.0dip</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarTitle.Grey" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/grey_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.Grey" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/grey_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.Grey" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_grey</item>
+        <item name="android:background">@drawable/topbar_bg_grey</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.Grey</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.Grey</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.Grey" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/grey_on_primary</item>
+        <item name="android:textColorSecondary">@color/grey_on_primary</item>
+        <item name="actionMenuTextColor">@color/grey_on_primary</item>
+        <item name="colorControlNormal">@color/grey_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.Grey" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/grey_card_bg</item>
+        <item name="android:textColorPrimary">@color/grey_text_primary</item>
+        <item name="android:textColorSecondary">@color/grey_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.Grey" parent="@style/Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_grey</item>
+        <item name="android:textColorPrimary">@color/grey_text_primary</item>
+        <item name="android:textColorSecondary">@color/grey_text_secondary</item>
+        <item name="android:colorBackground">@color/grey_card_bg</item>
+        <item name="colorPrimary">@color/grey_primary</item>
+        <item name="colorAccent">@color/grey_accent_bright</item>
+        <item name="colorControlNormal">@color/grey_text_secondary</item>
+        <item name="colorControlActivated">@color/grey_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.Grey" parent="@style/Theme.Lumiya.Icons.Dark">
+        <item name="android:windowBackground">@color/grey_window_bg</item>
+        <item name="android:colorBackground">@color/grey_content_bg</item>
+        <item name="android:textColorPrimary">@color/grey_text_primary</item>
+        <item name="android:textColorSecondary">@color/grey_text_secondary</item>
+        <item name="android:textColorHint">@color/grey_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/grey_primary_dark</item>
+        <item name="android:navigationBarColor">@color/grey_window_bg</item>
+        <item name="android:colorButtonNormal">@color/grey_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.Grey</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.Grey</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.Grey</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.Grey</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Grey</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_grey</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_grey</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_grey</item>
+        <item name="onPrimaryColor">@color/grey_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/grey_card_bg</item>
+        <item name="CardViewDefaultText">@color/grey_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/grey_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/grey_content_bg</item>
+        <item name="CardViewDisabledText">@color/grey_text_secondary</item>
+        <item name="CardableBackground">@color/grey_cardable_bg</item>
+        <item name="ColorCardCaption">@color/grey_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
+        <item name="TranslucentBackground">@color/grey_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_grey</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_grey</item>
+        <item name="chatBubbleBackground">@color/grey_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/grey_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/grey_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/grey_separator</item>
+        <item name="colorAccent">@color/grey_accent</item>
+        <item name="colorBrightAccent">@color/grey_accent_bright</item>
+        <item name="colorButtonNormal">@color/grey_primary</item>
+        <item name="colorContentBackground">@color/grey_content_bg</item>
+        <item name="colorControlNormal">@color/grey_text_secondary</item>
+        <item name="colorControlActivated">@color/grey_accent</item>
+        <item name="colorControlHighlight">@color/grey_highlight</item>
+        <item name="colorPrimary">@color/grey_primary</item>
+        <item name="colorPrimaryDark">@color/grey_primary_dark</item>
+        <item name="controlLabelColor">@color/grey_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/grey_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_grey</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_grey</item>
+    </style>
+    <style name="Theme.Lumiya.Grey" parent="@style/Theme.LumiyaBase.Grey">
+        <item name="android:colorButtonNormal">@color/grey_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Grey.NoActionBar" parent="@style/Theme.Lumiya.Grey">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <!-- BUILD 9.49: Midnight (darker Graphite Grey). -->
+    <style name="TextAppearance.Lumiya.ActionBarTitle.Midnight" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/midnight_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.Midnight" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/midnight_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.Midnight" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_midnight</item>
+        <item name="android:background">@drawable/topbar_bg_midnight</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.Midnight</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.Midnight</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.Midnight" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/midnight_on_primary</item>
+        <item name="android:textColorSecondary">@color/midnight_on_primary</item>
+        <item name="actionMenuTextColor">@color/midnight_on_primary</item>
+        <item name="colorControlNormal">@color/midnight_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.Midnight" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/midnight_card_bg</item>
+        <item name="android:textColorPrimary">@color/midnight_text_primary</item>
+        <item name="android:textColorSecondary">@color/midnight_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.Midnight" parent="@style/Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_midnight</item>
+        <item name="android:textColorPrimary">@color/midnight_text_primary</item>
+        <item name="android:textColorSecondary">@color/midnight_text_secondary</item>
+        <item name="android:colorBackground">@color/midnight_card_bg</item>
+        <item name="colorPrimary">@color/midnight_primary</item>
+        <item name="colorAccent">@color/midnight_accent_bright</item>
+        <item name="colorControlNormal">@color/midnight_text_secondary</item>
+        <item name="colorControlActivated">@color/midnight_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.Midnight" parent="@style/Theme.Lumiya.Icons.Dark">
+        <item name="android:windowBackground">@color/midnight_window_bg</item>
+        <item name="android:colorBackground">@color/midnight_content_bg</item>
+        <item name="android:textColorPrimary">@color/midnight_text_primary</item>
+        <item name="android:textColorSecondary">@color/midnight_text_secondary</item>
+        <item name="android:textColorHint">@color/midnight_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/midnight_primary_dark</item>
+        <item name="android:navigationBarColor">@color/midnight_window_bg</item>
+        <item name="android:colorButtonNormal">@color/midnight_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.Midnight</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.Midnight</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.Midnight</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.Midnight</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Midnight</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_midnight</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_midnight</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_midnight</item>
+        <item name="onPrimaryColor">@color/midnight_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/midnight_card_bg</item>
+        <item name="CardViewDefaultText">@color/midnight_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/midnight_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/midnight_content_bg</item>
+        <item name="CardViewDisabledText">@color/midnight_text_secondary</item>
+        <item name="CardableBackground">@color/midnight_cardable_bg</item>
+        <item name="ColorCardCaption">@color/midnight_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
+        <item name="TranslucentBackground">@color/midnight_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_midnight</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_midnight</item>
+        <item name="chatBubbleBackground">@color/midnight_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/midnight_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/midnight_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/midnight_separator</item>
+        <item name="colorAccent">@color/midnight_accent</item>
+        <item name="colorBrightAccent">@color/midnight_accent_bright</item>
+        <item name="colorButtonNormal">@color/midnight_primary</item>
+        <item name="colorContentBackground">@color/midnight_content_bg</item>
+        <item name="colorControlNormal">@color/midnight_text_secondary</item>
+        <item name="colorControlActivated">@color/midnight_accent</item>
+        <item name="colorControlHighlight">@color/midnight_highlight</item>
+        <item name="colorPrimary">@color/midnight_primary</item>
+        <item name="colorPrimaryDark">@color/midnight_primary_dark</item>
+        <item name="controlLabelColor">@color/midnight_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/midnight_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_midnight</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_midnight</item>
+    </style>
+    <style name="Theme.Lumiya.Midnight" parent="@style/Theme.LumiyaBase.Midnight">
+        <item name="android:colorButtonNormal">@color/midnight_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Midnight.NoActionBar" parent="@style/Theme.Lumiya.Midnight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarTitle.Blue" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/blue_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.Blue" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/blue_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.Blue" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_blue</item>
+        <item name="android:background">@drawable/topbar_bg_blue</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.Blue</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.Blue</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.Blue" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/blue_on_primary</item>
+        <item name="android:textColorSecondary">@color/blue_on_primary</item>
+        <item name="actionMenuTextColor">@color/blue_on_primary</item>
+        <item name="colorControlNormal">@color/blue_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.Blue" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/blue_card_bg</item>
+        <item name="android:textColorPrimary">@color/blue_text_primary</item>
+        <item name="android:textColorSecondary">@color/blue_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.Blue" parent="@style/Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_blue</item>
+        <item name="android:textColorPrimary">@color/blue_text_primary</item>
+        <item name="android:textColorSecondary">@color/blue_text_secondary</item>
+        <item name="android:colorBackground">@color/blue_card_bg</item>
+        <item name="colorPrimary">@color/blue_primary</item>
+        <item name="colorAccent">@color/blue_accent_bright</item>
+        <item name="colorControlNormal">@color/blue_text_secondary</item>
+        <item name="colorControlActivated">@color/blue_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.Blue" parent="@style/Theme.Lumiya.Icons.Dark">
+        <item name="android:windowBackground">@color/blue_window_bg</item>
+        <item name="android:colorBackground">@color/blue_content_bg</item>
+        <item name="android:textColorPrimary">@color/blue_text_primary</item>
+        <item name="android:textColorSecondary">@color/blue_text_secondary</item>
+        <item name="android:textColorHint">@color/blue_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/blue_primary_dark</item>
+        <item name="android:navigationBarColor">@color/blue_window_bg</item>
+        <item name="android:colorButtonNormal">@color/blue_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.Blue</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.Blue</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.Blue</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.Blue</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Blue</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_blue</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_blue</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_blue</item>
+        <item name="onPrimaryColor">@color/blue_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/blue_card_bg</item>
+        <item name="CardViewDefaultText">@color/blue_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/blue_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/blue_content_bg</item>
+        <item name="CardViewDisabledText">@color/blue_text_secondary</item>
+        <item name="CardableBackground">@color/blue_cardable_bg</item>
+        <item name="ColorCardCaption">@color/blue_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
+        <item name="TranslucentBackground">@color/blue_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_blue</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_blue</item>
+        <item name="chatBubbleBackground">@color/blue_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/blue_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/blue_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/blue_separator</item>
+        <item name="colorAccent">@color/blue_accent</item>
+        <item name="colorBrightAccent">@color/blue_accent_bright</item>
+        <item name="colorButtonNormal">@color/blue_primary</item>
+        <item name="colorContentBackground">@color/blue_content_bg</item>
+        <item name="colorControlNormal">@color/blue_text_secondary</item>
+        <item name="colorControlActivated">@color/blue_accent</item>
+        <item name="colorControlHighlight">@color/blue_highlight</item>
+        <item name="colorPrimary">@color/blue_primary</item>
+        <item name="colorPrimaryDark">@color/blue_primary_dark</item>
+        <item name="controlLabelColor">@color/blue_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/blue_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_blue</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_blue</item>
+    </style>
+    <style name="Theme.Lumiya.Blue" parent="@style/Theme.LumiyaBase.Blue">
+        <item name="android:colorButtonNormal">@color/blue_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Blue.NoActionBar" parent="@style/Theme.Lumiya.Blue">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarTitle.Warm" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/warm_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.Warm" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/warm_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.Warm" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_warm</item>
+        <item name="android:background">@drawable/topbar_bg_warm</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.Warm</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.Warm</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.Warm" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/warm_on_primary</item>
+        <item name="android:textColorSecondary">@color/warm_on_primary</item>
+        <item name="actionMenuTextColor">@color/warm_on_primary</item>
+        <item name="colorControlNormal">@color/warm_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.Warm" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/warm_card_bg</item>
+        <item name="android:textColorPrimary">@color/warm_text_primary</item>
+        <item name="android:textColorSecondary">@color/warm_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.Warm" parent="@style/Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_warm</item>
+        <item name="android:textColorPrimary">@color/warm_text_primary</item>
+        <item name="android:textColorSecondary">@color/warm_text_secondary</item>
+        <item name="android:colorBackground">@color/warm_card_bg</item>
+        <item name="colorPrimary">@color/warm_primary</item>
+        <item name="colorAccent">@color/warm_accent_bright</item>
+        <item name="colorControlNormal">@color/warm_text_secondary</item>
+        <item name="colorControlActivated">@color/warm_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.Warm" parent="@style/Theme.Lumiya.Icons.Dark">
+        <item name="android:windowBackground">@color/warm_window_bg</item>
+        <item name="android:colorBackground">@color/warm_content_bg</item>
+        <item name="android:textColorPrimary">@color/warm_text_primary</item>
+        <item name="android:textColorSecondary">@color/warm_text_secondary</item>
+        <item name="android:textColorHint">@color/warm_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/warm_primary_dark</item>
+        <item name="android:navigationBarColor">@color/warm_window_bg</item>
+        <item name="android:colorButtonNormal">@color/warm_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.Warm</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.Warm</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.Warm</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.Warm</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Warm</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_warm</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_warm</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_warm</item>
+        <item name="onPrimaryColor">@color/warm_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/warm_card_bg</item>
+        <item name="CardViewDefaultText">@color/warm_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/warm_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/warm_content_bg</item>
+        <item name="CardViewDisabledText">@color/warm_text_secondary</item>
+        <item name="CardableBackground">@color/warm_cardable_bg</item>
+        <item name="ColorCardCaption">@color/warm_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
+        <item name="TranslucentBackground">@color/warm_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_warm</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_warm</item>
+        <item name="chatBubbleBackground">@color/warm_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/warm_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/warm_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/warm_separator</item>
+        <item name="colorAccent">@color/warm_accent</item>
+        <item name="colorBrightAccent">@color/warm_accent_bright</item>
+        <item name="colorButtonNormal">@color/warm_primary</item>
+        <item name="colorContentBackground">@color/warm_content_bg</item>
+        <item name="colorControlNormal">@color/warm_text_secondary</item>
+        <item name="colorControlActivated">@color/warm_accent</item>
+        <item name="colorControlHighlight">@color/warm_highlight</item>
+        <item name="colorPrimary">@color/warm_primary</item>
+        <item name="colorPrimaryDark">@color/warm_primary_dark</item>
+        <item name="controlLabelColor">@color/warm_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/warm_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_warm</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_warm</item>
+    </style>
+    <style name="Theme.Lumiya.Warm" parent="@style/Theme.LumiyaBase.Warm">
+        <item name="android:colorButtonNormal">@color/warm_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Warm.NoActionBar" parent="@style/Theme.Lumiya.Warm">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarTitle.Teal" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/teal_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.Teal" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/teal_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.Teal" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_teal</item>
+        <item name="android:background">@drawable/topbar_bg_teal</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.Teal</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.Teal</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.Teal" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/teal_on_primary</item>
+        <item name="android:textColorSecondary">@color/teal_on_primary</item>
+        <item name="actionMenuTextColor">@color/teal_on_primary</item>
+        <item name="colorControlNormal">@color/teal_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.Teal" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/teal_card_bg</item>
+        <item name="android:textColorPrimary">@color/teal_text_primary</item>
+        <item name="android:textColorSecondary">@color/teal_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.Teal" parent="@style/Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_teal</item>
+        <item name="android:textColorPrimary">@color/teal_text_primary</item>
+        <item name="android:textColorSecondary">@color/teal_text_secondary</item>
+        <item name="android:colorBackground">@color/teal_card_bg</item>
+        <item name="colorPrimary">@color/teal_primary</item>
+        <item name="colorAccent">@color/teal_accent_bright</item>
+        <item name="colorControlNormal">@color/teal_text_secondary</item>
+        <item name="colorControlActivated">@color/teal_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.Teal" parent="@style/Theme.Lumiya.Icons.Dark">
+        <item name="android:windowBackground">@color/teal_window_bg</item>
+        <item name="android:colorBackground">@color/teal_content_bg</item>
+        <item name="android:textColorPrimary">@color/teal_text_primary</item>
+        <item name="android:textColorSecondary">@color/teal_text_secondary</item>
+        <item name="android:textColorHint">@color/teal_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/teal_primary_dark</item>
+        <item name="android:navigationBarColor">@color/teal_window_bg</item>
+        <item name="android:colorButtonNormal">@color/teal_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.Teal</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.Teal</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.Teal</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.Teal</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.Teal</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_teal</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_teal</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_teal</item>
+        <item name="onPrimaryColor">@color/teal_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/teal_card_bg</item>
+        <item name="CardViewDefaultText">@color/teal_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/teal_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/teal_content_bg</item>
+        <item name="CardViewDisabledText">@color/teal_text_secondary</item>
+        <item name="CardableBackground">@color/teal_cardable_bg</item>
+        <item name="ColorCardCaption">@color/teal_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_white</item>
+        <item name="TranslucentBackground">@color/teal_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_teal</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_teal</item>
+        <item name="chatBubbleBackground">@color/teal_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/teal_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/teal_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/teal_separator</item>
+        <item name="colorAccent">@color/teal_accent</item>
+        <item name="colorBrightAccent">@color/teal_accent_bright</item>
+        <item name="colorButtonNormal">@color/teal_primary</item>
+        <item name="colorContentBackground">@color/teal_content_bg</item>
+        <item name="colorControlNormal">@color/teal_text_secondary</item>
+        <item name="colorControlActivated">@color/teal_accent</item>
+        <item name="colorControlHighlight">@color/teal_highlight</item>
+        <item name="colorPrimary">@color/teal_primary</item>
+        <item name="colorPrimaryDark">@color/teal_primary_dark</item>
+        <item name="controlLabelColor">@color/teal_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/teal_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_teal</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_teal</item>
+    </style>
+    <style name="Theme.Lumiya.Teal" parent="@style/Theme.LumiyaBase.Teal">
+        <item name="android:colorButtonNormal">@color/teal_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.Teal.NoActionBar" parent="@style/Theme.Lumiya.Teal">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarTitle.LightSoft" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/lightsoft_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.LightSoft" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/lightsoft_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.LightSoft" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_lightsoft</item>
+        <item name="android:background">@drawable/topbar_bg_lightsoft</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.LightSoft</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.LightSoft</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.LightSoft" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/lightsoft_on_primary</item>
+        <item name="android:textColorSecondary">@color/lightsoft_on_primary</item>
+        <item name="actionMenuTextColor">@color/lightsoft_on_primary</item>
+        <item name="colorControlNormal">@color/lightsoft_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.LightSoft" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/lightsoft_card_bg</item>
+        <item name="android:textColorPrimary">@color/lightsoft_text_primary</item>
+        <item name="android:textColorSecondary">@color/lightsoft_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.LightSoft" parent="@style/Theme.AppCompat.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_lightsoft</item>
+        <item name="android:textColorPrimary">@color/lightsoft_text_primary</item>
+        <item name="android:textColorSecondary">@color/lightsoft_text_secondary</item>
+        <item name="android:colorBackground">@color/lightsoft_card_bg</item>
+        <item name="colorPrimary">@color/lightsoft_primary</item>
+        <item name="colorAccent">@color/lightsoft_accent_bright</item>
+        <item name="colorControlNormal">@color/lightsoft_text_secondary</item>
+        <item name="colorControlActivated">@color/lightsoft_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.LightSoft" parent="@style/Theme.Lumiya.Icons.Light">
+        <item name="android:windowBackground">@color/lightsoft_window_bg</item>
+        <item name="android:colorBackground">@color/lightsoft_content_bg</item>
+        <item name="android:textColorPrimary">@color/lightsoft_text_primary</item>
+        <item name="android:textColorSecondary">@color/lightsoft_text_secondary</item>
+        <item name="android:textColorHint">@color/lightsoft_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/lightsoft_primary_dark</item>
+        <item name="android:navigationBarColor">@color/lightsoft_window_bg</item>
+        <item name="android:colorButtonNormal">@color/lightsoft_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.LightSoft</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.LightSoft</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.LightSoft</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.LightSoft</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.LightSoft</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_lightsoft</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_lightsoft</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_lightsoft</item>
+        <item name="onPrimaryColor">@color/lightsoft_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/lightsoft_card_bg</item>
+        <item name="CardViewDefaultText">@color/lightsoft_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/lightsoft_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/lightsoft_content_bg</item>
+        <item name="CardViewDisabledText">@color/lightsoft_text_secondary</item>
+        <item name="CardableBackground">@color/lightsoft_cardable_bg</item>
+        <item name="ColorCardCaption">@color/lightsoft_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked_dark</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_black</item>
+        <item name="TranslucentBackground">@color/lightsoft_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_lightsoft</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_lightsoft</item>
+        <item name="chatBubbleBackground">@color/lightsoft_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/lightsoft_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/lightsoft_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/lightsoft_separator</item>
+        <item name="colorAccent">@color/lightsoft_accent</item>
+        <item name="colorBrightAccent">@color/lightsoft_accent_bright</item>
+        <item name="colorButtonNormal">@color/lightsoft_primary</item>
+        <item name="colorContentBackground">@color/lightsoft_content_bg</item>
+        <item name="colorControlNormal">@color/lightsoft_text_secondary</item>
+        <item name="colorControlActivated">@color/lightsoft_accent</item>
+        <item name="colorControlHighlight">@color/lightsoft_highlight</item>
+        <item name="colorPrimary">@color/lightsoft_primary</item>
+        <item name="colorPrimaryDark">@color/lightsoft_primary_dark</item>
+        <item name="controlLabelColor">@color/lightsoft_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/lightsoft_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_lightsoft</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_lightsoft</item>
+    </style>
+    <style name="Theme.Lumiya.LightSoft" parent="@style/Theme.LumiyaBase.LightSoft">
+        <item name="android:colorButtonNormal">@color/lightsoft_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.LightSoft.NoActionBar" parent="@style/Theme.Lumiya.LightSoft">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarTitle.PinkSoft" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/pinksoft_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="TextAppearance.Lumiya.ActionBarSubtitle.PinkSoft" parent="@style/TextAppearance.AppCompat.Widget.ActionBar.Subtitle">
+        <item name="android:textColor">@color/pinksoft_on_primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Widget.Lumiya.ActionBar.PinkSoft" parent="@style/Widget.AppCompat.ActionBar">
+        <item name="background">@drawable/topbar_bg_pinksoft</item>
+        <item name="android:background">@drawable/topbar_bg_pinksoft</item>
+        <item name="titleTextStyle">@style/TextAppearance.Lumiya.ActionBarTitle.PinkSoft</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Lumiya.ActionBarSubtitle.PinkSoft</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.ActionBar.PinkSoft" parent="@style/ThemeOverlay.AppCompat.ActionBar">
+        <item name="android:textColorPrimary">@color/pinksoft_on_primary</item>
+        <item name="android:textColorSecondary">@color/pinksoft_on_primary</item>
+        <item name="actionMenuTextColor">@color/pinksoft_on_primary</item>
+        <item name="colorControlNormal">@color/pinksoft_on_primary</item>
+    </style>
+    <style name="ThemeOverlay.Lumiya.PopupMenu.PinkSoft" parent="@style/ThemeOverlay.AppCompat">
+        <item name="android:colorBackground">@color/pinksoft_card_bg</item>
+        <item name="android:textColorPrimary">@color/pinksoft_text_primary</item>
+        <item name="android:textColorSecondary">@color/pinksoft_text_secondary</item>
+    </style>
+    <style name="Theme.Lumiya.Dialog.PinkSoft" parent="@style/Theme.AppCompat.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_pinksoft</item>
+        <item name="android:textColorPrimary">@color/pinksoft_text_primary</item>
+        <item name="android:textColorSecondary">@color/pinksoft_text_secondary</item>
+        <item name="android:colorBackground">@color/pinksoft_card_bg</item>
+        <item name="colorPrimary">@color/pinksoft_primary</item>
+        <item name="colorAccent">@color/pinksoft_accent_bright</item>
+        <item name="colorControlNormal">@color/pinksoft_text_secondary</item>
+        <item name="colorControlActivated">@color/pinksoft_accent</item>
+    </style>
+    <style name="Theme.LumiyaBase.PinkSoft" parent="@style/Theme.Lumiya.Icons.Light">
+        <item name="android:windowBackground">@color/pinksoft_window_bg</item>
+        <item name="android:colorBackground">@color/pinksoft_content_bg</item>
+        <item name="android:textColorPrimary">@color/pinksoft_text_primary</item>
+        <item name="android:textColorSecondary">@color/pinksoft_text_secondary</item>
+        <item name="android:textColorHint">@color/pinksoft_text_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:statusBarColor">@color/pinksoft_primary_dark</item>
+        <item name="android:navigationBarColor">@color/pinksoft_window_bg</item>
+        <item name="android:colorButtonNormal">@color/pinksoft_primary</item>
+        <item name="android:buttonStyle">@style/Widget.Lumiya.Button</item>
+        <item name="android:editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="editTextStyle">@style/Widget.Lumiya.EditText</item>
+        <item name="android:alertDialogTheme">@style/Theme.Lumiya.Dialog.PinkSoft</item>
+        <item name="alertDialogTheme">@style/Theme.Lumiya.Dialog.PinkSoft</item>
+        <item name="actionBarStyle">@style/Widget.Lumiya.ActionBar.PinkSoft</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.Lumiya.ActionBar.PinkSoft</item>
+        <item name="actionBarPopupTheme">@style/ThemeOverlay.Lumiya.PopupMenu.PinkSoft</item>
+        <item name="cardViewStyle">@style/Widget.Lumiya.CardView</item>
+        <item name="topBarBackground">@drawable/topbar_bg_pinksoft</item>
+        <item name="primaryButtonBackground">@drawable/btn_primary_background_pinksoft</item>
+        <item name="editTextBackground">@drawable/edit_text_bg_pinksoft</item>
+        <item name="onPrimaryColor">@color/pinksoft_on_primary</item>
+        <item name="CardViewDefaultBackground">@color/pinksoft_card_bg</item>
+        <item name="CardViewDefaultText">@color/pinksoft_text_primary</item>
+        <item name="CardViewDetailsBackground">@color/pinksoft_card_bg</item>
+        <item name="CardViewDisabledBackground">@color/pinksoft_content_bg</item>
+        <item name="CardViewDisabledText">@color/pinksoft_text_secondary</item>
+        <item name="CardableBackground">@color/pinksoft_cardable_bg</item>
+        <item name="ColorCardCaption">@color/pinksoft_caption</item>
+        <item name="IconGridLocked">@drawable/grid_locked_dark</item>
+        <item name="IconMaterialCheckCircle">@drawable/icon_material_check_circle_black</item>
+        <item name="TranslucentBackground">@color/pinksoft_translucent</item>
+        <item name="buttonShapeMoveControl">@drawable/fab_shape_move_control_pinksoft</item>
+        <item name="buttonShapeMoveControlRun">@drawable/fab_shape_move_control_run_pinksoft</item>
+        <item name="chatBubbleBackground">@color/pinksoft_chat_bubble</item>
+        <item name="chatBubbleMyBackground">@color/pinksoft_chat_bubble_own</item>
+        <item name="chatBubbleText">@color/pinksoft_text_primary</item>
+        <item name="chatSessionSeparatorColor">@color/pinksoft_separator</item>
+        <item name="colorAccent">@color/pinksoft_accent</item>
+        <item name="colorBrightAccent">@color/pinksoft_accent_bright</item>
+        <item name="colorButtonNormal">@color/pinksoft_primary</item>
+        <item name="colorContentBackground">@color/pinksoft_content_bg</item>
+        <item name="colorControlNormal">@color/pinksoft_text_secondary</item>
+        <item name="colorControlActivated">@color/pinksoft_accent</item>
+        <item name="colorControlHighlight">@color/pinksoft_highlight</item>
+        <item name="colorPrimary">@color/pinksoft_primary</item>
+        <item name="colorPrimaryDark">@color/pinksoft_primary_dark</item>
+        <item name="controlLabelColor">@color/pinksoft_on_primary</item>
+        <item name="navDrawerBackgroundColor">@color/pinksoft_nav_bg</item>
+        <item name="objectPopupsCounterBackground">@drawable/object_popups_counter_background_pinksoft</item>
+        <item name="roundRectShape">@drawable/round_rect_shape_pinksoft</item>
+    </style>
+    <style name="Theme.Lumiya.PinkSoft" parent="@style/Theme.LumiyaBase.PinkSoft">
+        <item name="android:colorButtonNormal">@color/pinksoft_primary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.v14.Material</item>
+    </style>
+    <style name="Theme.Lumiya.PinkSoft.NoActionBar" parent="@style/Theme.Lumiya.PinkSoft">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+</resources>

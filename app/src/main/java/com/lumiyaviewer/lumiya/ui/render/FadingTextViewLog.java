@@ -107,6 +107,10 @@ public final class FadingTextViewLog {
                 textView = new TextView(this.context);
                 textView.setBackgroundColor(this.logBackgroundColor);
                 textView.setTextColor(this.logTextColor);
+                /* BUILD 9.48: chat-over-3D follows the chat
+                 * font size setting (14sp base). */
+                GlobalOptions.applyChatFontScale(textView, 14.0f,
+                        GlobalOptions.INSTANCE.getInstance().getChatFontScale());
                 textView.setLayoutParams(layoutParams);
                 textView.setPadding(applyDimension3, applyDimension4, applyDimension3, applyDimension4);
                 LinearLayout linearLayout = this.chatsOverlayLayout;

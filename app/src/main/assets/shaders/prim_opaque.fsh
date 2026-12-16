@@ -64,6 +64,54 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
 #endif
 }
 
+// BUILD 9.50 PBR parity (Firestorm reference; desk
+// pbr-desk/). Material modes only -- classic mode 0
+// and the selection rim above are untouched, so HUD,
+// LaraX sheer layers and Materials-OFF rendering keep
+// their exact pre-9.50 bytes of behaviour.
+//
+// Analytic sky probe (mobile IBL minimum): Firestorm
+// samples GGX-prefiltered radiance probes at
+// lod = roughness*6 plus irradiance; Phoenix has no
+// probe capture, so the probe is the Windlight sky
+// itself -- a horizon gradient built from the ambient
+// and sun colours, blurred toward ambient as
+// roughness rises (the roughness-mip stand-in).
+vec3 skyProbeColor(vec3 R, float roughness) {
+    vec3 sky = LightAmbientColor * 1.10
+        + LightDiffuseColor * 0.25;
+    vec3 ground = LightAmbientColor * 0.45;
+    float t = smoothstep(-0.35, 0.65, R.y);
+    vec3 c = mix(ground, sky, t);
+    return mix(c, LightAmbientColor,
+        clamp(roughness, 0.0, 1.0) * 0.65);
+}
+
+// Hemisphere irradiance stand-in: undersides get
+// ground bounce, tops get sky -- replaces the flat
+// ambient that lit chin and crown identically.
+vec3 hemisphereAmbient(vec3 N) {
+    return mix(LightAmbientColor * 0.55,
+        LightAmbientColor * 1.08, N.y * 0.5 + 0.5);
+}
+
+// ACES filmic (Narkowicz fit of the Hill curve
+// Firestorm defaults to) at Firestorm's default
+// tonemap mix 0.7, then clamp. The 0.8 light scale
+// calibrates Phoenix's gamma-lifted light rig
+// (ambient+sun ~1.46 facing the sun, previously
+// unclamped flat white) into the ACES shoulder.
+// Full linear pipeline (sRGB decode/HDR/encode) is
+// NOT in this build: it would re-light the classic
+// path and HUD with it. This is the material-mode
+// rolloff only, stated honestly in the notes.
+vec3 toneMapMaterial(vec3 lit) {
+    vec3 y = max(lit, vec3(0.0)) * 0.8;
+    vec3 a = clamp((y * (2.51 * y + 0.03))
+        / (y * (2.43 * y + 0.59) + 0.14), 0.0, 1.0);
+    return clamp(mix(y, a, 0.7), 0.0, 1.0);
+}
+
 void main() {
     vec4 texel = useTexture ? texture2D(sTexture, vTexCoordOut) : vec4(1.0);
     // BUILD 9.32: selection outline (Fresnel rim, see
@@ -95,16 +143,29 @@ void main() {
     if (uAlphaCutoff >= 0.0 && base.a < uAlphaCutoff)
         discard;
     vec3 N = normalize(vWorldNormal);
+    // BUILD 9.50: back faces shade with flipped normal
+    // (Firestorm pbropaqueF norm *= gl_FrontFacing?1:-1).
+    // Hair-shell interiors previously kept outward
+    // normals: ndv clamped to 0.001, Fresnel saturated,
+    // spurious sheen inside the hair mass.
+    if (!gl_FrontFacing)
+        N = -N;
     vec3 V = normalize(uCameraPosition - vWorldPosition);
     vec3 L = normalize(-LightDiffuseDir);
+    vec3 ambient = hemisphereAmbient(N);
     vec3 lit;
     if (uMatMode == 1) {
-        float metallic = uMetallic;
+        float metallic = clamp(uMetallic, 0.0, 1.0);
         float roughness = uRoughness;
+        float ao = 1.0;
         if (uUseMRTexture) {
             vec4 mr = texture2D(sMRTexture, vec2(uTexMatrixMR * vec4(vTexCoordRaw, 0.0, 1.0)));
             roughness = roughness * mr.g;
             metallic = metallic * mr.b;
+            // BUILD 9.50: ORM red is occlusion (Firestorm
+            // pbrIbl multiplies IBL diffuse+specular by
+            // ao, never direct light). Was unread.
+            ao = mr.r;
         }
         roughness = clamp(roughness, 0.05, 1.0);
         if (uUseNormalTexture) {
@@ -123,32 +184,70 @@ void main() {
         float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
         float Gv = ndv / (ndv * (1.0 - k) + k);
         float Gl = ndl / (ndl * (1.0 - k) + k);
-        vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
-        vec3 spec = (D * Gv * Gl) * F / (4.0 * ndv * ndl + 0.001);
-        vec3 diffuse = base.rgb * (1.0 - metallic);
-        lit = diffuse * (LightAmbientColor + LightDiffuseColor * ndl) + spec * LightDiffuseColor * ndl;
-        lit = lit + F0 * LightAmbientColor * (1.0 - roughness) * 0.5;
+        // Firestorm F90 = clamp(max(F0)*25, 0, 1).
+        vec3 F90 = vec3(clamp(max(max(F0.r, F0.g), F0.b) * 25.0, 0.0, 1.0));
+        vec3 F = F0 + (F90 - F0) * pow(1.0 - vdh, 5.0);
+        // Point-sun spike clamp: at the roughness floor
+        // the raw lobe peaks in the hundreds (one aliased
+        // white cluster). Firestorm clamps punctual sums
+        // and spreads the lobe through probe IBL; the
+        // clamp + tonemap shoulder is the mobile form.
+        vec3 spec = min((D * Gv * Gl) * F / (4.0 * ndv * ndl + 0.001), vec3(1.5));
+        // Firestorm calcDiffuseSpecular: diffuseColor =
+        // base*(1-0.04)*(1-metallic), punctual diffuse
+        // scaled by (1-F) (energy conservation -- no
+        // plastic-wrap rim) and Lambert/pi compensated
+        // by the x3 sun scale (3/pi = 0.95492966).
+        vec3 diffuseColor = base.rgb * (1.0 - 0.04) * (1.0 - metallic);
+        // Sky-probe IBL: irradiance diffuse + split-sum
+        // env specular with roughness-aware Fresnel
+        // (F90 falls as roughness rises), AO on IBL only.
+        // Replaces the constant F0*ambient*(1-rough)*0.5.
+        vec3 R = reflect(-V, N);
+        vec3 envColor = skyProbeColor(R, roughness);
+        vec3 Fenv = F0 + (vec3(clamp(1.0 - roughness, 0.04, 1.0)) - F0)
+            * pow(1.0 - ndv, 5.0);
+        vec3 ibl = ambient * diffuseColor * ao
+            + envColor * Fenv * (0.85 - 0.55 * roughness) * ao;
+        lit = ibl
+            + diffuseColor * (vec3(1.0) - F) * LightDiffuseColor * ndl * 0.95492966
+            + spec * LightDiffuseColor * ndl;
     } else {
         vec3 specTint = uSpecColor;
         float exponent = uSpecExponent;
         if (uUseSpecTexture) {
             vec4 sp = texture2D(sMRTexture, vec2(uTexMatrixMR * vec4(vTexCoordRaw, 0.0, 1.0)));
             specTint = specTint * sp.rgb;
-            exponent = exponent * sp.a;
+            // A spec map with unused (0) alpha must not
+            // collapse the exponent to a pow(ndh,1) wash.
+            exponent = exponent * (sp.a > 0.001 ? sp.a : 1.0);
         }
         if (uUseNormalTexture) {
             N = perturbNormal(N, vWorldPosition, vec2(uTexMatrixNormal * vec4(vTexCoordRaw, 0.0, 1.0)));
         }
         float ndl = max(dot(N, L), 0.0);
+        float ndv = max(dot(N, V), 0.001);
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), max(exponent, 1.0)) * ndl;
-        lit = base.rgb * (LightAmbientColor + LightDiffuseColor * ndl)
-            + specTint * (spec * LightDiffuseColor + uEnvIntensity * LightAmbientColor);
+        // BUILD 9.50: legacy env is a directional Fresnel
+        // sky reflection (Firestorm legacy gloss env),
+        // not specTint*uEnvIntensity*ambient -- the
+        // constant grey wash (+0.44 on shiny-3 hair,
+        // shadow side included) that read as milky
+        // plastic. Head-on it now adds ~0.02; the
+        // reflection lives at grazing angles.
+        float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+        vec3 R = reflect(-V, N);
+        vec3 envColor = skyProbeColor(R,
+            1.0 - clamp(exponent / 255.0, 0.0, 1.0));
+        lit = base.rgb * (ambient + LightDiffuseColor * ndl)
+            + specTint * (spec * LightDiffuseColor
+                + uEnvIntensity * fres * envColor);
     }
     if (uUseEmissiveTexture) {
         lit = lit + uEmissiveFactor * texture2D(sEmissiveTexture, vec2(uTexMatrixEmissive * vec4(vTexCoordRaw, 0.0, 1.0))).rgb;
     } else {
         lit = lit + uEmissiveFactor;
     }
-    gl_FragColor = vec4(lit, base.a);
+    gl_FragColor = vec4(toneMapMaterial(lit), base.a);
 }

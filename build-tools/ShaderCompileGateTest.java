@@ -294,10 +294,15 @@ public class ShaderCompileGateTest {
     // BUILD 9.34 replaced the prim_30 pin again for the
     // Firestorm 0.004 blended discard floor (rigged GL30
     // transparent program only; prim.fsh untouched).
+    // BUILD 9.50 replaced both fragment pins again for
+    // the PBR parity stage (ACES tonemap mix 0.7, (1-F)
+    // diffuse, legacy env Fresnel sky reflection,
+    // back-face flip, analytic sky-probe IBL; material
+    // modes only, mode 0/rim untouched). Deliberate.
     static final String[][] ES3_TRIO_SHA256 = {
         {"rigged_mesh_30.vsh", "c118e9d50e6898e1bdbf8ebc86199522baabcda5d1b8a8c1fec99c538106a735"},
-        {"prim_30.fsh", "6acb61a9863c5a5e8712a9d31f28a15473c02011c893f6a4ef7823376e78faec"},
-        {"prim_opaque_30.fsh", "4fc256e9ad5bbaf2ff7d725988d512ec33c1545859721a396b137982ffea5ebb"},
+        {"prim_30.fsh", "7b59dad165ee582975b4b0c2133621032644166079856497a88426eeddf2c82a"},
+        {"prim_opaque_30.fsh", "5c39b937091eed76e97268581e9eb8ac4c66f58ab28ef6cf08b468e98c41bbf8"},
     };
 
     static String sha256Hex(byte[] data) throws Exception {

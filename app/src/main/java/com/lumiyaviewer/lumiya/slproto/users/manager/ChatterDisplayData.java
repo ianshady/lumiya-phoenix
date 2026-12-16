@@ -106,6 +106,13 @@ public class ChatterDisplayData implements ChatterDisplayInfo, Comparable<Chatte
         return this.displayName;
     }
 
+    /* BUILD 9.49: unread count for the chat-panel tab
+     * new-message flash (field already maintained by
+     * withUnreadInfo; no behaviour change). */
+    public final int getUnreadCount() {
+        return this.unreadCount;
+    }
+
     public final ChatterDisplayData withDisplayName(String str) {
         return new ChatterDisplayData(this.chatterID, str, this.isOnline, this.unreadCount, this.lastMessage, this.distanceToUser, this.voiceActive);
     }

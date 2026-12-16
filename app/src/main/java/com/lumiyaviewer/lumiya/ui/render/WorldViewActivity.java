@@ -3909,13 +3909,25 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
 
     @Override // com.lumiyaviewer.lumiya.ui.ThemeMapper
     public int mapThemeResourceId(int resourceId) {
+        /* BUILD 9.48: every theme maps to its own
+         * NoActionBar variant; the old default collapsed
+         * new themes to the blue world theme. */
         switch (resourceId) {
-            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light:
-                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Light_NoActionBar;
-            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Pink:
-                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Pink_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Midnight:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Midnight_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Blue:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Blue_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Warm:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Warm_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Teal:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Teal_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_LightSoft:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_LightSoft_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_PinkSoft:
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_PinkSoft_NoActionBar;
+            case com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Grey:
             default:
-                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_NoActionBar;
+                return com.lumiyaviewer.lumiya.R.style.Theme_Lumiya_Grey_NoActionBar;
         }
     }
 

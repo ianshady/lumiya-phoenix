@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.47** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.50** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.47** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.50** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -258,7 +258,21 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.47** is the current release. Since 9.46 it compresses alpha
+**Build 9.50** is the current release. Since 9.47 it overhauls the GUI
+with seven easy-on-the-eyes selectable themes in Settings → Appearance
+(Graphite Grey, Midnight, Legacy Blue soft, Warm Dark, Deep Teal, Soft
+Light, Soft Pink — the dark themes are greys, not blues), gradient top
+bars and buttons, rounded cards, a chat font size setting
+(Small/Default/Large/XL) in Settings → Chat, themed run/talk toggles,
+and unread in-world chat tabs that flash the theme accent until
+selected. It also brings PBR/material shading closer to Firestorm:
+ACES tonemapping, energy-correct diffuse, removal of the constant grey
+environment wash on legacy shiny materials, back-face normal flipping,
+and an analytic sky-probe reflection/irradiance term blurred by
+roughness, in material modes only — Materials still defaults off and
+Materials-off rendering is unchanged. Device-checked for the PBR
+change: "it works much better." Build 9.47 before it, since 9.46,
+compresses alpha
 textures with ETC2 on the Advanced (ES3) path, using a quarter of the GPU
 memory of uncompressed RGBA8, with an error-bound gate so sharp detail
 (such as HUD art) falls back to uncompressed instead of softening. Basic

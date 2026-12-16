@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.48: 12dp rounded badge/chip, primary gradient
+     (readable under the layouts' light badge text). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient android:angle="270"
+        android:startColor="@color/grey_primary"
+        android:endColor="@color/grey_primary_dark" />
+    <corners android:radius="12.0dip" />
+</shape>
