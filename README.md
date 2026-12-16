@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.50** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.52** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.50** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.52** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -244,6 +244,10 @@ parsed and dropped. Phoenix implements it:
 - The voice indicator has not yet been tested with other participants in
   the channel; reports welcome.
 - Avatar Center animesh vertical placement remains parked.
+- Legacy emissive-alpha markings (for example on some mesh bodies) now
+  render with the skin instead of the body disappearing, but the markings
+  do not glow as they do in Firestorm; the emissive addition is not yet
+  reproduced.
 
 ## Building
 
@@ -258,7 +262,19 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.50** is the current release. Since 9.47 it overhauls the GUI
+**Build 9.52** is the current release. Since 9.50 it fixes mesh bodies
+with legacy emissive alpha mode rendering invisible except for their
+markings (device-confirmed fixed; the markings do not yet glow — see
+Known issues), moves the chat window's Float/move/close buttons to a
+slim row above the chat tabs at about half their previous size, keeps
+closed group chats closed when new messages arrive (they are stored
+with unread counts until reopened), adds an optional "Show online
+notifications in chat" setting in Settings → Chat (default off), warns
+once when you IM a known-offline friend, hides and deactivates the 3D
+view buttons behind the open chat window so taps cannot fall through to
+them, and adds a Float/Dock toggle that turns the chat window into a
+movable floating window and back. Build 9.50 before it, since 9.47,
+overhauls the GUI
 with seven easy-on-the-eyes selectable themes in Settings → Appearance
 (Graphite Grey, Midnight, Legacy Blue soft, Warm Dark, Deep Teal, Soft
 Light, Soft Pink — the dark themes are greys, not blues), gradient top
@@ -327,6 +343,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

@@ -37,6 +37,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.GestureDetectorCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.preference.PreferenceManager;
@@ -137,6 +138,38 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private boolean nameTagShowTitlesApplied = true;
     private boolean chatPanelAtTop;
     private boolean chatPanelOpen;
+    /* BUILD 9.51 (items 4-5): 3D chat window state.
+     * Floating geometry is fractions (FpsOverlay pattern):
+     * x/y of free travel, width/height of parent, so rotation
+     * keeps the window proportionally placed and on-screen.
+     * savedDockedAtTop is the prior docked state captured on
+     * float and restored exactly on dock (geometry recomputed
+     * from the current parent, never stale px). */
+    private boolean chatPanelFloating;
+    private boolean savedDockedAtTop;
+    private float chatFloatXFraction = 0.5f;
+    private float chatFloatYFraction = 0.98f;
+    private float chatFloatWidthFraction = 0.85f;
+    private float chatFloatHeightFraction = 0.45f;
+    private int chatDragPointerId = -1;
+    private float chatDragDownScreenX;
+    private float chatDragDownScreenY;
+    private float chatDragStartXFraction;
+    private float chatDragStartYFraction;
+    /* BUILD 9.51 (item 4): overlay gating state. The old
+     * hiding mechanism was alpha only, which does not affect
+     * touch dispatch -- invisible buttons stayed live (the
+     * random-gestures root cause). Gating is real
+     * INVISIBLE + disabled while chat is open, re-applied at
+     * the end of every owner function so state changes
+     * mid-chat cannot resurrect a button. Idle fade (same
+     * root cause, plain 3D) gates by disabled-only: alpha
+     * already hides, and a disabled clickable still consumes
+     * the wake tap instead of letting it fall through to the
+     * world or a button. */
+    private boolean overlayIdleFaded;
+    private boolean lastShowMoveControls = true;
+    private boolean movementGateApplied;
     private int displayedHUDid;
     private SLDrawDistance drawDistance;
     private FadingTextViewLog fadingTextViewLog;
@@ -349,6 +382,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     worldViewBinding = null;
                 }
                 worldViewBinding.insetsBackground.setAlpha(1.0f);
+                // BUILD 9.51 (item 4): idle-fade gating lifts
+                // with the alpha restore.
+                WorldViewActivity.this.overlayIdleFaded = false;
+                WorldViewActivity.this.applyOverlayGating();
             }
         }
     };
@@ -1291,6 +1328,24 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 WorldViewActivity.this.toggleChatPanelPosition();
             }
         });
+        // BUILD 9.51 (item 5): Float/Dock toggle + grip drag
+        worldViewBinding14.chatPanelView.setFloatToggleListener(
+                new Function0<Unit>() {
+                    @Override
+                    public Unit invoke() {
+                        WorldViewActivity.this.toggleChatPanelFloat();
+                        return Unit.INSTANCE;
+                    }
+                });
+        worldViewBinding14.chatPanelView.setGripTouchListener(
+                new View.OnTouchListener() {
+                    @Override
+                    public boolean onTouch(View v,
+                            MotionEvent event) {
+                        return WorldViewActivity.this
+                                .onChatGripTouch(v, event);
+                    }
+                });
         WorldViewBinding worldViewBinding15 = this.binding;
         if (worldViewBinding15 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -1995,6 +2050,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             // BUILD 9.1-diag: the floating keyboard belongs
             // to the focused surface; it closes with the bar.
             hideMediaKeyboard();
+            applyOverlayGating();
             return;
         }
         boolean mini = manager.focusedControlsMode()
@@ -2036,6 +2092,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 surface != null && surface.isPlaying() ? "Pause" : "Play");
         this.mediaBackButton.setEnabled(surface != null && surface.canGoBack());
         this.mediaForwardButton.setEnabled(surface != null && surface.canGoForward());
+        // BUILD 9.51 (item 4): media focus changes must not
+        // resurrect the bar while chat is open.
+        applyOverlayGating();
     }
 
     /* BUILD 9.3-diag (scopes B+D): one grid cell press,
@@ -2489,28 +2548,30 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             return;
         }
         this.chatPanelOpen = true;
+        // BUILD 9.51 (item 4): no alpha fade while chat is
+        // open. Alpha does not stop touches; gated controls
+        // get real INVISIBLE + disabled (applyOverlayGating)
+        // and the overlay alpha stays 1 so movement controls
+        // that should show (chat at top / floating clear of
+        // the bottom row) are honestly visible.
+        this.overlayIdleFaded = false;
+        if (this.buttonsFadeAnimator != null) {
+            this.buttonsFadeAnimator.cancel();
+        }
         WorldViewBinding worldViewBinding = this.binding;
-        WorldViewBinding worldViewBinding2 = null;
         if (worldViewBinding == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding = null;
         }
+        worldViewBinding.insetsBackground.setAlpha(1.0f);
         worldViewBinding.volumePanelView.setVisibility(8);
-        WorldViewBinding worldViewBinding3 = this.binding;
-        if (worldViewBinding3 == null) {
-            Intrinsics.throwUninitializedPropertyAccessException("binding");
-            worldViewBinding3 = null;
-        }
-        worldViewBinding3.gesturePanelView.setVisibility(8);
+        worldViewBinding.gesturePanelView.setVisibility(8);
+        worldViewBinding.wornItemsPanelView.setVisibility(8);
         applyChatPanelGeometry();
-        WorldViewBinding worldViewBinding4 = this.binding;
-        if (worldViewBinding4 == null) {
-            Intrinsics.throwUninitializedPropertyAccessException("binding");
-        } else {
-            worldViewBinding2 = worldViewBinding4;
-        }
-        worldViewBinding2.chatPanelView.showPanel();
-        startFadingButtons();
+        worldViewBinding.chatPanelView.showPanel();
+        updateObjectPanel();
+        refreshMediaOverlay();
+        applyOverlayGating();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2519,25 +2580,103 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             return;
         }
         this.chatPanelOpen = false;
+        // BUILD 9.51 (item 5): close while floating resets to
+        // docked at the saved prior position; next open is
+        // docked, exactly like today's close semantics.
+        if (this.chatPanelFloating) {
+            this.chatPanelFloating = false;
+            this.chatPanelAtTop = this.savedDockedAtTop;
+        }
         WorldViewBinding worldViewBinding = this.binding;
         if (worldViewBinding == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding = null;
         }
         worldViewBinding.chatPanelView.hidePanel();
+        applyChatPanelGeometry();
+        // Restore by re-running the owners from current state
+        // (sit/fly/pick/voice/media may have changed while
+        // chat was open), never by snapshot.
+        updateObjectPanel();
+        updateTalkButton();
+        refreshMediaOverlay();
+        applyOverlayGating();
         this.mHandler.post(this.buttonsRestoreTask);
         beginCountingButtonsFade();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
     public final void toggleChatPanelPosition() {
+        // BUILD 9.51 (item 5): docked position is part of the
+        // saved prior state; it cannot change mid-float (the
+        // move button is also disabled while floating).
+        if (this.chatPanelFloating) {
+            return;
+        }
         this.chatPanelAtTop = !this.chatPanelAtTop;
         applyChatPanelGeometry();
     }
 
+    /* BUILD 9.51 (item 5): Float/Dock toggle. Floating is a
+     * geometry-only change: showPanel/hidePanel are never
+     * called, so tab, adapter, scroll, input text and typing
+     * state are preserved in both directions. */
+    private final void toggleChatPanelFloat() {
+        if (!this.chatPanelOpen) {
+            return;
+        }
+        if (!this.chatPanelFloating) {
+            this.savedDockedAtTop = this.chatPanelAtTop;
+            float[] defaults =
+                    chatFloatDefaultFractions(this.chatPanelAtTop);
+            this.chatFloatXFraction = defaults[0];
+            this.chatFloatYFraction = defaults[1];
+            this.chatFloatWidthFraction = defaults[2];
+            this.chatFloatHeightFraction = defaults[3];
+            this.chatPanelFloating = true;
+        } else {
+            this.chatPanelFloating = false;
+            this.chatPanelAtTop = this.savedDockedAtTop;
+        }
+        applyChatPanelGeometry();
+    }
+
+    /* BUILD 9.51 (items 4-5) pure seams, rig-proven in
+     * Build951SeamsTest. Gate mask: 1 left-side, 2 other
+     * overlay, 4 movement -- gated means hidden + inactive.
+     * Movement shows only when the window does not cover the
+     * bottom control area: docked top, or floating with its
+     * bottom edge at/above 55% of parent height. Idle fade
+     * gates everything (disabled-only at apply time). */
+    public static int overlayGateMask(boolean chatOpen,
+            boolean dockedAtTop, boolean floating,
+            float floatBottomFraction, boolean idleFaded) {
+        if (!chatOpen) {
+            return idleFaded ? 7 : 0;
+        }
+        boolean movementClear = floating
+                ? floatBottomFraction <= 0.55f
+                : dockedAtTop;
+        return movementClear ? 3 : 7;
+    }
+
+    public static float chatFloatBottomFraction(float yFraction,
+            float heightFraction) {
+        return yFraction * (1.0f - heightFraction) + heightFraction;
+    }
+
+    /* {x, y, width, height} fractions for a fresh float:
+     * centred, 85% x 45% (same reading height, narrower so
+     * world/buttons show at the sides), anchored near the
+     * docked edge it came from. */
+    public static float[] chatFloatDefaultFractions(
+            boolean dockedAtTop) {
+        return new float[]{0.5f, dockedAtTop ? 0.02f : 0.98f,
+                0.85f, 0.45f};
+    }
+
     private final void applyChatPanelGeometry() {
         WorldViewBinding worldViewBinding = this.binding;
-        WorldViewBinding worldViewBinding2 = null;
         if (worldViewBinding == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding = null;
@@ -2545,29 +2684,285 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         ViewGroup.LayoutParams layoutParams = worldViewBinding.chatPanelView.getLayoutParams();
         Intrinsics.checkNotNull(layoutParams, "null cannot be cast to non-null type android.widget.FrameLayout.LayoutParams");
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) layoutParams;
-        WorldViewBinding worldViewBinding3 = this.binding;
-        if (worldViewBinding3 == null) {
-            Intrinsics.throwUninitializedPropertyAccessException("binding");
-            worldViewBinding3 = null;
-        }
-        int parentHeight = worldViewBinding3.getRoot().getHeight();
-        if (parentHeight > 0) {
-            params.height = (int) (parentHeight * CHAT_PANEL_HEIGHT_FRACTION);
-        }
-        params.gravity = this.chatPanelAtTop ? 48 : 80;
-        WorldViewBinding worldViewBinding4 = this.binding;
-        if (worldViewBinding4 == null) {
-            Intrinsics.throwUninitializedPropertyAccessException("binding");
-            worldViewBinding4 = null;
-        }
-        worldViewBinding4.chatPanelView.setLayoutParams(params);
-        WorldViewBinding worldViewBinding5 = this.binding;
-        if (worldViewBinding5 == null) {
-            Intrinsics.throwUninitializedPropertyAccessException("binding");
+        int parentWidth = worldViewBinding.getRoot().getWidth();
+        int parentHeight = worldViewBinding.getRoot().getHeight();
+        if (this.chatPanelFloating) {
+            if (parentWidth > 0) {
+                params.width = Math.round(
+                        parentWidth * this.chatFloatWidthFraction);
+            }
+            if (parentHeight > 0) {
+                params.height = Math.round(
+                        parentHeight * this.chatFloatHeightFraction);
+            }
+            params.gravity = 48 | 3;
+            params.leftMargin = FpsOverlay.marginPx(
+                    this.chatFloatXFraction, parentWidth,
+                    params.width > 0 ? params.width : parentWidth);
+            params.topMargin = FpsOverlay.marginPx(
+                    this.chatFloatYFraction, parentHeight,
+                    params.height > 0 ? params.height : parentHeight);
+            params.rightMargin = 0;
+            params.bottomMargin = 0;
         } else {
-            worldViewBinding2 = worldViewBinding5;
+            // Docked: today's geometry exactly, recomputed
+            // from the current parent (correct after rotation
+            // or keyboard resize while floating).
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            if (parentHeight > 0) {
+                params.height = (int) (parentHeight
+                        * CHAT_PANEL_HEIGHT_FRACTION);
+            }
+            params.gravity = this.chatPanelAtTop ? 48 : 80;
+            params.leftMargin = 0;
+            params.topMargin = 0;
+            params.rightMargin = 0;
+            params.bottomMargin = 0;
         }
-        worldViewBinding2.chatPanelView.setAtTop(this.chatPanelAtTop);
+        worldViewBinding.chatPanelView.setLayoutParams(params);
+        worldViewBinding.chatPanelView.setAtTop(this.chatPanelAtTop);
+        worldViewBinding.chatPanelView.setFloating(
+                this.chatPanelFloating);
+        applyOverlayGating();
+    }
+
+    /* BUILD 9.51 (item 5): grip drag. Raw screen deltas from
+     * the DOWN point applied to the start fractions
+     * (FpsOverlay pattern), clamped so the window always
+     * stays fully on-screen. Gating re-evaluates live, so
+     * dragging clear of the bottom row reveals movement and
+     * dragging over it gates movement (with stop-motion). */
+    private final boolean onChatGripTouch(View grip,
+            MotionEvent event) {
+        if (!this.chatPanelFloating || !this.chatPanelOpen) {
+            return false;
+        }
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return false;
+        }
+        int parentWidth = b.getRoot().getWidth();
+        int parentHeight = b.getRoot().getHeight();
+        int panelWidth = b.chatPanelView.getWidth();
+        int panelHeight = b.chatPanelView.getHeight();
+        int[] loc = new int[2];
+        grip.getLocationOnScreen(loc);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                this.chatDragPointerId = event.getPointerId(0);
+                this.chatDragDownScreenX = loc[0] + event.getX(0);
+                this.chatDragDownScreenY = loc[1] + event.getY(0);
+                this.chatDragStartXFraction = this.chatFloatXFraction;
+                this.chatDragStartYFraction = this.chatFloatYFraction;
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                int idx = event.findPointerIndex(
+                        this.chatDragPointerId);
+                if (idx < 0) {
+                    return true;
+                }
+                float screenX = loc[0] + event.getX(idx);
+                float screenY = loc[1] + event.getY(idx);
+                this.chatFloatXFraction = FpsOverlay.dragFraction(
+                        this.chatDragStartXFraction,
+                        screenX - this.chatDragDownScreenX,
+                        parentWidth, panelWidth);
+                this.chatFloatYFraction = FpsOverlay.dragFraction(
+                        this.chatDragStartYFraction,
+                        screenY - this.chatDragDownScreenY,
+                        parentHeight, panelHeight);
+                applyChatPanelGeometry();
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                this.chatDragPointerId = -1;
+                applyOverlayGating();
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (event.getPointerId(event.getActionIndex())
+                        == this.chatDragPointerId) {
+                    this.chatDragPointerId = -1;
+                    applyOverlayGating();
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /* BUILD 9.51 (item 4): gate one view. Chat-open gating
+     * is INVISIBLE + disabled (layout space kept, touch and
+     * focus removed); idle-fade gating is disabled-only
+     * (alpha hides, disabled still consumes the wake tap).
+     * Ungating re-enables; visibility restore is the owners'
+     * job except for the always-visible set handled by the
+     * caller. */
+    private final void gateView951(View view, boolean gated,
+            boolean invisibleWhenGated) {
+        if (view == null) {
+            return;
+        }
+        if (gated) {
+            if (invisibleWhenGated) {
+                view.setVisibility(View.INVISIBLE);
+            }
+            view.setEnabled(false);
+        } else {
+            view.setEnabled(true);
+        }
+    }
+
+    private final void gateRecursive951(View view, boolean gated,
+            boolean invisibleWhenGated, View skipA, View skipB) {
+        if (view == null) {
+            return;
+        }
+        if (view != skipA && view != skipB) {
+            view.setEnabled(!gated);
+        }
+        if (gated && invisibleWhenGated) {
+            view.setVisibility(View.INVISIBLE);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                gateRecursive951(group.getChildAt(i), gated,
+                        false, skipA, skipB);
+            }
+        }
+    }
+
+    private final void stopMotion951() {
+        SLAvatarControl control = this.avatarControl;
+        if (control != null) {
+            control.StopAgentMotion();
+            control.stopTurning();
+            control.stopCameraManualControl();
+        }
+    }
+
+    /* BUILD 9.51 (item 4): the single gating pass, called
+     * from open/close/toggle/drag and re-applied at the end
+     * of updateObjectPanel / updateTalkButton /
+     * refreshMediaOverlay so no owner can resurrect a gated
+     * button mid-chat. Exempt while chat is open: world touch
+     * receiver, voice status (incoming call/mic), object
+     * popups/script dialogs, offline-notify, FPS overlay,
+     * fading chat log (already suppressed while chat open).
+     * Those exempt surfaces are disabled only under idle
+     * fade, where alpha would otherwise leave them invisible
+     * and tappable. */
+    private final void applyOverlayGating() {
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return;
+        }
+        boolean chat = this.chatPanelOpen;
+        if (chat) {
+            this.overlayIdleFaded = false;
+            b.insetsBackground.setAlpha(1.0f);
+        }
+        float bottomFraction = this.chatPanelFloating
+                ? chatFloatBottomFraction(this.chatFloatYFraction,
+                        this.chatFloatHeightFraction)
+                : (this.chatPanelAtTop
+                        ? CHAT_PANEL_HEIGHT_FRACTION : 1.0f);
+        int mask = overlayGateMask(chat, this.chatPanelAtTop,
+                this.chatPanelFloating, bottomFraction,
+                this.overlayIdleFaded);
+        boolean leftGated = (mask & 1) != 0;
+        boolean otherGated = (mask & 2) != 0;
+        boolean movementGated = (mask & 4) != 0;
+        boolean invisible = chat;
+        // drawer: no invisible edge-swipe drawer while chatting
+        b.drawerLayout.setDrawerLockMode(chat
+                ? DrawerLayout.LOCK_MODE_LOCKED_CLOSED
+                : DrawerLayout.LOCK_MODE_UNLOCKED);
+        if (chat) {
+            b.drawerLayout.closeDrawers();
+        }
+        // left-side group (item 4 core)
+        gateView951(b.buttonGestures, leftGated, invisible);
+        gateView951(b.buttonVolume, leftGated, invisible);
+        gateView951(b.buttonChat, leftGated, invisible);
+        gateView951(this.talkButton, leftGated, invisible);
+        gateRecursive951(b.animSyncButtonsLayout, leftGated,
+                invisible, null, null);
+        if (!leftGated) {
+            b.buttonGestures.setVisibility(View.VISIBLE);
+            b.buttonVolume.setVisibility(View.VISIBLE);
+            b.buttonChat.setVisibility(View.VISIBLE);
+            b.animSyncButtonsLayout.setVisibility(View.VISIBLE);
+            b.buttonAnimSync.setVisibility(View.VISIBLE);
+            b.buttonTextureRefresh.setVisibility(View.VISIBLE);
+        }
+        // other overlay group (same invisible-active bug)
+        gateRecursive951(b.toolbar, otherGated, invisible,
+                null, null);
+        if (!otherGated) {
+            b.toolbar.setVisibility(View.VISIBLE);
+        }
+        gateRecursive951(b.objectControlsPanel, otherGated,
+                invisible, null, null);
+        gateView951(b.buttonGroundSit, otherGated, invisible);
+        gateView951(b.buttonStandUp, otherGated, invisible);
+        gateView951(this.deselectButton, otherGated, invisible);
+        if (chat) {
+            b.gesturePanelView.setVisibility(View.GONE);
+            b.volumePanelView.setVisibility(View.GONE);
+            b.wornItemsPanelView.setVisibility(View.GONE);
+            if (this.mediaControlsBar != null) {
+                this.mediaControlsBar.setVisibility(View.GONE);
+            }
+            if (this.mediaKeyboardPanel != null) {
+                this.mediaKeyboardPanel.setVisibility(View.GONE);
+            }
+        }
+        gateRecursive951(b.gesturePanelView, otherGated, false,
+                null, null);
+        gateRecursive951(b.volumePanelView, otherGated, false,
+                null, null);
+        gateRecursive951(b.wornItemsPanelView, otherGated, false,
+                null, null);
+        // media back/forward enabled state is owned by
+        // refreshMediaOverlay; never blanket-enable them here
+        gateRecursive951(this.mediaControlsBar, otherGated, false,
+                this.mediaBackButton, this.mediaForwardButton);
+        gateRecursive951(this.mediaKeyboardPanel, otherGated,
+                false, null, null);
+        // movement group
+        boolean effectiveMovementGated = movementGated
+                || (chat && !this.lastShowMoveControls);
+        gateRecursive951(b.moveButtonsLayout,
+                effectiveMovementGated, invisible, null, null);
+        gateView951(b.buttonRunToggle, effectiveMovementGated,
+                invisible);
+        gateRecursive951(b.flyButtonsLayout,
+                effectiveMovementGated, invisible, null, null);
+        if (chat && !movementGated) {
+            b.moveButtonsLayout.setVisibility(
+                    this.lastShowMoveControls
+                            ? View.VISIBLE : View.INVISIBLE);
+            b.buttonRunToggle.setVisibility(
+                    this.lastShowMoveControls
+                            ? View.VISIBLE : View.INVISIBLE);
+            b.flyButtonsLayout.setVisibility(
+                    this.lastShowMoveControls
+                            ? View.VISIBLE : View.GONE);
+        }
+        if (effectiveMovementGated && !this.movementGateApplied) {
+            // a pressed movement button hidden mid-touch must
+            // not stick motion/turning/camera
+            stopMotion951();
+        }
+        this.movementGateApplied = effectiveMovementGated;
+        // idle-fade-only gating for chat-exempt surfaces
+        boolean idleOnly = !chat && this.overlayIdleFaded;
+        gateRecursive951(b.voiceStatusView3d, idleOnly, false,
+                null, null);
+        gateRecursive951(b.objectPopupsContainer, idleOnly, false,
+                null, null);
     }
 
     private final void applyImmersiveFullscreen() {
@@ -3047,6 +3442,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     }
 
     public final void startFadingButtons() {
+        // BUILD 9.51 (item 4): never fade while chat is open.
+        if (this.chatPanelOpen) {
+            return;
+        }
         ValueAnimator valueAnimator;
         if (this.buttonsFadeAnimator != null && (valueAnimator = this.buttonsFadeAnimator) != null) {
             valueAnimator.start();
@@ -3346,6 +3745,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         worldViewBinding9.dragPointerView.setVisibility(this.isDragging ? 0 : 4);
         boolean camManual = this.camButtonEnabled && this.manualCamMode;
         boolean showMoveControls = (this.isDragging || hasPicked || (!camManual && (isSitting || !hasCircuit))) ? false : true;
+        this.lastShowMoveControls = showMoveControls;
         WorldViewBinding worldViewBinding10 = this.binding;
         if (worldViewBinding10 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -3476,6 +3876,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 worldViewBinding = worldViewBinding23;
             }
             worldViewBinding.objectControlsPanel.setVisibility(8);
+            // BUILD 9.51 (item 4): gating re-applied even on
+            // the no-pick early return.
+            applyOverlayGating();
             return;
         }
         WorldViewBinding worldViewBinding24 = this.binding;
@@ -3607,6 +4010,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             }
             worldViewBinding7.objectNameTextView.setText(name);
         }
+        // BUILD 9.51 (item 4): owner re-apply (see
+        // applyOverlayGating).
+        applyOverlayGating();
     }
 
     private final void updateSimTimeOverride() {
@@ -3939,7 +4345,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             return;
         }
         if (motionEvent.getAction() != 0) {
-            if (motionEvent.getAction() == 1) {
+            // BUILD 9.51 (item 4): ACTION_CANCEL (3) stops
+            // motion exactly like ACTION_UP -- a button gated
+            // mid-press may never deliver its UP.
+            if (motionEvent.getAction() == 1
+                    || motionEvent.getAction() == 3) {
                 if (this.manualCamMode && this.camButtonEnabled) {
                     control.stopCameraManualControl();
                     return;
@@ -4126,7 +4536,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding = null;
         }
+        if (this$0.chatPanelOpen) {
+            worldViewBinding.insetsBackground.setAlpha(1.0f);
+            return;
+        }
         worldViewBinding.insetsBackground.setAlpha(1.0f - valueAnimator.getAnimatedFraction());
+        // BUILD 9.51 (item 4): idle fade complete -- gate
+        // the invisible buttons (disabled-only) until the
+        // next user interaction restores alpha.
+        if (valueAnimator.getAnimatedFraction() >= 1.0f
+                && !this$0.overlayIdleFaded) {
+            this$0.overlayIdleFaded = true;
+            this$0.applyOverlayGating();
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, android.app.Activity
@@ -4452,6 +4874,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
         button.setVisibility(voiceOn ? 0 : 8);
         button.setSelected(client != null && client.isMicEnabled());
+        // BUILD 9.51 (item 4): voice pref flips must not
+        // resurrect Talk while chat is open. Mic state itself
+        // is untouched by gating.
+        applyOverlayGating();
     }
 
     public final void onObjectTouchButton() {
@@ -4757,12 +5183,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         if (this.manualCamMode && this.camButtonEnabled) {
                             if (motionEvent.getActionMasked() == 0) {
                                 control.startCameraManualControl(50.0f, 0.0f, 0.0f, 0.0f);
-                            } else if (motionEvent.getActionMasked() == 1) {
+                            } else if (motionEvent.getActionMasked() == 1
+                                    || motionEvent.getActionMasked() == 3) {
                                 control.stopCameraManualControl();
                             }
                         } else if (motionEvent.getActionMasked() == 0) {
                             control.startTurning(50.0f);
-                        } else if (motionEvent.getActionMasked() == 1) {
+                        } else if (motionEvent.getActionMasked() == 1
+                                || motionEvent.getActionMasked() == 3) {
                             control.stopTurning();
                         }
                     }
@@ -4777,12 +5205,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         if (this.manualCamMode && this.camButtonEnabled) {
                             if (motionEvent.getActionMasked() == 0) {
                                 control2.startCameraManualControl(-50.0f, 0.0f, 0.0f, 0.0f);
-                            } else if (motionEvent.getActionMasked() == 1) {
+                            } else if (motionEvent.getActionMasked() == 1
+                                    || motionEvent.getActionMasked() == 3) {
                                 control2.stopCameraManualControl();
                             }
                         } else if (motionEvent.getActionMasked() == 0) {
                             control2.startTurning(-50.0f);
-                        } else if (motionEvent.getActionMasked() == 1) {
+                        } else if (motionEvent.getActionMasked() == 1
+                                || motionEvent.getActionMasked() == 3) {
                             control2.stopTurning();
                         }
                     }

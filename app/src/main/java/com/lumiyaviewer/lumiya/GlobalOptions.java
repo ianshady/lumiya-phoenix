@@ -126,6 +126,11 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * key chat_font_size; 0.85/1.0/1.15/1.30). Read at
      * chat bind time like showTimestamps. */
     public float chatFontScale = 1.0f;
+    /* BUILD 9.51 (item 2): show friend login/logout lines in
+     * local chat (Settings -> Chat, key
+     * online_notifications_in_chat). Default OFF, Firestorm
+     * OnlineOfflinetoNearbyChat parity. Read at event time. */
+    public boolean onlineNotificationsInChat;
     public boolean useFXAA;
     public boolean voiceEnabled;
     public boolean worldSoundEnabled;
@@ -444,6 +449,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         return this.chatFontScale;
     }
 
+    public final boolean getOnlineNotificationsInChat() {
+        return this.onlineNotificationsInChat;
+    }
+
     /* BUILD 9.48 GUI overhaul: stored theme key -> style.
      * Existing choices keep their keys (dark = Legacy Blue
      * softened, light = Soft Light, pink = Soft Pink);
@@ -637,6 +646,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.showGroupTitles = sharedPreferences.getBoolean("show_group_titles", true);
         this.showTimestamps = sharedPreferences.getBoolean("chatTimestamps", true);
         this.chatFontScale = parseChatFontScale(sharedPreferences.getString("chat_font_size", "100"));
+        this.onlineNotificationsInChat = sharedPreferences.getBoolean("online_notifications_in_chat", false);
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
         this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);
         this.textureSizeCap = parseTextureSizeCap(sharedPreferences.getString("gl_texture_size", "512"));

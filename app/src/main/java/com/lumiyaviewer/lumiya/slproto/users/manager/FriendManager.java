@@ -10,6 +10,7 @@ import com.lumiyaviewer.lumiya.react.RequestFinalProcessor;
 import com.lumiyaviewer.lumiya.react.Subscribable;
 import com.lumiyaviewer.lumiya.react.SubscriptionPool;
 import com.lumiyaviewer.lumiya.slproto.auth.SLAuthReply;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +28,18 @@ public final class FriendManager {
     private final OnListUpdated onFriendsOnlineListUpdated;
     private final SubscriptionPool<UUID, Boolean> onlineStatus;
     private final UserManager userManager;
+    /* BUILD 9.51 (item 2): initial presence sync suppression.
+     * updateFriendList (login) forces every friend offline,
+     * then the server sends OnlineNotification batch(es) for
+     * everyone already online -- transitions on paper, but a
+     * login burst, not friends logging in. Armed by
+     * updateFriendList; online batches are suppressed for a
+     * short grace window (split packets) or, if the first
+     * batch arrives after the window, that one batch. */
+    private boolean presenceSyncPending;
+    private boolean presenceSyncSeen;
+    private long presenceSyncDeadlineMillis;
+    static final long PRESENCE_SYNC_GRACE_MILLIS = 10000L;
 
     /* JADX WARN: Multi-variable type inference failed */
     public FriendManager(UserManager userManager, DaoSession daoSession, ChatterList chatterList) {
@@ -107,21 +120,74 @@ public final class FriendManager {
         this.chatterList.updateList(ChatterListType.FriendsOnline);
     }
 
-    public final void setUsersOnline(List<UUID> list, boolean online) {
+    /* BUILD 9.51 (item 2) pure seams, rig-proven in
+     * Build951SeamsTest. */
+    public static boolean isPresenceTransition(Boolean before,
+            boolean online) {
+        return before != null && before.booleanValue() != online;
+    }
+
+    /* Decision bits: 1 = suppress this batch, 2 = sync still
+     * pending afterwards, 4 = a sync batch has been seen. */
+    public static int presenceSyncDecision(boolean pending,
+            boolean seen, long deadlineMillis, long nowMillis,
+            boolean online, boolean batchNonEmpty) {
+        int state = (pending ? 2 : 0) | (seen ? 4 : 0);
+        if (!online || !pending || !batchNonEmpty) {
+            return state;
+        }
+        if (nowMillis < deadlineMillis) {
+            return 1 | 2 | 4;
+        }
+        if (!seen) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /* BUILD 9.51 (item 2): applies presence exactly as before
+     * (rows, pool, FriendsOnline list) and additionally
+     * returns the friends whose state actually transitioned
+     * and should be announced -- empty for repeats, unknown
+     * UUIDs, and the suppressed initial login sync. */
+    public final List<UUID> setUsersOnline(List<UUID> list,
+            boolean online) {
         Intrinsics.checkNotNullParameter(list, "list");
+        List<UUID> transitions = new ArrayList<>();
         for (UUID uuid : list) {
             Friend load = this.friendDao.load(uuid);
             if (load != null) {
+                if (isPresenceTransition(
+                        Boolean.valueOf(load.isOnline), online)) {
+                    transitions.add(uuid);
+                }
                 load.isOnline = online;
                 this.friendDao.update(load);
             }
             this.onlineStatus.requestUpdate(uuid);
         }
         this.chatterList.updateList(ChatterListType.FriendsOnline);
+        int decision = presenceSyncDecision(this.presenceSyncPending,
+                this.presenceSyncSeen,
+                this.presenceSyncDeadlineMillis,
+                System.currentTimeMillis(), online, !list.isEmpty());
+        this.presenceSyncPending = (decision & 2) != 0;
+        this.presenceSyncSeen = (decision & 4) != 0;
+        if ((decision & 1) != 0) {
+            return new ArrayList<>();
+        }
+        return transitions;
     }
 
     public final void updateFriendList(ImmutableList<SLAuthReply.Friend> friends) {
         Intrinsics.checkNotNullParameter(friends, "friends");
+        // BUILD 9.51 (item 2): arm initial-sync suppression;
+        // the OnlineNotification batch(es) that follow login
+        // are state, not logins. Re-armed on every fresh auth.
+        this.presenceSyncPending = true;
+        this.presenceSyncSeen = false;
+        this.presenceSyncDeadlineMillis =
+                System.currentTimeMillis() + PRESENCE_SYNC_GRACE_MILLIS;
         HashSet seen = new HashSet();
         UnmodifiableIterator<SLAuthReply.Friend> it = friends.iterator();
         while (it.hasNext()) {

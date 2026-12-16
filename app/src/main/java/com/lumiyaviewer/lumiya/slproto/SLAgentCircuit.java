@@ -7,6 +7,8 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.logging.nano.Vr;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.dao.Friend;
 import com.lumiyaviewer.lumiya.GridConnectionService;
 import com.lumiyaviewer.lumiya.dao.UserName;
 import com.lumiyaviewer.lumiya.eventbus.EventBus;
@@ -205,6 +207,13 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     private boolean teleportRequestSent;
     private final Set<UUID> typingUsers;
     private final UserManager userManager;
+    /* BUILD 9.51 (item 3): friends already shown the
+     * "X is offline." line in this offline episode. Seeded
+     * when item 2's logout line lands in their IM, cleared
+     * when they come online, so the next episode warns
+     * again -- once per episode, not per message. */
+    private final Set<UUID> offlineWarned =
+            Collections.synchronizedSet(new HashSet<UUID>());
 
     /* JADX INFO: compiled from: SLAgentCircuit.kt */
     @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
@@ -567,6 +576,62 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         } catch (LLSDException e2) {
             Debug.Log("ChatterBoxSessionStartReply: LLSDException " + e2.getMessage());
             e2.printStackTrace();
+        }
+    }
+
+    /* BUILD 9.51 (item 3) pure seams, rig-proven in
+     * Build951SeamsTest. Known-offline means: a friend row
+     * exists, presence says offline, AND the friend grants
+     * online-status rights (rightsHas bit
+     * GRANT_ONLINE_STATUS=1; direction corroborated by the
+     * existing teleport-to map check on rightsHas bit 2).
+     * Without that grant isOnline is permanently false and
+     * warning would be a false positive. Non-friends are
+     * unknown, never warned (Firestorm parity). */
+    public static boolean knownOfflineIm(boolean friendKnown,
+            boolean isOnline, int rightsHas, int dialog) {
+        return dialog == 0 && friendKnown && !isOnline
+                && (rightsHas & Friend.GRANT_ONLINE_STATUS) != 0;
+    }
+
+    public static boolean offlineWarningDue(Set<UUID> warned,
+            UUID uuid, boolean knownOffline) {
+        return knownOffline && warned != null && uuid != null
+                && warned.add(uuid);
+    }
+
+    /* BUILD 9.51 (item 2): announce real presence transitions
+     * (FriendManager already filtered repeats, unknown UUIDs
+     * and the initial login sync). User-only: a line in local
+     * chat, plus the same line in that friend's IM only if it
+     * is already active (HandleChatterOnlineStatus). Nothing
+     * is sent over the wire. Blocked friends are dropped by
+     * the existing isEventMuted gate in HandleChatEvent. */
+    private final void announcePresenceTransitions(
+            List<UUID> transitions, boolean online) {
+        for (UUID uuid : transitions) {
+            if (online) {
+                this.offlineWarned.remove(uuid);
+            }
+            if (!GlobalOptions.INSTANCE.getInstance()
+                    .getOnlineNotificationsInChat()) {
+                continue;
+            }
+            HandleChatEvent(this.localChatterID,
+                    new SLChatOnlineOfflineEvent(
+                            new ChatMessageSourceUser(uuid),
+                            this.agentUUID, online),
+                    false);
+            ChatterID userChatter = ChatterID.INSTANCE
+                    .getUserChatterID(this.agentUUID, uuid);
+            boolean imActive = this.userManager != null
+                    && this.userManager.isChatterActive(userChatter);
+            HandleChatterOnlineStatus(userChatter, online);
+            if (!online && imActive) {
+                // the IM just showed "is offline"; do not
+                // repeat it at the next send this episode
+                this.offlineWarned.add(uuid);
+            }
         }
     }
 
@@ -1026,7 +1091,35 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         improvedInstantMessage.MessageBlock_Field.ParentEstateID = 0;
         improvedInstantMessage.MessageBlock_Field.RegionID = new UUID(0L, 0L);
         improvedInstantMessage.MessageBlock_Field.Position = new LLVector3();
-        improvedInstantMessage.MessageBlock_Field.Offline = 0;
+        // BUILD 9.51 (item 3): known-offline friend (rights
+        // bit verified, see knownOfflineIm) -- store-and-
+        // forward hint on the wire, Firestorm parity, and one
+        // "X is offline." system line in the IM per episode,
+        // inserted before the local echo below so it reads
+        // warning first, then the message. RLV canSendIM was
+        // already checked above, so this fires only on a real
+        // send.
+        Friend friend951 = (i == 0 && this.userManager != null
+                && this.userManager.getChatterList() != null
+                && this.userManager.getChatterList()
+                        .getFriendManager() != null)
+                ? this.userManager.getChatterList()
+                        .getFriendManager().getFriend(uuid)
+                : null;
+        boolean knownOffline = knownOfflineIm(friend951 != null,
+                friend951 != null && friend951.isOnline,
+                friend951 != null ? friend951.getRightsHas() : 0, i);
+        improvedInstantMessage.MessageBlock_Field.Offline =
+                knownOffline ? 1 : 0;
+        if (offlineWarningDue(this.offlineWarned, uuid,
+                knownOffline)) {
+            HandleChatEvent(ChatterID.INSTANCE
+                    .getUserChatterID(this.agentUUID, uuid),
+                    new SLChatOnlineOfflineEvent(
+                            new ChatMessageSourceUser(uuid),
+                            this.agentUUID, false, true),
+                    false);
+        }
         improvedInstantMessage.MessageBlock_Field.Dialog = i;
         improvedInstantMessage.MessageBlock_Field.ID = new UUID(uuid.getMostSignificantBits() ^ getCircuitInfo().agentID.getMostSignificantBits(), uuid.getLeastSignificantBits() ^ getCircuitInfo().agentID.getLeastSignificantBits());
         improvedInstantMessage.MessageBlock_Field.Timestamp = 0;
@@ -1951,7 +2044,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
             return;
         }
-        friendManager.setUsersOnline(arrayList, false);
+        announcePresenceTransitions(
+                friendManager.setUsersOnline(arrayList, false), false);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
@@ -1969,7 +2063,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
             return;
         }
-        friendManager.setUsersOnline(arrayList, true);
+        announcePresenceTransitions(
+                friendManager.setUsersOnline(arrayList, true), true);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
@@ -2433,6 +2528,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             case 1:
                 UUID optionalChatterUUID = chatterID.getOptionalChatterUUID();
                 Intrinsics.checkNotNull(optionalChatterUUID);
+                // BUILD 9.51 (item 1): sending to a group is a
+                // user reopen; closure ends before the send.
+                if (this.userManager != null
+                        && this.userManager.getChatterList() != null
+                        && this.userManager.getChatterList()
+                                .getActiveChattersManager() != null) {
+                    this.userManager.getChatterList()
+                            .getActiveChattersManager()
+                            .noteGroupChatOpened(chatterID);
+                }
                 SendGroupInstantMessage(optionalChatterUUID, str);
                 break;
             case 2:

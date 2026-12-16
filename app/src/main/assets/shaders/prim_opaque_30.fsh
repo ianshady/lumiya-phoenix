@@ -130,7 +130,18 @@ void main() {
         // the classic opaque branch discard-free.
         if (uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff)
             discard;
-        fragmentColor = useTexture ? (vLightColor * texel) : vLightColor;
+        // BUILD 9.52: opaque pass, alpha 1.0. Avatars
+        // draw with GL_BLEND re-enabled, so emitting
+        // texel alpha here blended opaque-classified
+        // faces away: a legacy EMISSIVE (alphaMode 3)
+        // or NONE face's diffuse alpha is an emissive
+        // mask / ignored in Firestorm (getPoolTypeFromTE
+        // never alpha-pools it; getEmissive reads it as
+        // emissive strength), never opacity. The
+        // Solarian body (alpha ~0 over skin, 255 on
+        // markings) rendered as floating markings.
+        vec4 classic = useTexture ? (vLightColor * texel) : vLightColor;
+        fragmentColor = vec4(classic.rgb, 1.0);
         return;
     }
     vec4 base = vBaseColor * texel;
@@ -243,5 +254,8 @@ void main() {
     } else {
         lit = lit + uEmissiveFactor;
     }
-    fragmentColor = vec4(toneMapMaterial(lit), base.a);
+    // BUILD 9.52: alpha 1.0, as classic mode 0 above
+    // (cutoff discard already applied; base.a of an
+    // EMISSIVE/NONE/MASK-surviving face is not opacity).
+    fragmentColor = vec4(toneMapMaterial(lit), 1.0);
 }

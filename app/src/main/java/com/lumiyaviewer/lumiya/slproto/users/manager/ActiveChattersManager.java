@@ -54,6 +54,20 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
     private ChatterDao chatterDao;
     private ChatterList chatterList;
     private final Set<ChatterID> displayedChatters;
+    /* BUILD 9.51 (item 1): group chats the user closed this
+     * login session. Session-scoped, in-memory only: a closed
+     * group stays out of Active/tabs and raises no
+     * notification on new messages until the user opens or
+     * sends to it again. Messages are still stored and unread
+     * still counts, so reopening shows history + unread.
+     * Separate from the persistent muted flag (Close-and-mute
+     * / menu Close still mute exactly as before; opening
+     * clears closure only, never an explicit mute). No
+     * dialog-18 leave is sent, so group voice is untouched.
+     * Conference and user IM never enter this set. */
+    private final Set<UUID> closedGroupChats =
+            Collections.synchronizedSet(new HashSet<UUID>());
+    private UUID closedGroupSessionID;
     private Query<Chatter> findChatterQuery;
     private Query<Chatter> findChatterQueryNullUUID;
     private ChatterID localChatterID;
@@ -173,6 +187,95 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
         };
     }
 
+    /* BUILD 9.51 (item 1) pure seams, rig-proven in
+     * Build951SeamsTest. Group-only by construction. */
+    public static boolean markClosedGroupChat(Set<UUID> closed,
+            ChatterID chatterID) {
+        if (closed == null || chatterID == null
+                || chatterID.getChatterType()
+                        != ChatterID.ChatterType.Group
+                || chatterID.getOptionalChatterUUID() == null) {
+            return false;
+        }
+        return closed.add(chatterID.getOptionalChatterUUID());
+    }
+
+    public static boolean clearClosedGroupChat(Set<UUID> closed,
+            ChatterID chatterID) {
+        if (closed == null || chatterID == null
+                || chatterID.getChatterType()
+                        != ChatterID.ChatterType.Group
+                || chatterID.getOptionalChatterUUID() == null) {
+            return false;
+        }
+        return closed.remove(chatterID.getOptionalChatterUUID());
+    }
+
+    public static boolean isClosedGroupChat(Set<UUID> closed,
+            ChatterID chatterID) {
+        return closed != null && chatterID != null
+                && chatterID.getChatterType()
+                        == ChatterID.ChatterType.Group
+                && chatterID.getOptionalChatterUUID() != null
+                && closed.contains(chatterID.getOptionalChatterUUID());
+    }
+
+    /* Session rollover: a different login session clears every
+     * closure; the same session (teleport, reconnect) keeps
+     * them. Returns the session id to store. */
+    public static UUID rollClosedGroupSession(Set<UUID> closed,
+            UUID storedSessionID, UUID currentSessionID) {
+        if (currentSessionID == null) {
+            return storedSessionID;
+        }
+        if (storedSessionID != null
+                && !storedSessionID.equals(currentSessionID)
+                && closed != null) {
+            closed.clear();
+        }
+        return currentSessionID;
+    }
+
+    /* BUILD 9.51 (item 1): the user opened (or is sending to)
+     * a group chat -- closure ends and, unless explicitly
+     * muted, the group returns to Active/tabs immediately
+     * rather than waiting for the next incoming message. An
+     * explicit mute is NOT cleared here. Safe to call for any
+     * chatter type; non-groups are a no-op. */
+    public final void noteGroupChatOpened(final ChatterID chatterID) {
+        if (chatterID == null
+                || chatterID.getChatterType()
+                        != ChatterID.ChatterType.Group) {
+            return;
+        }
+        final boolean wasClosed =
+                clearClosedGroupChat(this.closedGroupChats, chatterID);
+        this.userManager.getDatabaseExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean becameActive = false;
+                synchronized (ActiveChattersManager.this.chatEventLock) {
+                    Chatter chatter = ActiveChattersManager.this
+                            .getChatter(chatterID);
+                    if (chatter != null && !chatter.getActive()
+                            && !chatter.getMuted()) {
+                        chatter.setActive(true);
+                        ActiveChattersManager.this.chatterDao
+                                .update(chatter);
+                        becameActive = true;
+                    }
+                }
+                if (becameActive || wasClosed) {
+                    ChatterList list =
+                            ActiveChattersManager.this.chatterList;
+                    if (list != null) {
+                        list.updateList(ChatterListType.Active);
+                    }
+                }
+            }
+        });
+    }
+
     private final void clearChatHistoryInternal(ChatterID chatterID) {
         Chatter c;
         synchronized (this.chatEventLock) {
@@ -279,6 +382,12 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
             }
             SLAgentCircuit activeAgentCircuit = this.userManager.getActiveAgentCircuit();
             UUID sessionID = activeAgentCircuit != null ? activeAgentCircuit.getSessionID() : null;
+            // BUILD 9.51 (item 1): closures belong to one login
+            // session; a fresh session starts with none.
+            this.closedGroupSessionID = rollClosedGroupSession(
+                    this.closedGroupChats, this.closedGroupSessionID,
+                    sessionID);
+            boolean closedGroup = false;
             UUID sourceUUID = null;
             Chatter chatter = null;
             boolean becameActive = false;
@@ -310,6 +419,10 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
                         chatterID = this.localChatterID;
                     }
                 }
+                // BUILD 9.51 (item 1): judged on the resolved
+                // chatter, after any non-opening-event reroute.
+                closedGroup = isClosedGroupChat(
+                        this.closedGroupChats, chatterID);
                 boolean displayedContains = this.displayedChatters.contains(chatterID);
                 if (chatter == null && (chatter = getChatter(chatterID)) == null) {
                     Chatter newChatter = new Chatter(null);
@@ -331,7 +444,7 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
                 Intrinsics.checkNotNull(id2);
                 dbo.setChatterID(id2.longValue());
                 this.chatMessageDao.insert(dbo);
-                if (!resolvedChatter.getActive() && !resolvedChatter.getMuted()) {
+                if (!resolvedChatter.getActive() && !resolvedChatter.getMuted() && !closedGroup) {
                     resolvedChatter.setActive(true);
                     becameActive = true;
                 }
@@ -344,7 +457,7 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
                 Unit unit2 = Unit.INSTANCE;
             }
             Chatter resolvedChatter2 = chatter;
-            if (!resolvedChatter2.getMuted() && unreadIncremented) {
+            if (!resolvedChatter2.getMuted() && !closedGroup && unreadIncremented) {
                 this.userManager.getNotificationManager().addFreshMessage(resolvedChatter2);
                 EventBus eventBus = this.chatEventBus;
                 Intrinsics.checkNotNull(dbo);
@@ -561,6 +674,10 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
 
     public final void addDisplayedChatter(final ChatterID chatterID) {
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
+        // BUILD 9.51 (item 1): displaying a group chat is a
+        // user reopen (ChatFragment.onResume from Groups /
+        // profile / notification, or selecting its 3D tab).
+        noteGroupChatOpened(chatterID);
         if (this.displayedChatters.add(chatterID)) {
             this.userManager.getDatabaseExecutor().execute(new Runnable() { // from class: com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager$$ExternalSyntheticLambda5
                 @Override // java.lang.Runnable
@@ -739,6 +856,27 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
 
     public final void markChatterInactive(final ChatterID chatterID, final boolean z) {
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
+        // BUILD 9.51 (item 1): every group-close path (chat
+        // menu, 3D tab X, swipe-dismiss) funnels through here.
+        // Record closure synchronously, before posting to the
+        // database executor, so a message already queued behind
+        // the close cannot reactivate the group. Conference
+        // decline/leave also pass through here and are excluded
+        // by the Group type check in the seam.
+        if (markClosedGroupChat(this.closedGroupChats, chatterID)) {
+            SLAgentCircuit circuit =
+                    this.userManager.getActiveAgentCircuit();
+            if (circuit != null) {
+                this.closedGroupSessionID = rollClosedGroupSession(
+                        this.closedGroupChats,
+                        this.closedGroupSessionID,
+                        circuit.getSessionID());
+                // rollover above may have cleared the set for a
+                // stale session tag; the close just made belongs
+                // to the current session either way.
+                markClosedGroupChat(this.closedGroupChats, chatterID);
+            }
+        }
         this.userManager.getDatabaseExecutor().execute(new Runnable() { // from class: com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager$$ExternalSyntheticLambda4
             @Override // java.lang.Runnable
             public final void run() {

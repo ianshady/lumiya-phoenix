@@ -299,10 +299,15 @@ public class ShaderCompileGateTest {
     // diffuse, legacy env Fresnel sky reflection,
     // back-face flip, analytic sky-probe IBL; material
     // modes only, mode 0/rim untouched). Deliberate.
+    // BUILD 9.52 replaced the prim_opaque_30 pin again
+    // for the opaque alpha-1.0 output (classic mode 0
+    // and material modes 1/2; rim and the blended
+    // prim_30.fsh untouched -- Holly Solarian EMISSIVE
+    // diffuse-alpha fix). Deliberate.
     static final String[][] ES3_TRIO_SHA256 = {
         {"rigged_mesh_30.vsh", "c118e9d50e6898e1bdbf8ebc86199522baabcda5d1b8a8c1fec99c538106a735"},
         {"prim_30.fsh", "7b59dad165ee582975b4b0c2133621032644166079856497a88426eeddf2c82a"},
-        {"prim_opaque_30.fsh", "5c39b937091eed76e97268581e9eb8ac4c66f58ab28ef6cf08b468e98c41bbf8"},
+        {"prim_opaque_30.fsh", "86b8c609190c829b047a92f521b15f990f1373432adbd6316e6380edfd37c061"},
     };
 
     static String sha256Hex(byte[] data) throws Exception {

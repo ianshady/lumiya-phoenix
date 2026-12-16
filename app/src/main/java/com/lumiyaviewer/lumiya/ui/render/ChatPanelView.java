@@ -17,6 +17,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.view.Gravity;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.content.ContextCompat;
@@ -69,6 +71,20 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
     public ChatLayoutManager layoutManager;
     public final Handler mHandler;
     private Function0<Unit> moveToggleListener;
+    /* BUILD 9.51 (item 5): Float/Dock toggle + drag grip,
+     * built in code (no layout/binding change, deselect/
+     * reset-skeleton precedent). The grip strip is GONE
+     * while docked, so the docked header is exactly as
+     * before; floating shows it above the header. Geometry
+     * and state live in WorldViewActivity; this view only
+     * reports the toggle and forwards grip touches. Content
+     * (tab, adapter, scroll, input, typing) is never touched
+     * by float/dock -- showPanel/hidePanel are not called. */
+    private Function0<Unit> floatToggleListener;
+    private View.OnTouchListener gripTouchListener;
+    private Button floatToggleButton;
+    private LinearLayout gripStrip;
+    private boolean floating951;
     private boolean rebuildingTabs;
     private final RecyclerView.OnScrollListener scrollListener;
     public boolean scrollToBottomForceDown;
@@ -249,6 +265,192 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         });
         this.updateVisibleRangeRunnable = LazyKt.lazy(new ChatPanelView$updateVisibleRangeRunnable$2(this));
         this.scrollToBottomRunnable = LazyKt.lazy(new ChatPanelView$scrollToBottomRunnable$2(this));
+        installFloatControls951();
+    }
+
+    /* BUILD 9.51 (item 5): insert the grip strip above the
+     * header row and the Float/Dock text button into the
+     * header before the move button. Themed through the same
+     * attrs as the neighbouring controls (?topBarBackground,
+     * ?buttonShapeMoveControl, ?controlLabelColor), never
+     * hard-coded colours, so every GUI theme carries it.
+     * BUILD 9.52 (Nessa screenshot): the three window
+     * buttons (Float / move / close) move into their own
+     * slim row ABOVE the chat tabs at ~50% size -- 56dp
+     * fab diameter to 28dp circles, Float a 48x28dp pill
+     * -- and the tabs take the full-width row below at
+     * 40dp, so the header does not balloon. Still
+     * programmatic: no layout/resource change. */
+    private final void installFloatControls951() {
+        try {
+            View card = getChildAt(0);
+            if (!(card instanceof ViewGroup)) {
+                return;
+            }
+            ViewGroup column = (ViewGroup) ((ViewGroup) card)
+                    .getChildAt(0);
+            if (column == null || column.getChildCount() == 0) {
+                return;
+            }
+            View headerView = column.getChildAt(0);
+            if (!(headerView instanceof ViewGroup)) {
+                return;
+            }
+            ViewGroup header = (ViewGroup) headerView;
+            // grip strip (floating only)
+            LinearLayout grip = new LinearLayout(getContext());
+            grip.setOrientation(LinearLayout.HORIZONTAL);
+            grip.setGravity(Gravity.CENTER);
+            TypedValue topBar = new TypedValue();
+            if (getContext().getTheme().resolveAttribute(
+                    R.attr.topBarBackground, topBar, true)
+                    && topBar.resourceId != 0) {
+                grip.setBackgroundResource(topBar.resourceId);
+            }
+            View pill = new View(getContext());
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setShape(GradientDrawable.RECTANGLE);
+            pillBg.setCornerRadius(dp(3));
+            pillBg.setColor(resolveLabelColor());
+            pill.setBackground(pillBg);
+            LinearLayout.LayoutParams pillLp =
+                    new LinearLayout.LayoutParams(dp(56), dp(6));
+            pill.setLayoutParams(pillLp);
+            grip.addView(pill);
+            grip.setContentDescription("Drag to move chat window");
+            grip.setVisibility(View.GONE);
+            grip.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v,
+                        android.view.MotionEvent event) {
+                    View.OnTouchListener listener =
+                            ChatPanelView.this.gripTouchListener;
+                    return listener != null
+                            && listener.onTouch(v, event);
+                }
+            });
+            LinearLayout.LayoutParams gripLp =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+            grip.setLayoutParams(gripLp);
+            column.addView(grip, 0);
+            this.gripStrip = grip;
+            // BUILD 9.52: slim window-button row above the
+            // tab row (grip stays topmost while floating).
+            LinearLayout buttonRow =
+                    new LinearLayout(getContext());
+            buttonRow.setOrientation(LinearLayout.HORIZONTAL);
+            buttonRow.setGravity(Gravity.END
+                    | Gravity.CENTER_VERTICAL);
+            if (topBar.resourceId != 0) {
+                buttonRow.setBackgroundResource(
+                        topBar.resourceId);
+            }
+            buttonRow.setPadding(dp(4), dp(2), dp(4), dp(2));
+            buttonRow.setLayoutParams(
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+            column.addView(buttonRow,
+                    column.indexOfChild(headerView));
+            // Float/Dock toggle, first in the button row
+            Button toggle = new Button(getContext());
+            toggle.setText("Float");
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0f);
+            toggle.setTextColor(resolveLabelColor());
+            toggle.setAllCaps(false);
+            TypedValue shape = new TypedValue();
+            if (getContext().getTheme().resolveAttribute(
+                    R.attr.buttonShapeMoveControl, shape, true)
+                    && shape.resourceId != 0) {
+                toggle.setBackgroundResource(shape.resourceId);
+            }
+            toggle.setPadding(dp(2), dp(2), dp(2), dp(2));
+            toggle.setContentDescription("Float chat window");
+            toggle.setFocusable(false);
+            // BUILD 9.52: 48x28dp pill (was a 56dp circle).
+            LinearLayout.LayoutParams toggleLp =
+                    new LinearLayout.LayoutParams(dp(48), dp(28));
+            toggleLp.gravity = Gravity.CENTER_VERTICAL;
+            toggle.setLayoutParams(toggleLp);
+            toggle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Function0<Unit> listener =
+                            ChatPanelView.this.floatToggleListener;
+                    if (listener != null) {
+                        listener.invoke();
+                    }
+                }
+            });
+            buttonRow.addView(toggle);
+            this.floatToggleButton = toggle;
+            // BUILD 9.52: move/close join the button row at
+            // 28dp (half the 56dp fab diameter, padding
+            // 14dp -> 7dp); the tab row below keeps the
+            // full width at a slimmer 40dp.
+            View[] windowButtons = {
+                this.binding.chatPanelMove,
+                this.binding.chatPanelClose};
+            for (View windowButton : windowButtons) {
+                header.removeView(windowButton);
+                windowButton.setPadding(
+                        dp(7), dp(7), dp(7), dp(7));
+                LinearLayout.LayoutParams buttonLp =
+                        new LinearLayout.LayoutParams(
+                                dp(28), dp(28));
+                buttonLp.gravity = Gravity.CENTER_VERTICAL;
+                buttonLp.leftMargin = dp(4);
+                windowButton.setLayoutParams(buttonLp);
+                buttonRow.addView(windowButton);
+            }
+            ViewGroup.LayoutParams tabsLp =
+                    this.binding.chatPanelTabs.getLayoutParams();
+            if (tabsLp != null) {
+                tabsLp.height = dp(40);
+                this.binding.chatPanelTabs
+                        .setLayoutParams(tabsLp);
+            }
+        } catch (Throwable t) {
+            // float controls are additive; the docked panel
+            // must keep working if installation ever fails
+            this.gripStrip = null;
+            this.floatToggleButton = null;
+        }
+    }
+
+    public final void setFloatToggleListener(
+            Function0<Unit> function0) {
+        this.floatToggleListener = function0;
+    }
+
+    public final void setGripTouchListener(
+            View.OnTouchListener listener) {
+        this.gripTouchListener = listener;
+    }
+
+    /* BUILD 9.51 (item 5): reflect floating state -- toggle
+     * label/description swap, grip shown only while floating,
+     * move (docked top/bottom) disabled while floating so the
+     * saved prior docked state cannot change mid-float. */
+    public final void setFloating(boolean floating) {
+        this.floating951 = floating;
+        if (this.gripStrip != null) {
+            this.gripStrip.setVisibility(
+                    floating ? View.VISIBLE : View.GONE);
+        }
+        if (this.floatToggleButton != null) {
+            this.floatToggleButton.setText(
+                    floating ? "Dock" : "Float");
+            this.floatToggleButton.setContentDescription(floating
+                    ? "Dock chat window" : "Float chat window");
+        }
+        this.binding.chatPanelMove.setEnabled(!floating);
+        this.binding.chatPanelMove.setAlpha(floating ? 0.4f : 1.0f);
+    }
+
+    public final boolean isFloating951() {
+        return this.floating951;
     }
 
     public final Function0<Unit> getCloseListener() {
