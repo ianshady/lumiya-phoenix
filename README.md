@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.46** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.47** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.46** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.47** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -258,7 +258,14 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.46** is the current release. Since 9.45 it reduces
+**Build 9.47** is the current release. Since 9.46 it compresses alpha
+textures with ETC2 on the Advanced (ES3) path, using a quarter of the GPU
+memory of uncompressed RGBA8, with an error-bound gate so sharp detail
+(such as HUD art) falls back to uncompressed instead of softening. Basic
+rendering is unchanged, no cache clear is needed, and turning Compressed
+textures off disables it. Device-checked: "Everything worked as it
+should." No profiling was done and no FPS numbers are claimed. Build 9.46
+before it, since 9.45, reduces
 control-avatar (animesh/linkset) polling to once per frame per linkset
 instead of per prim per pass, tidies the 3D settings and performance
 options pages into grouped sections, and adds an optional FPS counter:
@@ -306,6 +313,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

@@ -1,0 +1,733 @@
+package com.lumiyaviewer.lumiya.render.glres.textures;
+
+/**
+ * BUILD 9.47 (FPS audit #10): ETC2 RGBA encoder for alpha
+ * Prim textures -- GL_COMPRESSED_RGBA8_ETC2_EAC, 8 bits per
+ * texel against uncompressed RGBA8's 32.
+ *
+ * Why upload-time, not decode/cache-time like ETC1: ETC1 is
+ * safe in the on-disk raw cache because every path (basic
+ * ES1 included) can decode it. ETC2 exists only in ES3, and
+ * the raw cache is shared across rendering modes -- an ETC2
+ * raw entry would poison the basic path (the Marcus A54
+ * class) and any ES2 context, with no source pixels left to
+ * fall back to. So the raw cache and the decoded pixels are
+ * untouched (no cache artifact changes, nothing to version-
+ * bump; the alpha-mask histogram keeps running on source
+ * pixels exactly as in 9.30), and encoding happens in the
+ * GLLoadedTexture funnel only when the context takes the
+ * ES3 immutable-storage path. Every other path uploads the
+ * identical bytes it uploaded in 9.46.
+ *
+ * Scope (eligible()): Prim class only, plain 4-component
+ * RGBA8, no extra components, the existing Compressed
+ * textures setting on, both dimensions >= 16. Baked avatar
+ * textures (skin/EvoX quality), sculpt maps (geometry,
+ * never a GL face texture here and uncapped since 9.31),
+ * terrain, asset and Bitmap uploads (particle sprite,
+ * crosshair) never reach this encoder; media surfaces are
+ * dynamic textures on a separate path entirely. HUD
+ * attachments share the Prim class and the same texture
+ * UUIDs as world faces, so they cannot be excluded by
+ * class -- instead the error-bound gate below rejects
+ * sharp, high-contrast textures (text-like strokes, hard
+ * segment edges: the Hug & Kiss wheel shape) back to the
+ * uncompressed upload, while smooth alpha (foliage cutout,
+ * sheer layers, gradients) encodes. The 9.29 mipmap fence
+ * is preserved by construction: compressed data cannot
+ * glGenerateMipmap, so the full mip chain is box-filtered
+ * on CPU (alpha-weighted RGB, so transparent-texel garbage
+ * cannot bleed dark fringes into minified levels) and each
+ * level is encoded and uploaded; sampling state (trilinear
+ * + anisotropy cap 4) is the 9.29 state unchanged.
+ *
+ * Encoder: per 4x4 block, EAC alpha (base/multiplier/table
+ * search with base refinement) + ETC2 RGB restricted to the
+ * individual/differential modes (the T/H/planar modes are
+ * never emitted; differential candidates whose base+diff
+ * would leave [0..31] -- which a decoder would read as
+ * T/H/planar -- are discarded). RGB fitting is alpha-
+ * weighted so invisible RGB under transparent texels does
+ * not distort visible paint colors. Block layout, modifier
+ * tables and pixel order follow the Khronos ETC2 spec
+ * (alpha block first, then color; RGB pixel indices
+ * column-major a..p with a in the low bits, alpha indices
+ * a-first from the high bits).
+ *
+ * Cost and caching: encoding is CPU work on the async GL
+ * load queue, never the render thread, and the result is
+ * kept in a versioned sidecar cache (etc2v1/, keyed by
+ * UUID + dimensions, written tmp-then-rename, deleted by
+ * texture refresh alongside the raw/jp2 entries) so each
+ * texture encodes once, not per upload; a rejected
+ * texture stores a marker so it is not re-encoded either.
+ * The sidecar is only ever read on the ES3 immutable path
+ * -- basic/ES2 never touch it and keep using the raw
+ * pixels. Bumping the sidecar directory version is the
+ * cache-version lever if the encoder or gate changes.
+ */
+public final class Etc2AlphaEncoder {
+
+    /** GL_COMPRESSED_RGBA8_ETC2_EAC. */
+    public static final int GL_COMPRESSED_RGBA8_ETC2_EAC = 37496;
+
+    /** Smallest dimension worth compressing. */
+    public static final int MIN_DIMENSION = 16;
+
+    /**
+     * Error-bound gate, evaluated on the base level with
+     * visible error = (|alpha err| + alpha-weighted RGB
+     * |err|) / 4 per texel. A texture is accepted only if
+     * its mean visible error and its fraction of badly-wrong
+     * texels (visible error > 40) both stay under these
+     * bounds; otherwise the caller uploads uncompressed,
+     * byte-identical to 9.46.
+     */
+    public static final double MAX_MEAN_ABS_ERROR = 9.0;
+    public static final double MAX_BAD_TEXEL_FRACTION = 0.01;
+    public static final double BAD_TEXEL_ERROR = 40.0;
+
+    private static final int[][] EAC_TABLES = {
+        {-3, -6, -9, -15, 2, 5, 8, 14},
+        {-3, -7, -10, -13, 2, 6, 9, 12},
+        {-2, -5, -8, -13, 1, 4, 7, 12},
+        {-2, -4, -6, -13, 1, 3, 5, 12},
+        {-3, -6, -8, -12, 2, 5, 7, 11},
+        {-3, -7, -9, -11, 2, 6, 8, 10},
+        {-4, -7, -8, -11, 3, 6, 7, 10},
+        {-3, -5, -8, -11, 2, 4, 7, 10},
+        {-2, -6, -8, -10, 1, 5, 7, 9},
+        {-2, -5, -8, -10, 1, 4, 7, 9},
+        {-2, -4, -8, -10, 1, 3, 7, 9},
+        {-2, -5, -7, -10, 1, 4, 6, 9},
+        {-3, -4, -7, -10, 2, 3, 6, 9},
+        {-1, -2, -3, -10, 0, 1, 2, 9},
+        {-4, -6, -8, -9, 3, 5, 7, 8},
+        {-3, -5, -7, -9, 2, 4, 6, 8}};
+
+    /** ETC intensity modifiers {a, b}: paint = base +a/+b/-a/-b. */
+    private static final int[] ALPHA_TABLE_SUBSET =
+            {0, 1, 3, 5, 7, 9, 11, 13, 15};
+
+    private static final int[][] MODIFIERS = {
+        {2, 8}, {5, 17}, {9, 29}, {13, 42},
+        {18, 60}, {24, 80}, {33, 106}, {47, 183}};
+
+    private Etc2AlphaEncoder() {
+    }
+
+    public static final class Result {
+        public final byte[][] levels;
+        public final int[] levelWidths;
+        public final int[] levelHeights;
+        public final double meanAbsError;
+        public final double badTexelFraction;
+        public final boolean accepted;
+
+        Result(byte[][] levels, int[] levelWidths, int[] levelHeights,
+               double meanAbsError, double badTexelFraction) {
+            this.levels = levels;
+            this.levelWidths = levelWidths;
+            this.levelHeights = levelHeights;
+            this.meanAbsError = meanAbsError;
+            this.badTexelFraction = badTexelFraction;
+            this.accepted = meanAbsError <= MAX_MEAN_ABS_ERROR
+                    && badTexelFraction <= MAX_BAD_TEXEL_FRACTION;
+        }
+    }
+
+    /**
+     * Whether a decoded texture may be ETC2-encoded at
+     * upload. primClass / compressedSetting are decided by
+     * the caller (GLTextureCache: TextureClass.Prim and the
+     * Compressed textures setting, ETC1 parity);
+     * es3Immutable is the context truth that the immutable
+     * storage path will run (hasGL30). False anywhere means
+     * the pre-9.47 upload, unchanged.
+     */
+    public static boolean eligible(int width, int height, int numComponents,
+                                   int numExtraComponents, int bytesPerPixel,
+                                   boolean primClass, boolean compressedSetting,
+                                   boolean es3Immutable) {
+        return primClass && compressedSetting && es3Immutable
+                && numComponents == 4 && numExtraComponents == 0
+                && bytesPerPixel == 4
+                && width >= MIN_DIMENSION && height >= MIN_DIMENSION;
+    }
+
+    /** Encoded byte size of one level (16 bytes per 4x4 block). */
+    public static int encodedSize(int width, int height) {
+        return ((width + 3) / 4) * ((height + 3) / 4) * 16;
+    }
+
+    /**
+     * Encode the full mip chain of an RGBA8 image
+     * (width*height*4 bytes, row-major). The error gate is
+     * evaluated on the base level; Result.accepted says
+     * whether the caller may upload the chain or must fall
+     * back to uncompressed.
+     */
+    public static Result encodeMipChain(byte[] rgba, int width, int height) {
+        int levels = MipmapPolicy.mipLevels(width, height);
+        byte[][] out = new byte[levels][];
+        int[] widths = new int[levels];
+        int[] heights = new int[levels];
+        byte[] level = rgba;
+        int w = width, h = height;
+        double meanAbsError = 0, badFraction = 0;
+        for (int l = 0; l < levels; l++) {
+            widths[l] = w;
+            heights[l] = h;
+            double[] err = new double[2];
+            out[l] = encodeLevel(level, w, h, l == 0 ? err : null);
+            if (l == 0) {
+                meanAbsError = err[0];
+                badFraction = err[1];
+            }
+            if (l + 1 < levels) {
+                int nw = Math.max(1, w / 2), nh = Math.max(1, h / 2);
+                level = downsample(level, w, h, nw, nh);
+                w = nw;
+                h = nh;
+            }
+        }
+        return new Result(out, widths, heights, meanAbsError, badFraction);
+    }
+
+    /**
+     * Box-filter downsample with alpha-weighted RGB: a
+     * transparent texel contributes its alpha (0) to the
+     * average alpha but none of its (invisible, often
+     * garbage) RGB, so minified foliage/sheer edges keep
+     * the visible color instead of darkening -- at least as
+     * faithful as the glGenerateMipmap average it replaces.
+     */
+    static byte[] downsample(byte[] src, int w, int h, int nw, int nh) {
+        byte[] out = new byte[nw * nh * 4];
+        for (int y = 0; y < nh; y++) {
+            int y0 = y * 2, y1 = Math.min(y0 + 1, h - 1);
+            for (int x = 0; x < nw; x++) {
+                int x0 = x * 2, x1 = Math.min(x0 + 1, w - 1);
+                int aSum = 0, n = 0;
+                double rSum = 0, gSum = 0, bSum = 0;
+                int rPlain = 0, gPlain = 0, bPlain = 0;
+                for (int yy = y0; yy <= y1; yy++) {
+                    for (int xx = x0; xx <= x1; xx++) {
+                        int o = (yy * w + xx) * 4;
+                        int a = src[o + 3] & 255;
+                        aSum += a;
+                        rSum += (src[o] & 255) * (double) a;
+                        gSum += (src[o + 1] & 255) * (double) a;
+                        bSum += (src[o + 2] & 255) * (double) a;
+                        rPlain += src[o] & 255;
+                        gPlain += src[o + 1] & 255;
+                        bPlain += src[o + 2] & 255;
+                        n++;
+                    }
+                }
+                int o = (y * nw + x) * 4;
+                if (aSum > 0) {
+                    out[o] = (byte) Math.round(rSum / aSum);
+                    out[o + 1] = (byte) Math.round(gSum / aSum);
+                    out[o + 2] = (byte) Math.round(bSum / aSum);
+                } else {
+                    out[o] = (byte) (rPlain / n);
+                    out[o + 1] = (byte) (gPlain / n);
+                    out[o + 2] = (byte) (bPlain / n);
+                }
+                out[o + 3] = (byte) Math.round(aSum / (double) n);
+            }
+        }
+        return out;
+    }
+
+    private static byte[] encodeLevel(byte[] rgba, int w, int h, double[] errOut) {
+        byte[] out = new byte[encodedSize(w, h)];
+        int blocksX = (w + 3) / 4, blocksY = (h + 3) / 4;
+        int[] px = new int[16 * 4];
+        double errSum = 0;
+        int bad = 0;
+        for (int by = 0; by < blocksY; by++) {
+            for (int bx = 0; bx < blocksX; bx++) {
+                for (int y = 0; y < 4; y++) {
+                    int sy = Math.min(by * 4 + y, h - 1);
+                    for (int x = 0; x < 4; x++) {
+                        int sx = Math.min(bx * 4 + x, w - 1);
+                        int so = (sy * w + sx) * 4;
+                        int i = (x * 4 + y) * 4; // a..p column-major
+                        px[i] = rgba[so] & 255;
+                        px[i + 1] = rgba[so + 1] & 255;
+                        px[i + 2] = rgba[so + 2] & 255;
+                        px[i + 3] = rgba[so + 3] & 255;
+                    }
+                }
+                int off = (by * blocksX + bx) * 16;
+                int[] alphaPaint = new int[16];
+                encodeAlphaBlock(px, out, off, alphaPaint);
+                int[] rgbPaint = new int[16 * 3];
+                encodeRgbBlock(px, out, off + 8, rgbPaint);
+                if (errOut != null) {
+                    for (int y = 0; y < 4; y++) {
+                        for (int x = 0; x < 4; x++) {
+                            if (bx * 4 + x >= w || by * 4 + y >= h) continue;
+                            int i = x * 4 + y;
+                            double wgt = 0.03 + 0.97 * px[i * 4 + 3] / 255.0;
+                            double e = Math.abs(px[i * 4 + 3] - alphaPaint[i]);
+                            for (int k = 0; k < 3; k++) {
+                                e += wgt * Math.abs(px[i * 4 + k] - rgbPaint[i * 3 + k]);
+                            }
+                            e /= 4.0;
+                            errSum += e;
+                            if (e > BAD_TEXEL_ERROR) bad++;
+                        }
+                    }
+                }
+            }
+        }
+        if (errOut != null) {
+            errOut[0] = errSum / (w * h);
+            errOut[1] = (double) bad / (w * h);
+        }
+        return out;
+    }
+
+    private static int clamp255(int v) {
+        return v < 0 ? 0 : Math.min(v, 255);
+    }
+
+    // ---- EAC alpha ----
+
+    private static void encodeAlphaBlock(int[] px, byte[] out, int off,
+                                         int[] paintOut) {
+        int min = 255, max = 0, sum = 0;
+        int[] sorted = new int[16];
+        for (int i = 0; i < 16; i++) {
+            int a = px[i * 4 + 3];
+            sorted[i] = a;
+            min = Math.min(min, a);
+            max = Math.max(max, a);
+            sum += a;
+        }
+        int bestBase = min, bestMult = 0, bestTable = 0;
+        int[] bestIdx = new int[16];
+        if (min == max) {
+            for (int i = 0; i < 16; i++) paintOut[i] = min;
+        } else {
+            // Distinct alpha values with counts: assignment
+            // runs over these, not all 16 texels.
+            java.util.Arrays.sort(sorted);
+            int[] vals = new int[16];
+            int[] counts = new int[16];
+            int distinct = 0;
+            for (int i = 0; i < 16; i++) {
+                if (distinct > 0 && vals[distinct - 1] == sorted[i]) {
+                    counts[distinct - 1]++;
+                } else {
+                    vals[distinct] = sorted[i];
+                    counts[distinct] = 1;
+                    distinct++;
+                }
+            }
+            int range = max - min;
+            int mean = sum / 16;
+            long bestErr = Long.MAX_VALUE;
+            int[] idx = new int[16];
+            int[] paints = new int[8];
+            // 9 of 16 tables: the modifier shapes are
+            // near-duplicates in pairs; the subset keeps
+            // the distinct shapes (incl. table 13's exact
+            // 0 modifier for sheer/flat alpha).
+            for (int table : ALPHA_TABLE_SUBSET) {
+                int[] mods = EAC_TABLES[table];
+                int span = mods[7] - mods[3];
+                int mult0 = Math.max(1, Math.min(15,
+                        Math.round(range / (float) span)));
+                // One multiplier estimate per table, plus the
+                // clamping extreme for cutout-range blocks
+                // (0/255 in one block needs mult 15 to reach
+                // both clamps from a mid base).
+                for (int cand = 0; cand < 2; cand++) {
+                    int mult = cand == 0 ? mult0 : 15;
+                    if (cand == 1 && (range < 200 || mult0 == 15)) continue;
+                    int base = mean;
+                    for (int iter = 0; iter < 3; iter++) {
+                        for (int j = 0; j < 8; j++) {
+                            paints[j] = clamp255(base + mods[j] * mult);
+                        }
+                        long err = 0;
+                        int resid = 0;
+                        for (int d = 0; d < distinct; d++) {
+                            int a = vals[d];
+                            int bi = 0, be = Integer.MAX_VALUE;
+                            for (int j = 0; j < 8; j++) {
+                                int e = a - paints[j];
+                                e *= e;
+                                if (e < be) { be = e; bi = j; }
+                            }
+                            idx[d] = bi;
+                            err += (long) be * counts[d];
+                            resid += counts[d] * (a - (base + mods[bi] * mult));
+                        }
+                        if (err < bestErr) {
+                            bestErr = err;
+                            bestBase = base;
+                            bestMult = mult;
+                            bestTable = table;
+                            // Expand distinct assignment to texels.
+                            for (int i = 0; i < 16; i++) {
+                                int a = px[i * 4 + 3];
+                                for (int d = 0; d < distinct; d++) {
+                                    if (vals[d] == a) { bestIdx[i] = idx[d]; break; }
+                                }
+                            }
+                            if (err == 0) break;
+                        }
+                        int next = clamp255(base + Math.round(resid / 16.0f));
+                        if (next == base) break;
+                        base = next;
+                    }
+                }
+            }
+            int[] mods = EAC_TABLES[bestTable];
+            for (int i = 0; i < 16; i++) {
+                paintOut[i] = clamp255(bestBase + mods[bestIdx[i]] * bestMult);
+            }
+        }
+        out[off] = (byte) bestBase;
+        out[off + 1] = (byte) ((bestMult << 4) | bestTable);
+        long bits = 0;
+        for (int i = 0; i < 16; i++) {
+            bits = (bits << 3) | bestIdx[i];
+        }
+        for (int i = 0; i < 6; i++) {
+            out[off + 2 + i] = (byte) (bits >>> (40 - 8 * i));
+        }
+    }
+
+    // ---- ETC2 RGB (individual / differential only) ----
+
+    private static int ext4(int v) { return (v << 4) | v; }
+    private static int ext5(int v) { return (v << 3) | (v >> 2); }
+
+    /** Subblock members by [flip][second], pixel index x*4+y. */
+    private static final int[][][] MEMBERS = buildMembers();
+
+    private static int[][][] buildMembers() {
+        int[][][] all = new int[2][2][8];
+        for (int flip = 0; flip < 2; flip++) {
+            int[] n = new int[2];
+            for (int i = 0; i < 16; i++) {
+                int x = i / 4, y = i % 4;
+                int second = (flip == 1 ? y >= 2 : x >= 2) ? 1 : 0;
+                all[flip][second][n[second]++] = i;
+            }
+        }
+        return all;
+    }
+
+    /**
+     * Assign each subblock texel its best modifier for a base
+     * color. The modifier is a scalar added to all channels,
+     * so with d = pixel - base the squared error of modifier
+     * m is Q - 2mS + 3m*m where S = sum(d), Q = sum(d*d)
+     * (clamping ignored during assignment; the error gate
+     * scores clamped paints). Returns alpha-weighted SSE.
+     */
+    private static long assignSubblock(int[] px, int[] members, int[] base,
+                                       int table, int[] idxOut) {
+        int a = MODIFIERS[table][0], b = MODIFIERS[table][1];
+        long err = 0;
+        for (int m = 0; m < 8; m++) {
+            int i = members[m];
+            int dr = px[i * 4] - base[0];
+            int dg = px[i * 4 + 1] - base[1];
+            int db = px[i * 4 + 2] - base[2];
+            int s = dr + dg + db;
+            int q = dr * dr + dg * dg + db * db;
+            int bi = 0;
+            int be = q - 2 * a * s + 3 * a * a;
+            int e = q - 2 * b * s + 3 * b * b;
+            if (e < be) { be = e; bi = 1; }
+            e = q + 2 * a * s + 3 * a * a;
+            if (e < be) { be = e; bi = 2; }
+            e = q + 2 * b * s + 3 * b * b;
+            if (e < be) { be = e; bi = 3; }
+            idxOut[m] = bi;
+            err += (long) (8 + px[i * 4 + 3]) * be;
+        }
+        return err;
+    }
+
+    private static int modifierOf(int table, int idx) {
+        int a = MODIFIERS[table][0], b = MODIFIERS[table][1];
+        return idx == 0 ? a : idx == 1 ? b : idx == 2 ? -a : -b;
+    }
+
+    /** Alpha-weighted mean color of a subblock (modifier 0). */
+    private static void subblockMean(int[] px, int[] members, int table,
+                                     int[] idx, double[] meanOut) {
+        long[] sum = new long[3];
+        long wSum = 0;
+        for (int m = 0; m < 8; m++) {
+            int i = members[m];
+            long wgt = 8 + px[i * 4 + 3];
+            int mod = idx == null ? 0 : modifierOf(table, idx[m]);
+            wSum += wgt;
+            for (int k = 0; k < 3; k++) {
+                sum[k] += wgt * (px[i * 4 + k] - mod);
+            }
+        }
+        for (int k = 0; k < 3; k++) meanOut[k] = sum[k] / (double) wSum;
+    }
+
+    private static int quantize(double v, boolean diff) {
+        return diff
+                ? Math.max(0, Math.min(31, (int) Math.round(v * 31 / 255)))
+                : Math.max(0, Math.min(15, (int) Math.round(v / 17)));
+    }
+
+    private static void encodeRgbBlock(int[] px, byte[] out, int off,
+                                       int[] paintOut) {
+        double bestErr = Double.MAX_VALUE;
+        boolean bestFlip = false, bestDiff = false;
+        int[] bestQ1 = new int[3], bestQ2 = new int[3];
+        int bestT1 = 0, bestT2 = 0;
+        int[] bestIdx = new int[16];
+        double[][] means = new double[2][3];
+
+        for (int flipI = 0; flipI < 2; flipI++) {
+            int[][] subs = MEMBERS[flipI];
+            for (int s = 0; s < 2; s++) {
+                subblockMean(px, subs[s], 0, null, means[s]);
+            }
+            // Differential (5-bit bases) whenever the subblock
+            // means are close enough to represent; individual
+            // (4-bit, far-apart bases) otherwise. Differential
+            // candidates that would leave [0..31] are never
+            // emitted -- a decoder reads those as T/H/planar.
+            boolean diff = true;
+            int[][] q0 = new int[2][3];
+            for (int s = 0; s < 2; s++) {
+                for (int k = 0; k < 3; k++) q0[s][k] = quantize(means[s][k], true);
+            }
+            for (int k = 0; k < 3; k++) {
+                int d = q0[1][k] - q0[0][k];
+                if (d < -4 || d > 3) diff = false;
+            }
+            if (!diff) {
+                for (int s = 0; s < 2; s++) {
+                    for (int k = 0; k < 3; k++) {
+                        q0[s][k] = quantize(means[s][k], false);
+                    }
+                }
+            }
+            long totalErr = 0;
+            int[] tables = new int[2];
+            int[][] idxs = new int[2][8];
+            int[][] qs = {q0[0].clone(), q0[1].clone()};
+            for (int s = 0; s < 2; s++) {
+                // Modifier-table candidates around the table
+                // whose large modifier covers the subblock's
+                // luminance spread.
+                int lumMin = 765, lumMax = 0;
+                for (int m = 0; m < 8; m++) {
+                    int i = subs[s][m];
+                    int lum = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2];
+                    lumMin = Math.min(lumMin, lum);
+                    lumMax = Math.max(lumMax, lum);
+                }
+                int need = (lumMax - lumMin) / 6; // per-channel half-range
+                int tCenter = 0;
+                while (tCenter < 7 && MODIFIERS[tCenter][1] < need) tCenter++;
+                long subBest = Long.MAX_VALUE;
+                double[] mean = new double[3];
+                for (int tc = Math.max(0, tCenter - 1);
+                     tc <= Math.min(7, tCenter + 1); tc++) {
+                    int[] qq = q0[s].clone();
+                    int[] idx = new int[8];
+                    for (int iter = 0; iter < 3; iter++) {
+                        int[] base = new int[3];
+                        for (int k = 0; k < 3; k++) {
+                            base[k] = diff ? ext5(qq[k]) : ext4(qq[k]);
+                        }
+                        long err = assignSubblock(px, subs[s], base, tc, idx);
+                        boolean ok = true;
+                        if (diff) {
+                            int[] other = qs[1 - s];
+                            for (int k = 0; k < 3; k++) {
+                                int d = s == 0 ? other[k] - qq[k]
+                                               : qq[k] - other[k];
+                                if (d < -4 || d > 3) ok = false;
+                            }
+                        }
+                        if (ok && err < subBest) {
+                            subBest = err;
+                            tables[s] = tc;
+                            qs[s] = qq.clone();
+                            idxs[s] = idx.clone();
+                        }
+                        subblockMean(px, subs[s], tc, idx, mean);
+                        int[] next = new int[3];
+                        for (int k = 0; k < 3; k++) next[k] = quantize(mean[k], diff);
+                        if (next[0] == qq[0] && next[1] == qq[1]
+                                && next[2] == qq[2]) break;
+                        qq = next;
+                    }
+                }
+                totalErr += subBest;
+            }
+            if (diff) {
+                boolean bad = false;
+                for (int k = 0; k < 3; k++) {
+                    int d = qs[1][k] - qs[0][k];
+                    if (d < -4 || d > 3) bad = true;
+                }
+                if (bad) continue;
+            }
+            if (totalErr < bestErr) {
+                bestErr = totalErr;
+                bestFlip = flipI == 1;
+                bestDiff = diff;
+                bestQ1 = qs[0].clone();
+                bestQ2 = qs[1].clone();
+                bestT1 = tables[0];
+                bestT2 = tables[1];
+                for (int s = 0; s < 2; s++) {
+                    for (int m = 0; m < 8; m++) {
+                        bestIdx[subs[s][m]] = idxs[s][m];
+                    }
+                }
+            }
+        }
+
+        if (!bestDiff) {
+            out[off] = (byte) ((bestQ1[0] << 4) | bestQ2[0]);
+            out[off + 1] = (byte) ((bestQ1[1] << 4) | bestQ2[1]);
+            out[off + 2] = (byte) ((bestQ1[2] << 4) | bestQ2[2]);
+        } else {
+            for (int k = 0; k < 3; k++) {
+                out[off + k] = (byte) ((bestQ1[k] << 3)
+                        | ((bestQ2[k] - bestQ1[k]) & 7));
+            }
+        }
+        out[off + 3] = (byte) ((bestT1 << 5) | (bestT2 << 2)
+                | (bestDiff ? 2 : 0) | (bestFlip ? 1 : 0));
+        int msb = 0, lsb = 0;
+        int[] bases1 = new int[3], bases2 = new int[3];
+        for (int k = 0; k < 3; k++) {
+            bases1[k] = bestDiff ? ext5(bestQ1[k]) : ext4(bestQ1[k]);
+            bases2[k] = bestDiff ? ext5(bestQ2[k]) : ext4(bestQ2[k]);
+        }
+        for (int i = 0; i < 16; i++) {
+            int idx = bestIdx[i]; // 0:+a 1:+b 2:-a 3:-b
+            if (idx >= 2) msb |= 1 << i;
+            if ((idx & 1) != 0) lsb |= 1 << i;
+            int x = i / 4, y = i % 4;
+            boolean second = bestFlip ? y >= 2 : x >= 2;
+            int[] base = second ? bases2 : bases1;
+            int mod = modifierOf(second ? bestT2 : bestT1, idx);
+            for (int k = 0; k < 3; k++) {
+                paintOut[i * 3 + k] = clamp255(base[k] + mod);
+            }
+        }
+        out[off + 4] = (byte) (msb >>> 8);
+        out[off + 5] = (byte) msb;
+        out[off + 6] = (byte) (lsb >>> 8);
+        out[off + 7] = (byte) lsb;
+    }
+
+    // ---- sidecar cache serialization (etc2v1) ----
+
+    private static final int SIDECAR_MAGIC = 0x45324131; // "E2A1"
+    private static final int SIDECAR_VERSION = 1;
+    private static final int SIDECAR_HEADER = 16;
+
+    /**
+     * Serialize an encode result for the sidecar cache.
+     * Accepted results carry the full mip chain; rejected
+     * results serialize as a header-only marker so the
+     * texture is not re-encoded on every upload.
+     */
+    public static byte[] serialize(Result result, int width, int height) {
+        int total = SIDECAR_HEADER;
+        if (result.accepted) {
+            for (byte[] level : result.levels) total += level.length;
+        }
+        byte[] out = new byte[total];
+        putInt(out, 0, SIDECAR_MAGIC);
+        out[4] = SIDECAR_VERSION;
+        out[5] = (byte) (result.accepted ? 1 : 0);
+        putShort(out, 6, width);
+        putShort(out, 8, height);
+        out[10] = (byte) (result.accepted ? result.levels.length : 0);
+        int off = SIDECAR_HEADER;
+        if (result.accepted) {
+            for (byte[] level : result.levels) {
+                System.arraycopy(level, 0, out, off, level.length);
+                off += level.length;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Parse a sidecar entry for exactly this width/height.
+     * Returns null on any mismatch (magic, version,
+     * dimensions, level count, exact length) -- the caller
+     * then re-encodes from source pixels. A rejected marker
+     * returns a Result with accepted == false and no levels.
+     */
+    public static Result deserialize(byte[] data, int width, int height) {
+        if (data == null || data.length < SIDECAR_HEADER) return null;
+        if (getInt(data, 0) != SIDECAR_MAGIC) return null;
+        if (data[4] != SIDECAR_VERSION) return null;
+        if (getShort(data, 6) != width || getShort(data, 8) != height) {
+            return null;
+        }
+        if (data[5] == 0) {
+            return new Result(new byte[0][], new int[0], new int[0],
+                    Double.MAX_VALUE, 1.0);
+        }
+        if (data[5] != 1) return null;
+        int levels = MipmapPolicy.mipLevels(width, height);
+        if (data[10] != levels) return null;
+        byte[][] out = new byte[levels][];
+        int[] widths = new int[levels];
+        int[] heights = new int[levels];
+        int w = width, h = height, off = SIDECAR_HEADER;
+        for (int l = 0; l < levels; l++) {
+            widths[l] = w;
+            heights[l] = h;
+            int size = encodedSize(w, h);
+            if (off + size > data.length) return null;
+            out[l] = new byte[size];
+            System.arraycopy(data, off, out[l], 0, size);
+            off += size;
+            w = Math.max(1, w / 2);
+            h = Math.max(1, h / 2);
+        }
+        if (off != data.length) return null;
+        return new Result(out, widths, heights, 0, 0);
+    }
+
+    private static void putInt(byte[] out, int off, int v) {
+        out[off] = (byte) (v >>> 24);
+        out[off + 1] = (byte) (v >>> 16);
+        out[off + 2] = (byte) (v >>> 8);
+        out[off + 3] = (byte) v;
+    }
+
+    private static int getInt(byte[] in, int off) {
+        return ((in[off] & 255) << 24) | ((in[off + 1] & 255) << 16)
+                | ((in[off + 2] & 255) << 8) | (in[off + 3] & 255);
+    }
+
+    private static void putShort(byte[] out, int off, int v) {
+        out[off] = (byte) (v >>> 8);
+        out[off + 1] = (byte) v;
+    }
+
+    private static int getShort(byte[] in, int off) {
+        return ((in[off] & 255) << 8) | (in[off + 1] & 255);
+    }
+}

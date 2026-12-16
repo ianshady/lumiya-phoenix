@@ -410,6 +410,34 @@ public final class OpenJPEG implements GLTexture {
         return this.bytes_per_pixel == ETC1_BYTES_PER_PIXEL;
     }
 
+    /**
+     * BUILD 9.47: copy of the decoded RGBA8 pixels for the
+     * ETC2 alpha encoder, or null when this image is not
+     * plain 4-component RGBA8 (ETC1 blocks, extra
+     * components, other component counts, short buffer).
+     * The decoded buffer itself is never modified: the
+     * alpha-mask histogram and every non-ES3 upload keep
+     * reading the source pixels exactly as before.
+     */
+    public final byte[] rgbaPixelsCopy() {
+        ByteBuffer buf = this.rawBuffer;
+        if (buf == null || this.num_components != 4
+                || this.num_extra_components != 0
+                || this.bytes_per_pixel != 4
+                || this.width <= 0 || this.height <= 0) {
+            return null;
+        }
+        int size = this.width * this.height * 4;
+        if (buf.capacity() < size) {
+            return null;
+        }
+        byte[] out = new byte[size];
+        ByteBuffer in = buf.duplicate();
+        in.clear();
+        in.get(out);
+        return out;
+    }
+
     /* BUILD 9.30: cached Firestorm alpha-mask histogram
      * verdict for this decoded image; -1 unknown, else
      * AlphaMaskPolicy verdict bits (BUILD 9.34 adds the

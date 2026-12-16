@@ -1,10 +1,13 @@
 package com.lumiyaviewer.lumiya.render.glres.textures;
 
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.glres.GLLoadQueue;
 import com.lumiyaviewer.lumiya.render.glres.GLResourceCache;
 import com.lumiyaviewer.lumiya.render.tex.DrawableTextureParams;
+import com.lumiyaviewer.lumiya.render.tex.TextureClass;
+import java.io.File;
 import com.lumiyaviewer.lumiya.res.ResourceConsumer;
 import com.lumiyaviewer.lumiya.res.textures.TextureCache;
 import kotlin.Metadata;
@@ -39,7 +42,19 @@ public final class GLTextureCache extends GLResourceCache<DrawableTextureParams,
         Intrinsics.checkNotNullParameter(drawableTextureParams, "drawableTextureParams");
         Intrinsics.checkNotNullParameter(openJPEG, "openJPEG");
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
-        return new GLLoadedTexture(renderContext, openJPEG);
+        // BUILD 9.47: ETC2 alpha candidate = Prim class
+        // with the Compressed textures setting on (ETC1
+        // parity). Baked/Sculpt/Terrain/Asset params take
+        // the same funnel but are never candidates; the
+        // ES3-immutable and error-bound gates live in
+        // GLLoadedTexture / Etc2AlphaEncoder.
+        boolean etc2Candidate = drawableTextureParams.getTextureClass() == TextureClass.Prim
+                && GlobalOptions.INSTANCE.getInstance().compressedTextures;
+        File etc2CacheFile = etc2Candidate
+                ? TextureCache.INSTANCE.getInstance().getEtc2CacheFile(
+                        drawableTextureParams, openJPEG.width, openJPEG.height)
+                : null;
+        return new GLLoadedTexture(renderContext, openJPEG, etc2Candidate, etc2CacheFile);
     }
 
     /* JADX INFO: Access modifiers changed from: protected */

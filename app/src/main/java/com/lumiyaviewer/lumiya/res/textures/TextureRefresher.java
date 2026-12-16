@@ -87,6 +87,10 @@ public final class TextureRefresher {
             deleteQuietly(textureCache.getResourceFile(params, false));
             deleteQuietly(textureCache.getTextureCompressedFile(params));
             deleteQuietly(textureCache.getTextureCompressedFileOld(params));
+            // BUILD 9.47: ETC2 sidecar entries too, or a
+            // re-fetched texture would be served the old
+            // encoded chain at the same dimensions.
+            textureCache.deleteEtc2CacheFiles(params);
             if (compressedCache != null) {
                 compressedCache.clearFetchState(params.getUuid());
             }

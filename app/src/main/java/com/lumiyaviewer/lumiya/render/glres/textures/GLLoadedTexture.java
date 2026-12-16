@@ -5,12 +5,17 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.opengl.GLES10;
 import android.opengl.GLES20;
+import android.opengl.GLES30;
 import android.opengl.GLUtils;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.openjpeg.OpenJPEG;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.io.InputStream;
 import javax.annotation.Nullable;
 import kotlin.Metadata;
@@ -174,8 +179,21 @@ public class GLLoadedTexture extends GLResourceTexture {
         }
     }
 
-    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public GLLoadedTexture(RenderContext renderContext, OpenJPEG openJPEG) {
+        this(renderContext, openJPEG, false, null);
+    }
+
+    /**
+     * BUILD 9.47: etc2Candidate marks a Prim texture with
+     * the Compressed setting on (GLTextureCache decides);
+     * etc2CacheFile is its versioned sidecar entry. The
+     * ETC2 upload below runs only on the ES3 immutable
+     * path and only when the encoder's error gate accepts;
+     * every other case is the pre-9.47 upload unchanged.
+     */
+    /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
+    public GLLoadedTexture(RenderContext renderContext, OpenJPEG openJPEG,
+                           boolean etc2Candidate, File etc2CacheFile) {
         super(renderContext.getGlResourceManager(), openJPEG.getLoadedSize());
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(openJPEG, "openJPEG");
@@ -190,7 +208,24 @@ public class GLLoadedTexture extends GLResourceTexture {
         this.width = openJPEG.width;
         this.height = openJPEG.height;
         renderContext.keepTexture(openJPEG);
-        boolean mips = mipEligible(renderContext, this.width, this.height, openJPEG.isETC1Compressed());
+        // BUILD 9.47: ETC2 RGBA for eligible alpha Prim
+        // textures. hasAlphaLayer / alphaMask / alphaOpaque
+        // above were read from the source pixels before any
+        // compression (9.30 histogram fence). Basic/ES2
+        // contexts (no hasGL30) never reach the encoder or
+        // the sidecar file.
+        Etc2AlphaEncoder.Result etc2 = null;
+        if (etc2Candidate && renderContext.getHasGL30()
+                && Etc2AlphaEncoder.eligible(this.width, this.height,
+                        openJPEG.num_components, openJPEG.num_extra_components,
+                        openJPEG.bytes_per_pixel, true, true, true)) {
+            etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile);
+            if (etc2 != null && !etc2.accepted) {
+                etc2 = null;
+            }
+        }
+        boolean mips = etc2 != null
+                || mipEligible(renderContext, this.width, this.height, openJPEG.isETC1Compressed());
         if (!renderContext.getHasGL20() && mips) {
             // Basic ES1: GENERATE_MIPMAP before the upload (see
             // the Bitmap constructor). ETC1 and NPOT textures are
@@ -198,7 +233,24 @@ public class GLLoadedTexture extends GLResourceTexture {
             // a texture that cannot carry a chain.
             GLES10.glTexParameterf(LegacyGlesBackend.GL_TEXTURE_2D, MipmapPolicy.PARAM_GENERATE_MIPMAP, 1.0f);
         }
-        if (renderContext.getHasGL30()) {
+        if (etc2 != null) {
+            // BUILD 9.47: immutable ETC2 storage with the
+            // full CPU-encoded mip chain (compressed data
+            // cannot glGenerateMipmap). Sampling state below
+            // is the 9.29 trilinear/anisotropy state.
+            GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D,
+                    etc2.levels.length,
+                    Etc2AlphaEncoder.GL_COMPRESSED_RGBA8_ETC2_EAC,
+                    this.width, this.height);
+            for (int level = 0; level < etc2.levels.length; level++) {
+                GLES30.glCompressedTexSubImage2D(
+                        LegacyGlesBackend.GL_TEXTURE_2D, level, 0, 0,
+                        etc2.levelWidths[level], etc2.levelHeights[level],
+                        Etc2AlphaEncoder.GL_COMPRESSED_RGBA8_ETC2_EAC,
+                        etc2.levels[level].length,
+                        ByteBuffer.wrap(etc2.levels[level]));
+            }
+        } else if (renderContext.getHasGL30()) {
             // Immutable storage allocates the full chain when
             // eligible (OpenJPEG.SetAsImmutableTexture); the
             // generate below fills it. ETC1 stays single-level
@@ -207,7 +259,7 @@ public class GLLoadedTexture extends GLResourceTexture {
         } else {
             openJPEG.SetAsTexture();
         }
-        if (renderContext.getHasGL20() && mips) {
+        if (etc2 == null && renderContext.getHasGL20() && mips) {
             GLES20.glGenerateMipmap(LegacyGlesBackend.GL_TEXTURE_2D);
         }
         applySamplingParameters(renderContext, mips);
@@ -216,6 +268,77 @@ public class GLLoadedTexture extends GLResourceTexture {
         } else {
             GLES10.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
         }
+    }
+
+    /**
+     * BUILD 9.47: sidecar-first ETC2 chain. A valid cached
+     * entry (accepted chain or rejected marker) is used
+     * as-is; otherwise encode from the source pixels and
+     * store the result tmp-then-rename so a torn write is
+     * never served (deserialize also validates exactly).
+     * Any IO failure degrades to encode-in-memory or, if
+     * the pixels are unavailable, to the uncompressed
+     * upload -- never to a failed texture.
+     */
+    private static Etc2AlphaEncoder.Result loadOrEncodeEtc2(
+            OpenJPEG openJPEG, File cacheFile) {
+        if (cacheFile != null) {
+            try {
+                if (cacheFile.isFile() && cacheFile.length() > 0
+                        && cacheFile.length() <= 64 * 1024 * 1024) {
+                    byte[] data = new byte[(int) cacheFile.length()];
+                    FileInputStream in = new FileInputStream(cacheFile);
+                    try {
+                        int read = 0;
+                        while (read < data.length) {
+                            int n = in.read(data, read, data.length - read);
+                            if (n < 0) break;
+                            read += n;
+                        }
+                        if (read == data.length) {
+                            Etc2AlphaEncoder.Result cached =
+                                    Etc2AlphaEncoder.deserialize(
+                                            data, openJPEG.width, openJPEG.height);
+                            if (cached != null) {
+                                return cached;
+                            }
+                        }
+                    } finally {
+                        in.close();
+                    }
+                }
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+        byte[] pixels = openJPEG.rgbaPixelsCopy();
+        if (pixels == null) {
+            return null;
+        }
+        Etc2AlphaEncoder.Result result = Etc2AlphaEncoder.encodeMipChain(
+                pixels, openJPEG.width, openJPEG.height);
+        if (cacheFile != null) {
+            try {
+                File parent = cacheFile.getParentFile();
+                if (parent != null) {
+                    parent.mkdirs();
+                }
+                File tmp = new File(cacheFile.getAbsolutePath() + ".tmp");
+                FileOutputStream out = new FileOutputStream(tmp);
+                try {
+                    out.write(Etc2AlphaEncoder.serialize(
+                            result, openJPEG.width, openJPEG.height));
+                } finally {
+                    out.close();
+                }
+                if (!tmp.renameTo(cacheFile)) {
+                    tmp.delete();
+                }
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+        return result;
     }
 
     public final void GLDraw() {

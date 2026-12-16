@@ -406,6 +406,59 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         return params.getTextureRawPath(getBaseDir(), highQuality);
     }
 
+    /**
+     * BUILD 9.47: ETC2 sidecar cache file for a Prim alpha
+     * texture at one decoded size. Versioned directory
+     * (etc2v1): bumping it is the cache-version lever if
+     * the encoder or its error gate changes, so an old
+     * artifact is never served. The raw cache is untouched
+     * and remains decodable by every path (basic ES1
+     * included); only the ES3 immutable upload reads this.
+     * Dimensions are part of the key because the texture
+     * tier decides the decoded size.
+     */
+    public final File getEtc2CacheFile(DrawableTextureParams params, int width, int height) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        UUID uuid = params.getUuid();
+        int hash = uuid.hashCode();
+        int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
+        String str = String.format("etc2v1/%02x/%s-%dx%d.etc2",
+                Arrays.copyOf(new Object[]{Integer.valueOf(bucket), uuid.toString(),
+                        Integer.valueOf(width), Integer.valueOf(height)}, 4));
+        Intrinsics.checkNotNullExpressionValue(str, "format(...)");
+        return new File(getBaseDir(), str);
+    }
+
+    /**
+     * BUILD 9.47: drop every ETC2 sidecar entry for a
+     * texture (all decoded sizes), for texture refresh --
+     * a re-fetched texture must never be served the old
+     * encoded chain.
+     */
+    public final void deleteEtc2CacheFiles(DrawableTextureParams params) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        UUID uuid = params.getUuid();
+        int hash = uuid.hashCode();
+        int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
+        File dir = new File(getBaseDir(),
+                String.format("etc2v1/%02x", Arrays.copyOf(
+                        new Object[]{Integer.valueOf(bucket)}, 1)));
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        String prefix = uuid.toString() + "-";
+        for (File file : files) {
+            if (file.getName().startsWith(prefix)) {
+                try {
+                    file.delete();
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                }
+            }
+        }
+    }
+
     public final File getTextureCompressedFile(DrawableTextureParams params) {
         Intrinsics.checkNotNullParameter(params, "params");
         UUID uuid = params.getUuid();
