@@ -40,7 +40,7 @@ public final class SearchGridActivity extends MasterDetailsActivity {
     @Override // com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity, com.lumiyaviewer.lumiya.ui.common.DetailsActivity
     protected boolean isRootDetailsFragment(Class<? extends Fragment> cls) {
         Intrinsics.checkNotNullParameter(cls, "cls");
-        return Intrinsics.areEqual(cls, UserProfileFragment.class) || Intrinsics.areEqual(cls, GroupProfileFragment.class) || Intrinsics.areEqual(cls, ParcelInfoFragment.class);
+        return Intrinsics.areEqual(cls, UserProfileFragment.class) || Intrinsics.areEqual(cls, GroupProfileFragment.class) || Intrinsics.areEqual(cls, ParcelInfoFragment.class) || Intrinsics.areEqual(cls, EventInfoFragment.class);
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity

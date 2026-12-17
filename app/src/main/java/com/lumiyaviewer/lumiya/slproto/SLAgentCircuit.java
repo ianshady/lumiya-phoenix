@@ -56,12 +56,14 @@ import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAppearance;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarInterestsReply;
+import com.lumiyaviewer.lumiya.slproto.messages.ChangeUserRights;
 import com.lumiyaviewer.lumiya.slproto.messages.ChatFromSimulator;
 import com.lumiyaviewer.lumiya.slproto.messages.ChatFromViewer;
 import com.lumiyaviewer.lumiya.slproto.messages.CompleteAgentMovement;
 import com.lumiyaviewer.lumiya.slproto.messages.DeRezObject;
 import com.lumiyaviewer.lumiya.slproto.messages.EstateOwnerMessage;
 import com.lumiyaviewer.lumiya.slproto.messages.GenericMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.GrantUserRights;
 import com.lumiyaviewer.lumiya.slproto.messages.ImprovedInstantMessage;
 import com.lumiyaviewer.lumiya.slproto.messages.ImprovedTerseObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.KillObject;
@@ -2067,6 +2069,30 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 friendManager.setUsersOnline(arrayList, true), true);
     }
 
+    /* BUILD 9.57: inbound ChangeUserRights (Low 321).
+     * AgentID == me is the echo of my GrantUserRights;
+     * otherwise it is a friend changing what they grant
+     * me. Direction/online-bit handling lives in
+     * FriendManager.applyChangeUserRights (Firestorm
+     * processChange). Previously dropped to the default
+     * handler, so rights only refreshed at next login. */
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleChangeUserRights(ChangeUserRights changeUserRights) {
+        ChatterList chatterList;
+        FriendManager friendManager;
+        Intrinsics.checkNotNullParameter(changeUserRights, "changeUserRights");
+        UserManager userManager = this.userManager;
+        if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
+            return;
+        }
+        for (ChangeUserRights.Rights rights : changeUserRights.Rights_Fields) {
+            friendManager.applyChangeUserRights(
+                    getCircuitInfo().agentID,
+                    changeUserRights.AgentData_Field.AgentID,
+                    rights.AgentRelated, rights.RelatedRights);
+        }
+    }
+
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
     public void HandlePayPriceReply(PayPriceReply payPriceReply) {
         Intrinsics.checkNotNullParameter(payPriceReply, "payPriceReply");
@@ -2374,6 +2400,46 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             } catch (Exception e) {
             }
         }
+    }
+
+    /* BUILD 9.57: GrantUserRights (Low 320) construction,
+     * Firestorm sendFriendRights shape: AgentData plus one
+     * Rights block carrying the COMPLETE replacement
+     * rightsGiven mask for the friend, reliable send. */
+    public static GrantUserRights buildGrantUserRights(
+            UUID agentID, UUID sessionID, UUID friendUUID,
+            int rightsGivenMask) {
+        GrantUserRights grantUserRights = new GrantUserRights();
+        grantUserRights.AgentData_Field.AgentID = agentID;
+        grantUserRights.AgentData_Field.SessionID = sessionID;
+        GrantUserRights.Rights rights = new GrantUserRights.Rights();
+        rights.AgentRelated = friendUUID;
+        rights.RelatedRights = rightsGivenMask;
+        grantUserRights.Rights_Fields.add(rights);
+        grantUserRights.setReliable(true);
+        return grantUserRights;
+    }
+
+    /* BUILD 9.57: send the new complete rightsGiven mask
+     * for a friend and apply it locally at once
+     * (optimistic + DB persist via FriendManager, so the
+     * state survives a dropped echo; the ChangeUserRights
+     * echo and next login's buddy-list reconcile with
+     * server truth). Pattern follows RemoveFriend. */
+    public final void GrantFriendRights(UUID uuid,
+            int rightsGivenMask) {
+        ChatterList chatterList;
+        FriendManager friendManager;
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        SendMessage(buildGrantUserRights(
+                getCircuitInfo().agentID,
+                getCircuitInfo().sessionID, uuid,
+                rightsGivenMask));
+        UserManager userManager = this.userManager;
+        if (userManager == null || (chatterList = userManager.getChatterList()) == null || (friendManager = chatterList.getFriendManager()) == null) {
+            return;
+        }
+        friendManager.updateRightsGiven(uuid, rightsGivenMask);
     }
 
     public final void RemoveFriend(UUID uuid) {

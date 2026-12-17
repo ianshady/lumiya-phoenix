@@ -214,7 +214,16 @@ public class InventoryActivity extends MasterDetailsActivity {
 
     public final void updateSearchAction() {
         String str;
-        if (this.activityStarted && this.searchActive) {
+        // Build 9.56: stopping the activity must not
+        // dispatch a search clear -- that wiped the drilled
+        // folder stack on backgrounding/rotation. Search
+        // state is saved/restored; only explicit collapse
+        // or clearing the text resets it.
+        if (!this.activityStarted) {
+            this.searchProcess.unsubscribe();
+            return;
+        }
+        if (this.searchActive) {
             UserManager userManager = ActivityUtils.getUserManager(getIntent());
             if (userManager != null) {
                 this.searchProcess.subscribe(userManager.getInventoryManager().getSearchProcess(), SubscriptionSingleKey.Value);
@@ -238,6 +247,7 @@ public class InventoryActivity extends MasterDetailsActivity {
 
     public final void clearSearchMode$app_debug() {
         this.searchActive = false;
+        this.nameFilter = null;
         if (this.searchMenuItem != null) {
             MenuItem menuItem = this.searchMenuItem;
             Intrinsics.checkNotNull(menuItem);
@@ -271,7 +281,52 @@ public class InventoryActivity extends MasterDetailsActivity {
         if (bundle != null) {
             this.searchActive = bundle.getBoolean(SEARCH_ACTIVE_TAG);
             this.nameFilter = bundle.getString(NAME_FILTER_TAG);
+        } else if (!getIntent().hasExtra(SELECT_ITEM_INTENT_TAG)
+                && !getIntent().hasExtra(SAVE_INFO_INTENT_TAG)
+                && !getIntent().hasExtra(INITIAL_FOLDER_ID_TAG)) {
+            // Build 9.58 (R1): drawer re-entry restores
+            // the retained search into the SearchView so
+            // toolbar text matches the restored list.
+            String retained = InventoryFragment
+                    .retainedSearchText(ActivityUtils
+                            .getActiveAgentID(getIntent()));
+            if (retained != null && !retained.isEmpty()) {
+                this.searchActive = true;
+                this.nameFilter = retained;
+                this.fragmentSearchString = retained;
+            }
         }
+    }
+
+    @Override // com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity
+    protected void onNewIntent(Intent intent) {
+        // Build 9.58 (R7): drawer "Inventory" must not
+        // resurrect a select/transfer/save picker
+        // instance in picker mode. A plain drawer intent
+        // (no picker/selection extras) landing on a
+        // picker finishes it and opens normal browsing
+        // (retained state applies there).
+        boolean pickerInstance =
+                getIntent().getBooleanExtra(
+                        SELECT_ITEM_INTENT_TAG, false)
+                || getIntent().hasExtra(SAVE_INFO_INTENT_TAG);
+        boolean plainDrawerIntent = intent != null
+                && !intent.getBooleanExtra(
+                        SELECT_ITEM_INTENT_TAG, false)
+                && !intent.hasExtra(SAVE_INFO_INTENT_TAG)
+                && !intent.hasExtra(INITIAL_FOLDER_ID_TAG)
+                && !intent.hasExtra(
+                        MasterDetailsActivity
+                                .INTENT_SELECTION_KEY);
+        if (pickerInstance && plainDrawerIntent) {
+            Intent normal = new Intent(this,
+                    InventoryActivity.class);
+            normal.putExtras(intent);
+            finish();
+            startActivity(normal);
+            return;
+        }
+        super.onNewIntent(intent);
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.MasterDetailsActivity
@@ -336,6 +391,10 @@ public class InventoryActivity extends MasterDetailsActivity {
             public boolean onMenuItemActionCollapse(MenuItem menuItem) {
                 Intrinsics.checkNotNullParameter(menuItem, "menuItem");
                 InventoryActivity.this.searchActive = false;
+                // Build 9.56: explicit clear drops the
+                // retained query too, so reopening search
+                // does not resurrect it.
+                InventoryActivity.this.nameFilter = null;
                 InventoryActivity.this.updateSearchAction();
                 return true;
             }

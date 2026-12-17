@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.53** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.58** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.53** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.58** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -162,9 +162,12 @@ parsed and dropped. Phoenix implements it:
   dialog. Under a filter, folders containing matches are listed
   Firestorm-style — tap to drill in, Up to return — instead of a flat list
   of every matching item. (Device-confirmed.)
-- **Multi-select wear/add** — Long-press to select multiple items, then
-  **Wear exactly this** or **Add to outfit** applies the whole selection in
-  one operation. (Built and rig-verified; device verdict pending.)
+- **Multi-select wear/add/detach** — Long-press to select multiple items, then
+  **Wear exactly this**, **Add to outfit**, or **Detach** (for worn items)
+  applies the whole selection in one operation. Folder, search, filter,
+  selection, and scroll state are preserved across wear/add/detach, detail
+  views, Back navigation, and leaving and re-entering inventory.
+  (Built and rig-verified; device verdict pending.)
 
 ### Avatar controls
 
@@ -244,6 +247,11 @@ parsed and dropped. Phoenix implements it:
 - The voice indicator has not yet been tested with other participants in
   the channel; reports welcome.
 - Avatar Center animesh vertical placement remains parked.
+- Search covers People, Places, Groups, and Events; Land and Classifieds
+  search are not yet built.
+- Friend permission changes (online/map/edit) are sent to the server from
+  the friend profile; persistence across relogin is still awaiting device
+  verification.
 - Legacy emissive-alpha markings (for example on some mesh bodies) now
   render with the skin instead of the body disappearing, but the markings
   do not glow as they do in Firestorm; the emissive addition is not yet
@@ -262,7 +270,23 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.53** is the current release. Since 9.52 it extends the
+**Build 9.58** is the current release. Since 9.53 it keeps the in-world
+chat window clear of the keyboard when anchored to the bottom, defaults
+it to the top, and adds a persisted background-transparency slider beside
+Float (9.54); preserves inventory folder/search/filter/scroll state
+across wear/add and Back, halves the chat transparency bar, adds a Save
+button to profile edit pages, adds a GUI fade-out delay setting (5
+seconds to 10 minutes), adds multi-select Detach, and removes a
+duplicate chat font size setting (9.55); keeps inventory search alive
+when drilling into folders and moving back up, resetting only when the
+search is cleared or changed (9.56); adds friend permission checkboxes
+(Online / Map / Edit mine, with icons) to friend profiles (9.57); and
+fixes the remaining inventory reset paths (layered Back, retained state
+on re-entry) while overhauling menu search into People / Places /
+Groups / Events with themed result cards, pagination, maturity and
+online-only controls, and event detail with Teleport and Remind me
+(9.58). These builds are built and rig-verified; explicit device
+verdicts for 9.54–9.58 are still pending. Build 9.53 before it, since 9.52, extends the
 emissive-alpha mesh-body fix to the remaining rendering tiers: 9.52
 fixed the Advanced (GL30) path, but with Advanced rendering off
 (basic ES1) — and on GL20-only devices — bodies like the Solarian
@@ -353,6 +377,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

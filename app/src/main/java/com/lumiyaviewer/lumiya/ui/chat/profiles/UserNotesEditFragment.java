@@ -73,7 +73,7 @@ public final class UserNotesEditFragment extends TextFieldEditFragment implement
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.TextFieldEditFragment
-    protected void saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String text) {
+    protected boolean saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String text) {
         Intrinsics.checkNotNullParameter(agentCircuit, "agentCircuit");
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
         Intrinsics.checkNotNullParameter(text, "text");
@@ -83,5 +83,6 @@ public final class UserNotesEditFragment extends TextFieldEditFragment implement
         UUID optionalChatterUUID = chatterID.getOptionalChatterUUID();
         Intrinsics.checkNotNull(optionalChatterUUID);
         userProfiles.SaveUserNotes(optionalChatterUUID, text);
+        return true;
     }
 }

@@ -15,6 +15,21 @@ public final class SearchGridResult {
     private int levensteinDistance;
     private Integer memberCount;
     private UUID searchUUID;
+    // Build 9.58 transient search-card metadata. These are
+    // NOT database columns (no schema change: a greenDAO
+    // schema bump drops every table); SLSearch keeps them
+    // in an in-memory registry keyed by search and the
+    // fragment enriches rows from it. The one value that
+    // must survive process death -- event ID / dwell /
+    // online -- is also encoded in memberCount by type.
+    private boolean online;
+    private String subtitle;
+    private float dwell;
+    private boolean forSale;
+    private boolean auction;
+    private int eventId;
+    private int eventUnixTime;
+    private int eventFlags;
 
     public SearchGridResult() {
         this(null, null, 0, null, null, 0, null, 127, null);
@@ -112,5 +127,69 @@ public final class SearchGridResult {
 
     public final void setMemberCount(Integer num) {
         this.memberCount = num;
+    }
+
+    public final boolean getOnline() {
+        return this.online;
+    }
+
+    public final void setOnline(boolean online) {
+        this.online = online;
+    }
+
+    public final String getSubtitle() {
+        return this.subtitle;
+    }
+
+    public final void setSubtitle(String subtitle) {
+        this.subtitle = subtitle;
+    }
+
+    public final float getDwell() {
+        return this.dwell;
+    }
+
+    public final void setDwell(float dwell) {
+        this.dwell = dwell;
+    }
+
+    public final boolean getForSale() {
+        return this.forSale;
+    }
+
+    public final void setForSale(boolean forSale) {
+        this.forSale = forSale;
+    }
+
+    public final boolean getAuction() {
+        return this.auction;
+    }
+
+    public final void setAuction(boolean auction) {
+        this.auction = auction;
+    }
+
+    public final int getEventId() {
+        return this.eventId;
+    }
+
+    public final void setEventId(int eventId) {
+        this.eventId = eventId;
+    }
+
+    public final int getEventUnixTime() {
+        return this.eventUnixTime;
+    }
+
+    public final void setEventUnixTime(int eventUnixTime) {
+        this.eventUnixTime = eventUnixTime;
+    }
+
+    public final int getEventFlags() {
+        return this.eventFlags;
+    }
+
+    public final void setEventFlags(int eventFlags) {
+        this.eventFlags = eventFlags;
     }
 }

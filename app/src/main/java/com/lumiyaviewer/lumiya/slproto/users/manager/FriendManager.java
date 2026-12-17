@@ -27,6 +27,13 @@ public final class FriendManager {
     private final OnListUpdated onFriendListUpdated;
     private final OnListUpdated onFriendsOnlineListUpdated;
     private final SubscriptionPool<UUID, Boolean> onlineStatus;
+    /* BUILD 9.57: friend rights observable. Value encodes
+     * rightsGiven (low 16 bits) and rightsHas (high 16
+     * bits); NO_FRIEND_RIGHTS for a non-friend, so an open
+     * profile can show/hide its permissions card and
+     * refresh checkbox state on any rights change. */
+    private final SubscriptionPool<UUID, Integer> friendRights;
+    public static final int NO_FRIEND_RIGHTS = -1;
     private final UserManager userManager;
     /* BUILD 9.51 (item 2): initial presence sync suppression.
      * updateFriendList (login) forces every friend offline,
@@ -50,6 +57,7 @@ public final class FriendManager {
         this.chatterList = chatterList;
         this.friendDao = daoSession.getFriendDao();
         this.onlineStatus = new SubscriptionPool<>(null, 1, null);
+        this.friendRights = new SubscriptionPool<>(null, 1, null);
         this.onFriendListUpdated = new OnListUpdated() { // from class: com.lumiyaviewer.lumiya.slproto.users.manager.FriendManager$$ExternalSyntheticLambda0
             @Override // com.lumiyaviewer.lumiya.slproto.users.manager.OnListUpdated
             public final void onListUpdated() {
@@ -69,6 +77,17 @@ public final class FriendManager {
                 Intrinsics.checkNotNullParameter(key, "key");
                 Friend load = FriendManager.this.friendDao.load(key);
                 return Boolean.valueOf(load != null ? load.isOnline : false);
+            }
+        };
+        new RequestFinalProcessor<UUID, Integer>(this.friendRights, this.userManager.getDatabaseExecutor()) {
+            @Override
+            protected Integer processRequest(UUID key) {
+                Intrinsics.checkNotNullParameter(key, "key");
+                Friend load = FriendManager.this.friendDao.load(key);
+                return Integer.valueOf(load != null
+                        ? encodeRights(load.getRightsGiven(),
+                                load.getRightsHas())
+                        : NO_FRIEND_RIGHTS);
             }
         };
     }
@@ -92,6 +111,7 @@ public final class FriendManager {
         }
         this.chatterList.updateList(ChatterListType.Friends);
         this.chatterList.updateList(ChatterListType.FriendsOnline);
+        this.friendRights.requestUpdate(uuid);
     }
 
     public final Friend getFriend(UUID uuid) {
@@ -113,11 +133,19 @@ public final class FriendManager {
         return this.onlineStatus;
     }
 
+    /* BUILD 9.57: encoded rights per friend UUID
+     * (see encodeRights); NO_FRIEND_RIGHTS if not a
+     * friend. */
+    public final Subscribable<UUID, Integer> getFriendRights() {
+        return this.friendRights;
+    }
+
     public final void removeFriend(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         this.friendDao.deleteByKey(uuid);
         this.chatterList.updateList(ChatterListType.Friends);
         this.chatterList.updateList(ChatterListType.FriendsOnline);
+        this.friendRights.requestUpdate(uuid);
     }
 
     /* BUILD 9.51 (item 2) pure seams, rig-proven in
@@ -179,6 +207,111 @@ public final class FriendManager {
         return transitions;
     }
 
+    /* BUILD 9.57 friend permissions (Firestorm rights).
+     * Bits (Friend.GRANT_*): 1 see-online, 2 find-on-map,
+     * 4 edit/delete/take my objects. rightsGiven is the
+     * mask I grant the friend over me (the editable one);
+     * rightsHas is what the friend grants me. */
+
+    public static int encodeRights(int rightsGiven,
+            int rightsHas) {
+        return (rightsGiven & 0xffff) | (rightsHas << 16);
+    }
+
+    public static int decodeRightsGiven(int encoded) {
+        return encoded & 0xffff;
+    }
+
+    public static int decodeRightsHas(int encoded) {
+        return encoded >>> 16;
+    }
+
+    /* Complete replacement mask for GrantUserRights:
+     * toggle one bit, preserving every other bit
+     * (including unknown ones). Profile coupling
+     * (Firestorm permissions floater): granting map also
+     * grants online; revoking online also revokes map. */
+    public static int mergeFriendRights(int current, int bit,
+            boolean grant) {
+        int mask = grant ? (current | bit) : (current & ~bit);
+        if (grant && bit == Friend.GRANT_MAP_LOCATION) {
+            mask |= Friend.GRANT_ONLINE_STATUS;
+        }
+        if (!grant && bit == Friend.GRANT_ONLINE_STATUS) {
+            mask &= ~Friend.GRANT_MAP_LOCATION;
+        }
+        return mask;
+    }
+
+    /* Granting edit-my-things is confirmed first
+     * (Firestorm, every surface); revoking is immediate. */
+    public static boolean needsModifyConfirmation(int current,
+            int newMask) {
+        return (current & Friend.GRANT_MODIFY_OBJECTS) == 0
+                && (newMask & Friend.GRANT_MODIFY_OBJECTS) != 0;
+    }
+
+    /* Firestorm quirk: ChangeUserRights from a friend
+     * apparently omits the online bit (it is only in the
+     * login response; presence changes arrive as
+     * Online/OfflineNotification), so the cached bit is
+     * preserved over whatever the wire carries. */
+    public static int rightsHasAfterChange(int oldRightsHas,
+            int incoming) {
+        return (incoming & ~Friend.GRANT_ONLINE_STATUS)
+                | (oldRightsHas & Friend.GRANT_ONLINE_STATUS);
+    }
+
+    /* Optimistic local update after sending
+     * GrantUserRights: persisted immediately so state is
+     * not lost if the ChangeUserRights echo is dropped;
+     * the echo (and next login's buddy-list) reconciles
+     * with server truth. Returns false for a non-friend. */
+    public final boolean updateRightsGiven(UUID uuid,
+            int rightsGiven) {
+        Friend load = this.friendDao.load(uuid);
+        if (load == null) {
+            return false;
+        }
+        load.setRightsGiven(rightsGiven);
+        this.friendDao.update(load);
+        this.friendRights.requestUpdate(uuid);
+        return true;
+    }
+
+    public final boolean updateRightsHas(UUID uuid,
+            int incomingRightsHas) {
+        Friend load = this.friendDao.load(uuid);
+        if (load == null) {
+            return false;
+        }
+        load.setRightsHas(rightsHasAfterChange(
+                load.getRightsHas(), incomingRightsHas));
+        this.friendDao.update(load);
+        this.friendRights.requestUpdate(uuid);
+        return true;
+    }
+
+    /* Inbound ChangeUserRights (Low 321), direction from
+     * AgentData.AgentID as in Firestorm processChange:
+     * my own UUID is the echo of my GrantUserRights
+     * (replace that friend's rightsGiven); any other
+     * AgentID is the friend changing what they grant me
+     * (replace their rightsHas, online bit preserved).
+     * Unknown friends are dropped, never created. */
+    public final boolean applyChangeUserRights(UUID myUuid,
+            UUID agentId, UUID agentRelated, int relatedRights) {
+        if (agentId == null) {
+            return false;
+        }
+        if (agentId.equals(myUuid)) {
+            return agentRelated != null
+                    && updateRightsGiven(agentRelated,
+                            relatedRights);
+        }
+        return updateRightsHas(agentId, relatedRights);
+    }
+
     public final void updateFriendList(ImmutableList<SLAuthReply.Friend> friends) {
         Intrinsics.checkNotNullParameter(friends, "friends");
         // BUILD 9.51 (item 2): arm initial-sync suppression;
@@ -209,9 +342,13 @@ public final class FriendManager {
         for (Friend existing : listLoadAll) {
             if (!CollectionsKt.contains(seen, existing.getUuid())) {
                 this.friendDao.delete(existing);
+                seen.add(existing.getUuid());
             }
         }
         this.chatterList.updateList(ChatterListType.Friends);
         this.chatterList.updateList(ChatterListType.FriendsOnline);
+        for (Object uuid : seen) {
+            this.friendRights.requestUpdate((UUID) uuid);
+        }
     }
 }

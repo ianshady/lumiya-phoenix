@@ -1,6 +1,9 @@
 package com.lumiyaviewer.lumiya.ui.render;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.Drawable;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -20,8 +23,10 @@ import android.widget.ImageButton;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import androidx.core.content.ContextCompat;
+import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.tabs.TabLayout;
 import com.google.common.collect.ImmutableList;
@@ -85,6 +90,20 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
     private Button floatToggleButton;
     private LinearLayout gripStrip;
     private boolean floating951;
+    /* BUILD 9.54: chat window background transparency.
+     * Slider opposite Float in the button row; opacity
+     * applies to backgrounds only (card + top rows),
+     * never text/controls, and persists in default
+     * prefs across sessions. Floor 20% so the window
+     * can never vanish entirely. */
+    public static final String KEY_CHAT_OPACITY =
+            "chat_window_opacity";
+    private SeekBar opacitySeekBar;
+    private float chatOpacity = 1.0f;
+    private int baseCardColor;
+    private boolean baseCardColorCaptured;
+    private View headerRow954;
+    private View buttonRow954;
     private boolean rebuildingTabs;
     private final RecyclerView.OnScrollListener scrollListener;
     public boolean scrollToBottomForceDown;
@@ -340,8 +359,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             LinearLayout buttonRow =
                     new LinearLayout(getContext());
             buttonRow.setOrientation(LinearLayout.HORIZONTAL);
-            buttonRow.setGravity(Gravity.END
-                    | Gravity.CENTER_VERTICAL);
+            buttonRow.setGravity(Gravity.CENTER_VERTICAL);
             if (topBar.resourceId != 0) {
                 buttonRow.setBackgroundResource(
                         topBar.resourceId);
@@ -353,7 +371,73 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
                             ViewGroup.LayoutParams.WRAP_CONTENT));
             column.addView(buttonRow,
                     column.indexOfChild(headerView));
-            // Float/Dock toggle, first in the button row
+            this.headerRow954 = headerView;
+            this.buttonRow954 = buttonRow;
+            // BUILD 9.54: transparency slider at the
+            // opposite end of the row from Float/move/
+            // close (left, weight-filled), themed label
+            // colour, persisted opacity restored here.
+            TextView opacityLabel = new TextView(getContext());
+            opacityLabel.setText("\u25d1");
+            opacityLabel.setTextSize(
+                    TypedValue.COMPLEX_UNIT_DIP, 13.0f);
+            opacityLabel.setTextColor(resolveLabelColor());
+            opacityLabel.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams opacityLabelLp =
+                    new LinearLayout.LayoutParams(dp(20), dp(28));
+            opacityLabelLp.gravity = Gravity.CENTER_VERTICAL;
+            opacityLabel.setLayoutParams(opacityLabelLp);
+            buttonRow.addView(opacityLabel);
+            SeekBar opacityBar = new SeekBar(getContext());
+            opacityBar.setMax(100);
+            opacityBar.setContentDescription(
+                    "Chat window transparency");
+            opacityBar.setFocusable(false);
+            int labelColor = resolveLabelColor();
+            opacityBar.setProgressTintList(
+                    ColorStateList.valueOf(labelColor));
+            opacityBar.setThumbTintList(
+                    ColorStateList.valueOf(labelColor));
+            // Build 9.55: half length -- bar and spacer
+            // share the free width equally.
+            LinearLayout.LayoutParams opacityLp =
+                    new LinearLayout.LayoutParams(
+                            0, dp(28), 0.5f);
+            opacityLp.gravity = Gravity.CENTER_VERTICAL;
+            opacityBar.setLayoutParams(opacityLp);
+            this.chatOpacity = clampChatOpacity(
+                    chatPrefs().getFloat(KEY_CHAT_OPACITY, 1.0f));
+            opacityBar.setProgress(
+                    chatOpacityProgress(this.chatOpacity));
+            opacityBar.setOnSeekBarChangeListener(
+                    new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar bar,
+                        int progress, boolean fromUser) {
+                    // Initial progress is set before this
+                    // listener attaches, so every change
+                    // here is a real adjustment: apply +
+                    // persist (touch, keys, accessibility).
+                    setChatOpacity(
+                            chatOpacityFromProgress(progress),
+                            true);
+                }
+                @Override
+                public void onStartTrackingTouch(SeekBar bar) {
+                }
+                @Override
+                public void onStopTrackingTouch(SeekBar bar) {
+                }
+            });
+            buttonRow.addView(opacityBar);
+            this.opacitySeekBar = opacityBar;
+            View opacitySpacer = new View(getContext());
+            opacitySpacer.setLayoutParams(
+                    new LinearLayout.LayoutParams(
+                            0, dp(28), 0.5f));
+            buttonRow.addView(opacitySpacer);
+            // Float/Dock toggle, first of the window
+            // buttons at the right end of the row
             Button toggle = new Button(getContext());
             toggle.setText("Float");
             toggle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.0f);
@@ -404,6 +488,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
                 windowButton.setLayoutParams(buttonLp);
                 buttonRow.addView(windowButton);
             }
+            applyChatOpacity();
             ViewGroup.LayoutParams tabsLp =
                     this.binding.chatPanelTabs.getLayoutParams();
             if (tabsLp != null) {
@@ -451,6 +536,90 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
 
     public final boolean isFloating951() {
         return this.floating951;
+    }
+
+    /* BUILD 9.54 pure seams, rig-proven in
+     * Build954SeamsTest. Opacity floor 0.2: background
+     * can go sheer but the window never disappears. */
+    public static float clampChatOpacity(float opacity) {
+        if (Float.isNaN(opacity)) {
+            return 1.0f;
+        }
+        return Math.max(0.2f, Math.min(1.0f, opacity));
+    }
+
+    public static int chatOpacityProgress(float opacity) {
+        return Math.round(clampChatOpacity(opacity) * 100.0f);
+    }
+
+    public static float chatOpacityFromProgress(int progress) {
+        return clampChatOpacity(progress / 100.0f);
+    }
+
+    public static int chatOpacityAlpha(float opacity, int color) {
+        int alpha = Math.round(Color.alpha(color)
+                * clampChatOpacity(opacity));
+        return Color.argb(alpha, Color.red(color),
+                Color.green(color), Color.blue(color));
+    }
+
+    private SharedPreferences chatPrefs() {
+        return PreferenceManager.getDefaultSharedPreferences(
+                getContext().getApplicationContext());
+    }
+
+    public final float getChatOpacity() {
+        return this.chatOpacity;
+    }
+
+    public final void setChatOpacity(float opacity,
+            boolean persist) {
+        this.chatOpacity = clampChatOpacity(opacity);
+        if (this.opacitySeekBar != null
+                && this.opacitySeekBar.getProgress()
+                        != chatOpacityProgress(this.chatOpacity)) {
+            this.opacitySeekBar.setProgress(
+                    chatOpacityProgress(this.chatOpacity));
+        }
+        applyChatOpacity();
+        if (persist) {
+            chatPrefs().edit()
+                    .putFloat(KEY_CHAT_OPACITY, this.chatOpacity)
+                    .apply();
+        }
+    }
+
+    /* Backgrounds only: card colour alpha + top-row
+     * gradient drawable alpha. Text, tabs, bubbles and
+     * controls keep full opacity; the panel view alpha
+     * is never touched. */
+    private void applyChatOpacity() {
+        try {
+            if (!this.baseCardColorCaptured) {
+                this.baseCardColor = this.binding
+                        .chatPanelCardView
+                        .getCardBackgroundColor()
+                        .getDefaultColor();
+                this.baseCardColorCaptured = true;
+            }
+            this.binding.chatPanelCardView.setCardBackgroundColor(
+                    chatOpacityAlpha(this.chatOpacity,
+                            this.baseCardColor));
+            int drawableAlpha = Math.round(
+                    255.0f * this.chatOpacity);
+            View[] rows = {this.gripStrip, this.buttonRow954,
+                    this.headerRow954};
+            for (View row : rows) {
+                if (row != null && row.getBackground() != null) {
+                    Drawable bg = row.getBackground().mutate();
+                    bg.setAlpha(drawableAlpha);
+                    row.setBackground(bg);
+                }
+            }
+        } catch (Throwable t) {
+            // transparency is additive; chat must keep
+            // working if a theme drawable refuses alpha
+        }
     }
 
     public final Function0<Unit> getCloseListener() {

@@ -14,6 +14,7 @@ import android.os.StatFs;
 import android.widget.ArrayAdapter;
 import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
+import androidx.preference.ListPreference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceScreen;
 import androidx.recyclerview.widget.RecyclerView;
@@ -298,6 +299,29 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         FragmentActivity activity = getActivity();
         if (activity instanceof DetailsActivity) {
             ((DetailsActivity) activity).onFragmentTitleUpdated();
+        }
+        // Build 9.55: GUI fade-out delay (Appearance page
+        // only, identified by the theme preference).
+        // Persisted gui_fade_delay_seconds, up to 10 min.
+        if (findPreference("theme") != null
+                && findPreference("gui_fade_delay_seconds")
+                        == null) {
+            ListPreference fade = new ListPreference(
+                    requireContext());
+            fade.setKey("gui_fade_delay_seconds");
+            fade.setTitle("GUI fade-out delay");
+            fade.setSummary("%s");
+            fade.setDialogTitle("GUI fade-out delay");
+            fade.setEntries(new CharSequence[] {
+                    "5 seconds", "7.5 seconds (default)",
+                    "10 seconds", "15 seconds", "30 seconds",
+                    "1 minute", "2 minutes", "5 minutes",
+                    "10 minutes"});
+            fade.setEntryValues(new CharSequence[] {
+                    "5", "7.5", "10", "15", "30", "60",
+                    "120", "300", "600"});
+            fade.setDefaultValue("7.5");
+            getPreferenceScreen().addPreference(fade);
         }
         Preference soundOnNotify = findPreference("soundOnNotify");
         if (soundOnNotify != null) {

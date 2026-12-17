@@ -23,6 +23,28 @@
                         </LinearLayout>
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
+                <!-- BUILD 9.57 friend permissions: shown only for
+                     friends (not self/non-friend). Icon + short
+                     label per Firestorm right; full Firestorm
+                     wording is the content description. -->
+                <androidx.cardview.widget.CardView android:id="@+id/friend_permissions_card_view" android:visibility="gone" android:clickable="false" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginTop="4.0dip" android:layout_marginRight="10.0dip" android:layout_marginBottom="4.0dip" app:cardBackgroundColor="?CardViewDetailsBackground" app:cardElevation="2.0dip"
+                  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+                    <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="16.0dip" android:layout_marginTop="14.0dip" android:layout_marginRight="16.0dip" android:layout_marginBottom="14.0dip">
+                        <TextView android:textAppearance="?android:textAppearanceSmall" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="@string/friend_permissions_caption" />
+                        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="fill_parent" android:layout_height="wrap_content">
+                            <ImageView android:id="@+id/friend_perm_online_icon" android:layout_width="24.0dip" android:layout_height="24.0dip" android:layout_marginRight="8.0dip" android:src="@drawable/user_online" android:contentDescription="@string/friend_perm_online_desc" />
+                            <CheckBox android:id="@+id/friend_perm_online_checkbox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/friend_perm_online" android:contentDescription="@string/friend_perm_online_desc" />
+                        </LinearLayout>
+                        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="fill_parent" android:layout_height="wrap_content">
+                            <ImageView android:id="@+id/friend_perm_map_icon" android:layout_width="24.0dip" android:layout_height="24.0dip" android:layout_marginRight="8.0dip" android:src="@drawable/menu_pin_map_light" android:tint="?ColorCardCaption" android:contentDescription="@string/friend_perm_map_desc" />
+                            <CheckBox android:id="@+id/friend_perm_map_checkbox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/friend_perm_map" android:contentDescription="@string/friend_perm_map_desc" />
+                        </LinearLayout>
+                        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="fill_parent" android:layout_height="wrap_content">
+                            <ImageView android:id="@+id/friend_perm_edit_icon" android:layout_width="24.0dip" android:layout_height="24.0dip" android:layout_marginRight="8.0dip" android:src="@drawable/menu_edit_light" android:tint="?ColorCardCaption" android:contentDescription="@string/friend_perm_edit_desc" />
+                            <CheckBox android:id="@+id/friend_perm_edit_checkbox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/friend_perm_edit" android:contentDescription="@string/friend_perm_edit_desc" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
                 <androidx.cardview.widget.CardView android:id="@id/user_partner_card_view" android:clickable="false" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginTop="4.0dip" android:layout_marginRight="10.0dip" android:layout_marginBottom="4.0dip" app:cardBackgroundColor="?CardViewDetailsBackground" app:cardElevation="2.0dip"
                   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
                     <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="wrap_content">

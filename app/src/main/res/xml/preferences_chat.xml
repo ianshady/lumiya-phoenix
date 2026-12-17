@@ -3,9 +3,7 @@
   xmlns:android="http://schemas.android.com/apk/res/android">
     <com.lumiyaviewer.lumiya.ui.settings.VoiceEnablePreference android:title="Enable voice chat" android:key="enableVoice" android:defaultValue="false" />
     <CheckBoxPreference android:title="Legacy user names" android:key="legacyUserNames" android:summary="Show user names instead of display names" android:defaultValue="false" />
-    <!-- BUILD 9.48: chat font size scale (85/100/115/130%). -->
-    <ListPreference android:entries="@array/zzzzz_pref_chat_font_size" android:title="Chat font size" android:key="chat_font_size" android:summary="%s" android:defaultValue="100" android:dialogTitle="Chat font size" android:entryValues="@array/zzzzz_pref_chat_font_size_values" />
-    <!-- BUILD 9.48: chat font size scale (85/100/115/130%). -->
+    <!-- BUILD 9.55: duplicate removed; single working chat_font_size kept, stored value unchanged: chat font size scale (85/100/115/130%). -->
     <ListPreference android:entries="@array/zzzzz_pref_chat_font_size" android:title="Chat font size" android:key="chat_font_size" android:summary="%s" android:defaultValue="100" android:dialogTitle="Chat font size" android:entryValues="@array/zzzzz_pref_chat_font_size_values" />
     <CheckBoxPreference android:title="Timestamps in chat" android:key="chatTimestamps" android:summary="Show timestamps for received messages" android:defaultValue="true" />
     <!-- BUILD 9.51: friend login/logout lines in local chat, default OFF (Firestorm parity). -->

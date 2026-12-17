@@ -2,26 +2,33 @@ package com.lumiyaviewer.lumiya.ui.chat.profiles;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.os.Bundle;
 import android.text.util.Linkify;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
 import android.widget.Toast;
 import androidx.fragment.app.FragmentActivity;
 import com.google.common.base.Objects;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.dao.Friend;
 import com.lumiyaviewer.lumiya.databinding.UserProfileTabMainBinding;
 import com.lumiyaviewer.lumiya.phoenix.R;
+import com.lumiyaviewer.lumiya.react.Subscription;
 import com.lumiyaviewer.lumiya.react.SubscriptionData;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.SLMessage;
 import com.lumiyaviewer.lumiya.slproto.inventory.SLAssetType;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarNotesReply;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarPropertiesReply;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
+import com.lumiyaviewer.lumiya.slproto.users.manager.FriendManager;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.common.ChatterFragment;
 import com.lumiyaviewer.lumiya.ui.common.ChatterReloadableFragment;
@@ -48,6 +55,18 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
     private final SubscriptionData<UUID, AvatarPropertiesReply> avatarProperties = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), null, null, 6, null);
     private final SubscriptionData<UUID, AvatarNotesReply> avatarNotes = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), null, null, 6, null);
     private final SubscriptionData<UUID, Boolean> onlineStatus = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), null, null, 6, null);
+    /* BUILD 9.57: friend rights for the permissions card.
+     * Kept out of loadableMonitor so profile loading never
+     * waits on it; refreshes the card live on echo / a
+     * friend's own change / friendship add-remove. */
+    private final SubscriptionData<UUID, Integer> friendRights = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), new Subscription.OnData<Integer>() {
+        @Override
+        public void onData(Integer data) {
+            refreshFriendPermissionsCard();
+        }
+    }, null);
+    public static final int PERM_ACTION_APPLY = 0;
+    public static final int PERM_ACTION_CONFIRM_MODIFY = 1;
     private final LoadableMonitor loadableMonitor = new LoadableMonitor(this.avatarProperties, this.avatarNotes, this.onlineStatus).withDataChangedListener(this);
     private final ChatterNameRetriever.OnChatterNameUpdated onPartnerNameReady = new ChatterNameRetriever.OnChatterNameUpdated() { // from class: com.lumiyaviewer.lumiya.ui.chat.profiles.UserMainProfileTab$$ExternalSyntheticLambda5
         @Override // com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever.OnChatterNameUpdated
@@ -188,6 +207,24 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
                 UserMainProfileTab.onCreateView$lambda$5(UserMainProfileTab.this, view);
             }
         });
+        binding.friendPermOnlineCheckbox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onFriendPermissionClicked(Friend.GRANT_ONLINE_STATUS, binding.friendPermOnlineCheckbox);
+            }
+        });
+        binding.friendPermMapCheckbox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onFriendPermissionClicked(Friend.GRANT_MAP_LOCATION, binding.friendPermMapCheckbox);
+            }
+        });
+        binding.friendPermEditCheckbox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onFriendPermissionClicked(Friend.GRANT_MODIFY_OBJECTS, binding.friendPermEditCheckbox);
+            }
+        });
         binding.userPicView.setAlignTop(true);
         binding.userPicView.setVerticalFit(true);
         binding.loadingLayout.setSwipeRefreshLayout(binding.swipeRefreshLayout);
@@ -233,6 +270,7 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
 
     @Override // androidx.fragment.app.Fragment
     public void onDestroyView() {
+        this.friendRights.unsubscribe();
         this.binding = null;
         super.onDestroyView();
     }
@@ -315,10 +353,12 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
             this.partnerNameRetriever = null;
         }
         if (getUserManager() == null || !(chatterID instanceof ChatterID.ChatterIDUser)) {
+            this.friendRights.unsubscribe();
             if (view != null && binding != null) {
                 binding.textProfileAgentKey.setText("");
                 binding.aboutEditButton.setVisibility(8);
                 binding.changePicButton.setVisibility(8);
+                binding.friendPermissionsCardView.setVisibility(8);
                 return;
             }
             return;
@@ -332,6 +372,9 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
         UserManager userManager2 = getUserManager();
         Intrinsics.checkNotNull(userManager2);
         subscriptionData2.subscribe(userManager2.getChatterList().getFriendManager().getOnlineStatus(), chatterUUID);
+        UserManager userManagerRights = getUserManager();
+        Intrinsics.checkNotNull(userManagerRights);
+        this.friendRights.subscribe(userManagerRights.getChatterList().getFriendManager().getFriendRights(), chatterUUID);
         SubscriptionData<UUID, AvatarNotesReply> subscriptionData3 = this.avatarNotes;
         UserManager userManager3 = getUserManager();
         Intrinsics.checkNotNull(userManager3);
@@ -343,7 +386,145 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
             boolean equals = chatterUUID.equals(userManager4.getUserID());
             binding.aboutEditButton.setVisibility(equals ? 0 : 8);
             binding.changePicButton.setVisibility(equals ? 0 : 8);
+            refreshFriendPermissionsCard();
         }
+    }
+
+    /* BUILD 9.57 friend permissions card. */
+
+    /* Decision for a checkbox toggle: granting
+     * edit-my-things confirms first (Firestorm); every
+     * other toggle, including revoking it, applies now. */
+    public static int friendPermissionAction(int currentMask,
+            int bit, boolean grant) {
+        int newMask = FriendManager.mergeFriendRights(
+                currentMask, bit, grant);
+        return FriendManager.needsModifyConfirmation(
+                currentMask, newMask)
+                ? PERM_ACTION_CONFIRM_MODIFY : PERM_ACTION_APPLY;
+    }
+
+    /* Card state from encoded rights: visible only for a
+     * friend who is not self; checkboxes mirror
+     * rightsGiven; map is disabled (and shown unchecked)
+     * while online is off, the Firestorm profile
+     * coupling. */
+    public static void applyFriendPermissionsState(View card,
+            CheckBox online, CheckBox map, CheckBox edit,
+            int encodedRights, boolean isSelf) {
+        if (isSelf || encodedRights
+                == FriendManager.NO_FRIEND_RIGHTS) {
+            card.setVisibility(View.GONE);
+            return;
+        }
+        int given = FriendManager.decodeRightsGiven(encodedRights);
+        boolean onlineGranted =
+                (given & Friend.GRANT_ONLINE_STATUS) != 0;
+        card.setVisibility(View.VISIBLE);
+        online.setChecked(onlineGranted);
+        map.setChecked(onlineGranted
+                && (given & Friend.GRANT_MAP_LOCATION) != 0);
+        map.setEnabled(onlineGranted);
+        edit.setChecked(
+                (given & Friend.GRANT_MODIFY_OBJECTS) != 0);
+    }
+
+    private void refreshFriendPermissionsCard() {
+        UserProfileTabMainBinding binding = this.binding;
+        if (getView() == null || binding == null
+                || !(getChatterID()
+                        instanceof ChatterID.ChatterIDUser)) {
+            return;
+        }
+        UUID chatterUUID =
+                ((ChatterID.ChatterIDUser) getChatterID()).getUuid();
+        UserManager userManager = getUserManager();
+        boolean isSelf = userManager != null
+                && chatterUUID.equals(userManager.getUserID());
+        /* The pool is the change notification; the row is
+         * the state. Reading it directly keeps the card
+         * correct on first paint and immediately after an
+         * optimistic toggle, before the pool redelivers. */
+        Friend friend = userManager != null
+                ? userManager.getChatterList()
+                        .getFriendManager()
+                        .getFriend(chatterUUID)
+                : null;
+        Integer encoded = Integer.valueOf(friend != null
+                ? FriendManager.encodeRights(
+                        friend.getRightsGiven(),
+                        friend.getRightsHas())
+                : FriendManager.NO_FRIEND_RIGHTS);
+        applyFriendPermissionsState(
+                binding.friendPermissionsCardView,
+                binding.friendPermOnlineCheckbox,
+                binding.friendPermMapCheckbox,
+                binding.friendPermEditCheckbox,
+                encoded.intValue(), isSelf);
+    }
+
+    private void onFriendPermissionClicked(final int bit,
+            CheckBox checkBox) {
+        UserManager userManager = getUserManager();
+        if (userManager == null
+                || !(getChatterID()
+                        instanceof ChatterID.ChatterIDUser)) {
+            refreshFriendPermissionsCard();
+            return;
+        }
+        final UUID chatterUUID =
+                ((ChatterID.ChatterIDUser) getChatterID()).getUuid();
+        Friend friend = userManager.getChatterList()
+                .getFriendManager().getFriend(chatterUUID);
+        if (friend == null
+                || chatterUUID.equals(userManager.getUserID())) {
+            refreshFriendPermissionsCard();
+            return;
+        }
+        final int currentMask = friend.getRightsGiven();
+        final boolean grant = checkBox.isChecked();
+        final int newMask = FriendManager.mergeFriendRights(
+                currentMask, bit, grant);
+        if (friendPermissionAction(currentMask, bit, grant)
+                == PERM_ACTION_CONFIRM_MODIFY) {
+            /* Revert until confirmed; cancelling leaves the
+             * permission ungranted, as in Firestorm. */
+            refreshFriendPermissionsCard();
+            new AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.friend_perm_edit_confirm_title)
+                    .setMessage(R.string.friend_perm_edit_confirm_message)
+                    .setPositiveButton(
+                            R.string.friend_perm_edit_confirm_grant,
+                            new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(
+                                        DialogInterface dialog,
+                                        int which) {
+                                    applyFriendPermission(
+                                            chatterUUID, newMask);
+                                }
+                            })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+            return;
+        }
+        applyFriendPermission(chatterUUID, newMask);
+    }
+
+    private void applyFriendPermission(UUID chatterUUID,
+            int newMask) {
+        UserManager userManager = getUserManager();
+        SLAgentCircuit circuit = userManager != null
+                ? userManager.getActiveAgentCircuit() : null;
+        if (circuit == null) {
+            refreshFriendPermissionsCard();
+            return;
+        }
+        /* Sends GrantUserRights (complete mask) and applies
+         * it optimistically + persisted; the pool update
+         * refreshes this card, the echo reconciles. */
+        circuit.GrantFriendRights(chatterUUID, newMask);
+        refreshFriendPermissionsCard();
     }
 
     protected void onViewProfileClicked(View view) {

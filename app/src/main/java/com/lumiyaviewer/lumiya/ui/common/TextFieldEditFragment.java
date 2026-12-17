@@ -12,7 +12,10 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.fragment.app.FragmentActivity;
 import com.google.common.base.Objects;
 import com.lumiyaviewer.lumiya.phoenix.R;
@@ -28,16 +31,67 @@ import kotlin.jvm.internal.Intrinsics;
 public abstract class TextFieldEditFragment extends ChatterFragment implements BackButtonHandler {
     private boolean hasChanged;
     private String originalText = "";
+    private Button saveButton;
     private MenuItem undoMenuItem;
 
     protected abstract String getFieldHint(Context context);
 
-    protected abstract void saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String str);
+    protected abstract boolean saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String str);
 
     private final void closeFragment() {
         FragmentActivity activity = getActivity();
         if (activity instanceof DetailsActivity) {
             ((DetailsActivity) activity).closeDetailsFragment(this);
+        }
+    }
+
+    /** Build 9.55: explicit Save at the bottom of every
+     * profile text edit page (About / First Life / Notes /
+     * Pick description all share this fragment). Previously
+     * saving only happened via the back-button dialog, so
+     * there was no visible save ability. Persists through
+     * the same saveEditedText protocol path, then closes. */
+    public boolean performSave() {
+        View view = getView();
+        if (view == null) {
+            return false;
+        }
+        String text = ((TextView) view.findViewById(
+                R.id.field_edit_text)).getText().toString();
+        UserManager userManager = getUserManager();
+        ChatterID chatterID = getChatterID();
+        SLAgentCircuit circuit = userManager != null
+                ? userManager.getActiveAgentCircuit() : null;
+        if (circuit == null || chatterID == null) {
+            if (getContext() != null) {
+                Toast.makeText(getContext(),
+                        "Could not save: not connected",
+                        Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
+        if (!saveEditedText(circuit, chatterID, text)) {
+            if (getContext() != null) {
+                Toast.makeText(getContext(),
+                        "Could not save: profile not loaded yet, try again",
+                        Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
+        this.originalText = text;
+        this.hasChanged = false;
+        updateSaveButton();
+        if (getContext() != null) {
+            Toast.makeText(getContext(), "Saved",
+                    Toast.LENGTH_SHORT).show();
+        }
+        closeFragment();
+        return true;
+    }
+
+    private void updateSaveButton() {
+        if (this.saveButton != null) {
+            this.saveButton.setEnabled(this.hasChanged);
         }
     }
 
@@ -75,8 +129,9 @@ public abstract class TextFieldEditFragment extends ChatterFragment implements B
         dialogInterface.dismiss();
         UserManager userManager = this$0.getUserManager();
         ChatterID chatterID = this$0.getChatterID();
-        if (userManager != null && chatterID != null && (activeAgentCircuit = userManager.getActiveAgentCircuit()) != null) {
-            this$0.saveEditedText(activeAgentCircuit, chatterID, charSequence);
+        if (userManager != null && chatterID != null && (activeAgentCircuit = userManager.getActiveAgentCircuit()) != null
+                && !this$0.saveEditedText(activeAgentCircuit, chatterID, charSequence)) {
+            return;
         }
         this$0.closeFragment();
     }
@@ -126,6 +181,7 @@ public abstract class TextFieldEditFragment extends ChatterFragment implements B
                     if (menuItem != null) {
                         menuItem.setVisible(TextFieldEditFragment.this.hasChanged);
                     }
+                    TextFieldEditFragment.this.updateSaveButton();
                 }
             }
 
@@ -137,6 +193,23 @@ public abstract class TextFieldEditFragment extends ChatterFragment implements B
             public void onTextChanged(CharSequence charSequence, int i, int i2, int i3) {
             }
         });
+        if (inflate instanceof LinearLayout) {
+            Button save = new Button(layoutInflater.getContext());
+            save.setText("Save");
+            save.setContentDescription("Save profile changes");
+            save.setEnabled(this.hasChanged);
+            save.setOnClickListener(v -> performSave());
+            LinearLayout.LayoutParams saveLp =
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+            int margin = Math.round(8 * layoutInflater.getContext()
+                    .getResources().getDisplayMetrics().density);
+            saveLp.setMargins(margin, margin, margin, margin);
+            save.setLayoutParams(saveLp);
+            ((LinearLayout) inflate).addView(save);
+            this.saveButton = save;
+        }
         return inflate;
     }
 
@@ -175,7 +248,14 @@ public abstract class TextFieldEditFragment extends ChatterFragment implements B
 
     protected final void setOriginalText(String originalText) {
         Intrinsics.checkNotNullParameter(originalText, "originalText");
+        // Build 9.55: a refresh re-delivery must not wipe
+        // text the user has already typed.
+        if (this.hasChanged) {
+            return;
+        }
         this.originalText = originalText;
+        this.hasChanged = false;
+        updateSaveButton();
         View view = getView();
         if (view != null) {
             ((TextView) view.findViewById(R.id.field_edit_text)).setText(originalText);

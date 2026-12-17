@@ -11,14 +11,27 @@ public final class AutoValue_SearchGridQuery extends SearchGridQuery {
     private final String searchText;
     private final SearchGridQuery.SearchType searchType;
     private final UUID searchUUID;
+    private final int queryStart;
+    private final int maturity;
+    private final boolean onlineOnly;
 
     public AutoValue_SearchGridQuery(UUID searchUUID, String searchText, SearchGridQuery.SearchType searchType) {
+        this(searchUUID, searchText, searchType, 0,
+                SearchGridQuery.MATURITY_ADULT, false);
+    }
+
+    public AutoValue_SearchGridQuery(UUID searchUUID, String searchText,
+            SearchGridQuery.SearchType searchType, int queryStart,
+            int maturity, boolean onlineOnly) {
         Intrinsics.checkNotNullParameter(searchUUID, "searchUUID");
         Intrinsics.checkNotNullParameter(searchText, "searchText");
         Intrinsics.checkNotNullParameter(searchType, "searchType");
         this.searchUUID = searchUUID;
         this.searchText = searchText;
         this.searchType = searchType;
+        this.queryStart = queryStart;
+        this.maturity = maturity;
+        this.onlineOnly = onlineOnly;
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.modules.search.SearchGridQuery
@@ -39,16 +52,34 @@ public final class AutoValue_SearchGridQuery extends SearchGridQuery {
         return this.searchUUID;
     }
 
+    @Override
+    public int getQueryStart() {
+        return this.queryStart;
+    }
+
+    @Override
+    public int getMaturity() {
+        return this.maturity;
+    }
+
+    @Override
+    public boolean getOnlineOnly() {
+        return this.onlineOnly;
+    }
+
     public boolean equals(Object other) {
-        return other == this || ((other instanceof SearchGridQuery) && Intrinsics.areEqual(this.searchUUID, ((SearchGridQuery) other).getSearchUUID()) && Intrinsics.areEqual(this.searchText, ((SearchGridQuery) other).getSearchText()) && this.searchType == ((SearchGridQuery) other).getSearchType());
+        return other == this || ((other instanceof SearchGridQuery) && Intrinsics.areEqual(this.searchUUID, ((SearchGridQuery) other).getSearchUUID()) && Intrinsics.areEqual(this.searchText, ((SearchGridQuery) other).getSearchText()) && this.searchType == ((SearchGridQuery) other).getSearchType() && this.queryStart == ((SearchGridQuery) other).getQueryStart() && this.maturity == ((SearchGridQuery) other).getMaturity() && this.onlineOnly == ((SearchGridQuery) other).getOnlineOnly());
     }
 
     public int hashCode() {
         int result = this.searchUUID.hashCode();
-        return (((result * 31) + this.searchText.hashCode()) * 31) + this.searchType.hashCode();
+        result = (((result * 31) + this.searchText.hashCode()) * 31) + this.searchType.hashCode();
+        result = (result * 31) + this.queryStart;
+        result = (result * 31) + this.maturity;
+        return (result * 31) + (this.onlineOnly ? 1 : 0);
     }
 
     public String toString() {
-        return "SearchGridQuery{searchUUID=" + this.searchUUID + ", searchText=" + this.searchText + ", searchType=" + this.searchType + '}';
+        return "SearchGridQuery{searchUUID=" + this.searchUUID + ", searchText=" + this.searchText + ", searchType=" + this.searchType + ", queryStart=" + this.queryStart + ", maturity=" + this.maturity + ", onlineOnly=" + this.onlineOnly + '}';
     }
 }

@@ -104,14 +104,14 @@ public final class PickDescriptionEditFragment extends TextFieldEditFragment {
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.TextFieldEditFragment
-    protected void saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String str) {
+    protected boolean saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String str) {
         Intrinsics.checkNotNullParameter(agentCircuit, "agentCircuit");
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
         Intrinsics.checkNotNullParameter(str, "str");
         AvatarPickKey pickKey = getPickKey();
         PickInfoReply data = this.pickInfo.getData();
         if (pickKey == null || data == null) {
-            return;
+            return false;
         }
         SLModules modules = agentCircuit.getModules();
         Intrinsics.checkNotNull(modules);
@@ -127,5 +127,6 @@ public final class PickDescriptionEditFragment extends TextFieldEditFragment {
         LLVector3d lLVector3d = data.Data_Field.PosGlobal;
         Intrinsics.checkNotNull(lLVector3d);
         userProfiles.UpdatePickInfo(uuid, uuid2, uuid3, strStringFromVariableOEM, str, uuid4, lLVector3d, data.Data_Field.SortOrder, data.Data_Field.Enabled);
+        return true;
     }
 }

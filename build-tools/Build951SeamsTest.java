@@ -346,6 +346,16 @@ public class Build951SeamsTest {
         UserManager.INSTANCE.getUserManager(agent);
         Intent intent = new Intent();
         intent.putExtra("activeAgentUUID", agent.toString());
+        // BUILD 9.54: default docked location is top and
+        // position persists -- start from clean prefs so
+        // the default is what this hierarchy exercises.
+        androidx.preference.PreferenceManager
+            .getDefaultSharedPreferences(
+                RuntimeEnvironment.getApplication()).edit()
+            .remove("chat_window_at_top")
+            .remove("chat_window_floating")
+            .remove("chat_window_saved_at_top")
+            .commit();
         ActivityController<WorldViewActivity> controller =
             Robolectric.buildActivity(WorldViewActivity.class, intent);
         WorldViewActivity activity = controller.get();
@@ -367,17 +377,19 @@ public class Build951SeamsTest {
         assertFalse(chat.isEnabled());
         View insets = activity.findViewById(R.id.insets_background);
         assertEquals(1.0f, insets.getAlpha(), 0.001f);
-        // docked bottom: movement gated too
-        assertEquals(View.INVISIBLE, move.getVisibility());
-        // owner state in a live session: movement shown
+        // BUILD 9.54 default is docked TOP: movement
+        // clear once owner state says shown
         Field showMove = WorldViewActivity.class
             .getDeclaredField("lastShowMoveControls");
         showMove.setAccessible(true);
         showMove.setBoolean(activity, true);
-        // docked top: movement shows, left stays gated
         Method togglePos = WorldViewActivity.class
             .getDeclaredMethod("toggleChatPanelPosition");
         togglePos.setAccessible(true);
+        // docked bottom: movement gated too
+        togglePos.invoke(activity);
+        assertEquals(View.INVISIBLE, move.getVisibility());
+        // docked top: movement shows, left stays gated
         togglePos.invoke(activity); assertEquals(View.VISIBLE, move.getVisibility());
         assertTrue(move.isEnabled());
         assertEquals(View.INVISIBLE, gestures.getVisibility());
@@ -404,5 +416,13 @@ public class Build951SeamsTest {
         assertEquals(View.VISIBLE, chat.getVisibility());
         assertTrue(chat.isEnabled());
         controller.pause().stop().destroy();
+        // leave no persisted chat state for other tests
+        androidx.preference.PreferenceManager
+            .getDefaultSharedPreferences(
+                RuntimeEnvironment.getApplication()).edit()
+            .remove("chat_window_at_top")
+            .remove("chat_window_floating")
+            .remove("chat_window_saved_at_top")
+            .commit();
     }
 }

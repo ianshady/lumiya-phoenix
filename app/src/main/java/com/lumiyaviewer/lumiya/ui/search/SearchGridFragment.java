@@ -1,255 +1,731 @@
 package com.lumiyaviewer.lumiya.ui.search;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
-import androidx.core.app.NotificationCompat;
+import android.widget.Toast;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
 import com.lumiyaviewer.lumiya.dao.SearchGridResult;
 import com.lumiyaviewer.lumiya.databinding.SearchFragmentBinding;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.react.SubscriptionData;
-import com.lumiyaviewer.lumiya.react.SubscriptionPool;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.slproto.modules.search.SLSearch;
 import com.lumiyaviewer.lumiya.slproto.modules.search.SearchGridQuery;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
-import com.lumiyaviewer.lumiya.ui.chat.profiles.GroupProfileFragment;
-import com.lumiyaviewer.lumiya.ui.chat.profiles.UserProfileFragment;
+import com.lumiyaviewer.lumiya.ui.chat.ChatFragment;
+import com.lumiyaviewer.lumiya.ui.chat.contacts.ChatFragmentActivityFactory;
 import com.lumiyaviewer.lumiya.ui.common.ActivityUtils;
-import com.lumiyaviewer.lumiya.ui.common.ChatterReloadableFragment;
 import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
 import com.lumiyaviewer.lumiya.ui.common.FragmentWithTitle;
+import com.lumiyaviewer.lumiya.ui.common.ReloadableFragment;
+import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
+import com.lumiyaviewer.lumiya.ui.chat.profiles.GroupProfileFragment;
+import com.lumiyaviewer.lumiya.ui.chat.profiles.UserProfileFragment;
+import com.lumiyaviewer.lumiya.ui.common.ChatterReloadableFragment;
 import com.lumiyaviewer.lumiya.ui.common.LoadingLayout;
 import com.lumiyaviewer.lumiya.ui.common.loadmon.Loadable;
-import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
 import de.greenrobot.dao.query.LazyList;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.UUID;
-import kotlin.Metadata;
-import kotlin.jvm.JvmStatic;
-import kotlin.jvm.internal.DefaultConstructorMarker;
 import kotlin.jvm.internal.Intrinsics;
-import kotlin.text.StringsKt;
 
-/* JADX INFO: compiled from: SearchGridFragment.kt */
-/* JADX INFO: loaded from: classes12.dex */
-@Metadata(d1 = {"\u0000l\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0006\n\u0002\u0010\u000b\n\u0000\n\u0002\u0010\b\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\b\u0016\u0018\u0000 %2\u00020\u00012\u00020\u00022\u00020\u0003:\u0001%B\u0005¢\u0006\u0002\u0010\u0004J\b\u0010\u0010\u001a\u00020\u0011H\u0002J$\u0010\u0012\u001a\u00020\u00132\u0006\u0010\u0014\u001a\u00020\u00152\b\u0010\u0016\u001a\u0004\u0018\u00010\u00172\b\u0010\u0018\u001a\u0004\u0018\u00010\u0019H\u0016J\b\u0010\u001a\u001a\u00020\u0011H\u0016J\b\u0010\u001b\u001a\u00020\u0011H\u0016J\b\u0010\u001c\u001a\u00020\u0011H\u0016J\u0010\u0010\u001d\u001a\u00020\u00112\u0006\u0010\u001e\u001a\u00020\u000fH\u0016J\u001a\u0010\u001f\u001a\u00020 2\u0006\u0010!\u001a\u00020\"2\b\u0010#\u001a\u0004\u0018\u00010$H\u0016R\u0010\u0010\u0005\u001a\u0004\u0018\u00010\u0006X\u0082\u000e¢\u0006\u0002\n\u0000R\u0010\u0010\u0007\u001a\u0004\u0018\u00010\bX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000R \u0010\u000b\u001a\u0014\u0012\u0004\u0012\u00020\r\u0012\n\u0012\b\u0012\u0004\u0012\u00020\u000f0\u000e0\fX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006&"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/search/SearchGridFragment;", "Lcom/lumiyaviewer/lumiya/ui/common/FragmentWithTitle;", "Lcom/lumiyaviewer/lumiya/ui/common/loadmon/LoadableMonitor$OnLoadableDataChangedListener;", "Lcom/lumiyaviewer/lumiya/ui/search/SearchGridAdapter$OnSearchResultClickListener;", "()V", "adapter", "Lcom/lumiyaviewer/lumiya/ui/search/SearchGridAdapter;", "binding", "Lcom/lumiyaviewer/lumiya/databinding/SearchFragmentBinding;", "loadableMonitor", "Lcom/lumiyaviewer/lumiya/ui/common/loadmon/LoadableMonitor;", "searchResults", "Lcom/lumiyaviewer/lumiya/react/SubscriptionData;", "Lcom/lumiyaviewer/lumiya/slproto/modules/search/SearchGridQuery;", "Lde/greenrobot/dao/query/LazyList;", "Lcom/lumiyaviewer/lumiya/dao/SearchGridResult;", "beginSearch", "", "onCreateView", "Landroid/view/View;", "inflater", "Landroid/view/LayoutInflater;", "container", "Landroid/view/ViewGroup;", "state", "Landroid/os/Bundle;", "onDestroyView", "onLoadableDataChanged", "onSearchButtonClicked", "onSearchResultClicked", "result", "onSearchTextAction", "", "actionId", "", NotificationCompat.CATEGORY_EVENT, "Landroid/view/KeyEvent;", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-public class SearchGridFragment extends FragmentWithTitle implements LoadableMonitor.OnLoadableDataChangedListener, SearchGridAdapter.OnSearchResultClickListener {
+/**
+ * Build 9.58 search overhaul (Firestorm legacy search
+ * panel parity, Android-shaped): chip row
+ * People/Places/Groups/Events with auto re-search on
+ * switch, per-category retained query/results, clear,
+ * result count, maturity opt-in (default widest,
+ * never narrowed silently), people online-only,
+ * pagination (load next 100), server-order results
+ * with exact-name pin. Rows are copied out of the
+ * greenDAO LazyList immediately because the next
+ * search deletes other searches' rows.
+ */
+public class SearchGridFragment extends FragmentWithTitle
+        implements LoadableMonitor.OnLoadableDataChangedListener,
+        SearchGridAdapter.OnSearchResultClickListener {
 
-    /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
-    public static final Companion INSTANCE = new Companion(null);
+    private static final String PREFS = "search958";
+    private static final String PREF_MATURITY = "maturity";
+    private static final String PREF_ONLINE = "onlineOnly";
+    private static final String STATE_TYPE = "searchType";
+    private static final String STATE_TEXT = "searchText";
+    private static final String STATE_SEARCHED = "searched";
+
     private SearchGridAdapter adapter;
     private SearchFragmentBinding binding;
-    private final SubscriptionData<SearchGridQuery, LazyList<SearchGridResult>> searchResults = new SubscriptionData<>(UIThreadExecutor.INSTANCE.getInstance(), null, null, 6, null);
-    private final LoadableMonitor loadableMonitor = new LoadableMonitor(this.searchResults).withDataChangedListener(this);
+    private final EnumMap<SearchGridQuery.SearchType,
+            SearchCategoryState> categoryStates =
+            new EnumMap<>(SearchGridQuery.SearchType.class);
+    private SearchGridQuery.SearchType currentType =
+            SearchGridQuery.SearchType.People;
+    private int maturity = SearchGridQuery.MATURITY_ADULT;
+    private boolean onlineOnly;
+    private UUID inFlightQueryId;
+    private SearchGridQuery.SearchType inFlightType;
+    private boolean inFlightAppend;
+    private boolean suppressChipEvents;
+    private TextView resultCountView;
+    private ImageButton clearButton;
+    private View maturityRow;
+    private RadioGroup maturityGroup;
+    private CheckBox onlineOnlyBox;
+    private boolean restoredSearched;
 
-    /* JADX INFO: compiled from: SearchGridFragment.kt */
-    @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
-    public /* synthetic */ class WhenMappings {
-        public static final /* synthetic */ int[] $EnumSwitchMapping$0;
+    private final SubscriptionData<SearchGridQuery,
+            LazyList<SearchGridResult>> searchResults =
+            new SubscriptionData<>(
+                    UIThreadExecutor.INSTANCE.getInstance(),
+                    null, null, 6, null);
+    private final LoadableMonitor loadableMonitor =
+            new LoadableMonitor(this.searchResults)
+                    .withDataChangedListener(this);
 
-        static {
-            int[] iArr = new int[SearchGridQuery.SearchType.values().length];
-            try {
-                iArr[SearchGridQuery.SearchType.Groups.ordinal()] = 1;
-            } catch (NoSuchFieldError e) {
-            }
-            try {
-                iArr[SearchGridQuery.SearchType.People.ordinal()] = 2;
-            } catch (NoSuchFieldError e2) {
-            }
-            try {
-                iArr[SearchGridQuery.SearchType.Places.ordinal()] = 3;
-            } catch (NoSuchFieldError e3) {
-            }
-            $EnumSwitchMapping$0 = iArr;
+    private SearchCategoryState stateFor(
+            SearchGridQuery.SearchType type) {
+        SearchCategoryState state = this.categoryStates.get(type);
+        if (state == null) {
+            state = new SearchCategoryState();
+            this.categoryStates.put(type, state);
         }
+        return state;
     }
 
-    @JvmStatic
-    public static final SearchGridFragment newInstance(UUID uuid) {
-        return INSTANCE.newInstance(uuid);
-    }
 
-    private final void beginSearch() {
-        SearchFragmentBinding currentBinding;
-        SearchGridQuery.SearchType searchType;
-        UserManager userManager = ActivityUtils.getUserManager(getArguments());
-        if (userManager == null || (currentBinding = this.binding) == null) {
-            return;
-        }
-        String searchText = StringsKt.trim((CharSequence) currentBinding.searchString.getText().toString()).toString();
-        if (searchText.length() == 0) {
-            return;
-        }
-        SearchGridAdapter searchGridAdapter = this.adapter;
-        if (searchGridAdapter != null) {
-            searchGridAdapter.setLoading(true);
-        }
-        switch (currentBinding.radiogroupSearchType.getCheckedRadioButtonId()) {
-            case R.id.radio_groups /* com.lumiyaviewer.lumiya.R.id.radio_groups */:
-                searchType = SearchGridQuery.SearchType.Groups;
-                break;
-            case R.id.radio_people /* com.lumiyaviewer.lumiya.R.id.radio_people */:
-            default:
-                searchType = SearchGridQuery.SearchType.People;
-                break;
-            case R.id.radio_places /* com.lumiyaviewer.lumiya.R.id.radio_places */:
-                searchType = SearchGridQuery.SearchType.Places;
-                break;
-        }
-        SubscriptionData<SearchGridQuery, LazyList<SearchGridResult>> subscriptionData = this.searchResults;
-        SubscriptionPool<SearchGridQuery, LazyList<SearchGridResult>> subscriptionPoolSearchResults = userManager.getSearchManager().searchResults();
-        SearchGridQuery.Companion companion = SearchGridQuery.INSTANCE;
-        UUID uuidRandomUUID = UUID.randomUUID();
-        Intrinsics.checkNotNullExpressionValue(uuidRandomUUID, "randomUUID(...)");
-        subscriptionData.subscribe(subscriptionPoolSearchResults, companion.create(uuidRandomUUID, searchText, searchType));
-    }
-
-    @Override // androidx.fragment.app.Fragment
-    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle state) {
-        Intrinsics.checkNotNullParameter(inflater, "inflater");
-        super.onCreateView(inflater, container, state);
-        SearchFragmentBinding currentBinding = SearchFragmentBinding.inflate(inflater, container, false);
-        Intrinsics.checkNotNullExpressionValue(currentBinding, "inflate(...)");
-        UUID agentId = ActivityUtils.getActiveAgentID(getArguments());
-        if (agentId == null) {
-            throw new IllegalStateException("SearchGridFragment requires an active agent ID".toString());
-        }
-        this.binding = currentBinding;
-        Context context = inflater.getContext();
-        Intrinsics.checkNotNullExpressionValue(context, "getContext(...)");
-        this.adapter = new SearchGridAdapter(context, agentId, this);
-        currentBinding.searchResultsList.setAdapter(this.adapter);
+    @Override
+    public View onCreateView(LayoutInflater layoutInflater,
+            ViewGroup viewGroup, Bundle bundle) {
+        Intrinsics.checkNotNullParameter(layoutInflater,
+                "inflater");
+        super.onCreateView(layoutInflater, viewGroup, bundle);
         setTitle(getString(R.string.search), null);
-        currentBinding.searchString.setOnEditorActionListener(new TextView.OnEditorActionListener() { // from class: com.lumiyaviewer.lumiya.ui.search.SearchGridFragment$$ExternalSyntheticLambda0
-            @Override // android.widget.TextView.OnEditorActionListener
-            public final boolean onEditorAction(TextView textView, int i, KeyEvent keyEvent) {
-                return SearchGridFragment.onCreateView$lambda$0(SearchGridFragment.this, textView, i, keyEvent);
+        SearchFragmentBinding inflate =
+                SearchFragmentBinding.inflate(layoutInflater, viewGroup, false);
+        this.binding = inflate;
+        View root = inflate.getRoot();
+        this.resultCountView = root.findViewById(
+                R.id.search_result_count);
+        this.clearButton = root.findViewById(
+                R.id.search_clear_button);
+        this.maturityRow = root.findViewById(
+                R.id.search_maturity_row);
+        this.maturityGroup = root.findViewById(
+                R.id.radiogroup_maturity);
+        this.onlineOnlyBox = root.findViewById(
+                R.id.search_online_only);
+
+        SharedPreferences prefs = root.getContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.maturity = prefs.getInt(PREF_MATURITY,
+                SearchGridQuery.MATURITY_ADULT);
+        this.onlineOnly = prefs.getBoolean(PREF_ONLINE, false);
+
+        if (bundle != null) {
+            String typeName = bundle.getString(STATE_TYPE);
+            if (typeName != null) {
+                try {
+                    this.currentType = SearchGridQuery
+                            .SearchType.valueOf(typeName);
+                } catch (IllegalArgumentException ignored) {
+                }
             }
-        });
-        currentBinding.startSearchButton.setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.search.SearchGridFragment$$ExternalSyntheticLambda1
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                SearchGridFragment.onCreateView$lambda$1(SearchGridFragment.this, view);
+            String text = bundle.getString(STATE_TEXT);
+            if (text != null) {
+                inflate.searchString.setText(text);
             }
-        });
-        this.searchResults.addLoadableStatusListener(new Loadable.LoadableStatusListener() { // from class: com.lumiyaviewer.lumiya.ui.search.SearchGridFragment$$ExternalSyntheticLambda2
-            @Override // com.lumiyaviewer.lumiya.ui.common.loadmon.Loadable.LoadableStatusListener
-            public final void onLoadableStatusChange(Loadable loadable, Loadable.Status status) {
-                SearchGridFragment.onCreateView$lambda$2(SearchGridFragment.this, loadable, status);
-            }
-        });
-        this.loadableMonitor.setLoadingLayout((LoadingLayout) currentBinding.getRoot().findViewById(R.id.loading_layout), getString(R.string.enter_text_to_search), getString(R.string.search_fail));
-        LinearLayout root = currentBinding.getRoot();
-        Intrinsics.checkNotNullExpressionValue(root, "getRoot(...)");
+            this.restoredSearched =
+                    bundle.getBoolean(STATE_SEARCHED, false);
+        }
+
+        UserManager userManager =
+                ActivityUtils.getUserManager(getArguments());
+        UUID agentId = userManager != null
+                ? ActivityUtils.getActiveAgentID(getArguments()) : null;
+        if (agentId == null) {
+            agentId = new UUID(0, 0);
+        }
+        SearchGridAdapter searchGridAdapter =
+                new SearchGridAdapter(root.getContext(),
+                        agentId, this);
+        this.adapter = searchGridAdapter;
+        inflate.searchResultsList.setAdapter(searchGridAdapter);
+        this.searchResults.addLoadableStatusListener(
+                (loadable, status) -> {
+                    if ((status == Loadable.Status.Error
+                            || status == Loadable.Status.Idle)
+                            && this.adapter != null
+                            && this.inFlightQueryId == null) {
+                        this.adapter.setLoading(false);
+                    }
+                });
+        this.loadableMonitor.setLoadingLayout(
+                (LoadingLayout) root.findViewById(
+                        R.id.loading_layout),
+                getString(R.string.enter_text_to_search),
+                getString(R.string.search_fail));
+
+        styleChips(root);
+        this.suppressChipEvents = true;
+        inflate.radiogroupSearchType.check(
+                chipIdFor(this.currentType));
+        this.maturityGroup.check(maturityIdFor(this.maturity));
+        this.onlineOnlyBox.setChecked(this.onlineOnly);
+        this.suppressChipEvents = false;
+
+        inflate.radiogroupSearchType
+                .setOnCheckedChangeListener((group, checkedId) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    SearchGridQuery.SearchType type =
+                            typeForChip(checkedId);
+                    if (type != null) {
+                        onCategorySwitched(type);
+                    }
+                });
+        this.maturityGroup.setOnCheckedChangeListener(
+                (group, checkedId) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    int value = maturityForId(checkedId);
+                    if (value != this.maturity) {
+                        this.maturity = value;
+                        savePrefs();
+                        reSearchCurrent();
+                    }
+                });
+        this.onlineOnlyBox.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    this.onlineOnly = checked;
+                    savePrefs();
+                    reSearchCurrent();
+                });
+        inflate.startSearchButton.setOnClickListener(
+                v -> beginSearch());
+        this.clearButton.setOnClickListener(v -> clearSearch());
+        inflate.searchString.setOnEditorActionListener(
+                (view, actionId, event) -> {
+                    if (actionId == EditorInfo.IME_ACTION_SEARCH
+                            || actionId == EditorInfo.IME_ACTION_DONE
+                            || (event != null
+                            && event.getKeyCode()
+                            == KeyEvent.KEYCODE_ENTER)) {
+                        beginSearch();
+                        return true;
+                    }
+                    return false;
+                });
+        inflate.searchString.addTextChangedListener(
+                new TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence s,
+                            int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence s,
+                            int start, int before, int count) {
+                    }
+
+                    @Override
+                    public void afterTextChanged(Editable s) {
+                        updateClearVisibility();
+                    }
+                });
+        updateCategoryChrome();
+        updateClearVisibility();
+        renderCurrentState();
+        if (this.restoredSearched
+                && !currentText().isEmpty()
+                && stateFor(this.currentType).query() == null) {
+            // rotation: re-run the visible query rather
+            // than showing an empty list
+            beginSearch();
+        }
+        Intrinsics.checkNotNullExpressionValue(root,
+                "binding.getRoot()");
         return root;
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final boolean onCreateView$lambda$0(SearchGridFragment this$0, TextView textView, int actionId, KeyEvent event) {
-        Intrinsics.checkNotNullParameter(this$0, "this$0");
-        return this$0.onSearchTextAction(actionId, event);
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final void onCreateView$lambda$1(SearchGridFragment this$0, View it) {
-        Intrinsics.checkNotNullParameter(this$0, "this$0");
-        this$0.onSearchButtonClicked();
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final void onCreateView$lambda$2(SearchGridFragment this$0, Loadable loadable, Loadable.Status status) {
-        SearchGridAdapter searchGridAdapter;
-        Intrinsics.checkNotNullParameter(this$0, "this$0");
-        Intrinsics.checkNotNullParameter(loadable, "<anonymous parameter 0>");
-        Intrinsics.checkNotNullParameter(status, "status");
-        if ((status == Loadable.Status.Error || status == Loadable.Status.Idle) && (searchGridAdapter = this$0.adapter) != null) {
-            searchGridAdapter.setLoading(false);
-        }
-    }
-
-    @Override // androidx.fragment.app.Fragment
+    @Override
     public void onDestroyView() {
-        this.adapter = null;
         this.binding = null;
+        this.adapter = null;
+        this.resultCountView = null;
+        this.clearButton = null;
+        this.maturityRow = null;
+        this.maturityGroup = null;
+        this.onlineOnlyBox = null;
         super.onDestroyView();
     }
 
-    @Override // com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor.OnLoadableDataChangedListener
-    public void onLoadableDataChanged() {
-        LazyList<SearchGridResult> data = this.searchResults.getData();
-        if (data != null) {
-            SearchGridAdapter searchGridAdapter = this.adapter;
-            if (searchGridAdapter != null) {
-                searchGridAdapter.setData(data);
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_TYPE, this.currentType.name());
+        outState.putString(STATE_TEXT, currentText());
+        outState.putBoolean(STATE_SEARCHED,
+                stateFor(this.currentType).query() != null);
+    }
+
+    private void savePrefs() {
+        Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        context.getSharedPreferences(PREFS,
+                Context.MODE_PRIVATE).edit()
+                .putInt(PREF_MATURITY, this.maturity)
+                .putBoolean(PREF_ONLINE, this.onlineOnly)
+                .apply();
+    }
+
+    private String currentText() {
+        return this.binding != null
+                ? this.binding.searchString.getText()
+                        .toString().trim() : "";
+    }
+
+    private int chipIdFor(SearchGridQuery.SearchType type) {
+        switch (type) {
+            case Places: return R.id.radio_places;
+            case Groups: return R.id.radio_groups;
+            case Events: return R.id.radio_events;
+            default: return R.id.radio_people;
+        }
+    }
+
+    private SearchGridQuery.SearchType typeForChip(int id) {
+        if (id == R.id.radio_places) {
+            return SearchGridQuery.SearchType.Places;
+        }
+        if (id == R.id.radio_groups) {
+            return SearchGridQuery.SearchType.Groups;
+        }
+        if (id == R.id.radio_events) {
+            return SearchGridQuery.SearchType.Events;
+        }
+        if (id == R.id.radio_people) {
+            return SearchGridQuery.SearchType.People;
+        }
+        return null;
+    }
+
+    private int maturityIdFor(int value) {
+        if (value == SearchGridQuery.MATURITY_GENERAL) {
+            return R.id.radio_maturity_general;
+        }
+        if (value == SearchGridQuery.MATURITY_MODERATE) {
+            return R.id.radio_maturity_moderate;
+        }
+        return R.id.radio_maturity_adult;
+    }
+
+    private int maturityForId(int id) {
+        if (id == R.id.radio_maturity_general) {
+            return SearchGridQuery.MATURITY_GENERAL;
+        }
+        if (id == R.id.radio_maturity_moderate) {
+            return SearchGridQuery.MATURITY_MODERATE;
+        }
+        return SearchGridQuery.MATURITY_ADULT;
+    }
+
+    private int hintFor(SearchGridQuery.SearchType type) {
+        switch (type) {
+            case Places: return R.string.search_places_hint;
+            case Groups: return R.string.search_groups_hint;
+            case Events: return R.string.search_events_hint;
+            default: return R.string.search_people_hint;
+        }
+    }
+
+    private String categoryNoun(
+            SearchGridQuery.SearchType type) {
+        switch (type) {
+            case Places:
+                return getString(R.string.search_category_places);
+            case Groups:
+                return getString(R.string.search_category_groups);
+            case Events:
+                return getString(R.string.search_category_events);
+            default:
+                return getString(R.string.search_category_people);
+        }
+    }
+
+    /** Chip styling from theme attrs: selected = accent
+     * fill with on-accent text, unselected = card surface.
+     * Works across all seven GUI themes without new
+     * drawables. */
+    private void styleChips(View root) {
+        int[] chipIds = {R.id.radio_people, R.id.radio_places,
+                R.id.radio_groups, R.id.radio_events};
+        TypedValue accentValue = new TypedValue();
+        TypedValue surfaceValue = new TypedValue();
+        TypedValue textValue = new TypedValue();
+        android.content.res.Resources.Theme theme =
+                root.getContext().getTheme();
+        theme.resolveAttribute(R.attr.colorAccent,
+                accentValue, true);
+        theme.resolveAttribute(R.attr.CardViewDetailsBackground,
+                surfaceValue, true);
+        theme.resolveAttribute(android.R.attr.textColorPrimary,
+                textValue, true);
+        int accent = accentValue.type
+                == TypedValue.TYPE_ATTRIBUTE
+                ? ContextCompat.getColor(root.getContext(),
+                        accentValue.resourceId)
+                : accentValue.data;
+        int surface = surfaceValue.type
+                == TypedValue.TYPE_ATTRIBUTE
+                ? ContextCompat.getColor(root.getContext(),
+                        surfaceValue.resourceId)
+                : surfaceValue.data;
+        int text = textValue.type == TypedValue.TYPE_ATTRIBUTE
+                ? ContextCompat.getColor(root.getContext(),
+                        textValue.resourceId)
+                : textValue.data;
+        float density = root.getResources()
+                .getDisplayMetrics().density;
+        for (int chipId : chipIds) {
+            RadioButton chip = root.findViewById(chipId);
+            if (chip == null) {
+                continue;
             }
-            this.loadableMonitor.setEmptyMessage(data.size() == 0, getString(R.string.nothing_found));
-            return;
-        }
-        SearchGridAdapter searchGridAdapter2 = this.adapter;
-        if (searchGridAdapter2 != null) {
-            searchGridAdapter2.setLoading(false);
+            GradientDrawable selected = new GradientDrawable();
+            selected.setShape(GradientDrawable.RECTANGLE);
+            selected.setCornerRadius(18 * density);
+            selected.setColor(accent);
+            GradientDrawable unselected = new GradientDrawable();
+            unselected.setShape(GradientDrawable.RECTANGLE);
+            unselected.setCornerRadius(18 * density);
+            unselected.setColor(surface);
+            unselected.setStroke(Math.max(1,
+                    (int) density), accent);
+            StateListDrawable background = new StateListDrawable();
+            background.addState(
+                    new int[]{android.R.attr.state_checked},
+                    selected);
+            background.addState(new int[]{}, unselected);
+            chip.setBackground(background);
+            chip.setTextColor(new ColorStateList(
+                    new int[][]{
+                            {android.R.attr.state_checked}, {}},
+                    new int[]{0xFFFFFFFF, text}));
         }
     }
 
-    public void onSearchButtonClicked() {
+    private void updateCategoryChrome() {
+        if (this.binding == null) {
+            return;
+        }
+        this.binding.searchString.setHint(
+                hintFor(this.currentType));
+        boolean people = this.currentType
+                == SearchGridQuery.SearchType.People;
+        // maturity applies to places/groups/events;
+        // online-only applies to people
+        this.maturityGroup.setVisibility(people ? 8 : 0);
+        this.onlineOnlyBox.setVisibility(people ? 0 : 8);
+    }
+
+    private void updateClearVisibility() {
+        if (this.clearButton != null) {
+            this.clearButton.setVisibility(
+                    currentText().isEmpty() ? 8 : 0);
+        }
+    }
+
+    private void onCategorySwitched(
+            SearchGridQuery.SearchType type) {
+        this.currentType = type;
+        updateCategoryChrome();
+        SearchCategoryState state = stateFor(type);
+        String text = currentText();
+        if (text.isEmpty()) {
+            renderCurrentState();
+            return;
+        }
+        if (text.equals(state.query())
+                && !state.results().isEmpty()) {
+            // retained results for this exact query:
+            // show them, no network round-trip
+            renderCurrentState();
+            return;
+        }
+        // auto re-search: never leave the previous
+        // category's rows under the new chip
+        renderCurrentState();
         beginSearch();
     }
 
-    @Override // com.lumiyaviewer.lumiya.ui.search.SearchGridAdapter.OnSearchResultClickListener
-    public void onSearchResultClicked(SearchGridResult result) {
-        FragmentActivity currentActivity;
-        UUID itemId;
-        Intrinsics.checkNotNullParameter(result, "result");
+    private void reSearchCurrent() {
+        if (!currentText().isEmpty()
+                && stateFor(this.currentType).query() != null) {
+            beginSearch();
+        }
+    }
+
+    private void clearSearch() {
+        if (this.binding == null) {
+            return;
+        }
+        this.binding.searchString.setText("");
+        stateFor(this.currentType).clear();
+        this.inFlightQueryId = null;
+        renderCurrentState();
+        updateClearVisibility();
+    }
+
+    private void beginSearch() {
+        String text = currentText();
+        dismissKeyboard();
+        if (text.isEmpty()) {
+            Toast.makeText(getContext(),
+                    R.string.enter_text_to_search,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SearchCategoryState state = stateFor(this.currentType);
+        state.beginQuery(text);
+        runQuery(text, this.currentType, 0, false);
+        if (this.adapter != null) {
+            this.adapter.setHasMore(false);
+            this.adapter.setLoading(true);
+        }
+        setResultCount(getString(R.string.searching) + "…");
+    }
+
+    private void runQuery(String text,
+            SearchGridQuery.SearchType type, int queryStart,
+            boolean append) {
+        UserManager userManager =
+                ActivityUtils.getUserManager(getArguments());
+        if (userManager == null) {
+            return;
+        }
+        UUID queryId = UUID.randomUUID();
+        this.inFlightQueryId = queryId;
+        this.inFlightType = type;
+        this.inFlightAppend = append;
+        SearchGridQuery query = SearchGridQuery.create(
+                queryId, text, type, queryStart,
+                this.maturity, this.onlineOnly);
+        this.searchResults.subscribe(
+                userManager.getSearchManager()
+                        .searchResults(), query);
+    }
+
+    @Override
+    public void onLoadMoreClicked() {
+        SearchCategoryState state = stateFor(this.currentType);
+        if (!state.hasMore() || this.inFlightQueryId != null
+                || state.query() == null) {
+            return;
+        }
+        runQuery(state.query(), this.currentType,
+                state.nextStart(), true);
+    }
+
+    @Override
+    public void onLoadableDataChanged() {
+        LazyList<SearchGridResult> data =
+                this.searchResults.getData();
+        // SubscriptionData routes by subscription key:
+        // subscribing a new query replaces the old key,
+        // so a delivery here belongs to the in-flight
+        // query (stale replies go to the dead key).
+        if (data == null || this.inFlightQueryId == null) {
+            return;
+        }
+        // copy out immediately: the next search deletes
+        // other searches' greenDAO rows
+        List<SearchGridResult> rows = new ArrayList<>(data);
+        int replyCount = rows.size();
+        SLSearch.enrichResults(rows);
+        SearchGridQuery.SearchType type = this.inFlightType;
+        SearchCategoryState state = stateFor(type);
+        if (!this.inFlightAppend) {
+            rows = SLSearch.orderResults(rows, state.query());
+        }
+        state.acceptPage(rows, replyCount);
+        this.inFlightQueryId = null;
+        if (type == this.currentType) {
+            renderCurrentState();
+        }
+    }
+
+    private void renderCurrentState() {
+        if (this.adapter == null) {
+            return;
+        }
+        SearchCategoryState state = stateFor(this.currentType);
+        this.adapter.setData(state.results());
+        this.adapter.setHasMore(state.hasMore());
+        this.loadableMonitor.setEmptyMessage(
+                state.query() != null
+                        && state.results().isEmpty(),
+                getString(R.string.nothing_found));
+        if (state.query() == null) {
+            setResultCount(null);
+            return;
+        }
+        if (state.results().isEmpty()) {
+            setResultCount(getString(
+                    R.string.search_nothing_format,
+                    categoryNoun(this.currentType),
+                    state.query()));
+        } else if (state.hasMore()) {
+            setResultCount(getString(
+                    R.string.search_result_more_format,
+                    Integer.valueOf(state.results().size()),
+                    categoryNoun(this.currentType),
+                    state.query()));
+        } else {
+            setResultCount(getString(
+                    R.string.search_result_count_format,
+                    Integer.valueOf(state.results().size()),
+                    categoryNoun(this.currentType),
+                    state.query()));
+        }
+    }
+
+    private void setResultCount(String text) {
+        if (this.resultCountView == null) {
+            return;
+        }
+        if (text == null) {
+            this.resultCountView.setVisibility(8);
+        } else {
+            this.resultCountView.setText(text);
+            this.resultCountView.setVisibility(0);
+        }
+    }
+
+    private void dismissKeyboard() {
+        Activity activity = getActivity();
+        if (activity == null || this.binding == null) {
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager)
+                activity.getSystemService(
+                        Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(
+                    this.binding.searchString.getWindowToken(), 0);
+        }
+        this.binding.searchString.clearFocus();
+    }
+
+    @Override
+    public void onSearchResultMessageClicked(
+            SearchGridResult searchGridResult) {
+        UserManager userManager =
+                ActivityUtils.getUserManager(getArguments());
+        FragmentActivity activity = getActivity();
+        if (userManager == null || activity == null
+                || searchGridResult.getItemUUID() == null) {
+            return;
+        }
+        ChatterID chatterID = ChatterID.INSTANCE
+                .getUserChatterID(ActivityUtils.getActiveAgentID(getArguments()),
+                        searchGridResult.getItemUUID());
+        DetailsActivity.INSTANCE.showDetails(activity,
+                ChatFragmentActivityFactory.INSTANCE.getInstance(),
+                ChatFragment.INSTANCE.makeSelection(chatterID));
+    }
+
+    @Override
+    public void onSearchResultClicked(
+            SearchGridResult searchGridResult) {
+        Intrinsics.checkNotNullParameter(searchGridResult,
+                "searchGridResult");
+        UserManager userManager =
+                ActivityUtils.getUserManager(getArguments());
+        FragmentActivity activity = getActivity();
+        if (userManager == null || activity == null) {
+            return;
+        }
         UUID agentId = ActivityUtils.getActiveAgentID(getArguments());
-        if (agentId == null || (currentActivity = getActivity()) == null || (itemId = result.getItemUUID()) == null) {
+        if (agentId == null) {
             return;
         }
-        switch (WhenMappings.$EnumSwitchMapping$0[SearchGridQuery.SearchType.values()[result.getItemType()].ordinal()]) {
-            case 1:
-                DetailsActivity.INSTANCE.showEmbeddedDetails(currentActivity, GroupProfileFragment.class, ChatterReloadableFragment.INSTANCE.makeSelection(ChatterID.INSTANCE.getGroupChatterID(agentId, itemId)));
-                break;
-            case 2:
-                DetailsActivity.INSTANCE.showEmbeddedDetails(currentActivity, UserProfileFragment.class, UserProfileFragment.INSTANCE.makeSelection(ChatterID.INSTANCE.getUserChatterID(agentId, itemId)));
-                break;
-            case 3:
-                DetailsActivity.INSTANCE.showEmbeddedDetails(currentActivity, ParcelInfoFragment.class, ParcelInfoFragment.INSTANCE.makeSelection(agentId, itemId));
-                break;
+        int itemType = searchGridResult.getItemType();
+        if (itemType == SearchGridQuery.SearchType.People.ordinal()) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(activity,
+                    UserProfileFragment.class,
+                    UserProfileFragment.INSTANCE.makeSelection(
+                            ChatterID.INSTANCE.getUserChatterID(agentId,
+                                    searchGridResult.getItemUUID())));
+        } else if (itemType
+                == SearchGridQuery.SearchType.Groups.ordinal()) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(activity,
+                    GroupProfileFragment.class,
+                    ChatterReloadableFragment.INSTANCE.makeSelection(
+                            ChatterID.INSTANCE.getGroupChatterID(agentId,
+                                    searchGridResult.getItemUUID())));
+        } else if (itemType
+                == SearchGridQuery.SearchType.Places.ordinal()) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(activity,
+                    ParcelInfoFragment.class,
+                    ParcelInfoFragment.INSTANCE.makeSelection(
+                            agentId,
+                            searchGridResult.getItemUUID()));
+        } else if (itemType
+                == SearchGridQuery.SearchType.Events.ordinal()
+                && searchGridResult.getEventId() != 0) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(activity,
+                    EventInfoFragment.class,
+                    EventInfoFragment.makeSelection(
+                            agentId,
+                            searchGridResult.getEventId(),
+                            searchGridResult.getItemName()));
         }
     }
 
-    public boolean onSearchTextAction(int actionId, KeyEvent event) {
-        if (actionId != 3 && (event == null || event.getAction() != 0 || event.getKeyCode() != 66)) {
-            return false;
-        }
-        beginSearch();
-        return true;
+    public static final Companion INSTANCE = new Companion();
+
+    public static SearchGridFragment newInstance(UUID agentId) {
+        return INSTANCE.newInstance(agentId);
     }
 
-    /* JADX INFO: compiled from: SearchGridFragment.kt */
-    @Metadata(d1 = {"\u0000\u0018\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\b\u0086\u0003\u0018\u00002\u00020\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J\u0010\u0010\u0003\u001a\u00020\u00042\u0006\u0010\u0005\u001a\u00020\u0006H\u0007¨\u0006\u0007"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/search/SearchGridFragment$Companion;", "", "()V", "newInstance", "Lcom/lumiyaviewer/lumiya/ui/search/SearchGridFragment;", "agentId", "Ljava/util/UUID;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     public static final class Companion {
-        public /* synthetic */ Companion(DefaultConstructorMarker defaultConstructorMarker) {
-            this();
-        }
-
-        private Companion() {
-        }
-
-        @JvmStatic
-        public final SearchGridFragment newInstance(UUID agentId) {
-            Intrinsics.checkNotNullParameter(agentId, "agentId");
-            SearchGridFragment $this$newInstance_u24lambda_u241 = new SearchGridFragment();
-            Bundle it = new Bundle();
-            ActivityUtils.setActiveAgentID(it, agentId);
-            $this$newInstance_u24lambda_u241.setArguments(it);
-            return $this$newInstance_u24lambda_u241;
+        public SearchGridFragment newInstance(UUID agentId) {
+            SearchGridFragment fragment = new SearchGridFragment();
+            Bundle bundle = new Bundle();
+            ActivityUtils.setActiveAgentID(bundle, agentId);
+            fragment.setArguments(bundle);
+            return fragment;
         }
     }
 }

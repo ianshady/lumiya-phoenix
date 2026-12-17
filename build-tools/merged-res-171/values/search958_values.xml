@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BUILD 9.58 search overhaul delta values.
+         Same strings as app res/values/strings.xml;
+         compiled as an appended flat so no existing
+         resource is redefined. -->
+    <string name="search_type_events">Events</string>
+    <string name="search_people_hint">Search people</string>
+    <string name="search_places_hint">Search places</string>
+    <string name="search_groups_hint">Search groups</string>
+    <string name="search_events_hint">Search events</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_maturity_label">Show:</string>
+    <string name="search_maturity_general">General</string>
+    <string name="search_maturity_moderate">Moderate</string>
+    <string name="search_maturity_adult">Adult</string>
+    <string name="search_online_only">Online only</string>
+    <string name="search_message">Message</string>
+    <string name="search_load_more">Load more</string>
+    <string name="search_event_remind">Remind me</string>
+    <string name="search_members_format">%1$s members</string>
+    <string name="search_traffic_format">Traffic %1$s</string>
+    <string name="search_for_sale">For sale</string>
+    <string name="search_auction">Auction</string>
+    <string name="search_online">Online</string>
+    <string name="search_result_count_format">%1$d %2$s for \u2018%3$s\u2019</string>
+    <string name="search_result_more_format">Showing %1$d %2$s for \u2018%3$s\u2019 \u2014 more available</string>
+    <string name="search_nothing_format">No %1$s match \u2018%2$s\u2019</string>
+    <string name="search_event_cover_format">Cover charge: L$%1$d</string>
+    <string name="search_event_no_cover">No cover charge</string>
+    <string name="search_event_reminder_set">Reminder set for this event</string>
+    <string name="search_event_teleport_confirm">Teleport to this event?</string>
+    <string name="search_category_people">people</string>
+    <string name="search_category_places">places</string>
+    <string name="search_category_groups">groups</string>
+    <string name="search_category_events">events</string>
+    <string name="searching">Searching</string>
+</resources>

@@ -69,6 +69,7 @@ import com.lumiyaviewer.lumiya.slproto.types.LLVector3d;
 import com.lumiyaviewer.lumiya.slproto.users.manager.InventoryManager;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.common.ActivityUtils;
+import com.lumiyaviewer.lumiya.ui.common.BackButtonHandler;
 import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
 import com.lumiyaviewer.lumiya.ui.common.FragmentWithTitle;
 import com.lumiyaviewer.lumiya.ui.common.LoadingLayout;
@@ -79,6 +80,7 @@ import com.lumiyaviewer.lumiya.utils.UUIDPool;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +96,7 @@ import kotlin.text.StringsKt;
 /* JADX INFO: compiled from: InventoryFragment.kt */
 /* JADX INFO: loaded from: classes12.dex */
 @Metadata(d1 = {"\u0000\u0082\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0010\b\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0007\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\t\n\u0002\b\u0019\n\u0002\u0018\u0002\n\u0002\b\u0003\b\u0016\u0018\u0000 }2\u00020\u00012\u00020\u0002:\u0001}B\u0005¢\u0006\u0002\u0010\u0003J\u001a\u0010'\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\b\u0010+\u001a\u0004\u0018\u00010,H\u0002J\"\u0010-\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\u0006\u0010.\u001a\u00020\u00152\b\u0010/\u001a\u0004\u0018\u000100H\u0002J\b\u00101\u001a\u00020\u0015H\u0002J\n\u00102\u001a\u0004\u0018\u00010\bH\u0002J\n\u00103\u001a\u0004\u0018\u000104H\u0002J\b\u00105\u001a\u00020\u000eH\u0002J\n\u00106\u001a\u0004\u0018\u000107H\u0002J\n\u00108\u001a\u0004\u0018\u000109H\u0002J\b\u0010:\u001a\u00020\u0015H\u0002J\b\u0010;\u001a\u00020\u0015H\u0002J\b\u0010<\u001a\u00020\u0015H\u0002J\u0010\u0010=\u001a\u00020(2\u0006\u0010>\u001a\u00020\bH\u0002J\u0012\u0010?\u001a\u00020(2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\"\u0010B\u001a\u00020(2\u0006\u0010C\u001a\u00020\u00122\u0006\u0010D\u001a\u00020\u00122\b\u0010E\u001a\u0004\u0018\u00010FH\u0016J\u000e\u0010G\u001a\u00020(2\u0006\u0010H\u001a\u00020\tJ\u000e\u0010I\u001a\u00020(2\u0006\u0010J\u001a\u00020\fJ\u0012\u0010K\u001a\u00020(2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\u0018\u0010L\u001a\u00020(2\u0006\u0010M\u001a\u00020N2\u0006\u0010O\u001a\u00020PH\u0016J&\u0010Q\u001a\u0004\u0018\u00010R2\u0006\u0010S\u001a\u00020T2\b\u0010U\u001a\u0004\u0018\u00010V2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\u000e\u0010W\u001a\u00020(2\u0006\u0010X\u001a\u00020\u000fJ\u0010\u0010Y\u001a\u00020(2\u0006\u0010Z\u001a\u00020[H\u0007J,\u0010\\\u001a\u00020(2\n\u0010]\u001a\u0006\u0012\u0002\b\u00030^2\u0006\u0010_\u001a\u00020R2\u0006\u0010C\u001a\u00020\u00122\u0006\u0010`\u001a\u00020aH\u0002J\u000e\u0010b\u001a\u00020(2\u0006\u0010c\u001a\u00020\u0015J\u0010\u0010d\u001a\u00020\u00152\u0006\u0010e\u001a\u00020\u0013H\u0016J\u0010\u0010f\u001a\u00020(2\u0006\u0010M\u001a\u00020NH\u0016J\u0010\u0010g\u001a\u00020(2\u0006\u0010_\u001a\u00020RH\u0002J\b\u0010h\u001a\u00020(H\u0016J\b\u0010i\u001a\u00020(H\u0016J\u001a\u0010j\u001a\u00020(2\u0012\u0010k\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\"0\u0011J \u0010l\u001a\u00020(2\u0018\u0010m\u001a\u0014\u0012\u0004\u0012\u00020%\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020&0$J\u0018\u0010n\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\u0006\u0010o\u001a\u000207H\u0002J\b\u0010p\u001a\u00020(H\u0002J\u001c\u0010q\u001a\u00020(2\b\u0010E\u001a\u0004\u0018\u00010F2\b\u0010@\u001a\u0004\u0018\u00010AH\u0016J\u0010\u0010r\u001a\u00020(2\b\u0010s\u001a\u0004\u0018\u00010\"J\u0018\u0010t\u001a\u00020(2\u0006\u0010)\u001a\u00020*2\u0006\u0010>\u001a\u00020\bH\u0002J\u0012\u0010u\u001a\u00020(2\b\u0010v\u001a\u0004\u0018\u00010\u000eH\u0002J\b\u0010w\u001a\u00020(H\u0002J\b\u0010x\u001a\u00020(H\u0002J.\u0010y\u001a\u00020(2\b\u0010s\u001a\u0004\u0018\u00010\"2\u0006\u0010z\u001a\u00020{2\b\u0010>\u001a\u0004\u0018\u00010\b2\b\u0010|\u001a\u0004\u0018\u00010\bH\u0002R\u0010\u0010\u0004\u001a\u0004\u0018\u00010\u0005X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u0006\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\t0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\n\u001a\u000e\u0012\u0004\u0012\u00020\u000b\u0012\u0004\u0012\u00020\f0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\r\u001a\u000e\u0012\u0004\u0012\u00020\u000e\u0012\u0004\u0012\u00020\u000f0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\u0012\u0012\u0004\u0012\u00020\u00130\u0011X\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010\u0014\u001a\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\u00150\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0016\u001a\u00020\u0017X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0018\u001a\u00020\u0019X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001a\u001a\u00020\u001bX\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u001c\u001a\u00020\u001dX\u0082\u0004¢\u0006\u0002\n\u0000R\u0010\u0010\u001e\u001a\u0004\u0018\u00010\u001fX\u0082\u000e¢\u0006\u0002\n\u0000R\u001a\u0010 \u001a\u000e\u0012\u0004\u0012\u00020\u000b\u0012\u0004\u0012\u00020\u00150\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R&\u0010!\u001a\u001a\u0012\u0004\u0012\u00020\u000b\u0012\u0010\u0012\u000e\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020\"0\u00110\u0007X\u0082\u0004¢\u0006\u0002\n\u0000R,\u0010#\u001a \u0012\u0004\u0012\u00020\u000b\u0012\u0016\u0012\u0014\u0012\u0004\u0012\u00020%\u0012\u0004\u0012\u00020\b\u0012\u0004\u0012\u00020&0$0\u0007X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006~"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFragment;", "Lcom/lumiyaviewer/lumiya/ui/common/FragmentWithTitle;", "Lcom/lumiyaviewer/lumiya/ui/common/ReloadableFragment;", "()V", "adapter", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFolderAdapter;", "agentCircuit", "Lcom/lumiyaviewer/lumiya/react/SubscriptionData;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/SLAgentCircuit;", "clipboardEntry", "Lcom/lumiyaviewer/lumiya/react/SubscriptionSingleKey;", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/InventoryManager$InventoryClipboardEntry;", "entryList", "Lcom/lumiyaviewer/lumiya/orm/InventoryQuery;", "Lcom/lumiyaviewer/lumiya/orm/InventoryEntryList;", "folderActionMenuItems", "Lcom/google/common/collect/ImmutableMap;", "", "Landroid/view/MenuItem;", "folderLoading", "", "inventoryFragmentHelper", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryFragmentHelper;", "itemClickListener", "Landroid/widget/AdapterView$OnItemClickListener;", "loadableMonitor", "Lcom/lumiyaviewer/lumiya/ui/common/loadmon/LoadableMonitor;", "saveAsClickListener", "Landroid/view/View$OnClickListener;", "saveInfo", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventorySaveInfo;", "searchRunning", "wornAttachments", "", "wornWearables", "Lcom/google/common/collect/Table;", "Lcom/lumiyaviewer/lumiya/slproto/assets/SLWearableType;", "Lcom/lumiyaviewer/lumiya/slproto/assets/SLWearable;", "applyPickImage", "", "sLInventoryEntry", "Lcom/lumiyaviewer/lumiya/slproto/inventory/SLInventoryEntry;", "pickInfoReply", "Lcom/lumiyaviewer/lumiya/slproto/messages/PickInfoReply;", "applyProfilePic", "z", "avatarPropertiesReply", "Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarPropertiesReply;", "folderActionsVisible", "forTransferToUUID", "getFilterAssetType", "Lcom/lumiyaviewer/lumiya/slproto/inventory/SLAssetType;", "getInventoryQuery", "getSelectAction", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventoryActivity$SelectAction;", "getUserManager", "Lcom/lumiyaviewer/lumiya/slproto/users/manager/UserManager;", "isForSelectItem", InventoryFragment.IS_MASTER_FRAGMENT, "isSplitScreen", "navigateToFolder", "uuid", "onActivityCreated", "bundle", "Landroid/os/Bundle;", "onActivityResult", "i", "i2", "intent", "Landroid/content/Intent;", "onAgentCircuit", "sLAgentCircuit", "onClipboardEntry", "inventoryClipboardEntry", "onCreate", "onCreateOptionsMenu", "menu", "Landroid/view/Menu;", "menuInflater", "Landroid/view/MenuInflater;", "onCreateView", "Landroid/view/View;", "layoutInflater", "Landroid/view/LayoutInflater;", "viewGroup", "Landroid/view/ViewGroup;", "onInventoryEntryList", "inventoryEntryList", "onInventorySortOrderChanged", "inventorySortOrderChangedEvent", "Lcom/lumiyaviewer/lumiya/ui/inventory/InventorySortOrderChangedEvent;", "onItemClicked", "adapterView", "Landroid/widget/AdapterView;", "view", "j", "", "onLoadingStatusChanged", "bool", "onOptionsItemSelected", "menuItem", "onPrepareOptionsMenu", "onSaveAsClicked", "onStart", "onStop", "onWornAttachmentsChanged", "immutableMap", "onWornWearablesChanged", "table", "performSelectAction", "selectAction", "selectPictureForUpload", "setFragmentArgs", "setSearchString", "str", "shareItem", "showInventoryList", "inventoryQuery", "updateFolderActionItems", "updateLoadingStatus", "uploadImage", "bitmap", "Landroid/graphics/Bitmap;", "uuid2", "Companion", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-public class InventoryFragment extends FragmentWithTitle implements ReloadableFragment {
+public class InventoryFragment extends FragmentWithTitle implements ReloadableFragment, BackButtonHandler {
     private static final String FOLDER_ID_KEY = "folderID";
     public static final String IS_MASTER_FRAGMENT = "isMasterFragment";
     private static final String IS_SEARCHING_KEY = "isSearching";
@@ -154,6 +156,342 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     private TextView selectionSummary;
     private Button wearSelectedButton;
     private Button addSelectedButton;
+    private Button detachSelectedButton;
+    // Build 9.55: browsing state preservation. Scroll is
+    // captured per view identity (folder / search string /
+    // active filter + pruned-folder stack) so wear/add and
+    // back navigation return to the same folder at the same
+    // place instead of resetting to the top. Anchor is the
+    // first visible entry UUID (survives worn-state re-sorts
+    // and filter removals); position+offset are the fallback.
+    private ListView itemListView;
+    private final Map<String, SavedScroll> savedScrolls =
+            new HashMap<>();
+    private boolean scrollRestorePending;
+    // Build 9.58 (R6): anchor held across async data
+    // applies, and restore-pending kept armed until
+    // loading settles / the worn-set delivery lands.
+    private UUID applyAnchorUuid;
+    private int applyAnchorOffsetPx;
+    private boolean applyAnchorArmed;
+    private boolean scrollRestoreAwaitWorn;
+
+    // Build 9.58 (R1/R2): retained browsing state for
+    // normal browsing, keyed by agent. Firestorm's
+    // inventory panel persists across close/reopen;
+    // Phoenix destroyed the activity on Back and
+    // re-entry started at root default. The tools
+    // fragment writes here on stop/save; a fresh normal
+    // entry (or a pane-flip counterpart with empty
+    // state) seeds from it. Select/save pickers never
+    // read or write it.
+    private static UUID retainedAgentId;
+    private static Bundle retainedArguments;
+    private static Bundle retainedState;
+
+    public static void clearRetainedBrowsingState() {
+        retainedAgentId = null;
+        retainedArguments = null;
+        retainedState = null;
+    }
+
+    public static String retainedSearchText(UUID agentId) {
+        if (agentId == null || retainedArguments == null
+                || !agentId.equals(retainedAgentId)
+                || !retainedArguments.getBoolean(
+                        IS_SEARCHING_KEY)) {
+            return null;
+        }
+        return retainedArguments.getString(SEARCH_STRING_KEY);
+    }
+
+    // Build 9.58 (R1): Back layers, innermost first.
+    public static final int BACK_EXIT = 0;
+    public static final int BACK_SELECTION = 1;
+    public static final int BACK_DRILL = 2;
+    public static final int BACK_SEARCH = 3;
+    public static final int BACK_FILTER = 4;
+    public static final int BACK_FOLDER_UP = 5;
+
+    public static int backLayerDecision(boolean normalMode,
+            boolean selectionActive, int drillDepth,
+            boolean searching, boolean filterActive,
+            boolean folderHasParent) {
+        if (!normalMode) {
+            return BACK_EXIT;
+        }
+        if (selectionActive) {
+            return BACK_SELECTION;
+        }
+        if (drillDepth > 0) {
+            return BACK_DRILL;
+        }
+        if (searching) {
+            return BACK_SEARCH;
+        }
+        if (filterActive) {
+            return BACK_FILTER;
+        }
+        if (folderHasParent) {
+            return BACK_FOLDER_UP;
+        }
+        return BACK_EXIT;
+    }
+
+    /** Build 9.58 (R3): restored selection UUIDs are
+     * complete only when every one was adopted, or the
+     * global-scope list delivered (items still missing
+     * then are confirmed gone). */
+    public static boolean restoredSelectionComplete(
+            Set<UUID> restored,
+            InventoryFilterSelection.Selection selection,
+            boolean globalScopeDelivered) {
+        if (restored == null || restored.isEmpty()
+                || globalScopeDelivered) {
+            return true;
+        }
+        if (selection == null) {
+            return false;
+        }
+        for (UUID uuid : restored) {
+            if (!selection.contains(uuid)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static final class SavedScroll {
+        final UUID anchorUuid;
+        final int position;
+        final int offsetPx;
+        SavedScroll(UUID anchorUuid, int position, int offsetPx) {
+            this.anchorUuid = anchorUuid;
+            this.position = position;
+            this.offsetPx = offsetPx;
+        }
+    }
+
+    /** View identity for scroll capture. Search scope wins
+     * over folder (query ignores folder while searching);
+     * an active filter keys on its description plus the
+     * pruned-folder stack, so drilling in/out and returning
+     * from an item detail restore each level separately. */
+    public static String inventoryScrollKey(String folderId,
+            String search, boolean filterActive,
+            String filterDescription, List<UUID> filteredStack) {
+        StringBuilder key = new StringBuilder();
+        if (search != null && !search.trim().isEmpty()) {
+            key.append("search:").append(search.trim());
+        } else {
+            key.append("folder:").append(folderId);
+        }
+        if (filterActive) {
+            key.append("|filter:").append(filterDescription);
+        }
+        // Build 9.56: the drilled stack separates levels
+        // even without a filter (search-only drill), so Up
+        // restores the parent level's own scroll.
+        if (filteredStack != null) {
+            for (UUID id : filteredStack) {
+                key.append('/').append(id);
+            }
+        }
+        return key.toString();
+    }
+
+    /** Restore position: anchor entry if it is still in the
+     * list, else the saved position clamped to the list. */
+    public static int resolveInventoryScrollPosition(
+            UUID anchorUuid, List<UUID> entryUuids,
+            int savedPosition) {
+        if (entryUuids == null || entryUuids.isEmpty()) {
+            return -1;
+        }
+        if (anchorUuid != null) {
+            int at = entryUuids.indexOf(anchorUuid);
+            if (at >= 0) {
+                return at;
+            }
+        }
+        return Math.max(0,
+                Math.min(savedPosition, entryUuids.size() - 1));
+    }
+
+    private String currentScrollKey() {
+        Bundle arguments = getArguments();
+        String folderId = arguments != null
+                ? arguments.getString(FOLDER_ID_KEY) : null;
+        return inventoryScrollKey(folderId, searchNameContains(),
+                inventoryToolsEnabled() && this.invFilter.isActive(),
+                this.invFilter.describe(), this.filteredFolderStack);
+    }
+
+    private void captureScroll() {
+        if (this.itemListView == null || this.adapter == null
+                || this.adapter.getCount() == 0) {
+            return;
+        }
+        int position = this.itemListView.getFirstVisiblePosition();
+        if (position < 0) {
+            return;
+        }
+        View first = this.itemListView.getChildAt(0);
+        int offset = first != null ? first.getTop()
+                - this.itemListView.getPaddingTop() : 0;
+        SLInventoryEntry anchor = this.adapter.getItem(position);
+        this.savedScrolls.put(currentScrollKey(), new SavedScroll(
+                anchor != null ? anchor.uuid : null,
+                position, offset));
+    }
+
+    private void restoreScrollIfPending() {
+        if (isHidden()) {
+            return;
+        }
+        if (!this.scrollRestorePending
+                || this.itemListView == null
+                || this.adapter == null
+                || this.adapter.getCount() == 0) {
+            return;
+        }
+        SavedScroll saved = this.savedScrolls.get(currentScrollKey());
+        if (saved != null && saved.anchorUuid != null
+                && isInventoryLoading()) {
+            // Build 9.58 (R6): partial delivery while the
+            // fetch walk is still running -- if the anchor
+            // has not arrived yet, keep pending armed
+            // instead of consuming it on a clamped guess.
+            boolean anchorPresent = false;
+            for (int i = 0; i < this.adapter.getCount(); i++) {
+                SLInventoryEntry entry = this.adapter.getItem(i);
+                if (entry != null
+                        && saved.anchorUuid.equals(entry.uuid)) {
+                    anchorPresent = true;
+                    break;
+                }
+            }
+            if (!anchorPresent) {
+                return;
+            }
+        }
+        if (saved == null) {
+            // Build 9.56: a level never visited starts at
+            // its top, not wherever the previous level left
+            // the list.
+            this.itemListView.setSelectionFromTop(0, 0);
+            this.scrollRestorePending = false;
+            return;
+        }
+        List<UUID> uuids = new ArrayList<>();
+        for (int i = 0; i < this.adapter.getCount(); i++) {
+            SLInventoryEntry entry = this.adapter.getItem(i);
+            uuids.add(entry != null ? entry.uuid : null);
+        }
+        int at = resolveInventoryScrollPosition(saved.anchorUuid,
+                uuids, saved.position);
+        if (at >= 0) {
+            this.itemListView.setSelectionFromTop(at,
+                    saved.offsetPx);
+        }
+        if (this.scrollRestoreAwaitWorn) {
+            // Build 9.58 (R6): multi wear/detach -- the
+            // confirm apply restored once; stay armed for
+            // the async worn-set delivery that actually
+            // moves rows, then consume there. A delayed
+            // disarm covers the no-delivery case so a
+            // later scroll is never snapped back (R10).
+            this.scrollRestoreAwaitWorn = false;
+            final ListView list = this.itemListView;
+            list.postDelayed(() -> {
+                this.scrollRestorePending = false;
+            }, 3000L);
+            return;
+        }
+        this.scrollRestorePending = false;
+    }
+
+    private boolean isInventoryLoading() {
+        Boolean folder = this.folderLoading.getData();
+        if (folder != null && folder.booleanValue()) {
+            return true;
+        }
+        Boolean search = this.searchRunning.getData();
+        return search != null && search.booleanValue();
+    }
+
+    /** Build 9.58 (R6): capture the first-visible anchor
+     * before a data apply swaps rows, restore it after,
+     * so insertions above the viewport (streaming search
+     * results, worn-filter membership changes, newest-
+     * first arrivals) do not shift content under the
+     * user. ListView alone preserves only the index. */
+    private void captureAnchorForApply() {
+        this.applyAnchorArmed = false;
+        if (this.scrollRestorePending || isHidden()
+                || this.itemListView == null
+                || this.adapter == null
+                || this.adapter.getCount() == 0) {
+            return;
+        }
+        int position = this.itemListView
+                .getFirstVisiblePosition();
+        if (position <= 0) {
+            return;
+        }
+        SLInventoryEntry anchor = this.adapter.getItem(position);
+        if (anchor == null || anchor.uuid == null) {
+            return;
+        }
+        View first = this.itemListView.getChildAt(0);
+        this.applyAnchorUuid = anchor.uuid;
+        this.applyAnchorOffsetPx = first != null
+                ? first.getTop()
+                        - this.itemListView.getPaddingTop()
+                : 0;
+        this.applyAnchorArmed = true;
+    }
+
+    private void restoreAnchorAfterApply() {
+        if (!this.applyAnchorArmed) {
+            return;
+        }
+        this.applyAnchorArmed = false;
+        if (this.itemListView == null || this.adapter == null) {
+            return;
+        }
+        for (int i = 0; i < this.adapter.getCount(); i++) {
+            SLInventoryEntry entry = this.adapter.getItem(i);
+            if (entry != null
+                    && this.applyAnchorUuid.equals(entry.uuid)) {
+                if (i != this.itemListView
+                        .getFirstVisiblePosition()) {
+                    this.itemListView.setSelectionFromTop(i,
+                            this.applyAnchorOffsetPx);
+                }
+                return;
+            }
+        }
+    }
+
+    /** Capture, then mark the next data apply as a restore
+     * point (wear/add in place, return from detail). */
+    private void preserveScrollForReturn() {
+        preserveScrollForReturn(false);
+    }
+
+    private void preserveScrollForReturn(boolean awaitWorn) {
+        captureScroll();
+        this.scrollRestorePending = true;
+        this.scrollRestoreAwaitWorn = awaitWorn;
+    }
+
+    /** Build 9.58 (R10): cancelled/failed multi
+     * wear/detach must not leave restore armed. */
+    private void disarmScrollRestore() {
+        this.scrollRestorePending = false;
+        this.scrollRestoreAwaitWorn = false;
+    }
     private final SubscriptionData<SubscriptionSingleKey, Boolean> searchRunning;
     private final SubscriptionData<SubscriptionSingleKey, ImmutableMap<UUID, String>> wornAttachments;
     private final SubscriptionData<SubscriptionSingleKey, Table<SLWearableType, UUID, SLWearable>> wornWearables;
@@ -593,7 +931,15 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
      * the flat name-query results do not carry; the search text
      * composes as a name predicate over the global scope. */
     private void ensureGlobalFilterSubscription(boolean tools) {
-        boolean want = tools && this.invFilter.isActive();
+        // Build 9.56: subscribe during search too, so the
+        // first folder drill has the global scope ready.
+        // Build 9.58 (R8): picker search drill needs the
+        // global scope too; the split master does not.
+        boolean want = (tools && (this.invFilter.isActive()
+                || isSearchingScope()))
+                || (isSearchingScope()
+                        && !(isMasterFragment()
+                                && isSplitScreen()));
         UserManager userManager = want ? getUserManager() : null;
         if (!want || userManager == null) {
             if (this.globalQuery != null) {
@@ -625,8 +971,22 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                 || this.restoredSelectionUuids != null) {
             this.invSelection.rebind(entriesOf(list),
                     this.restoredSelectionUuids);
-            if (list != null && list.size() > 0) {
+            // Build 9.58 (R3): global-scope delivery is
+            // the point where unadopted restored UUIDs
+            // are confirmed gone; only then drop the set.
+            if (list != null && list.size() > 0
+                    && restoredSelectionComplete(
+                            this.restoredSelectionUuids,
+                            this.invSelection, true)) {
                 this.restoredSelectionUuids = null;
+            }
+            // Build 9.58 (R11): prune selection entries
+            // confirmed deleted, once loading settled.
+            if (this.invSelection.active && list != null
+                    && list.size() > 0
+                    && !isInventoryLoading()) {
+                this.invSelection.pruneToGlobal(
+                        entriesOf(list));
             }
         }
         applyFilterAndSelection();
@@ -648,6 +1008,46 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                 ? arguments.getString(SEARCH_STRING_KEY) : null;
     }
 
+    /** Build 9.56 (Nessa: moving up from a folder reset
+     * the search; it must not reset until cleared): search
+     * and filter are independent predicates. An active
+     * filter shows the pruned tree; search-only keeps its
+     * flat results at the root and drills folders through
+     * the same pruned stack, so Up pops one level with the
+     * query, selection and per-level scroll intact. Only
+     * explicitly clearing the search (or changing it)
+     * resets the stack. */
+    private boolean prunedNavActive() {
+        // Build 9.58 (R8): search drill works in
+        // select/save pickers too (it needs no filter or
+        // selection UI); filter drill stays tools-only.
+        return (inventoryToolsEnabled()
+                        && this.invFilter.isActive())
+                || (isSearchingScope()
+                        && !this.filteredFolderStack.isEmpty());
+    }
+
+    /** Pop one drilled pruned level, preserving search,
+     * filter, selection and the parent level's scroll.
+     * False at the root: Up there must not fall through
+     * to folder navigation that clears the search. */
+    private boolean navigateUpPrunedFolder() {
+        if (this.filteredFolderStack.isEmpty()) {
+            return false;
+        }
+        captureScroll();
+        this.filteredFolderStack.remove(
+                this.filteredFolderStack.size() - 1);
+        if (!this.filteredFolderNames.isEmpty()) {
+            this.filteredFolderNames.remove(
+                    this.filteredFolderNames.size() - 1);
+        }
+        this.scrollRestorePending = true;
+        applyFilterAndSelection();
+        updateLoadingStatus();
+        return true;
+    }
+
     /** Recompute the filtered view and both bars from current
      * filter/selection state. Unfiltered = raw query list, exactly
      * as before 9.38. Filtered (9.40) = one level of the pruned
@@ -658,12 +1058,17 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         if (this.adapter == null) {
             return;
         }
+        captureAnchorForApply();
         boolean tools = inventoryToolsEnabled();
         ensureGlobalFilterSubscription(tools);
-        if (!tools || !this.invFilter.isActive()) {
+        if (!prunedNavActive()) {
             this.visibleEntries = null;
             this.filteredMatchCount = 0;
             this.adapter.setFilteredData(null);
+            if (this.lastEntryList != null
+                    && !isForSelectItem()) {
+                setTitle(this.lastEntryList.getTitle(), null);
+            }
         } else {
             InventoryFilterSelection.PrunedView view =
                     InventoryFilterSelection.prunedView(
@@ -699,6 +1104,9 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         if (getContext() != null && getArguments() != null) {
             updateLoadingStatus();
         }
+        updateFolderActionItems();
+        restoreScrollIfPending();
+        restoreAnchorAfterApply();
     }
 
     private void updateInventoryBars(boolean tools) {
@@ -706,6 +1114,21 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             this.filterBar.setVisibility(tools ? View.VISIBLE : View.GONE);
             if (tools && this.filterSummary != null) {
                 String text = this.invFilter.describe();
+                if (!this.invFilter.isActive()
+                        && isSearchingScope()) {
+                    // Build 9.56: name the preserved search
+                    // and drilled path instead of "All items".
+                    text = "Search: " + searchNameContains();
+                    if (!this.filteredFolderStack.isEmpty()) {
+                        text += " (" + this.filteredMatchCount
+                                + (this.filteredMatchCount == 1
+                                        ? " match" : " matches")
+                                + ")";
+                    }
+                    for (String name : this.filteredFolderNames) {
+                        text += " / " + name;
+                    }
+                }
                 if (this.invFilter.isActive()) {
                     text += " (" + this.filteredMatchCount
                             + (this.filteredMatchCount == 1
@@ -725,8 +1148,7 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             }
             if (this.filterUpButton != null) {
                 this.filterUpButton.setVisibility(
-                        this.invFilter.isActive()
-                                && !this.filteredFolderStack.isEmpty()
+                        !this.filteredFolderStack.isEmpty()
                                 ? View.VISIBLE : View.GONE);
             }
         }
@@ -745,12 +1167,17 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                 if (this.addSelectedButton != null) {
                     this.addSelectedButton.setEnabled(!plan.entries.isEmpty());
                 }
+                if (this.detachSelectedButton != null) {
+                    this.detachSelectedButton.setEnabled(
+                            !wornSelectedEntries().isEmpty());
+                }
             }
         }
     }
 
-    /** The one predictable reset: folder navigation clears filter
-     * and selection. Search changes clear selection only. */
+    /** Explicit full reset (build 9.58: no longer fired
+     * by folder navigation or predicate changes -- those
+     * keep filter/selection, Firestorm parity). */
     private void clearFilterAndSelection() {
         this.invFilter.clear();
         this.filteredFolderStack.clear();
@@ -793,16 +1220,8 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         filter.setPadding(dp(8), dp(2), dp(8), dp(2));
         LinearLayout filterRow = new LinearLayout(context);
         filterRow.setOrientation(LinearLayout.HORIZONTAL);
-        this.filterUpButton = barButton(context, "Up", v -> {
-            if (!this.filteredFolderStack.isEmpty()) {
-                this.filteredFolderStack.remove(
-                        this.filteredFolderStack.size() - 1);
-                this.filteredFolderNames.remove(
-                        this.filteredFolderNames.size() - 1);
-                applyFilterAndSelection();
-                updateLoadingStatus();
-            }
-        });
+        this.filterUpButton = barButton(context, "Up",
+                v -> navigateUpPrunedFolder());
         this.filterUpButton.setVisibility(View.GONE);
         filterRow.addView(this.filterUpButton);
         filterRow.addView(barButton(context, "Filter",
@@ -817,9 +1236,14 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         filterRow.addView(new View(context),
                 new LinearLayout.LayoutParams(0, 0, 1.0f));
         this.filterClearButton = barButton(context, "Clear", v -> {
+            // Build 9.56: clearing the filter keeps any
+            // active search; capture scroll first so the
+            // view it lands on restores its own place.
+            captureScroll();
             this.invFilter.clear();
             this.filteredFolderStack.clear();
             this.filteredFolderNames.clear();
+            this.scrollRestorePending = true;
             applyFilterAndSelection();
             updateLoadingStatus();
         });
@@ -883,6 +1307,13 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         row2.addView(this.addSelectedButton,
                 new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        // Build 9.55: detach the worn item(s) in the
+        // selection, alongside Wear/Add.
+        this.detachSelectedButton = barButton(context, "Detach",
+                v -> confirmDetachSelected());
+        row2.addView(this.detachSelectedButton,
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
         selection.addView(row2);
         selection.setVisibility(View.GONE);
         this.selectionBar = selection;
@@ -943,6 +1374,28 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                 .setTitle("Filter inventory")
                 .setView(scroll)
                 .setPositiveButton("Apply", (dialog, which) -> {
+                    // Build 9.58 (R9/R5): capture scroll
+                    // before mutating anything (the sort
+                    // event re-queries synchronously), and
+                    // only reset the drill stack when a
+                    // filter field actually changed -- an
+                    // unchanged or sort-only Apply keeps
+                    // the drilled level. Selection is kept
+                    // either way (Firestorm parity).
+                    captureScroll();
+                    boolean filterChanged =
+                            this.invFilter.category
+                                    != spinners[0]
+                                            .getSelectedItemPosition()
+                            || this.invFilter.worn
+                                    != spinners[1]
+                                            .getSelectedItemPosition()
+                            || this.invFilter.recent
+                                    != spinners[2]
+                                            .getSelectedItemPosition()
+                            || this.invFilter.links
+                                    != spinners[3]
+                                            .getSelectedItemPosition();
                     this.invFilter.category =
                             spinners[0].getSelectedItemPosition();
                     this.invFilter.worn =
@@ -959,15 +1412,20 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                         EventBus.INSTANCE.getInstance().publish(
                                 new InventorySortOrderChangedEvent(sort));
                     }
-                    this.filteredFolderStack.clear();
-                    this.filteredFolderNames.clear();
+                    if (filterChanged) {
+                        this.filteredFolderStack.clear();
+                        this.filteredFolderNames.clear();
+                    }
+                    this.scrollRestorePending = true;
                     applyFilterAndSelection();
                     updateLoadingStatus();
                 })
                 .setNeutralButton("Clear filter", (dialog, which) -> {
+                    captureScroll();
                     this.invFilter.clear();
                     this.filteredFolderStack.clear();
                     this.filteredFolderNames.clear();
+                    this.scrollRestorePending = true;
                     applyFilterAndSelection();
                     updateLoadingStatus();
                 })
@@ -978,15 +1436,18 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     /** Wear exactly this (replaceAll) or Add to outfit, as one
      * ChangeOutfit call with the pre-built wear list. */
     private void confirmWearSelected(final boolean replaceAll) {
+        preserveScrollForReturn(true);
         final InventoryFilterSelection.WearPlan plan =
                 InventoryFilterSelection.buildWearPlan(
                         this.invSelection.entries(), linkResolver());
         if (plan.entries.isEmpty()) {
+            disarmScrollRestore();
             Toast.makeText(getContext(),
                     "Nothing wearable selected", Toast.LENGTH_SHORT).show();
             return;
         }
         if (this.agentCircuit.getData() == null) {
+            disarmScrollRestore();
             Toast.makeText(getContext(),
                     "Not connected", Toast.LENGTH_SHORT).show();
             return;
@@ -1034,7 +1495,70 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                                             : "Added to outfit",
                                     Toast.LENGTH_SHORT).show();
                         })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Cancel",
+                        (dialog, which) ->
+                                disarmScrollRestore())
+                .show();
+    }
+
+    /** Selected entries that are currently worn (links
+     * resolved to their target, as in the wear plan). */
+    private List<SLInventoryEntry> wornSelectedEntries() {
+        List<SLInventoryEntry> worn = new ArrayList<>();
+        for (SLInventoryEntry entry : this.invSelection.entries()) {
+            SLInventoryEntry target = resolveLinkEntry(entry,
+                    inventoryDatabase());
+            SLInventoryEntry check = target != null ? target : entry;
+            if (isWornEntry(check)) {
+                worn.add(check);
+            }
+        }
+        return worn;
+    }
+
+    /** Build 9.55: detach every worn item in the
+     * multi-selection, one DetachInventoryItem each
+     * (the same path single-item detach uses). */
+    private void confirmDetachSelected() {
+        preserveScrollForReturn(true);
+        final List<SLInventoryEntry> worn = wornSelectedEntries();
+        if (worn.isEmpty()) {
+            disarmScrollRestore();
+            Toast.makeText(getContext(),
+                    "No worn items selected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (this.agentCircuit.getData() == null) {
+            disarmScrollRestore();
+            Toast.makeText(getContext(),
+                    "Not connected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(getContext())
+                .setMessage("Detach these " + worn.size()
+                        + " worn item(s)?")
+                .setPositiveButton("Detach",
+                        (dialog, which) -> {
+                            SLAgentCircuit data =
+                                    this.agentCircuit.getData();
+                            if (data == null || data.getModules() == null) {
+                                return;
+                            }
+                            SLAvatarAppearance appearance =
+                                    data.getModules().getAvatarAppearance();
+                            for (SLInventoryEntry entry : worn) {
+                                appearance.DetachInventoryItem(entry);
+                            }
+                            this.invSelection.exit();
+                            applyFilterAndSelection();
+                            Toast.makeText(getContext(),
+                                    "Detaching " + worn.size()
+                                            + " item(s)",
+                                    Toast.LENGTH_SHORT).show();
+                        })
+                .setNegativeButton("Cancel",
+                        (dialog, which) ->
+                                disarmScrollRestore())
                 .show();
     }
 
@@ -1053,16 +1577,22 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     }
 
     private final void navigateToFolder(UUID uuid) {
-        clearFilterAndSelection();
+        captureScroll();
+        // Build 9.58 (R5, Firestorm parity): folder
+        // navigation, search, filter and selection are
+        // independent predicates. Opening a folder never
+        // clears the others -- the old code wiped filter
+        // + selection (and collapsed search outside split
+        // master) on every plain navigation, including
+        // split-master taps and delete-current-folder.
+        // While a filter/search is active the pruned view
+        // keeps showing; clearing the predicate lands in
+        // the navigated folder at its saved scroll.
         Bundle arguments = getArguments();
         Intrinsics.checkNotNull(arguments);
         arguments.putString(FOLDER_ID_KEY, uuid.toString());
-        arguments.putBoolean(IS_SEARCHING_KEY, false);
+        this.scrollRestorePending = true;
         showInventoryList(getInventoryQuery());
-        FragmentActivity activity = getActivity();
-        if (activity instanceof InventoryActivity) {
-            ((InventoryActivity) activity).clearSearchMode$app_debug();
-        }
     }
 
     public final void onAgentCircuit(SLAgentCircuit sLAgentCircuit) {
@@ -1092,7 +1622,19 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         if (this.invSelection.active || this.restoredSelectionUuids != null) {
             this.invSelection.rebind(entriesOf(inventoryEntryList),
                     this.restoredSelectionUuids);
-            if (inventoryEntryList.size() > 0) {
+            // Build 9.58 (R3): never drop the restored set
+            // on this list while a filter/search scope is
+            // active -- selected items outside this folder
+            // arrive with the global list. Drop it only
+            // when every UUID was adopted, or in plain
+            // folder scope where this list is authoritative.
+            boolean scoped = this.invFilter.isActive()
+                    || isSearchingScope();
+            if (restoredSelectionComplete(
+                    this.restoredSelectionUuids,
+                    this.invSelection, false)
+                    || (!scoped
+                            && inventoryEntryList.size() > 0)) {
                 this.restoredSelectionUuids = null;
             }
         }
@@ -1270,6 +1812,22 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         if (this.folderActionMenuItems.isEmpty()) {
             return;
         }
+        // Build 9.56: while drilled into the pruned tree
+        // (filter or search) the query folder field is the
+        // underlying folder/search, not this level: show
+        // only Up, which pops the stack.
+        if (!this.filteredFolderStack.isEmpty()
+                && (inventoryToolsEnabled()
+                        || isSearchingScope())) {
+            for (Map.Entry<Integer, MenuItem> entry
+                    : this.folderActionMenuItems.entrySet()) {
+                entry.getValue().setVisible(
+                        entry.getKey() != null
+                                && entry.getKey().intValue()
+                                        == R.id.inventory_go_up_item);
+            }
+            return;
+        }
         InventoryEntryList data = this.entryList.getData();
         SLInventoryEntry folder = data != null ? data.getFolderField() : null;
         if (!folderActionsVisible() || folder == null) {
@@ -1351,14 +1909,16 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             }
             InventoryFolderAdapter inventoryFolderAdapter = this.adapter;
             boolean isEmpty = inventoryFolderAdapter != null ? inventoryFolderAdapter.isEmpty() : true;
-            boolean globalPending = this.invFilter.isActive()
-                    && inventoryToolsEnabled()
+            boolean globalPending = prunedNavActive()
                     && this.lastGlobalEntryList == null;
             this.loadableMonitor.setExtraLoading(
                     isEmpty ? (z2 || globalPending) : false);
             this.loadableMonitor.setButteryProgressBar(isEmpty ? false : z2);
             LoadableMonitor loadableMonitor = this.loadableMonitor;
-            if (this.invFilter.isActive() && inventoryToolsEnabled()) {
+            if (prunedNavActive() && isSearchingScope()
+                    && !this.invFilter.isActive()) {
+                string = "No items match the search here";
+            } else if (this.invFilter.isActive() && inventoryToolsEnabled()) {
                 string = "No items match the filter";
             } else if (z3) {
                 if (isSplitScreen()) {
@@ -1421,19 +1981,26 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         if (currentAdapter == null || (item = currentAdapter.getItem(i)) == null) {
             return;
         }
-        if (inventoryToolsEnabled() && this.invFilter.isActive()
+        if (((inventoryToolsEnabled()
+                        && this.invFilter.isActive())
+                        || isSearchingScope())
                 && InventoryFilterSelection.isFolderEntry(item)) {
             // Build 9.40: drill into the pruned tree, keeping the
             // filter and any multi-selection (navigateToFolder
             // would clear both). Folder links drill into their
-            // target folder.
+            // target folder. Build 9.56: search-only drills
+            // the same way, so Up returns to the flat results
+            // with query and scroll intact instead of the
+            // search being destroyed at drill-in.
             UUID target = item.isFolder ? item.uuid
                     : (item.isLink() && item.invType == 8
                             ? item.assetUUID : item.uuid);
             if (target != null) {
+                captureScroll();
                 this.filteredFolderStack.add(target);
                 this.filteredFolderNames.add(
                         item.name != null ? item.name : "");
+                this.scrollRestorePending = true;
                 applyFilterAndSelection();
                 updateLoadingStatus();
             }
@@ -1458,10 +2025,14 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             return;
         }
         if (!isForSelectItem()) {
+            // Build 9.55: do NOT clear search mode here.
+            // Collapsing the search view fired setSearchString
+            // (null), wiping the search scope, filtered stack
+            // and selection -- returning from wear/add landed
+            // back at the folder top. Keep the exact view;
+            // capture scroll for the return.
+            preserveScrollForReturn();
             FragmentActivity activity = getActivity();
-            if (activity instanceof InventoryActivity) {
-                ((InventoryActivity) activity).clearSearchMode$app_debug();
-            }
             UserManager userManager = getUserManager();
             if (userManager != null) {
                 DetailsActivity.Companion companion = DetailsActivity.INSTANCE;
@@ -1654,45 +2225,248 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         this$0.uploadImage($lastPathSegment, $bitmap, $userManager.getUserID(), $uuid);
     }
 
+    private UUID currentAgentId() {
+        FragmentActivity activity = getActivity();
+        if (activity == null) {
+            return null;
+        }
+        return ActivityUtils.getActiveAgentID(
+                activity.getIntent());
+    }
+
+    private boolean normalBrowsingMode() {
+        return !isForSelectItem() && !isSaveMode();
+    }
+
+    /** Build 9.58 (R1/R2): snapshot browsing state into
+     * the retained holder. Only the tools fragment
+     * writes (one-panel master or split details), so the
+     * split folders pane cannot clobber filter/selection
+     * with its empty state. */
+    private void writeRetainedBrowsingState(UUID agentId) {
+        if (agentId == null || !normalBrowsingMode()
+                || !inventoryToolsEnabled()) {
+            return;
+        }
+        captureScroll();
+        Bundle state = new Bundle();
+        onSaveInstanceState(state);
+        retainedAgentId = agentId;
+        Bundle arguments = getArguments();
+        retainedArguments = arguments != null
+                ? new Bundle(arguments) : null;
+        retainedState = state;
+    }
+
+    /** Seed from retained state. With seedArguments the
+     * folder/search come too (fresh drawer re-entry);
+     * without, only filter/stack/scrolls/selection seed
+     * and only into an empty state whose folder/search
+     * already match (pane-flip counterpart, R2). */
+    private boolean seedRetainedBrowsingState(UUID agentId,
+            boolean seedArguments) {
+        if (agentId == null || retainedState == null
+                || retainedArguments == null
+                || !agentId.equals(retainedAgentId)
+                || !normalBrowsingMode()) {
+            return false;
+        }
+        Bundle arguments = getArguments();
+        if (arguments == null) {
+            return false;
+        }
+        if (seedArguments) {
+            if (arguments.getString(FOLDER_ID_KEY) != null
+                    || arguments.getBoolean(IS_SEARCHING_KEY)) {
+                // explicit entry (folder intent) wins
+                return false;
+            }
+            boolean master = arguments.getBoolean(
+                    IS_MASTER_FRAGMENT);
+            arguments.putAll(retainedArguments);
+            arguments.putBoolean(IS_MASTER_FRAGMENT, master);
+        } else {
+            String folder = arguments.getString(FOLDER_ID_KEY);
+            String retainedFolder = retainedArguments
+                    .getString(FOLDER_ID_KEY);
+            String search = arguments.getString(
+                    SEARCH_STRING_KEY);
+            String retainedSearch = retainedArguments
+                    .getString(SEARCH_STRING_KEY);
+            boolean folderMatches = folder == null
+                    ? retainedFolder == null
+                    : folder.equals(retainedFolder);
+            boolean searchMatches = search == null
+                    ? retainedSearch == null
+                    : search.equals(retainedSearch);
+            if (!folderMatches || !searchMatches
+                    || this.invFilter.isActive()
+                    || !this.filteredFolderStack.isEmpty()
+                    || this.invSelection.active) {
+                return false;
+            }
+        }
+        restoreBrowsingState(retainedState);
+        return true;
+    }
+
+    private void restoreBrowsingState(Bundle bundle) {
+        this.invFilter.category =
+                bundle.getInt("invFilterCategory", 0);
+        this.invFilter.worn = bundle.getInt("invFilterWorn", 0);
+        this.invFilter.recent =
+                bundle.getInt("invFilterRecent", 0);
+        this.invFilter.links =
+                bundle.getInt("invFilterLinks", 0);
+        this.invSelection.active =
+                bundle.getBoolean("invSelectionActive", false);
+        ArrayList<String> stackUuids =
+                bundle.getStringArrayList("invFilterFolderStack");
+        ArrayList<String> stackNames =
+                bundle.getStringArrayList("invFilterFolderNames");
+        this.filteredFolderStack.clear();
+        this.filteredFolderNames.clear();
+        if (stackUuids != null && stackNames != null
+                && stackUuids.size() == stackNames.size()) {
+            for (int i = 0; i < stackUuids.size(); i++) {
+                try {
+                    this.filteredFolderStack.add(
+                            UUID.fromString(stackUuids.get(i)));
+                    this.filteredFolderNames.add(
+                            stackNames.get(i));
+                } catch (IllegalArgumentException ignored) {
+                    this.filteredFolderStack.clear();
+                    this.filteredFolderNames.clear();
+                    break;
+                }
+            }
+        }
+        ArrayList<String> scrollKeys =
+                bundle.getStringArrayList("invScrollKeys");
+        ArrayList<String> scrollVals =
+                bundle.getStringArrayList("invScrollVals");
+        if (scrollKeys != null && scrollVals != null
+                && scrollKeys.size() == scrollVals.size()) {
+            for (int i = 0; i < scrollKeys.size(); i++) {
+                String[] parts = scrollVals.get(i).split(":");
+                try {
+                    UUID anchor = parts[0].isEmpty() ? null
+                            : UUID.fromString(parts[0]);
+                    this.savedScrolls.put(scrollKeys.get(i),
+                            new SavedScroll(anchor,
+                                    Integer.parseInt(parts[1]),
+                                    Integer.parseInt(parts[2])));
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        ArrayList<String> uuids =
+                bundle.getStringArrayList("invSelectionUuids");
+        if (uuids != null && !uuids.isEmpty()) {
+            this.restoredSelectionUuids = new HashSet<>();
+            for (String uuid : uuids) {
+                try {
+                    this.restoredSelectionUuids.add(
+                            UUID.fromString(uuid));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+    }
+
+    /** Build 9.58 (R1): Back pops the innermost
+     * browsing layer before exiting -- selection, then
+     * drilled pruned folder, then search, then filter,
+     * then plain folder-up. Normal browsing only;
+     * pickers keep back-to-caller. A detail page open
+     * over the list owns Back first (details fragment
+     * is not this fragment). */
+    @Override
+    public boolean onBackButtonPressed() {
+        if (isHidden() || isDetached()) {
+            return false;
+        }
+        FragmentActivity activity = getActivity();
+        if (activity instanceof DetailsActivity) {
+            Fragment details = ((DetailsActivity) activity)
+                    .getCurrentDetailsFragment();
+            if (details != null && details != this) {
+                return false;
+            }
+        }
+        UUID parent = null;
+        InventoryEntryList data = this.entryList.getData();
+        SLInventoryEntry folder = data != null
+                ? data.getFolderField() : null;
+        if (folder != null && folder.parentUUID != null
+                && !Objects.equal(folder.parentUUID,
+                        UUIDPool.ZeroUUID)) {
+            parent = folder.parentUUID;
+        }
+        int layer = backLayerDecision(normalBrowsingMode(),
+                this.invSelection.active,
+                this.filteredFolderStack.size(),
+                isSearchingScope(), this.invFilter.isActive(),
+                parent != null);
+        switch (layer) {
+            case BACK_SELECTION:
+                this.invSelection.exit();
+                this.restoredSelectionUuids = null;
+                applyFilterAndSelection();
+                return true;
+            case BACK_DRILL:
+                return navigateUpPrunedFolder();
+            case BACK_SEARCH:
+                captureScroll();
+                if (activity instanceof InventoryActivity) {
+                    ((InventoryActivity) activity)
+                            .clearSearchMode$app_debug();
+                }
+                if (isSearchingScope()) {
+                    setSearchString(null);
+                }
+                this.scrollRestorePending = true;
+                applyFilterAndSelection();
+                return true;
+            case BACK_FILTER:
+                captureScroll();
+                this.invFilter.clear();
+                this.filteredFolderStack.clear();
+                this.filteredFolderNames.clear();
+                this.scrollRestorePending = true;
+                applyFilterAndSelection();
+                updateLoadingStatus();
+                return true;
+            case BACK_FOLDER_UP:
+                navigateToFolder(parent);
+                return true;
+            default:
+                return false;
+        }
+    }
+
     @Override // com.lumiyaviewer.lumiya.ui.common.FragmentWithTitle, androidx.fragment.app.Fragment
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         setHasOptionsMenu(true);
         if (bundle != null) {
-            this.invFilter.category = bundle.getInt("invFilterCategory", 0);
-            this.invFilter.worn = bundle.getInt("invFilterWorn", 0);
-            this.invFilter.recent = bundle.getInt("invFilterRecent", 0);
-            this.invFilter.links = bundle.getInt("invFilterLinks", 0);
-            this.invSelection.active =
-                    bundle.getBoolean("invSelectionActive", false);
-            ArrayList<String> stackUuids =
-                    bundle.getStringArrayList("invFilterFolderStack");
-            ArrayList<String> stackNames =
-                    bundle.getStringArrayList("invFilterFolderNames");
-            if (stackUuids != null && stackNames != null
-                    && stackUuids.size() == stackNames.size()) {
-                for (int i = 0; i < stackUuids.size(); i++) {
-                    try {
-                        this.filteredFolderStack.add(
-                                UUID.fromString(stackUuids.get(i)));
-                        this.filteredFolderNames.add(stackNames.get(i));
-                    } catch (IllegalArgumentException ignored) {
-                        this.filteredFolderStack.clear();
-                        this.filteredFolderNames.clear();
-                        break;
-                    }
-                }
-            }
-            ArrayList<String> uuids =
-                    bundle.getStringArrayList("invSelectionUuids");
-            if (uuids != null && !uuids.isEmpty()) {
-                this.restoredSelectionUuids = new HashSet<>();
-                for (String uuid : uuids) {
-                    try {
-                        this.restoredSelectionUuids.add(UUID.fromString(uuid));
-                    } catch (IllegalArgumentException ignored) {
-                    }
-                }
+            restoreBrowsingState(bundle);
+            // Build 9.58 (R2): pane flip -- this fragment
+            // was restored with empty browsing state while
+            // its counterpart held filter/selection/stack
+            // (stranded in the folders pane or removed).
+            // Seed the empty state from retained.
+            seedRetainedBrowsingState(currentAgentId(), false);
+        } else {
+            // Build 9.58 (R1): fresh normal entry seeds
+            // folder/search/filter/stack/scrolls/selection
+            // from retained (drawer re-entry after Back).
+            // Explicit folder entries and pickers do not.
+            seedRetainedBrowsingState(currentAgentId(), true);
+            if (!isMasterFragment()) {
+                // split details created from master args
+                seedRetainedBrowsingState(
+                        currentAgentId(), false);
             }
         }
     }
@@ -1724,6 +2498,19 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             }
         }
         bundle.putStringArrayList("invSelectionUuids", uuids);
+        captureScroll();
+        ArrayList<String> scrollKeys = new ArrayList<>();
+        ArrayList<String> scrollVals = new ArrayList<>();
+        for (Map.Entry<String, SavedScroll> e
+                : this.savedScrolls.entrySet()) {
+            scrollKeys.add(e.getKey());
+            SavedScroll v = e.getValue();
+            scrollVals.add((v.anchorUuid != null
+                    ? v.anchorUuid.toString() : "")
+                    + ":" + v.position + ":" + v.offsetPx);
+        }
+        bundle.putStringArrayList("invScrollKeys", scrollKeys);
+        bundle.putStringArrayList("invScrollVals", scrollVals);
     }
 
     @Override // androidx.fragment.app.Fragment
@@ -1770,6 +2557,8 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         ((ListView) viewFindViewById3).setOnItemClickListener(this.itemClickListener);
         ((ListView) viewFindViewById3).setOnItemLongClickListener(
                 (parent, view, position, id) -> onItemLongClicked(position));
+        this.itemListView = (ListView) viewFindViewById3;
+        this.scrollRestorePending = true;
         inflate.findViewById(R.id.save_as_button).setOnClickListener(this.saveAsClickListener);
         buildInventoryBars(inflate);
         applyFilterAndSelection();
@@ -1779,10 +2568,39 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         return inflate;
     }
 
+    @Override // androidx.fragment.app.Fragment
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (hidden) {
+            captureScroll();
+        } else {
+            // One-panel back from item detail: fragment was
+            // only hidden, no data apply may fire -- restore
+            // here, after layout settles.
+            this.scrollRestorePending = true;
+            if (this.itemListView != null) {
+                this.itemListView.post(
+                        () -> restoreScrollIfPending());
+            }
+        }
+    }
+
+    @Override // androidx.fragment.app.Fragment
+    public void onDestroyView() {
+        captureScroll();
+        this.itemListView = null;
+        super.onDestroyView();
+    }
+
     @EventHandler
     public final void onInventorySortOrderChanged(InventorySortOrderChangedEvent inventorySortOrderChangedEvent) {
         Intrinsics.checkNotNullParameter(inventorySortOrderChangedEvent, "inventorySortOrderChangedEvent");
         if (getFragmentStarted()) {
+            // Build 9.58 (R9): anchor the scroll across
+            // the re-sort instead of index-preserving
+            // into a differently ordered list.
+            captureScroll();
+            this.scrollRestorePending = true;
             showInventoryList(getInventoryQuery());
             applyFilterAndSelection();
         }
@@ -1792,6 +2610,19 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     public boolean onOptionsItemSelected(MenuItem menuItem) {
         final SLInventoryEntry folder;
         Intrinsics.checkNotNullParameter(menuItem, "menuItem");
+        // Build 9.56: toolbar Up pops the pruned stack
+        // (search drill included) before the folder gate --
+        // during search the query folder field is null, so
+        // the switch below never saw it. At the pruned root
+        // Up is a no-op: it must not navigate the underlying
+        // folder and reset the search/filter.
+        if (menuItem.getItemId() == R.id.inventory_go_up_item
+                && ((inventoryToolsEnabled()
+                        && this.invFilter.isActive())
+                        || isSearchingScope())) {
+            navigateUpPrunedFolder();
+            return true;
+        }
         UserManager userManager = getUserManager();
         InventoryEntryList data = this.entryList.getData();
         if (data != null && userManager != null && (folder = data.getFolderField()) != null) {
@@ -1863,14 +2694,7 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                     selectPictureForUpload();
                     return true;
                 case R.id.inventory_go_up_item /* com.lumiyaviewer.lumiya.R.id.inventory_go_up_item */:
-                    if (this.invFilter.isActive()
-                            && !this.filteredFolderStack.isEmpty()) {
-                        this.filteredFolderStack.remove(
-                                this.filteredFolderStack.size() - 1);
-                        this.filteredFolderNames.remove(
-                                this.filteredFolderNames.size() - 1);
-                        applyFilterAndSelection();
-                        updateLoadingStatus();
+                    if (navigateUpPrunedFolder()) {
                         return true;
                     }
                     if (folder.parentUUID != null && !Objects.equal(folder.parentUUID, UUIDPool.ZeroUUID)) {
@@ -1906,11 +2730,14 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     public void onStart() {
         super.onStart();
         EventBus.INSTANCE.getInstance().subscribe(this);
+        this.scrollRestorePending = true;
         showInventoryList(getInventoryQuery());
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.StateAwareFragment, androidx.fragment.app.Fragment
     public void onStop() {
+        captureScroll();
+        writeRetainedBrowsingState(currentAgentId());
         showInventoryList(null);
         EventBus.INSTANCE.getInstance().unsubscribe(this);
         super.onStop();
@@ -1924,17 +2751,37 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             Intrinsics.checkNotNull(arguments);
             String oldFolder = arguments.getString(FOLDER_ID_KEY);
             String oldSearch = arguments.getString(SEARCH_STRING_KEY);
+            boolean wasSearching = arguments.getBoolean(
+                    IS_SEARCHING_KEY);
+            String newFolder = bundle.containsKey(FOLDER_ID_KEY)
+                    ? bundle.getString(FOLDER_ID_KEY) : oldFolder;
+            String newSearch = bundle.containsKey(SEARCH_STRING_KEY)
+                    ? bundle.getString(SEARCH_STRING_KEY) : oldSearch;
+            boolean folderChanging = oldFolder != null
+                    && !oldFolder.equals(newFolder);
+            boolean searchChanging = wasSearching
+                    != bundle.getBoolean(IS_SEARCHING_KEY,
+                            wasSearching)
+                    || (oldSearch == null ? newSearch != null
+                            : !oldSearch.equals(newSearch));
+            // Build 9.56: capture under the old view identity
+            // before mutating; a folder change carrying the
+            // same search (split-screen master navigation)
+            // keeps the drilled stack and filter.
+            if (folderChanging || searchChanging) {
+                captureScroll();
+            }
             arguments.putAll(bundle);
-            String newFolder = arguments.getString(FOLDER_ID_KEY);
-            String newSearch = arguments.getString(SEARCH_STRING_KEY);
-            if (oldFolder != null && !oldFolder.equals(newFolder)) {
-                clearFilterAndSelection();
-            } else if (oldSearch == null ? newSearch != null
-                    : !oldSearch.equals(newSearch)) {
-                this.filteredFolderStack.clear();
-                this.filteredFolderNames.clear();
-                this.invSelection.exit();
-                this.restoredSelectionUuids = null;
+            if (searchChanging || folderChanging) {
+                // Build 9.58 (R5): navigation keeps drill
+                // stack, filter and selection; a changed
+                // query returns to the new search root
+                // (9.56) but keeps filter/selection.
+                if (searchChanging) {
+                    this.filteredFolderStack.clear();
+                    this.filteredFolderNames.clear();
+                }
+                this.scrollRestorePending = true;
                 applyFilterAndSelection();
             }
         }
@@ -1944,14 +2791,39 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     }
 
     public final void setSearchString(String str) {
-        this.filteredFolderStack.clear();
-        this.filteredFolderNames.clear();
-        this.invSelection.exit();
-        this.restoredSelectionUuids = null;
+        String normalized = str != null ? str.trim() : null;
+        if (normalized != null && normalized.isEmpty()) {
+            normalized = null;
+        }
         Bundle arguments = getArguments();
         Intrinsics.checkNotNull(arguments);
-        arguments.putBoolean(IS_SEARCHING_KEY, str != null);
-        arguments.putString(SEARCH_STRING_KEY, str);
+        // Build 9.56: re-dispatching the same query
+        // (activity stop/start, rotation echo) is a no-op,
+        // so the drilled stack, selection and scroll
+        // survive backgrounding.
+        String current = searchNameContains();
+        if (normalized == null ? current == null
+                : normalized.equals(current)) {
+            arguments.putBoolean(IS_SEARCHING_KEY,
+                    normalized != null);
+            arguments.putString(SEARCH_STRING_KEY, normalized);
+            return;
+        }
+        captureScroll();
+        // Build 9.56 + 9.58 (R5): changing or clearing
+        // the query returns to the new search root
+        // (drill stack reset -- the stack was drilled
+        // under the old query), but filter and selection
+        // persist (Firestorm: clearing search does not
+        // reset the filter, FIRE-5160; selection survives
+        // refinement). Same-query re-dispatch above is
+        // still a no-op keeping the stack.
+        this.filteredFolderStack.clear();
+        this.filteredFolderNames.clear();
+        arguments.putBoolean(IS_SEARCHING_KEY,
+                normalized != null);
+        arguments.putString(SEARCH_STRING_KEY, normalized);
+        this.scrollRestorePending = true;
         if (getFragmentStarted()) {
             showInventoryList(getInventoryQuery());
         }

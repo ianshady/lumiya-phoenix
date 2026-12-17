@@ -4,6 +4,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -22,6 +24,13 @@ public final class UserProfileTabMainBinding implements ViewBinding {
     public final Button buttonCopyAgentKey;
     public final Button buttonEditNotes;
     public final Button changePicButton;
+    public final CardView friendPermissionsCardView;
+    public final CheckBox friendPermEditCheckbox;
+    public final ImageView friendPermEditIcon;
+    public final CheckBox friendPermMapCheckbox;
+    public final ImageView friendPermMapIcon;
+    public final CheckBox friendPermOnlineCheckbox;
+    public final ImageView friendPermOnlineIcon;
     public final LoadingLayout loadingLayout;
     public final LinearLayout profileMinorDetails;
     public final ScrollView profileScroll;
@@ -48,12 +57,19 @@ public final class UserProfileTabMainBinding implements ViewBinding {
     public final CardView userWebProfileCardView;
     public final TextView userWebProfileLink;
 
-    private UserProfileTabMainBinding(LoadingLayout rootView, Button aboutEditButton, Button buttonCopyAgentKey, Button buttonEditNotes, Button changePicButton, LoadingLayout loadingLayout, LinearLayout profileMinorDetails, ScrollView profileScroll, SwipeRefreshLayout swipeRefreshLayout, TextView textProfileAge, TextView textProfileAgentKey, TextView textProfileNotesText, TextView textProfileOnline, TextView textProfilePrimaryName, TextView textProfileSecondaryName, CardView userAgentKeyCardView, CardView userMainCardView, CardView userPartnerCardView, ImageAssetView userPicView, CardView userProfileAboutCardView, TextView userProfileAboutText, LinearLayout userProfileDetails, TextView userProfileNotesCaption, CardView userProfileNotesCardView, TextView userProfilePartnerName, ChatterPicView userProfilePartnerPic, Button userProfileViewPartnerButton, CardView userWebProfileCardView, TextView userWebProfileLink) {
+    private UserProfileTabMainBinding(LoadingLayout rootView, Button aboutEditButton, Button buttonCopyAgentKey, Button buttonEditNotes, Button changePicButton, CardView friendPermissionsCardView, CheckBox friendPermEditCheckbox, ImageView friendPermEditIcon, CheckBox friendPermMapCheckbox, ImageView friendPermMapIcon, CheckBox friendPermOnlineCheckbox, ImageView friendPermOnlineIcon, LoadingLayout loadingLayout, LinearLayout profileMinorDetails, ScrollView profileScroll, SwipeRefreshLayout swipeRefreshLayout, TextView textProfileAge, TextView textProfileAgentKey, TextView textProfileNotesText, TextView textProfileOnline, TextView textProfilePrimaryName, TextView textProfileSecondaryName, CardView userAgentKeyCardView, CardView userMainCardView, CardView userPartnerCardView, ImageAssetView userPicView, CardView userProfileAboutCardView, TextView userProfileAboutText, LinearLayout userProfileDetails, TextView userProfileNotesCaption, CardView userProfileNotesCardView, TextView userProfilePartnerName, ChatterPicView userProfilePartnerPic, Button userProfileViewPartnerButton, CardView userWebProfileCardView, TextView userWebProfileLink) {
         this.rootView = rootView;
         this.aboutEditButton = aboutEditButton;
         this.buttonCopyAgentKey = buttonCopyAgentKey;
         this.buttonEditNotes = buttonEditNotes;
         this.changePicButton = changePicButton;
+        this.friendPermissionsCardView = friendPermissionsCardView;
+        this.friendPermEditCheckbox = friendPermEditCheckbox;
+        this.friendPermEditIcon = friendPermEditIcon;
+        this.friendPermMapCheckbox = friendPermMapCheckbox;
+        this.friendPermMapIcon = friendPermMapIcon;
+        this.friendPermOnlineCheckbox = friendPermOnlineCheckbox;
+        this.friendPermOnlineIcon = friendPermOnlineIcon;
         this.loadingLayout = loadingLayout;
         this.profileMinorDetails = profileMinorDetails;
         this.profileScroll = profileScroll;
@@ -110,6 +126,27 @@ public final class UserProfileTabMainBinding implements ViewBinding {
                     id = R.id.change_pic_button;
                     Button changePicButton = (Button) ViewBindings.findChildViewById(rootView, R.id.change_pic_button);
                     if (changePicButton != null) {
+                        id = R.id.friend_permissions_card_view;
+                        CardView friendPermissionsCardView = (CardView) ViewBindings.findChildViewById(rootView, R.id.friend_permissions_card_view);
+                        if (friendPermissionsCardView != null) {
+                            id = R.id.friend_perm_edit_checkbox;
+                            CheckBox friendPermEditCheckbox = (CheckBox) ViewBindings.findChildViewById(rootView, R.id.friend_perm_edit_checkbox);
+                            if (friendPermEditCheckbox != null) {
+                                id = R.id.friend_perm_edit_icon;
+                                ImageView friendPermEditIcon = (ImageView) ViewBindings.findChildViewById(rootView, R.id.friend_perm_edit_icon);
+                                if (friendPermEditIcon != null) {
+                                    id = R.id.friend_perm_map_checkbox;
+                                    CheckBox friendPermMapCheckbox = (CheckBox) ViewBindings.findChildViewById(rootView, R.id.friend_perm_map_checkbox);
+                                    if (friendPermMapCheckbox != null) {
+                                        id = R.id.friend_perm_map_icon;
+                                        ImageView friendPermMapIcon = (ImageView) ViewBindings.findChildViewById(rootView, R.id.friend_perm_map_icon);
+                                        if (friendPermMapIcon != null) {
+                                            id = R.id.friend_perm_online_checkbox;
+                                            CheckBox friendPermOnlineCheckbox = (CheckBox) ViewBindings.findChildViewById(rootView, R.id.friend_perm_online_checkbox);
+                                            if (friendPermOnlineCheckbox != null) {
+                                                id = R.id.friend_perm_online_icon;
+                                                ImageView friendPermOnlineIcon = (ImageView) ViewBindings.findChildViewById(rootView, R.id.friend_perm_online_icon);
+                                                if (friendPermOnlineIcon != null) {
                         LoadingLayout loadingLayout = (LoadingLayout) rootView;
                         id = R.id.profile_minor_details;
                         LinearLayout profileMinorDetails = (LinearLayout) ViewBindings.findChildViewById(rootView, R.id.profile_minor_details);
@@ -180,7 +217,7 @@ public final class UserProfileTabMainBinding implements ViewBinding {
                                                                                                                 id = R.id.user_web_profile_link;
                                                                                                                 TextView userWebProfileLink = (TextView) ViewBindings.findChildViewById(rootView, R.id.user_web_profile_link);
                                                                                                                 if (userWebProfileLink != null) {
-                                                                                                                    return new UserProfileTabMainBinding((LoadingLayout) rootView, aboutEditButton, buttonCopyAgentKey, buttonEditNotes, changePicButton, loadingLayout, profileMinorDetails, profileScroll, swipeRefreshLayout, textProfileAge, textProfileAgentKey, textProfileNotesText, textProfileOnline, textProfilePrimaryName, textProfileSecondaryName, userAgentKeyCardView, userMainCardView, userPartnerCardView, userPicView, userProfileAboutCardView, userProfileAboutText, userProfileDetails, userProfileNotesCaption, userProfileNotesCardView, userProfilePartnerName, userProfilePartnerPic, userProfileViewPartnerButton, userWebProfileCardView, userWebProfileLink);
+                                                                                                                    return new UserProfileTabMainBinding((LoadingLayout) rootView, aboutEditButton, buttonCopyAgentKey, buttonEditNotes, changePicButton, friendPermissionsCardView, friendPermEditCheckbox, friendPermEditIcon, friendPermMapCheckbox, friendPermMapIcon, friendPermOnlineCheckbox, friendPermOnlineIcon, loadingLayout, profileMinorDetails, profileScroll, swipeRefreshLayout, textProfileAge, textProfileAgentKey, textProfileNotesText, textProfileOnline, textProfilePrimaryName, textProfileSecondaryName, userAgentKeyCardView, userMainCardView, userPartnerCardView, userPicView, userProfileAboutCardView, userProfileAboutText, userProfileDetails, userProfileNotesCaption, userProfileNotesCardView, userProfilePartnerName, userProfilePartnerPic, userProfileViewPartnerButton, userWebProfileCardView, userWebProfileLink);
                                                                                                                 }
                                                                                                             }
                                                                                                         }
@@ -208,6 +245,13 @@ public final class UserProfileTabMainBinding implements ViewBinding {
                 }
             }
         }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
         String missingId = rootView.getResources().getResourceName(id);
         throw new NullPointerException("Missing required view with ID: ".concat(missingId));
     }

@@ -639,22 +639,56 @@ public final class InventoryFilterSelection {
         }
 
         /** Refresh stored entry objects from a re-queried list and
-         * adopt any restored UUIDs found in it. */
-        public void rebind(List<SLInventoryEntry> visible,
+         * adopt any restored UUIDs found in it. Build 9.58
+         * (R3): returns how many restored UUIDs this list
+         * actually adopted, so the caller keeps the restored
+         * set alive until every UUID is adopted or the
+         * global-scope list has delivered -- the old code
+         * dropped it after the first non-empty (folder) list,
+         * which usually contains none of a filtered
+         * selection. */
+        public int rebind(List<SLInventoryEntry> visible,
                 Collection<UUID> restoredUuids) {
+            int adopted = 0;
             if (visible == null) {
-                return;
+                return 0;
             }
             for (SLInventoryEntry e : visible) {
                 if (e == null || e.uuid == null || isFolderEntry(e)) {
                     continue;
                 }
-                if (selected.containsKey(e.uuid)
-                        || (restoredUuids != null
-                                && restoredUuids.contains(e.uuid))) {
+                boolean restored = restoredUuids != null
+                        && restoredUuids.contains(e.uuid)
+                        && !selected.containsKey(e.uuid);
+                if (selected.containsKey(e.uuid) || restored) {
                     selected.put(e.uuid, e);
+                    if (restored) {
+                        adopted++;
+                    }
                 }
             }
+            return adopted;
+        }
+
+        /** Build 9.58 (R11): drop selected entries that are
+         * confirmed gone from the all-inventory (global)
+         * list. Caller must only invoke this once loading
+         * has settled, or unfetched items would prune.
+         * Returns how many were pruned. */
+        public int pruneToGlobal(List<SLInventoryEntry> global) {
+            if (global == null || global.isEmpty()
+                    || selected.isEmpty()) {
+                return 0;
+            }
+            java.util.Set<UUID> present = new HashSet<>();
+            for (SLInventoryEntry e : global) {
+                if (e != null && e.uuid != null) {
+                    present.add(e.uuid);
+                }
+            }
+            int before = selected.size();
+            selected.keySet().retainAll(present);
+            return before - selected.size();
         }
 
         public void clear() {

@@ -136,7 +136,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private boolean camButtonEnabled;
     private boolean chatOver3D;
     private boolean nameTagShowTitlesApplied = true;
-    private boolean chatPanelAtTop;
+    /* BUILD 9.54: default docked location is TOP
+     * (keyboard cannot cover it there); a saved
+     * position/float state overrides on load. */
+    private boolean chatPanelAtTop = true;
+    private int chatWindowImeBottomPx;
     private boolean chatPanelOpen;
     /* BUILD 9.51 (items 4-5): 3D chat window state.
      * Floating geometry is fractions (FpsOverlay pattern):
@@ -146,7 +150,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * float and restored exactly on dock (geometry recomputed
      * from the current parent, never stale px). */
     private boolean chatPanelFloating;
-    private boolean savedDockedAtTop;
+    private boolean savedDockedAtTop = true;
     private float chatFloatXFraction = 0.5f;
     private float chatFloatYFraction = 0.98f;
     private float chatFloatWidthFraction = 0.85f;
@@ -354,7 +358,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     if (!worldViewActivity.chatPanelOpen && !worldViewActivity.detailsVisible() && !worldViewActivity.isDragging && worldViewActivity.agentCircuit.hasData()) {
                         VoiceChatInfo info = (VoiceChatInfo) worldViewActivity.voiceChatInfo.getData();
                         if (info == null || info.getState() != VoiceChatInfo.VoiceChatState.Active || !info.getLocalMicActive()) {
-                            long remaining = (worldViewActivity.lastActivityTime + 7500) - SystemClock.uptimeMillis();
+                            long remaining = (worldViewActivity.lastActivityTime + worldViewActivity.guiFadeDelayMillis()) - SystemClock.uptimeMillis();
                             Debug.Printf("ButtonsFade: remaining %d", Long.valueOf(remaining));
                             if (remaining > 0) {
                                 worldViewActivity.buttonsFadeTimerStarted = true;
@@ -1153,6 +1157,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // reach it -- see neutralizeContentInsets.
         neutralizeContentInsets(worldViewBinding.insetsBackground);
         installImeInsets(worldViewBinding);
+        loadChatWindowState954();
         Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         applyCompactTopBar(toolbar);
@@ -2580,13 +2585,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             return;
         }
         this.chatPanelOpen = false;
-        // BUILD 9.51 (item 5): close while floating resets to
-        // docked at the saved prior position; next open is
-        // docked, exactly like today's close semantics.
-        if (this.chatPanelFloating) {
-            this.chatPanelFloating = false;
-            this.chatPanelAtTop = this.savedDockedAtTop;
-        }
+        // BUILD 9.54: close keeps the window state --
+        // docked position / floating + fractions persist
+        // across sessions, so reopening (this session or
+        // next) restores exactly where she left it.
+        // (Supersedes 9.51 close-resets-to-docked.)
+        saveChatWindowState954();
         WorldViewBinding worldViewBinding = this.binding;
         if (worldViewBinding == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -2614,6 +2618,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             return;
         }
         this.chatPanelAtTop = !this.chatPanelAtTop;
+        saveChatWindowState954();
         applyChatPanelGeometry();
     }
 
@@ -2638,7 +2643,116 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             this.chatPanelFloating = false;
             this.chatPanelAtTop = this.savedDockedAtTop;
         }
+        saveChatWindowState954();
         applyChatPanelGeometry();
+    }
+
+    /* BUILD 9.54: chat window state persistence --
+     * docked top/bottom (default top), floating on/off,
+     * saved docked edge, float fractions. Transparency
+     * persists in ChatPanelView (chat_window_opacity).
+     * Same default prefs as the FPS counter position. */
+    private void loadChatWindowState954() {
+        try {
+            SharedPreferences prefs = PreferenceManager
+                    .getDefaultSharedPreferences(getBaseContext());
+            this.chatPanelAtTop = prefs.getBoolean(
+                    "chat_window_at_top", true);
+            this.savedDockedAtTop = prefs.getBoolean(
+                    "chat_window_saved_at_top", this.chatPanelAtTop);
+            this.chatPanelFloating = prefs.getBoolean(
+                    "chat_window_floating", false);
+            this.chatFloatXFraction = clampFraction954(
+                    prefs.getFloat("chat_window_float_x", 0.5f),
+                    0.5f);
+            this.chatFloatYFraction = clampFraction954(
+                    prefs.getFloat("chat_window_float_y", 0.02f),
+                    0.02f);
+            this.chatFloatWidthFraction = Math.max(0.3f,
+                    clampFraction954(prefs.getFloat(
+                            "chat_window_float_width", 0.85f),
+                            0.85f));
+            this.chatFloatHeightFraction = Math.max(0.2f,
+                    clampFraction954(prefs.getFloat(
+                            "chat_window_float_height", 0.45f),
+                            0.45f));
+        } catch (Throwable t) {
+            // defaults (top, docked) stand
+        }
+    }
+
+    private void saveChatWindowState954() {
+        try {
+            PreferenceManager
+                    .getDefaultSharedPreferences(getBaseContext())
+                    .edit()
+                    .putBoolean("chat_window_at_top",
+                            this.chatPanelAtTop)
+                    .putBoolean("chat_window_saved_at_top",
+                            this.savedDockedAtTop)
+                    .putBoolean("chat_window_floating",
+                            this.chatPanelFloating)
+                    .putFloat("chat_window_float_x",
+                            this.chatFloatXFraction)
+                    .putFloat("chat_window_float_y",
+                            this.chatFloatYFraction)
+                    .putFloat("chat_window_float_width",
+                            this.chatFloatWidthFraction)
+                    .putFloat("chat_window_float_height",
+                            this.chatFloatHeightFraction)
+                    .apply();
+        } catch (Throwable t) {
+            // persistence is best-effort; window still works
+        }
+    }
+
+    private static float clampFraction954(float value,
+            float fallback) {
+        if (Float.isNaN(value)) {
+            return fallback;
+        }
+        return Math.max(0.0f, Math.min(1.0f, value));
+    }
+
+    /* BUILD 9.54 pure seams, rig-proven in
+     * Build954SeamsTest. The chat panel is a SIBLING of
+     * the IME-padded content column in world_view.xml,
+     * so the 9.10 column padding never moved it -- a
+     * bottom-anchored panel sat under the keyboard.
+     * Docked bottom now lifts by the full IME height
+     * and shrinks to 45% of the space above it;
+     * floating shifts up only enough to clear it,
+     * never off the top of the screen. */
+    public static int chatImeBottomMarginPx(boolean atTop,
+            boolean floating, int imeBottomPx) {
+        if (atTop || floating) {
+            return 0;
+        }
+        return Math.max(0, imeBottomPx);
+    }
+
+    public static int chatDockedHeightPx(int parentHeightPx,
+            int imeBottomPx, boolean atTop) {
+        if (parentHeightPx <= 0) {
+            return 0;
+        }
+        int available = atTop ? parentHeightPx
+                : Math.max(0, parentHeightPx
+                        - Math.max(0, imeBottomPx));
+        return (int) (available * CHAT_PANEL_HEIGHT_FRACTION);
+    }
+
+    public static int chatFloatImeShiftPx(int parentHeightPx,
+            int floatBottomPx, int imeBottomPx, int floatTopPx) {
+        if (imeBottomPx <= 0 || parentHeightPx <= 0) {
+            return 0;
+        }
+        int keyboardTop = parentHeightPx - imeBottomPx;
+        int shift = floatBottomPx - keyboardTop;
+        if (shift <= 0) {
+            return 0;
+        }
+        return Math.min(shift, Math.max(0, floatTopPx));
     }
 
     /* BUILD 9.51 (items 4-5) pure seams, rig-proven in
@@ -2704,20 +2818,36 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     params.height > 0 ? params.height : parentHeight);
             params.rightMargin = 0;
             params.bottomMargin = 0;
+            // BUILD 9.54: floating window lifts clear of
+            // the keyboard without changing its saved
+            // fractions (shift is geometry-only).
+            if (parentHeight > 0 && params.height > 0) {
+                params.topMargin -= chatFloatImeShiftPx(
+                        parentHeight,
+                        params.topMargin + params.height,
+                        this.chatWindowImeBottomPx,
+                        params.topMargin);
+            }
         } else {
-            // Docked: today's geometry exactly, recomputed
-            // from the current parent (correct after rotation
-            // or keyboard resize while floating).
+            // Docked: recomputed from the current parent
+            // (correct after rotation). BUILD 9.54:
+            // bottom anchor sits above the keyboard --
+            // bottom margin = IME height, height = 45%
+            // of the space above it. Top anchor (the
+            // default) is untouched by the IME.
             params.width = ViewGroup.LayoutParams.MATCH_PARENT;
             if (parentHeight > 0) {
-                params.height = (int) (parentHeight
-                        * CHAT_PANEL_HEIGHT_FRACTION);
+                params.height = chatDockedHeightPx(parentHeight,
+                        this.chatWindowImeBottomPx,
+                        this.chatPanelAtTop);
             }
             params.gravity = this.chatPanelAtTop ? 48 : 80;
             params.leftMargin = 0;
             params.topMargin = 0;
             params.rightMargin = 0;
-            params.bottomMargin = 0;
+            params.bottomMargin = chatImeBottomMarginPx(
+                    this.chatPanelAtTop, false,
+                    this.chatWindowImeBottomPx);
         }
         worldViewBinding.chatPanelView.setLayoutParams(params);
         worldViewBinding.chatPanelView.setAtTop(this.chatPanelAtTop);
@@ -2777,6 +2907,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 this.chatDragPointerId = -1;
+                saveChatWindowState954();
                 applyOverlayGating();
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
@@ -3153,6 +3284,23 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                                     column.getPaddingTop(),
                                     column.getPaddingRight(), pad);
                         }
+                        // BUILD 9.54: the chat panel is a
+                        // sibling of this column, so column
+                        // padding alone left a bottom-
+                        // anchored panel under the keyboard.
+                        // Feed the IME height into chat
+                        // geometry too (bottom margin /
+                        // float shift in applyChatPanelGeometry).
+                        if (WorldViewActivity.this
+                                .chatWindowImeBottomPx != pad) {
+                            WorldViewActivity.this
+                                    .chatWindowImeBottomPx = pad;
+                            if (WorldViewActivity.this
+                                    .chatPanelOpen) {
+                                WorldViewActivity.this
+                                        .applyChatPanelGeometry();
+                            }
+                        }
                         return insets;
                     }
                 });
@@ -3452,13 +3600,37 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
     }
 
+    /** Build 9.55: GUI fade-out delay setting
+     * (gui_fade_delay_seconds, Appearance settings),
+     * persisted, default the previous 7.5s, max 10 min. */
+    public static long guiFadeDelayMillis(String value) {
+        double seconds;
+        try {
+            seconds = value != null
+                    ? Double.parseDouble(value) : 7.5;
+        } catch (NumberFormatException e) {
+            seconds = 7.5;
+        }
+        if (Double.isNaN(seconds)) {
+            seconds = 7.5;
+        }
+        seconds = Math.max(1.0, Math.min(600.0, seconds));
+        return Math.round(seconds * 1000.0);
+    }
+
+    private long guiFadeDelayMillis() {
+        return guiFadeDelayMillis(PreferenceManager
+                .getDefaultSharedPreferences(getBaseContext())
+                .getString("gui_fade_delay_seconds", "7.5"));
+    }
+
     private final void startFadingButtonsTimer() {
         if (this.buttonsFadeTimerStarted) {
             return;
         }
         Debug.Printf("ButtonsFade: starting timer", new Object[0]);
         this.buttonsFadeTimerStarted = true;
-        this.mHandler.postDelayed(getButtonsFadeTask(), BUTTONS_FADE_TIMEOUT_MILLIS);
+        this.mHandler.postDelayed(getButtonsFadeTask(), guiFadeDelayMillis());
     }
 
     /* BUILD 9.7-diag: Reset Skeleton menu item (Nessa). Added

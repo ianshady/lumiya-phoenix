@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BUILD 9.57 friend permissions delta values.
+         Same strings as app res/values/strings.xml;
+         compiled as an appended flat (9.48 pattern) so
+         no existing resource is redefined. -->
+    <string name="friend_permissions_caption">Allow this friend to:</string>
+    <string name="friend_perm_online">Online</string>
+    <string name="friend_perm_map">Map</string>
+    <string name="friend_perm_edit">Edit mine</string>
+    <string name="friend_perm_online_desc">See when I am online</string>
+    <string name="friend_perm_map_desc">Find me on the world map</string>
+    <string name="friend_perm_edit_desc">Edit, delete or take my objects</string>
+    <string name="friend_perm_edit_confirm_title">Edit my objects?</string>
+    <string name="friend_perm_edit_confirm_message">This friend will be able to edit, delete or take your objects. Grant this permission?</string>
+    <string name="friend_perm_edit_confirm_grant">Grant</string>
+</resources>

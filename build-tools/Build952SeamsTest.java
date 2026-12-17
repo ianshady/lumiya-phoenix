@@ -211,9 +211,13 @@ public class Build952SeamsTest {
         assertEquals(buttonRow, close.getParent());
         assertFalse("tabs not in button row",
             tabs.getParent() == buttonRow);
-        assertEquals(0, buttonRow.indexOfChild(toggle));
-        assertEquals(1, buttonRow.indexOfChild(move));
-        assertEquals(2, buttonRow.indexOfChild(close));
+        // BUILD 9.54: transparency label+slider sit at
+        // the opposite (left) end. BUILD 9.55: slider is
+        // half length, an equal spacer follows it, so the
+        // window buttons start at index 3.
+        assertEquals(3, buttonRow.indexOfChild(toggle));
+        assertEquals(4, buttonRow.indexOfChild(move));
+        assertEquals(5, buttonRow.indexOfChild(close));
 
         // The button row sits above the tab row in the
         // panel column (grip, when shown, stays topmost

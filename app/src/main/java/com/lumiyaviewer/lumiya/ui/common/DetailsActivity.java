@@ -196,6 +196,15 @@ public class DetailsActivity extends ConnectedActivity {
         }
     }
 
+    // Build 9.58 (R4): latest details arguments that
+    // could not be applied because a detail page (not
+    // the list) was showing in split screen. Applied
+    // to the list fragment when Back restores it, so
+    // search/folder changes made under a detail are
+    // not lost to a stale list.
+    private Class<? extends Fragment> pendingDetailsClass;
+    private Bundle pendingDetailsArguments;
+
     private final boolean goBack(FragmentManager fragmentManager) {
         Debug.Printf("DetailsActivity: goBack, detailsStack size %d", Integer.valueOf(this.detailsStack.size()));
         if (this.detailsStack.size() == 0) {
@@ -208,8 +217,18 @@ public class DetailsActivity extends ConnectedActivity {
         DetailsStackEntry remove = detailsStackEntryRemove;
         FragmentTransaction beginTransaction = fragmentManager.beginTransaction();
         Intrinsics.checkNotNullExpressionValue(beginTransaction, "beginTransaction(...)");
-        beginTransaction.replace(R.id.details, remove.getFragment(this));
+        Fragment restored = remove.getFragment(this);
+        beginTransaction.replace(R.id.details, restored);
         beginTransaction.commit();
+        if (this.pendingDetailsArguments != null
+                && this.pendingDetailsClass != null
+                && this.pendingDetailsClass.isInstance(restored)
+                && restored instanceof ReloadableFragment) {
+            ((ReloadableFragment) restored).setFragmentArgs(
+                    getIntent(), this.pendingDetailsArguments);
+            this.pendingDetailsArguments = null;
+            this.pendingDetailsClass = null;
+        }
         updateTitle();
         return true;
     }
@@ -258,6 +277,15 @@ public class DetailsActivity extends ConnectedActivity {
         Intrinsics.checkNotNullExpressionValue(supportFragmentManager, "getSupportFragmentManager(...)");
         Fragment fragmentFindFragmentById = supportFragmentManager.findFragmentById(R.id.details);
         if ((fragmentFindFragmentById instanceof BackButtonHandler) && fragmentFindFragmentById.isAdded() && !fragmentFindFragmentById.isDetached() && ((BackButtonHandler) fragmentFindFragmentById).onBackButtonPressed()) {
+            return true;
+        }
+        // Build 9.58 (R1): the one-panel list lives in
+        // the selector pane; its back layers (selection/
+        // drill/search/filter) must get Back before the
+        // activity finishes. Handlers refuse while a
+        // detail page owns the screen.
+        Fragment selectorFragment = supportFragmentManager.findFragmentById(R.id.selector);
+        if ((selectorFragment instanceof BackButtonHandler) && selectorFragment.isAdded() && !selectorFragment.isDetached() && !selectorFragment.isHidden() && ((BackButtonHandler) selectorFragment).onBackButtonPressed()) {
             return true;
         }
         if (supportFragmentManager.getBackStackEntryCount() != 0) {
@@ -369,8 +397,14 @@ public class DetailsActivity extends ConnectedActivity {
         Intrinsics.checkNotNullExpressionValue(supportFragmentManager, "getSupportFragmentManager(...)");
         Fragment fragmentFindFragmentById = supportFragmentManager.findFragmentById(R.id.details);
         if (fragmentFindFragmentById == null || !cls.isInstance(fragmentFindFragmentById) || !(fragmentFindFragmentById instanceof ReloadableFragment) || fragmentFindFragmentById.getArguments() == null) {
+            // Build 9.58 (R4): queue instead of dropping;
+            // applied when Back restores the list.
+            this.pendingDetailsClass = cls;
+            this.pendingDetailsArguments = bundle;
             return false;
         }
+        this.pendingDetailsClass = null;
+        this.pendingDetailsArguments = null;
         ((ReloadableFragment) fragmentFindFragmentById).setFragmentArgs(getIntent(), bundle);
         return true;
     }

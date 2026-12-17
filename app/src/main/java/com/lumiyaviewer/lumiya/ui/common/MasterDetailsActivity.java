@@ -198,6 +198,9 @@ public abstract class MasterDetailsActivity extends DetailsActivity {
     protected void onNewIntent(Intent intent) {
         Intrinsics.checkNotNullParameter(intent, "intent");
         super.onNewIntent(intent);
+        // Build 9.58 (R7): keep the activity intent
+        // current; mode/agent extras are read from it.
+        setIntent(intent);
         Debug.Printf("MasterDetailsActivity: onNewIntent, intent = %s", intent);
         Bundle bundle = intent.hasExtra(INTENT_SELECTION_KEY) ? intent.getBundleExtra(INTENT_SELECTION_KEY) : null;
         Bundle bundle2 = intent.hasExtra(WEAK_SELECTION_KEY) ? intent.getBundleExtra(WEAK_SELECTION_KEY) : null;
@@ -214,7 +217,17 @@ public abstract class MasterDetailsActivity extends DetailsActivity {
         }
         if (getSupportFragmentManager().findFragmentById(R.id.details) == null && bundle2 != null && intent.getBooleanExtra(FROM_SAME_ACTIVITY, false)) {
             DetailsActivity.INSTANCE.showDetails(this, getInventoryDetailsFragmentFactory(), bundle2);
-        } else {
+            return;
+        }
+        // Build 9.58 (R7): a plain reorder-to-front
+        // (drawer re-entry, no selection extras) is a
+        // no-op for the details stack. The old code
+        // cleared the stack and removed an open detail
+        // page when returning from another drawer
+        // activity. Explicit selection intents above
+        // still navigate.
+        boolean plainReorder = bundle == null && bundle2 == null;
+        if (!plainReorder) {
             clearDetailsStack();
             onDetailsStackEmpty();
         }

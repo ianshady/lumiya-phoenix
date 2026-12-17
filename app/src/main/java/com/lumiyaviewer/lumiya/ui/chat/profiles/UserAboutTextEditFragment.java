@@ -69,13 +69,13 @@ public final class UserAboutTextEditFragment extends ProfileTextFieldEditFragmen
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.TextFieldEditFragment
-    protected void saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String text) {
+    protected boolean saveEditedText(SLAgentCircuit agentCircuit, ChatterID chatterID, String text) {
         Intrinsics.checkNotNullParameter(agentCircuit, "agentCircuit");
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
         Intrinsics.checkNotNullParameter(text, "text");
         AvatarPropertiesReply properties = this.avatarProperties;
         if (properties == null) {
-            return;
+            return false;
         }
         String aboutText = SLMessage.INSTANCE.stringFromVariableUTF(properties.PropertiesData_Field.AboutText);
         String flAboutText = SLMessage.INSTANCE.stringFromVariableOEM(properties.PropertiesData_Field.FLAboutText);
@@ -92,6 +92,7 @@ public final class UserAboutTextEditFragment extends ProfileTextFieldEditFragmen
         UUID uuid2 = properties.PropertiesData_Field.FLImageID;
         Intrinsics.checkNotNull(uuid2);
         userProfiles.UpdateAvatarProperties(uuid, uuid2, aboutText, flAboutText, (properties.PropertiesData_Field.Flags & 1) != 0, (properties.PropertiesData_Field.Flags & 2) != 0, SLMessage.INSTANCE.stringFromVariableOEM(properties.PropertiesData_Field.ProfileURL));
+        return true;
     }
 
     /* JADX INFO: compiled from: UserAboutTextEditFragment.kt */
