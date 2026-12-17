@@ -1589,8 +1589,30 @@ public final class ControlAvatar {
             }
             return 0;
         }
-        // GL20 fallback, mirroring DrawableAttachments: a single
-        // combined call on pass 1.
+        // BUILD 9.53: GL20 mirrors the GL30 passes above --
+        // DrawRigged(pass) with real flags returned, so
+        // callers can schedule the blended pass 2 and
+        // EMISSIVE/NONE/MASK faces draw in opaque pass 1
+        // instead of vanishing through the blended
+        // program's discard in a combined pass 3. No
+        // depth-func scoping here: GL30 drawPrim sets
+        // none either (only ordinary rigged pass 2 scopes
+        // LEQUAL, in DrawableAttachments) -- asymmetry
+        // mirrored exactly. Passes other than 1/2 draw
+        // nothing and return 0, as GL30.
+        if (renderContext.getHasGL20()) {
+            if (pass == 1 || pass == 2) {
+                renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
+                int flags20 = drawable.DrawRigged(renderContext, skel, pass);
+                renderContext.glObjWorldPopMatrix();
+                return flags20;
+            }
+            return 0;
+        }
+        // Basic ES1: a single combined call on pass 1, as
+        // before; the per-face ES1 state handling in
+        // DrawablePrim.DrawFace covers opaque-classified
+        // material faces there.
         if (pass == 1) {
             renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
             drawable.DrawRigged(renderContext, skel, 3);

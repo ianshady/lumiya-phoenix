@@ -480,6 +480,56 @@ public final class DrawablePrim {
                 drawableGeometry.GLDrawFace20(renderContext, i);
             }
         } else {
+            // BUILD 9.53 (basic ES1 parity for 9.52): an
+            // opaque-classified material face (legacy
+            // NONE/MASK/EMISSIVE, glTF OPAQUE/MASK --
+            // materialAlphaClass 0) at tint alpha 1 must
+            // not be alpha-tested/blended by its diffuse
+            // alpha, which for EMISSIVE/NONE is a mask,
+            // not opacity (Holly Solarian skin ~0 alpha,
+            // markings 255: GREATER 0.4 discarded the
+            // skin, blend would erase it anyway). The
+            // ES1 equivalent of the opaque shader's
+            // alpha 1.0: blend off, alpha test off --
+            // except MASK, which keeps the test at its
+            // authored cutoff (Firestorm alpha-mask
+            // pool; disabling it would draw cut texels
+            // as solid rectangles). BLEND records, no
+            // record, shiny synthesis, tint-partial and
+            // the selection highlight (z) are untouched.
+            // State is saved/restored via glIsEnabled,
+            // never blindly re-enabled: pass 3 also
+            // draws in world pass 1, where blend/test
+            // are off and this must be a no-op. A HUD
+            // face carrying a NONE/EMISSIVE/MASK record
+            // now draws opaque/masked in basic --
+            // Firestorm parity; GL20 HUD pass 3 is
+            // unchanged (9.29 fence).
+            boolean es1OpaqueClass = !z && ((-16777216) & i2) == 0
+                    && matDraw != null
+                    && AlphaMaskPolicy.materialAlphaClass(
+                            matDraw.material.pbr,
+                            matDraw.material.fromLegacy,
+                            matDraw.material.alphaMode) == 0;
+            float es1MaskCutoff = es1OpaqueClass
+                    ? classificationCutoff(matDraw, 1) : -1.0f;
+            boolean blendWasOn = false;
+            boolean testWasOn = false;
+            if (es1OpaqueClass) {
+                blendWasOn = GLES11.glIsEnabled(3042);
+                testWasOn = GLES11.glIsEnabled(3008);
+                if (blendWasOn) {
+                    GLES10.glDisable(3042);
+                }
+                if (es1MaskCutoff >= 0.0f) {
+                    if (testWasOn) {
+                        GLES10.glAlphaFunc(518,
+                                Math.max(0.0f, Math.min(1.0f, es1MaskCutoff)));
+                    }
+                } else if (testWasOn) {
+                    GLES10.glDisable(3008);
+                }
+            }
             GLES11.glMatrixMode(LegacyGlesBackend.GL_TEXTURE);
             GLES11.glPushMatrix();
             GLES11.glLoadMatrixf(floats, i3);
@@ -491,6 +541,18 @@ public final class DrawablePrim {
             }
             GLES11.glPopMatrix();
             GLES11.glMatrixMode(LegacyGlesBackend.GL_MODELVIEW);
+            if (es1OpaqueClass) {
+                if (es1MaskCutoff >= 0.0f) {
+                    if (testWasOn) {
+                        GLES10.glAlphaFunc(516, 0.4f);
+                    }
+                } else if (testWasOn) {
+                    GLES10.glEnable(3008);
+                }
+                if (blendWasOn) {
+                    GLES10.glEnable(3042);
+                }
+            }
         }
         return faceRenderMask;
     }
@@ -812,7 +874,25 @@ public final class DrawablePrim {
         float[] matrices = primFlexibleInfo != null ? primFlexibleInfo.getSectionMatrices() : null;
         boolean z2 = i == 1;
         if (this.isRiggedMesh && this.riggingFitsGL20) {
-            RiggedMeshProgram riggedMeshProgram = renderContext.getRiggedMeshProgram();
+            // BUILD 9.53: pass 1 rigged draws through the
+            // opaque program (prim_opaque.fsh, alpha 1.0
+            // since 9.52), exactly as non-rigged/flexi
+            // already did and as GL30 rigged pass 1 does.
+            // Before this, every GL20 rigged draw bound
+            // the blended program: EMISSIVE/NONE/MASK
+            // faces classified opaque pass 1 still hit
+            // prim.fsh's discard and vanished (Holly
+            // Solarian skin, GL20-only tier). Pass 2 and
+            // pass 3 (HUD/highlight, z2 false) keep the
+            // blended program byte-identical -- the 9.29
+            // fence. Null opaque program (never on a
+            // GL20 context) falls back to blended, never
+            // worse than before.
+            RiggedMeshProgram riggedOpaqueProgram =
+                    z2 ? renderContext.getRiggedMeshOpaqueProgram() : null;
+            RiggedMeshProgram riggedMeshProgram = riggedOpaqueProgram != null
+                    ? riggedOpaqueProgram
+                    : renderContext.getRiggedMeshProgram();
             Intrinsics.checkNotNull(riggedMeshProgram);
             primOpaqueProgram = riggedMeshProgram;
         } else if (matrices != null) {

@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.52** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.53** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.52** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.53** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -262,7 +262,17 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.52** is the current release. Since 9.50 it fixes mesh bodies
+**Build 9.53** is the current release. Since 9.52 it extends the
+emissive-alpha mesh-body fix to the remaining rendering tiers: 9.52
+fixed the Advanced (GL30) path, but with Advanced rendering off
+(basic ES1) — and on GL20-only devices — bodies like the Solarian
+feline in issue #7 still rendered invisible except for their
+markings. GL20 now mirrors the GL30 opaque/blended two-pass split
+for rigged attachments, and basic rendering draws opaque-class faces
+without the blend/alpha-test state that discarded them. Built and
+rig-verified; the device verdict on these tiers is still pending, and
+the markings still do not glow (see Known issues). Build 9.52 before
+it, since 9.50, fixes mesh bodies
 with legacy emissive alpha mode rendering invisible except for their
 markings (device-confirmed fixed; the markings do not yet glow — see
 Known issues), moves the chat window's Float/move/close buttons to a
@@ -343,6 +353,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

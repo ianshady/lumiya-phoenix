@@ -118,11 +118,24 @@ public class Build937SeamsTest {
         int draw2 = src.indexOf("DrawRigged30(renderContext, 2)", pass2);
         int clear = src.indexOf("clearRiggedMeshProgram()", draw2);
         assertTrue(pass1 >= 0 && pass2 > pass1 && draw2 > pass2 && clear > draw2);
-        // Exactly two depth-func calls in the file, both inside
-        // the pass-2 block: LEQUAL before the draw, LESS
-        // restored after it and before the program clear.
-        assertEquals("glDepthFunc call count", 2,
+        // Exactly two depth-func calls in the GL30 pass-2
+        // block: LEQUAL before the draw, LESS restored after
+        // it and before the program clear. BUILD 9.53 pin
+        // update: the GL20-only tier now mirrors this
+        // two-pass structure with its own LEQUAL/LESS pair
+        // (GLES20) around ordinary rigged pass 2, so the
+        // file carries four calls in two scoped pairs --
+        // asserted below; no other depth-func state.
+        assertEquals("glDepthFunc call count", 4,
                 src.split("glDepthFunc\\(", -1).length - 1);
+        int gl20 = src.indexOf("else if (renderContext.getHasGL20())");
+        int gl20Set = src.indexOf("GLES20.glDepthFunc(515)", gl20);
+        int gl20Draw2 = src.indexOf(
+                "obj20b.DrawRigged(renderContext, avatarSkeleton, 2)", gl20);
+        int gl20Restore = src.indexOf("GLES20.glDepthFunc(513)", gl20Draw2);
+        assertTrue("GL20 LEQUAL scoped around pass 2 (9.53)",
+                gl20 >= 0 && gl20Set > gl20 && gl20Draw2 > gl20Set
+                        && gl20Restore > gl20Draw2);
         int set = src.indexOf("glDepthFunc(515)", pass2);
         int restore = src.indexOf("glDepthFunc(513)", draw2);
         assertTrue("LEQUAL set inside pass 2 before draw",
@@ -151,8 +164,12 @@ public class Build937SeamsTest {
         int hud = src.indexOf("drawableObject.Draw(renderContext, 3)");
         assertTrue("HUD pass-3 draw present after rigged passes",
                 hud > clear);
+        // BUILD 9.53: the GL20 LEQUAL pair sits between the
+        // GL30 clear and the HUD/non-rigged pass, scoped and
+        // restored inside the GL20 branch (pinned above);
+        // at/after the HUD pass itself still no depth func.
         assertFalse("no depth func at/after HUD pass",
-                src.substring(clear).contains("glDepthFunc"));
+                src.substring(hud).contains("glDepthFunc"));
         // 9.29 mipmap fence: generation site and policy remain.
         String tex = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "render/glres/textures/GLLoadedTexture.java");

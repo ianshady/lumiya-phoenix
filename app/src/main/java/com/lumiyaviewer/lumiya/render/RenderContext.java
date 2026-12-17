@@ -119,6 +119,13 @@ public final class RenderContext {
     private final RawShaderProgram rawShaderProgram;
     private final RenderBackend renderBackend;
     private final RiggedMeshProgram riggedMeshProgram;
+    // BUILD 9.53: opaque GL20 rigged program (prim_opaque.fsh),
+    // mirror of riggedMeshProgramOpaque30. Without it the
+    // GL20-only tier had no opaque rigged draw at all: worn
+    // rigged attachments drew pass 3 through the blended
+    // program, whose discard erased EMISSIVE/NONE skin
+    // (Holly Solarian, Advanced OFF).
+    private final RiggedMeshProgram riggedMeshOpaqueProgram;
     private final RiggedMeshProgram30 riggedMeshProgram30;
     private final RiggedMeshProgram30 riggedMeshProgramOpaque30;
     public float scaleX;
@@ -229,6 +236,7 @@ public final class RenderContext {
             this.flexiPrimProgram = new FlexiPrimProgram(false);
             this.flexiPrimOpaqueProgram = new FlexiPrimProgram(true);
             this.riggedMeshProgram = new RiggedMeshProgram(false);
+            this.riggedMeshOpaqueProgram = new RiggedMeshProgram(true);
             this.fxaaProgram = new FXAAProgram();
             this.skyProgram = GlobalOptions.INSTANCE.getInstance().renderClouds ? new SkyCloudsProgram() : new SkyProgram();
             this.quadProgram = new QuadProgram();
@@ -281,6 +289,7 @@ public final class RenderContext {
             this.flexiPrimProgram = null;
             this.flexiPrimOpaqueProgram = null;
             this.riggedMeshProgram = null;
+            this.riggedMeshOpaqueProgram = null;
             this.riggedMeshProgram30 = null;
             this.riggedMeshProgramOpaque30 = null;
             this.boundingBoxProgram = null;
@@ -419,6 +428,10 @@ public final class RenderContext {
         return this.riggedMeshProgram;
     }
 
+    public final RiggedMeshProgram getRiggedMeshOpaqueProgram() {
+        return this.riggedMeshOpaqueProgram;
+    }
+
     public final SkyProgram getSkyProgram() {
         return this.skyProgram;
     }
@@ -532,6 +545,9 @@ public final class RenderContext {
             RiggedMeshProgram riggedMeshProgram = this.riggedMeshProgram;
             Intrinsics.checkNotNull(riggedMeshProgram);
             riggedMeshProgram.Compile(shaderPreprocessor);
+            RiggedMeshProgram riggedMeshOpaqueProgram = this.riggedMeshOpaqueProgram;
+            Intrinsics.checkNotNull(riggedMeshOpaqueProgram);
+            riggedMeshOpaqueProgram.Compile(shaderPreprocessor);
             FXAAProgram fXAAProgram = this.fxaaProgram;
             Intrinsics.checkNotNull(fXAAProgram);
             fXAAProgram.Compile(shaderPreprocessor);
@@ -860,6 +876,9 @@ public final class RenderContext {
             RiggedMeshProgram riggedMeshProgram = this.riggedMeshProgram;
             Intrinsics.checkNotNull(riggedMeshProgram);
             initPrimProgram(riggedMeshProgram, useWindlight);
+            RiggedMeshProgram riggedMeshOpaqueProgram = this.riggedMeshOpaqueProgram;
+            Intrinsics.checkNotNull(riggedMeshOpaqueProgram);
+            initPrimProgram(riggedMeshOpaqueProgram, useWindlight);
             if (this.hasGL30) {
                 RiggedMeshProgram30 riggedMeshProgram30 = this.riggedMeshProgram30;
                 Intrinsics.checkNotNull(riggedMeshProgram30);

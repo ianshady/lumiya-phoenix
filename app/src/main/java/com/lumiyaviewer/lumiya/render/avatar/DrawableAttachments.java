@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.render.avatar;
 
+import android.opengl.GLES20;
 import android.opengl.GLES30;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMultimap;
@@ -359,6 +360,66 @@ public final class DrawableAttachments {
                     if ((cavFlags & 2) != 0) {
                         for (int ci = 0; ci < cavDrawn.size(); ci++) {
                             cavDrawnCavs.get(ci).drawPrim(renderContext, cavDrawn.get(ci), 2);
+                        }
+                    }
+                }
+            } else if (renderContext.getHasGL20()) {
+                // BUILD 9.53: GL20-only tier mirrors the GL30
+                // two-pass structure above. Before this,
+                // every worn rigged attachment drew once,
+                // pass 3, through the blended rigged
+                // program: pass 3 bypasses the 9.34
+                // material classification and prim.fsh
+                // discards alpha < 0.1, so EMISSIVE/NONE
+                // skin (diffuse alpha = markings mask)
+                // vanished -- Holly Solarian with Advanced
+                // rendering off, the tier 9.52's shader fix
+                // never reached. Now ordinary rigged draws
+                // pass 1 (opaque program, classification +
+                // MASK cutoff staging apply), then pass 2
+                // (blended) only if a face reported bit 2,
+                // under LEQUAL scoped exactly as GL30
+                // (9.37 LaraX sheer layer over pass-1 skin;
+                // this also ends the latent GL20 sheer-
+                // first depth-rejection). UpdateRigged
+                // runs in pass 1 only via DrawRigged's
+                // (pass & 1) gate. Worn linkset prims take
+                // drawPrim 1/2 after the ordinary passes,
+                // rigid Draw(3) fallback excluded from
+                // pass 2 and no LEQUAL around CAV pass 2
+                // -- the GL30 asymmetry, mirrored exactly.
+                // HUD pass 3 and non-rigged pass 3 below
+                // are untouched (9.29 fence).
+                int drawFlags20 = 0;
+                for (DrawableObject obj20 : ordinary) {
+                    drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);
+                }
+                if ((drawFlags20 & 2) != 0) {
+                    GLES20.glDepthFunc(515);
+                    for (DrawableObject obj20b : ordinary) {
+                        obj20b.DrawRigged(renderContext, avatarSkeleton, 2);
+                    }
+                    GLES20.glDepthFunc(513);
+                }
+                if (!wornAnimesh.isEmpty()) {
+                    int cavFlags20 = 0;
+                    List<DrawableObject> cavDrawn20 = new ArrayList<>();
+                    List<ControlAvatar> cavDrawnCavs20 = new ArrayList<>();
+                    for (int wi20 = 0; wi20 < wornAnimesh.size(); wi20++) {
+                        DrawableObject obj20c = wornAnimesh.get(wi20);
+                        ControlAvatar cav20 = wornCavs.get(wi20);
+                        int flags20 = cav20.drawPrim(renderContext, obj20c, 1);
+                        if (flags20 < 0) {
+                            obj20c.Draw(renderContext, 3);
+                        } else {
+                            cavFlags20 |= flags20;
+                            cavDrawn20.add(obj20c);
+                            cavDrawnCavs20.add(cav20);
+                        }
+                    }
+                    if ((cavFlags20 & 2) != 0) {
+                        for (int ci20 = 0; ci20 < cavDrawn20.size(); ci20++) {
+                            cavDrawnCavs20.get(ci20).drawPrim(renderContext, cavDrawn20.get(ci20), 2);
                         }
                     }
                 }
