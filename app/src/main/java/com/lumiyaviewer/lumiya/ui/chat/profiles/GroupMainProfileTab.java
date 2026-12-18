@@ -382,6 +382,22 @@ public class GroupMainProfileTab extends ChatterReloadableFragment implements Lo
         View inflate = layoutInflater.inflate(R.layout.group_profile_tab_main, viewGroup, false);
         ((ImageAssetView) inflate.findViewById(R.id.group_pic_view)).setAlignTop(true);
         ((ImageAssetView) inflate.findViewById(R.id.group_pic_view)).setVerticalFit(true);
+        /* BUILD 9.60: group insignia tap = full screen; founder
+         * picture tap opens the founder profile. */
+        com.lumiyaviewer.lumiya.ui.common.ProfileImageViewer.attach(
+                (ImageAssetView) inflate.findViewById(R.id.group_pic_view));
+        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
+                (TextView) inflate.findViewById(R.id.group_profile_charter_text),
+                (android.widget.Button) inflate.findViewById(R.id.charter_expand_button));
+        View founderPic = inflate.findViewById(R.id.group_founder_pic);
+        founderPic.setClickable(true);
+        founderPic.setContentDescription(getString(R.string.button_view_profile));
+        founderPic.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onViewProfileClicked(view);
+            }
+        });
         inflate.findViewById(R.id.group_profile_view_founder_button).setOnClickListener(new View.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.chat.profiles.GroupMainProfileTab$$ExternalSyntheticLambda17
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {

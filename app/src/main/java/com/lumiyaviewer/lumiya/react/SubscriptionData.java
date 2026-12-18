@@ -76,19 +76,42 @@ public final class SubscriptionData<K, T> implements Subscription.OnData<T>, Sub
             this.listenersInvokeAgain.incrementAndGet();
             return;
         }
-        do {
-            synchronized (this.lock) {
-                immutableListCopyOf = ImmutableList.copyOf((Collection) this.loadableStatusListeners);
-                Intrinsics.checkNotNullExpressionValue(immutableListCopyOf, "copyOf(...)");
-                Unit unit = Unit.INSTANCE;
-            }
-            UnmodifiableIterator it = immutableListCopyOf.iterator();
-            while (it.hasNext()) {
-                Loadable.LoadableStatusListener listener = (Loadable.LoadableStatusListener) it.next();
-                listener.onLoadableStatusChange(this, getLoadableStatus());
-            }
-        } while (this.listenersInvokeAgain.getAndSet(0) != 0);
-        this.inLoadableListeners.set(false);
+        // Build 9.59: a throwing listener must not kill
+        // delivery forever. On 9.58 a DaoException from
+        // the search fragment escaped this loop with
+        // inLoadableListeners still true, so every later
+        // invoke took the coalesce branch and no listener
+        // ever fired again. Isolate each listener (the
+        // rest of the round still runs), reset the flag
+        // in finally, and rethrow the first failure so
+        // callers keep the old error visibility.
+        RuntimeException firstFailure = null;
+        try {
+            do {
+                synchronized (this.lock) {
+                    immutableListCopyOf = ImmutableList.copyOf((Collection) this.loadableStatusListeners);
+                    Intrinsics.checkNotNullExpressionValue(immutableListCopyOf, "copyOf(...)");
+                    Unit unit = Unit.INSTANCE;
+                }
+                UnmodifiableIterator it = immutableListCopyOf.iterator();
+                while (it.hasNext()) {
+                    Loadable.LoadableStatusListener listener = (Loadable.LoadableStatusListener) it.next();
+                    try {
+                        listener.onLoadableStatusChange(this, getLoadableStatus());
+                    } catch (RuntimeException e) {
+                        if (firstFailure == null) {
+                            firstFailure = e;
+                        }
+                    }
+                }
+            } while (this.listenersInvokeAgain.getAndSet(0) != 0);
+        } finally {
+            this.listenersInvokeAgain.set(0);
+            this.inLoadableListeners.set(false);
+        }
+        if (firstFailure != null) {
+            throw firstFailure;
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.ui.common.loadmon.Loadable

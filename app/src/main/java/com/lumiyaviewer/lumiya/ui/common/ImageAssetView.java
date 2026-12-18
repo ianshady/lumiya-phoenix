@@ -174,53 +174,90 @@ public final class ImageAssetView extends View {
         }
         int width2 = imageBitmap.getWidth();
         int height2 = imageBitmap.getHeight();
-        float max = Math.max(width2 / width, height2 / height);
-        int round = Math.round(width2 / max);
-        int scaledHeight = Math.round(height2 / max);
-        int i = (width / 2) - (round / 2);
-        int round2 = this.alignTop ? 0 : (height / 2) - (Math.round(height2 / max) / 2);
-        this.bitmapDestRect.left = i + 1;
-        this.bitmapDestRect.top = round2 + 1;
-        this.bitmapDestRect.right = (round + i) - 1;
-        this.bitmapDestRect.bottom = (round2 + scaledHeight) - 1;
-        if (this.bitmapDestRect.left < 1) {
-            this.bitmapDestRect.left = 1;
-        }
-        if (this.bitmapDestRect.top < 1) {
-            this.bitmapDestRect.top = 1;
-        }
-        if (this.bitmapDestRect.right > width - 1) {
-            this.bitmapDestRect.right = width - 1;
-        }
-        if (this.bitmapDestRect.bottom > height - 1) {
-            this.bitmapDestRect.bottom = height - 1;
-        }
+        /* BUILD 9.61: aspect-preserving fit. The old code did
+         * integer division (bitmapW / viewW): a 512px square
+         * profile image in a 1080x2400 full-screen view gave
+         * scale 0, the dest rect clamped to the whole view and
+         * the image stretched to fill. Fit with float math and
+         * letterbox instead, in the viewer and in profile. */
+        Rect fit = fitRect(width2, height2, width, height, this.alignTop);
+        this.bitmapDestRect.set(fit);
         this.bitmapSrcRect.left = 0;
         this.bitmapSrcRect.top = 0;
         this.bitmapSrcRect.right = width2;
         this.bitmapSrcRect.bottom = height2;
         canvas.drawBitmap(imageBitmap, this.bitmapSrcRect, this.bitmapDestRect, this.bitmapPaint);
-        this.bitmapDestRect.left--;
-        this.bitmapDestRect.top--;
+        if (this.bitmapDestRect.left > 0) this.bitmapDestRect.left--;
+        if (this.bitmapDestRect.top > 0) this.bitmapDestRect.top--;
         canvas.drawRect(this.bitmapDestRect, this.bitmapPaint);
     }
 
     @Override // android.view.View
     protected void onMeasure(int i, int i2) {
-        if (View.MeasureSpec.getMode(i) == 0 && View.MeasureSpec.getMode(i2) == 0) {
+        /* BUILD 9.61: honour exact width/height independently
+         * (hero header is full-width x 300dp); the old measure
+         * collapsed both to the smaller spec, squaring it. */
+        int widthMode = View.MeasureSpec.getMode(i);
+        int heightMode = View.MeasureSpec.getMode(i2);
+        int widthSize = View.MeasureSpec.getSize(i);
+        int heightSize = View.MeasureSpec.getSize(i2);
+        if (widthMode == 0 && heightMode == 0) {
             super.onMeasure(i, i2);
             return;
         }
-        int min = Math.min(View.MeasureSpec.getMode(i2) != 0 ? View.MeasureSpec.getSize(i2) : Integer.MAX_VALUE, View.MeasureSpec.getMode(i) != 0 ? View.MeasureSpec.getSize(i) : Integer.MAX_VALUE);
-        int size = View.MeasureSpec.getMode(i) == 1073741824 ? View.MeasureSpec.getSize(i) : min;
-        if (View.MeasureSpec.getMode(i2) == 1073741824) {
-            min = View.MeasureSpec.getSize(i2);
-        }
+        int width = widthMode != 0 ? widthSize
+                : (heightMode != 0 ? heightSize : 0);
+        int height;
         Bitmap imageBitmap = this.imageBitmap;
-        if (this.verticalFit && imageBitmap != null && size != Integer.MAX_VALUE && size > 0) {
-            min = (imageBitmap.getHeight() * size) / imageBitmap.getWidth();
+        if (heightMode == 1073741824) {
+            height = heightSize;
+        } else if (this.verticalFit && width > 0) {
+            /* BUILD 9.62: hero height follows the image aspect
+             * (layouts now wrap_content instead of fixed 320dp,
+             * which left blank letterbox space around wide and
+             * square images). Cap tall images at 420dp; before
+             * the bitmap arrives reserve a 320dp placeholder. */
+            float density = getResources().getDisplayMetrics().density;
+            int cap = Math.round(420.0f * density);
+            if (imageBitmap != null && imageBitmap.getWidth() > 0) {
+                height = Math.round((float) imageBitmap.getHeight()
+                        * width / imageBitmap.getWidth());
+                height = Math.min(height, cap);
+            } else {
+                height = Math.min(width, Math.round(320.0f * density));
+            }
+            if (heightMode != 0) {
+                height = Math.min(height, heightSize);
+            }
+        } else if (heightMode != 0) {
+            height = Math.min(heightSize, width > 0 ? width : heightSize);
+        } else {
+            height = width;
         }
-        setMeasuredDimension(size, min);
+        setMeasuredDimension(width, height);
+    }
+
+
+    /* BUILD 9.61: largest rect of bitmap aspect that fits the
+     * view, centred (or top-aligned). Pure, seam-tested. */
+    public static Rect fitRect(int bitmapW, int bitmapH,
+            int viewW, int viewH, boolean alignTop) {
+        if (bitmapW <= 0 || bitmapH <= 0 || viewW <= 0 || viewH <= 0) {
+            return new Rect(0, 0, Math.max(0, viewW), Math.max(0, viewH));
+        }
+        float scale = Math.min((float) viewW / bitmapW,
+                (float) viewH / bitmapH);
+        int w = Math.max(1, Math.round(bitmapW * scale));
+        int h = Math.max(1, Math.round(bitmapH * scale));
+        int left = (viewW - w) / 2;
+        int top = alignTop ? 0 : (viewH - h) / 2;
+        return new Rect(left, top, left + w, top + h);
+    }
+
+    /* BUILD 9.60: current asset, read at tap time by the
+     * full-screen profile image viewer. */
+    public final UUID getAssetID() {
+        return this.assetID;
     }
 
     public final void setAlignTop(boolean alignTop) {
@@ -255,6 +292,11 @@ public final class ImageAssetView extends View {
             LoadAssetImageTask loadTask = new LoadAssetImageTask();
             this.loadTask = loadTask;
             loadTask.execute(uuid);
+        }
+        if (this.verticalFit) {
+            /* Aspect height depends on the bitmap; drop the old
+             * image's height instead of keeping its blank. */
+            requestLayout();
         }
         invalidate();
     }

@@ -90,7 +90,7 @@ public class UserPicksProfileTab extends ChatterReloadableFragment implements Lo
             View convertView;
             Intrinsics.checkNotNullParameter(viewGroup, "viewGroup");
             if (view == null) {
-                convertView = this.inflater.inflate(R.layout.simple_list_item_1, viewGroup, false);
+                convertView = this.inflater.inflate(com.lumiyaviewer.lumiya.phoenix.R.layout.profile_pick_list_item, viewGroup, false);
                 Intrinsics.checkNotNullExpressionValue(convertView, "inflate(...)");
             } else {
                 convertView = view;

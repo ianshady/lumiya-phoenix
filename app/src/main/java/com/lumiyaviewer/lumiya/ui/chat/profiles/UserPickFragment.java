@@ -282,6 +282,11 @@ public class UserPickFragment extends FragmentWithTitle {
         });
         b.userPickImageView.setAlignTop(true);
         b.userPickImageView.setVerticalFit(true);
+        /* BUILD 9.60: pick image tap = full screen. */
+        com.lumiyaviewer.lumiya.ui.common.ProfileImageViewer.attach(b.userPickImageView);
+        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
+                b.pickDescription,
+                (android.widget.Button) b.getRoot().findViewById(R.id.pick_expand_button));
         return b.getRoot();
     }
 

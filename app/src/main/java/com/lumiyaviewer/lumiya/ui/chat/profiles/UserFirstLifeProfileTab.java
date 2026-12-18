@@ -20,6 +20,7 @@ import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.common.ChatterFragment;
 import com.lumiyaviewer.lumiya.ui.common.ChatterReloadableFragment;
 import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
+import com.lumiyaviewer.lumiya.ui.common.ProfileImageViewer;
 import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
 import com.lumiyaviewer.lumiya.ui.inventory.InventoryActivity;
 import java.util.UUID;
@@ -82,6 +83,13 @@ public class UserFirstLifeProfileTab extends ChatterReloadableFragment implement
                 UserFirstLifeProfileTab.onCreateView$lambda$1(UserFirstLifeProfileTab.this, view);
             }
         });
+        /* BUILD 9.60: First Life image tap = full screen. */
+        binding.userPicView.setAlignTop(true);
+        binding.userPicView.setVerticalFit(true);
+        ProfileImageViewer.attach(binding.userPicView);
+        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
+                binding.userProfileAboutText,
+                (android.widget.Button) binding.getRoot().findViewById(R.id.about_expand_button));
         binding.loadingLayout.setSwipeRefreshLayout(binding.swipeRefreshLayout);
         this.loadableMonitor.setLoadingLayout(binding.loadingLayout, getString(R.string.no_user_selected), getString(R.string.user_profile_fail));
         this.loadableMonitor.setSwipeRefreshLayout(binding.swipeRefreshLayout);

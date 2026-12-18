@@ -54,6 +54,26 @@
         <item name="android:textSize">20.0sp</item>
         <item name="android:textColor">?ColorCardCaption</item>
     </style>
+    <!-- BUILD 9.60 profile tidy: small bold section captions,
+         readable body text, prominent profile name. Theme
+         colours only, so all seven themes carry. -->
+    <style name="ProfileSectionCaption">
+        <item name="android:textSize">12.0sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textColor">?colorBrightAccent</item>
+        <item name="android:layout_marginBottom">8.0dip</item>
+    </style>
+    <style name="ProfileBodyText">
+        <item name="android:textSize">16.0sp</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
+    </style>
+    <style name="ProfileNameText">
+        <item name="android:textSize">24.0sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?ColorCardCaption</item>
+    </style>
     <style name="CardLargeDetails">
         <item name="android:textSize">18.0sp</item>
         <item name="android:textColor">?ColorCardCaption</item>

@@ -78,7 +78,7 @@ public class UserGroupsProfileTab extends ChatterReloadableFragment implements L
             Intrinsics.checkNotNullParameter(viewGroup, "viewGroup");
             View view2 = view;
             if (view2 == null) {
-                view2 = this.inflater.inflate(R.layout.simple_list_item_1, viewGroup, false);
+                view2 = this.inflater.inflate(com.lumiyaviewer.lumiya.phoenix.R.layout.profile_pick_list_item, viewGroup, false);
             }
             AvatarGroupList.AvatarGroupEntry item = getItem(i);
             if (item != null) {

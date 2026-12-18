@@ -33,6 +33,7 @@ import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.common.ChatterFragment;
 import com.lumiyaviewer.lumiya.ui.common.ChatterReloadableFragment;
 import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
+import com.lumiyaviewer.lumiya.ui.common.ProfileImageViewer;
 import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
 import com.lumiyaviewer.lumiya.ui.inventory.InventoryActivity;
 import com.lumiyaviewer.lumiya.utils.UUIDPool;
@@ -227,6 +228,24 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
         });
         binding.userPicView.setAlignTop(true);
         binding.userPicView.setVerticalFit(true);
+        /* BUILD 9.60: tap the profile image for full screen;
+         * tap the partner picture to open their profile. */
+        ProfileImageViewer.attach(binding.userPicView);
+        /* BUILD 9.61: long About/notes expand in place. */
+        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
+                binding.userProfileAboutText,
+                (android.widget.Button) binding.getRoot().findViewById(R.id.about_expand_button));
+        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
+                binding.textProfileNotesText,
+                (android.widget.Button) binding.getRoot().findViewById(R.id.notes_expand_button));
+        binding.userProfilePartnerPic.setClickable(true);
+        binding.userProfilePartnerPic.setContentDescription(getString(R.string.button_view_profile));
+        binding.userProfilePartnerPic.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onViewProfileClicked(view);
+            }
+        });
         binding.loadingLayout.setSwipeRefreshLayout(binding.swipeRefreshLayout);
         this.loadableMonitor.setLoadingLayout(binding.loadingLayout, getString(R.string.no_user_selected), getString(R.string.user_profile_fail));
         this.loadableMonitor.setSwipeRefreshLayout(binding.swipeRefreshLayout);

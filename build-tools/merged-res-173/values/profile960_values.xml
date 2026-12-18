@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BUILD 9.60 profile visual delta values. Same entries
+         as app res/values/{strings,styles}.xml; compiled as
+         an appended flat so no existing resource redefined. -->
+    <string name="profile_view_full_image">View full image</string>
+    <string name="profile_image_close">Close image</string>
+    <style name="ProfileSectionCaption">
+        <item name="android:textSize">13.0sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textColor">?ColorCardCaption</item>
+        <item name="android:layout_marginBottom">6.0dip</item>
+    </style>
+    <style name="ProfileBodyText">
+        <item name="android:textSize">15.0sp</item>
+        <item name="android:lineSpacingMultiplier">1.15</item>
+    </style>
+    <style name="ProfileNameText">
+        <item name="android:textSize">22.0sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?ColorCardCaption</item>
+    </style>
+</resources>

@@ -3,7 +3,7 @@
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <LinearLayout android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="fill_parent"
       xmlns:android="http://schemas.android.com/apk/res/android" xmlns:lumiya="http://schemas.android.com/apk/res-auto">
-        <com.google.android.material.tabs.TabLayout android:id="@id/user_profile_tabs" android:background="?topBarBackground" android:layout_width="fill_parent" android:layout_height="?actionBarSize" lumiya:tabGravity="fill" lumiya:tabIndicatorColor="?controlLabelColor" lumiya:tabMode="fixed" lumiya:tabSelectedTextColor="?controlLabelColor" lumiya:tabTextColor="?controlLabelColor" />
+        <com.google.android.material.tabs.TabLayout android:id="@id/user_profile_tabs" android:background="?topBarBackground" android:layout_width="fill_parent" android:layout_height="52.0dip" lumiya:tabGravity="fill" lumiya:tabIndicatorColor="?controlLabelColor" lumiya:tabMode="fixed" lumiya:tabIndicatorHeight="4.0dip" lumiya:tabPaddingStart="8.0dip" lumiya:tabPaddingEnd="8.0dip" lumiya:tabSelectedTextColor="?controlLabelColor" lumiya:tabTextColor="?controlLabelColor" />
         <androidx.viewpager.widget.ViewPager android:id="@id/user_profile_pager" android:layout_width="fill_parent" android:layout_height="fill_parent"
           xmlns:android="http://schemas.android.com/apk/res/android" />
     </LinearLayout>

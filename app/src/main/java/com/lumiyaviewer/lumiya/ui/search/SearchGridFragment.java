@@ -8,6 +8,8 @@ import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -65,6 +67,16 @@ import kotlin.jvm.internal.Intrinsics;
  * with exact-name pin. Rows are copied out of the
  * greenDAO LazyList immediately because the next
  * search deletes other searches' rows.
+ *
+ * Build 9.59: search never populated on 9.58 -- the
+ * copy was new ArrayList<>(lazyList), which throws on
+ * the uncached LazyList search delivers, and the throw
+ * permanently killed SubscriptionData delivery. Rows
+ * are now materialized by index, and the multi-packet
+ * reply stream (cumulative deliveries, ~33 rows per
+ * packet) is accumulated until the page is full
+ * (100 + sentinel) or goes quiet, instead of accepting
+ * the first packet and dropping the rest.
  */
 public class SearchGridFragment extends FragmentWithTitle
         implements LoadableMonitor.OnLoadableDataChangedListener,
@@ -89,6 +101,24 @@ public class SearchGridFragment extends FragmentWithTitle
     private UUID inFlightQueryId;
     private SearchGridQuery.SearchType inFlightType;
     private boolean inFlightAppend;
+    private int inFlightStart;
+    // Last finalized query, kept so a packet arriving
+    // after the quiet finalize still lands in its
+    // category instead of being dropped. Cleared when a
+    // new search starts or the category is cleared.
+    private UUID lastQueryId;
+    private SearchGridQuery.SearchType lastType;
+    private boolean lastAppend;
+    private int lastStart;
+    private Handler quietHandler;
+    private Runnable quietRunnable;
+    // No end-of-reply marker exists for a short page:
+    // packets arrive milliseconds apart, so a page is
+    // declared done after this much silence (a full
+    // 100+sentinel page finalizes immediately). Late
+    // packets after finalize are still accepted via
+    // lastQueryId, so the timer only settles UI state.
+    private static final long QUIET_FINALIZE_MS = 1500L;
     private boolean suppressChipEvents;
     private TextView resultCountView;
     private ImageButton clearButton;
@@ -278,6 +308,7 @@ public class SearchGridFragment extends FragmentWithTitle
 
     @Override
     public void onDestroyView() {
+        cancelQuietFinalize();
         this.binding = null;
         this.adapter = null;
         this.resultCountView = null;
@@ -503,6 +534,8 @@ public class SearchGridFragment extends FragmentWithTitle
         this.binding.searchString.setText("");
         stateFor(this.currentType).clear();
         this.inFlightQueryId = null;
+        this.lastQueryId = null;
+        cancelQuietFinalize();
         renderCurrentState();
         updateClearVisibility();
     }
@@ -518,12 +551,24 @@ public class SearchGridFragment extends FragmentWithTitle
         }
         SearchCategoryState state = stateFor(this.currentType);
         state.beginQuery(text);
-        runQuery(text, this.currentType, 0, false);
+        this.lastQueryId = null;
+        cancelQuietFinalize();
+        // Build 9.59: skeletons/searching BEFORE the
+        // query goes out. 9.58 set loading after
+        // runQuery, so a fast delivery could render and
+        // then be overwritten by skeletons.
         if (this.adapter != null) {
             this.adapter.setHasMore(false);
             this.adapter.setLoading(true);
         }
         setResultCount(getString(R.string.searching) + "…");
+        runQuery(text, this.currentType, 0, false);
+        if (this.inFlightQueryId == null
+                && this.adapter != null) {
+            // query could not be sent (no user manager):
+            // do not leave skeletons spinning
+            this.adapter.setLoading(false);
+        }
     }
 
     private void runQuery(String text,
@@ -538,6 +583,8 @@ public class SearchGridFragment extends FragmentWithTitle
         this.inFlightQueryId = queryId;
         this.inFlightType = type;
         this.inFlightAppend = append;
+        this.inFlightStart = queryStart;
+        cancelQuietFinalize();
         SearchGridQuery query = SearchGridQuery.create(
                 queryId, text, type, queryStart,
                 this.maturity, this.onlineOnly);
@@ -561,28 +608,101 @@ public class SearchGridFragment extends FragmentWithTitle
     public void onLoadableDataChanged() {
         LazyList<SearchGridResult> data =
                 this.searchResults.getData();
-        // SubscriptionData routes by subscription key:
-        // subscribing a new query replaces the old key,
-        // so a delivery here belongs to the in-flight
-        // query (stale replies go to the dead key).
-        if (data == null || this.inFlightQueryId == null) {
+        if (data == null) {
             return;
         }
-        // copy out immediately: the next search deletes
-        // other searches' greenDAO rows
-        List<SearchGridResult> rows = new ArrayList<>(data);
-        int replyCount = rows.size();
+        // Copy out immediately, by index: the next search
+        // deletes other searches' greenDAO rows, and
+        // new ArrayList<>(data) throws on this uncached
+        // LazyList (the 9.58 search-killer).
+        List<SearchGridResult> rows =
+                SLSearch.materializeResults(data);
+        UUID deliveryId = rows.isEmpty() ? null
+                : rows.get(0).getSearchUUID();
+        boolean inFlightMatch = this.inFlightQueryId != null
+                && (deliveryId == null
+                        || deliveryId.equals(
+                                this.inFlightQueryId));
+        boolean lateMatch = !inFlightMatch
+                && this.inFlightQueryId == null
+                && this.lastQueryId != null
+                && deliveryId != null
+                && deliveryId.equals(this.lastQueryId);
+        if (!inFlightMatch && !lateMatch) {
+            // stale delivery for a superseded/cleared
+            // query: never file it under the current one
+            return;
+        }
+        SearchGridQuery.SearchType type = inFlightMatch
+                ? this.inFlightType : this.lastType;
+        boolean append = inFlightMatch
+                ? this.inFlightAppend : this.lastAppend;
+        int pageStart = inFlightMatch
+                ? this.inFlightStart : this.lastStart;
+        if (type == null) {
+            return;
+        }
         SLSearch.enrichResults(rows);
-        SearchGridQuery.SearchType type = this.inFlightType;
         SearchCategoryState state = stateFor(type);
-        if (!this.inFlightAppend) {
+        if (!append) {
             rows = SLSearch.orderResults(rows, state.query());
         }
-        state.acceptPage(rows, replyCount);
-        this.inFlightQueryId = null;
+        // Cumulative delivery: each packet re-delivers
+        // every row for this query so far. Accepting
+        // progressively renders as packets land; the
+        // state dedupes/replaces so re-accept is safe.
+        state.acceptCumulative(rows, append, pageStart);
+        if (inFlightMatch) {
+            if (rows.size() > SLSearch.PAGE_SIZE) {
+                // full page + sentinel: reply complete
+                finalizeInFlight();
+            } else {
+                // short so far: more packets may follow
+                scheduleQuietFinalize(this.inFlightQueryId);
+            }
+        }
         if (type == this.currentType) {
             renderCurrentState();
         }
+    }
+
+    private void finalizeInFlight() {
+        this.lastQueryId = this.inFlightQueryId;
+        this.lastType = this.inFlightType;
+        this.lastAppend = this.inFlightAppend;
+        this.lastStart = this.inFlightStart;
+        this.inFlightQueryId = null;
+        cancelQuietFinalize();
+    }
+
+    private void scheduleQuietFinalize(final UUID queryId) {
+        cancelQuietFinalize();
+        if (this.quietHandler == null) {
+            this.quietHandler =
+                    new Handler(Looper.getMainLooper());
+        }
+        this.quietRunnable = () -> {
+            if (queryId != null
+                    && queryId.equals(this.inFlightQueryId)) {
+                SearchGridQuery.SearchType type =
+                        this.inFlightType;
+                finalizeInFlight();
+                if (type == this.currentType) {
+                    renderCurrentState();
+                }
+            }
+        };
+        this.quietHandler.postDelayed(this.quietRunnable,
+                QUIET_FINALIZE_MS);
+    }
+
+    private void cancelQuietFinalize() {
+        if (this.quietHandler != null
+                && this.quietRunnable != null) {
+            this.quietHandler.removeCallbacks(
+                    this.quietRunnable);
+        }
+        this.quietRunnable = null;
     }
 
     private void renderCurrentState() {
@@ -590,12 +710,28 @@ public class SearchGridFragment extends FragmentWithTitle
             return;
         }
         SearchCategoryState state = stateFor(this.currentType);
+        boolean searchingCurrent =
+                this.inFlightQueryId != null
+                        && this.inFlightType == this.currentType
+                        && state.query() != null
+                        && state.results().isEmpty();
         this.adapter.setData(state.results());
         this.adapter.setHasMore(state.hasMore());
+        if (searchingCurrent) {
+            // reply still streaming (or empty packet so
+            // far): skeletons, not "nothing found"
+            this.adapter.setLoading(true);
+        }
         this.loadableMonitor.setEmptyMessage(
-                state.query() != null
+                !searchingCurrent
+                        && state.query() != null
                         && state.results().isEmpty(),
                 getString(R.string.nothing_found));
+        if (searchingCurrent) {
+            setResultCount(getString(R.string.searching)
+                    + "…");
+            return;
+        }
         if (state.query() == null) {
             setResultCount(null);
             return;

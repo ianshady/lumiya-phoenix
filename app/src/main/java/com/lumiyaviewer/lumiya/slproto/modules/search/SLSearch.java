@@ -99,13 +99,50 @@ public final class SLSearch extends SLModule {
         byKey.put(metaKey(row), row);
     }
 
+    /** Build 9.59: materialize a search LazyList by
+     * index. updateSearchResults delivers listLazyUncached
+     * (entities == null), and new ArrayList<>(lazyList)
+     * routes through toArray() -> loadRemaining() ->
+     * checkCached(), which throws DaoException on an
+     * uncached list. That throw killed 9.58 search: it
+     * escaped the fragment through SubscriptionData and
+     * left its listener flag set forever. get(i) loads
+     * each row on both cached and uncached lists. */
+    public static List<SearchGridResult> materializeResults(
+            LazyList<SearchGridResult> lazyList) {
+        List<SearchGridResult> rows = new ArrayList<>();
+        if (lazyList == null) {
+            return rows;
+        }
+        try {
+            for (int i = 0; i < lazyList.size(); i++) {
+                SearchGridResult row = lazyList.get(i);
+                if (row != null) {
+                    rows.add(row);
+                }
+            }
+        } finally {
+            try {
+                lazyList.close();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return rows;
+    }
+
     /** Copy transient metadata onto rows read back from
      * the DB. Falls back to the memberCount encoding
      * (online / dwell / event ID by type) when the
      * registry has no entry, e.g. after process death. */
     public static void enrichResults(
             List<SearchGridResult> rows) {
+        if (rows == null) {
+            return;
+        }
         for (SearchGridResult row : rows) {
+            if (row == null) {
+                continue;
+            }
             Map<String, SearchGridResult> byKey =
                     RESULT_META.get(row.getSearchUUID());
             SearchGridResult meta = byKey != null
@@ -158,8 +195,14 @@ public final class SLSearch extends SLModule {
      * group score); an exact name match pins first. */
     public static List<SearchGridResult> orderResults(
             List<SearchGridResult> rows, String queryText) {
-        List<SearchGridResult> ordered =
-                new ArrayList<>(rows);
+        List<SearchGridResult> ordered = new ArrayList<>();
+        if (rows != null) {
+            for (SearchGridResult row : rows) {
+                if (row != null) {
+                    ordered.add(row);
+                }
+            }
+        }
         if (queryText == null) {
             return ordered;
         }
@@ -260,6 +303,14 @@ public final class SLSearch extends SLModule {
                     try {
                         iArr[SearchGridQuery.SearchType.Places.ordinal()] = 3;
                     } catch (NoSuchFieldError e3) {
+                    }
+                    try {
+                        // Build 9.59: 9.58 added case 4
+                        // (SearchEvents) but never mapped
+                        // Events here, so it mapped to 0 and
+                        // events searches sent nothing.
+                        iArr[SearchGridQuery.SearchType.Events.ordinal()] = 4;
+                    } catch (NoSuchFieldError e4) {
                     }
                     $EnumSwitchMapping$0 = iArr;
                 }

@@ -18,6 +18,13 @@ import java.util.UUID;
  * Pagination follows Firestorm's rule: page size 100, a
  * reply with more than a page means more exist and the
  * extra row is a sentinel, not a result to display.
+ *
+ * Build 9.59: the grid answers one query in several
+ * ~33-row packets and every delivery is the CUMULATIVE
+ * DB row set for that query (33, 66, 99, 101...), not a
+ * delta. acceptCumulative takes each cumulative list as
+ * authoritative for its page; acceptPage remains the
+ * single-reply form.
  */
 public final class SearchCategoryState {
     private String query;
@@ -54,12 +61,17 @@ public final class SearchCategoryState {
             int replyCount) {
         this.hasMore = SLSearch.hasMoreResults(replyCount);
         List<SearchGridResult> rows = page;
+        if (rows == null) {
+            rows = new ArrayList<>();
+        }
         if (rows.size() > SLSearch.PAGE_SIZE) {
             rows = rows.subList(0, SLSearch.PAGE_SIZE);
         }
         Set<String> seen = new HashSet<>();
         for (SearchGridResult existing : this.results) {
-            seen.add(keyOf(existing));
+            if (existing != null) {
+                seen.add(keyOf(existing));
+            }
         }
         for (SearchGridResult row : rows) {
             if (row != null && seen.add(keyOf(row))) {
@@ -67,6 +79,54 @@ public final class SearchCategoryState {
             }
         }
         this.nextStart += SLSearch.PAGE_SIZE;
+        this.searched = true;
+    }
+
+    /** Accept one cumulative delivery for the page that
+     * started at {@code pageStart}. Re-accepting a later,
+     * larger cumulative list for the same page is the
+     * normal multi-packet path and must neither duplicate
+     * rows nor advance the offset twice: nextStart is
+     * always pageStart + PAGE_SIZE, hasMore is the raw
+     * cumulative size passing a page (sentinel present),
+     * and the sentinel row itself is trimmed.
+     *
+     * First page (append=false): the cumulative list
+     * replaces results wholesale, so ordering applied by
+     * the caller (exact-name pin) holds even when the
+     * pinned row arrives in a later packet.
+     * Append page: earlier pages stay put; this page's
+     * rows append deduped in server order. */
+    public void acceptCumulative(List<SearchGridResult> rows,
+            boolean append, int pageStart) {
+        List<SearchGridResult> clean = new ArrayList<>();
+        if (rows != null) {
+            for (SearchGridResult row : rows) {
+                if (row != null) {
+                    clean.add(row);
+                }
+            }
+        }
+        this.hasMore = SLSearch.hasMoreResults(clean.size());
+        if (clean.size() > SLSearch.PAGE_SIZE) {
+            clean = new ArrayList<>(
+                    clean.subList(0, SLSearch.PAGE_SIZE));
+        }
+        if (!append) {
+            this.results.clear();
+        }
+        Set<String> seen = new HashSet<>();
+        for (SearchGridResult existing : this.results) {
+            if (existing != null) {
+                seen.add(keyOf(existing));
+            }
+        }
+        for (SearchGridResult row : clean) {
+            if (seen.add(keyOf(row))) {
+                this.results.add(row);
+            }
+        }
+        this.nextStart = pageStart + SLSearch.PAGE_SIZE;
         this.searched = true;
     }
 

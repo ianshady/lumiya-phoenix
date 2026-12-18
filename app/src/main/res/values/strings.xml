@@ -698,6 +698,10 @@ Second Life® is a registered trademark or Linden Research, Inc."</string>
     <string name="profile_user_online">Online</string>
     <string name="friend_permissions_caption">Allow this friend to:</string>
     <string name="friend_perm_online">Online</string>
+    <string name="profile_view_full_image">View full image</string>
+    <string name="profile_image_close">Close image</string>
+    <string name="profile_read_more">Read more</string>
+    <string name="profile_read_less">Read less</string>
     <string name="friend_perm_map">Map</string>
     <string name="friend_perm_edit">Edit mine</string>
     <string name="friend_perm_online_desc">See when I am online</string>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BUILD 9.61 profile overhaul delta: replaces the 9.60
+         flat (same entries, updated style values) + read
+         more/less strings. Mirrors app res/values. -->
+    <string name="profile_view_full_image">View full image</string>
+    <string name="profile_image_close">Close image</string>
+    <string name="profile_read_more">Read more</string>
+    <string name="profile_read_less">Read less</string>
+    <style name="ProfileSectionCaption">
+        <item name="android:textSize">12.0sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textColor">?colorBrightAccent</item>
+        <item name="android:layout_marginBottom">8.0dip</item>
+    </style>
+    <style name="ProfileBodyText">
+        <item name="android:textSize">16.0sp</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
+    </style>
+    <style name="ProfileNameText">
+        <item name="android:textSize">24.0sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?ColorCardCaption</item>
+    </style>
+</resources>

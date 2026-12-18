@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.58** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.62** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.58** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.62** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -248,7 +248,11 @@ parsed and dropped. Phoenix implements it:
   the channel; reports welcome.
 - Avatar Center animesh vertical placement remains parked.
 - Search covers People, Places, Groups, and Events; Land and Classifieds
-  search are not yet built.
+  search are not yet built. Events search dispatch was fixed in 9.59 but
+  its end-to-end behaviour still awaits device confirmation.
+- The picks list has no thumbnails (the pick reply carries no snapshot
+  ID); pick detail images are full-screen tappable. Empty About cards
+  still render.
 - Friend permission changes (online/map/edit) are sent to the server from
   the friend profile; persistence across relogin is still awaiting device
   verification.
@@ -270,7 +274,18 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.58** is the current release. Since 9.53 it keeps the in-world
+**Build 9.62** is the current release. Since 9.58 it fixes menu search
+not populating (9.58 replies arrived but copying the result list threw
+and wedged delivery for the session; results now render progressively
+with Load-more, and Events search dispatch — never wired up in 9.58 —
+is live) (9.59), and overhauls profiles: profile, First Life, pick, and
+group images tap to full-screen with pinch zoom and keep their aspect
+ratio instead of stretching; a hero header sizes images to their aspect
+with details below (no blank card under group insignia); long About,
+First Life, notes, pick, and group charter text expands in place with
+Read more / Read less and survives profile refreshes (9.60–9.62). These
+builds are built and rig-verified; explicit device verdicts for
+9.59–9.62 are still pending. Build 9.58 before it, since 9.53, keeps the in-world
 chat window clear of the keyboard when anchored to the bottom, defaults
 it to the top, and adds a persisted background-transparency slider beside
 Float (9.54); preserves inventory folder/search/filter/scroll state
@@ -377,6 +392,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

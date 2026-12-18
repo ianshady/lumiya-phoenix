@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.lumiyaviewer.lumiya.dao.SearchGridResult;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
+import com.lumiyaviewer.lumiya.slproto.modules.search.SLSearch;
 import com.lumiyaviewer.lumiya.slproto.modules.search.SearchGridQuery;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
@@ -84,14 +85,24 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
 
     public void setData(List<SearchGridResult> results) {
         this.isLoading = false;
-        this.data = results != null
-                ? new ArrayList<>(results) : new ArrayList<>();
+        List<SearchGridResult> clean = new ArrayList<>();
+        if (results != null) {
+            for (SearchGridResult row : results) {
+                if (row != null) {
+                    clean.add(row);
+                }
+            }
+        }
+        this.data = clean;
         notifyDataSetChanged();
     }
 
     public void setData(LazyList<SearchGridResult> lazyList) {
         Intrinsics.checkNotNullParameter(lazyList, "lazyList");
-        setData(new ArrayList<>(lazyList));
+        // Build 9.59: never new ArrayList<>(lazyList) --
+        // toArray() throws on the uncached lists search
+        // delivers (see SLSearch.materializeResults).
+        setData(SLSearch.materializeResults(lazyList));
     }
 
     public final class SkeletonViewHolder extends RecyclerView.ViewHolder {
@@ -337,6 +348,9 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             return -2L;
         }
         SearchGridResult row = this.data.get(position);
+        if (row == null) {
+            return -1L;
+        }
         if (row.getEventId() != 0) {
             return 1000000000L + row.getEventId();
         }
