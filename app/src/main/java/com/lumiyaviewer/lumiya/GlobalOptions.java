@@ -63,6 +63,12 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public boolean compressedTextures;
     public float forceDaylightHour;
     public boolean forceDaylightTime;
+    /* BUILD 9.65 (Windlight/EEP): environment choice
+     * from the main-menu Windlight dialog, key
+     * environment_mode: "region" (EEP, default),
+     * "shared" (legacy day cycle), or a fixed day
+     * fraction ("0.0".."0.875") for a preset time. */
+    public String environmentMode = "region";
     public boolean highQualityTextures;
     /* BUILD 62: the texture-size control's tier (3D performance
      * options, key gl_texture_size; 256 / 512 / 1024, default 512),
@@ -746,6 +752,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.advancedRendering = sharedPreferences.getBoolean("advanced_rendering", true);
         this.useFXAA = sharedPreferences.getBoolean("fxaa_enable", true);
         this.renderClouds = sharedPreferences.getBoolean("clouds_enable", true);
+        String envMode = sharedPreferences.getString(
+                "environment_mode", "region");
+        this.environmentMode = envMode == null
+                ? "region" : envMode;
         String string3 = sharedPreferences.getString("render_time_of_day", "sim");
         if (string3 == null) {
             string3 = "sim";

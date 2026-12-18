@@ -22,6 +22,10 @@ uniform vec3 uSpecColor;
 uniform float uSpecExponent;
 uniform float uEnvIntensity;
 uniform float uAlphaCutoff;
+// BUILD 9.63: legacy EMISSIVE pass-3 arm (see prim_opaque.fsh).
+// Staged 0 in pass 2, so blended/HUD non-emissive faces are
+// byte-identical in behaviour; pass 3 emissive draws solid.
+uniform float uLegacyEmissive;
 uniform float uNormalScale;
 uniform bool uUseMRTexture;
 uniform bool uUseNormalTexture;
@@ -131,6 +135,12 @@ void main() {
     }
     if (uMatMode == 0) {
         lowp vec4 color = useTexture ? (vLightColor * texel) : vLightColor;
+        if (uLegacyEmissive > 0.5) {
+            float e = texel.a;
+            gl_FragColor = vec4(mix(color.rgb,
+                vBaseColor.rgb * texel.rgb, e), 1.0);
+            return;
+        }
         // BUILD 9.30: a staged auto alpha-mask cutoff
         // (0.33) raises the classic 0.1 discard; -1 keeps
         // the classic branch exactly.
@@ -141,11 +151,13 @@ void main() {
         return;
     }
     vec4 base = vBaseColor * texel;
-    if (uAlphaCutoff >= 0.0) {
-        if (base.a < uAlphaCutoff)
+    if (uLegacyEmissive < 0.5) {
+        if (uAlphaCutoff >= 0.0) {
+            if (base.a < uAlphaCutoff)
+                discard;
+        } else if (base.a < 0.1) {
             discard;
-    } else if (base.a < 0.1) {
-        discard;
+        }
     }
     vec3 N = normalize(vWorldNormal);
     // BUILD 9.50: back faces shade with flipped normal
@@ -254,5 +266,7 @@ void main() {
     } else {
         lit = lit + uEmissiveFactor;
     }
-    gl_FragColor = vec4(toneMapMaterial(lit), base.a);
+    float e = uLegacyEmissive * texel.a;
+    gl_FragColor = vec4(mix(toneMapMaterial(lit), base.rgb, e),
+                        uLegacyEmissive > 0.5 ? 1.0 : base.a);
 }

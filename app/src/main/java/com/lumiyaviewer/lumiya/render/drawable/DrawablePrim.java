@@ -252,7 +252,18 @@ public final class DrawablePrim {
      * highlight pass, or the gl_materials toggle being off all
      * reset uMatMode to 0 -- the pre-7.1 diffuse-only path,
      * which the classic shader branch reproduces verbatim. */
-    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask) {
+    /* BUILD 9.63: tint alpha 1 is the inverted-alpha top
+     * byte being zero (vColor alpha = (255-top)/255). */
+    private static boolean legacyEmissive(FaceMaterialDraw draw, int color,
+            int passMask, boolean highlight) {
+        return AlphaMaskPolicy.legacyEmissiveEligible(draw != null,
+                draw != null && draw.material.pbr,
+                draw != null && draw.material.fromLegacy,
+                draw != null ? draw.material.alphaMode : 0,
+                ((-16777216) & color) == 0, passMask, highlight);
+    }
+
+    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask, boolean legacyEmissive) {
         PrimProgram prog = renderContext.getCurPrimProgram();
         if (prog == null) {
             return;
@@ -271,6 +282,11 @@ public final class DrawablePrim {
         if (prog.uMatMode == -1) {
             return;
         }
+        /* BUILD 9.63: staged for EVERY face before any arm
+         * returns, like uAlphaCutoff -- no face may inherit a
+         * previous face's emissive mask. prim_30.fsh has no
+         * such uniform (location -1, inert: LaraX sheer). */
+        GLES20.glUniform1f(prog.uLegacyEmissive, legacyEmissive ? 1.0f : 0.0f);
         if (draw == null || highlight || !renderContext.materialsEnabled) {
             /* BUILD 9.32: highlight stages the selection
              * outline rim (uMatMode 3, SelectionOutline)
@@ -470,7 +486,7 @@ public final class DrawablePrim {
             this.firstFace = false;
         }
         if (renderContext.getHasGL20()) {
-            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()), i4);
+            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()), i4, legacyEmissive(matDraw, i2, i4, z));
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
             GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
@@ -603,7 +619,7 @@ public final class DrawablePrim {
                 && this.cachedClassicAutoMask == (autoMask ? 1 : 0)) {
             // identical classic staging already in the program
         } else {
-            applyFaceMaterial(renderContext, matDraw, false, autoMask, i4);
+            applyFaceMaterial(renderContext, matDraw, false, autoMask, i4, legacyEmissive(matDraw, i2, i4, false));
             this.cachedClassicAutoMask = matDraw == null
                     ? (autoMask ? 1 : 0) : -1;
         }
@@ -708,7 +724,7 @@ public final class DrawablePrim {
     /* BUILD 9.34 (LaraX sheer-layer skin erasure):
      * Firestorm classification parity
      * (LLPipeline::getPoolTypeFromTE). Material alphaMode
-     * decides the pool -- legacy NONE/MASK/EMBOSS and glTF
+     * decides the pool -- legacy NONE/MASK/EMISSIVE and glTF
      * OPAQUE/MASK faces are opaque/mask even when the
      * texture has an alpha channel; legacy/glTF BLEND is
      * blended even without one; tint alpha < 1 forces
@@ -1008,7 +1024,7 @@ public final class DrawablePrim {
                 float[] fArr = this.FaceUVMatrices;
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
-                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i);
+                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i, legacyEmissive(this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, i4, i, false));
                 drawableGeometry.GLDrawRiggedFace30(renderContext, j);
             } else {
             }

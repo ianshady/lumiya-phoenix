@@ -387,8 +387,11 @@ public class Build951SeamsTest {
             .getDeclaredMethod("toggleChatPanelPosition");
         togglePos.setAccessible(true);
         // docked bottom: movement gated too
+        // BUILD 9.65: GONE, not INVISIBLE -- gated
+        // movement must free its bottom-row width so
+        // stand/deselect are not pushed off-screen.
         togglePos.invoke(activity);
-        assertEquals(View.INVISIBLE, move.getVisibility());
+        assertEquals(View.GONE, move.getVisibility());
         // docked top: movement shows, left stays gated
         togglePos.invoke(activity); assertEquals(View.VISIBLE, move.getVisibility());
         assertTrue(move.isEnabled());

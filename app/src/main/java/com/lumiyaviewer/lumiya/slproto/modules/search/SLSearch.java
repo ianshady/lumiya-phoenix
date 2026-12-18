@@ -12,13 +12,20 @@ import com.lumiyaviewer.lumiya.react.SimpleRequestHandler;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.SLMessage;
 import com.lumiyaviewer.lumiya.slproto.handler.SLMessageHandler;
+import com.lumiyaviewer.lumiya.slproto.messages.ClassifiedInfoReply;
+import com.lumiyaviewer.lumiya.slproto.messages.ClassifiedInfoRequest;
+import com.lumiyaviewer.lumiya.slproto.messages.DirClassifiedQuery;
+import com.lumiyaviewer.lumiya.slproto.messages.DirClassifiedReply;
 import com.lumiyaviewer.lumiya.slproto.messages.DirEventsReply;
+import com.lumiyaviewer.lumiya.slproto.messages.DirLandQuery;
+import com.lumiyaviewer.lumiya.slproto.messages.DirLandReply;
 import com.lumiyaviewer.lumiya.slproto.messages.DirFindQuery;
 import com.lumiyaviewer.lumiya.slproto.messages.EventInfoReply;
 import com.lumiyaviewer.lumiya.slproto.messages.EventInfoRequest;
 import com.lumiyaviewer.lumiya.slproto.messages.EventNotificationAddRequest;
 import com.lumiyaviewer.lumiya.slproto.messages.DirGroupsReply;
 import com.lumiyaviewer.lumiya.slproto.messages.DirPeopleReply;
+import com.lumiyaviewer.lumiya.ui.settings.PrivacyAlarm;
 import com.lumiyaviewer.lumiya.slproto.messages.DirPlacesQuery;
 import com.lumiyaviewer.lumiya.slproto.messages.DirPlacesReply;
 import com.lumiyaviewer.lumiya.slproto.messages.ParcelInfoReply;
@@ -73,6 +80,24 @@ public final class SLSearch extends SLModule {
     private static final int DFQ_SORT_ASC = 32768;
     /** Build 9.58: Firestorm RESULT_PAGE_SIZE. */
     public static final int PAGE_SIZE = 100;
+
+    /** Build 9.63 DirLandQuery SearchType values
+     * (llqueryflags.h ST_*; verified against the
+     * Aurora reference transcription in
+     * aurora-net/src/search.rs, whose DFQ values match
+     * the constants above exactly). */
+    public static final int ST_ALL = -1;
+    public static final int ST_AUCTION = 2;
+    public static final int ST_MAINLAND = 8;
+    public static final int ST_ESTATE = 16;
+
+    /** Build 9.63 classified query flag bits
+     * (llclassifiedflags: FLAG_MATURE / QUERY_INC_*;
+     * same Aurora transcription). */
+    public static final int CLASSIFIED_FLAG_MATURE = 1 << 1;
+    public static final int CLASSIFIED_QUERY_INC_PG = 1 << 2;
+    public static final int CLASSIFIED_QUERY_INC_MATURE = 1 << 3;
+    public static final int CLASSIFIED_QUERY_INC_ADULT = 1 << 6;
 
     /** Build 9.58: transient card metadata registry,
      * keyed by search UUID then item key. Rows are
@@ -164,6 +189,13 @@ public final class SLSearch extends SLModule {
                 row.setEventId(meta.getEventId());
                 row.setEventUnixTime(meta.getEventUnixTime());
                 row.setEventFlags(meta.getEventFlags());
+                row.setSalePrice(meta.getSalePrice());
+                row.setActualArea(meta.getActualArea());
+                row.setClassifiedFlags(
+                        meta.getClassifiedFlags());
+                row.setCreationDate(meta.getCreationDate());
+                row.setPriceForListing(
+                        meta.getPriceForListing());
             } else if (row.getMemberCount() != null) {
                 int encoded = row.getMemberCount();
                 if (row.getItemType()
@@ -178,6 +210,14 @@ public final class SLSearch extends SLModule {
                         == SearchGridQuery.SearchType.Events
                                 .ordinal()) {
                     row.setEventId(encoded);
+                } else if (row.getItemType()
+                        == SearchGridQuery.SearchType.Land
+                                .ordinal()) {
+                    row.setSalePrice(encoded);
+                } else if (row.getItemType()
+                        == SearchGridQuery.SearchType.Classifieds
+                                .ordinal()) {
+                    row.setPriceForListing(encoded);
                 }
             }
         }
@@ -252,12 +292,129 @@ public final class SLSearch extends SLModule {
     /** Firestorm events query text: mode|category|text,
      * "u" = ongoing + upcoming, category 0 = any. */
     public static String eventsQueryText(String text) {
-        return "u|0|" + (text != null ? text : "");
+        return eventsQueryText(true, 0, 0, text);
+    }
+
+    /** Build 9.63: by-date mode sends the day offset
+     * from SL today instead of "u"; category is the
+     * Firestorm event category id (0 = any). */
+    public static String eventsQueryText(
+            boolean currentOnly, int dayOffset,
+            int category, String text) {
+        return (currentOnly ? "u"
+                : String.valueOf(dayOffset))
+                + "|" + Math.max(0, category) + "|"
+                + (text != null ? text : "");
+    }
+
+    /** Build 9.63 land query flags: maturity
+     * inclusion + legacy sim-only narrowing (PG-only
+     * or PG-without-mature -> DFQ_PG_SIMS_ONLY;
+     * mature-without-PG -> DFQ_MATURE_SIMS_ONLY,
+     * unreachable from the current maturity radio but
+     * kept faithful), one sort bit + optional
+     * ascending, limit bits only when a limit is
+     * enabled. */
+    public static int landQueryFlagsFor(int maturity,
+            int sortMode, boolean sortAscending,
+            int priceLimit, int areaLimit) {
+        boolean pg = true;
+        boolean mature = maturity
+                >= SearchGridQuery.MATURITY_MODERATE;
+        boolean adult = maturity
+                >= SearchGridQuery.MATURITY_ADULT;
+        int flags = DFQ_INC_PG;
+        if (mature) {
+            flags |= DFQ_INC_MATURE;
+        }
+        if (adult) {
+            flags |= DFQ_INC_ADULT;
+        }
+        if (pg && !mature) {
+            flags |= DFQ_PG_SIMS_ONLY;
+        }
+        if (mature && !pg) {
+            flags |= DFQ_MATURE_SIMS_ONLY;
+        }
+        switch (sortMode) {
+            case SearchGridQuery.LAND_SORT_PRICE:
+                flags |= DFQ_PRICE_SORT;
+                break;
+            case SearchGridQuery.LAND_SORT_AREA:
+                flags |= DFQ_AREA_SORT;
+                break;
+            case SearchGridQuery.LAND_SORT_NAME:
+                flags |= DFQ_NAME_SORT;
+                break;
+            case SearchGridQuery.LAND_SORT_PER_METER:
+            default:
+                flags |= DFQ_PER_METER_SORT;
+                break;
+        }
+        if (sortAscending) {
+            flags |= DFQ_SORT_ASC;
+        }
+        if (priceLimit >= 0) {
+            flags |= DFQ_LIMIT_BY_PRICE;
+        }
+        if (areaLimit >= 0) {
+            flags |= DFQ_LIMIT_BY_AREA;
+        }
+        return flags;
+    }
+
+    /** Build 9.63 classified query flags
+     * (llclassifiedflags packing): PG included sets
+     * QUERY_INC_PG, mature included sets
+     * QUERY_INC_MATURE, PG without mature also sets
+     * FLAG_MATURE, adult included sets
+     * QUERY_INC_ADULT. General=6, Moderate=12,
+     * Adult=76. */
+    public static int classifiedQueryFlagsFor(
+            int maturity) {
+        int flags = CLASSIFIED_QUERY_INC_PG;
+        if (maturity >= SearchGridQuery.MATURITY_MODERATE) {
+            flags |= CLASSIFIED_QUERY_INC_MATURE;
+        } else {
+            flags |= CLASSIFIED_FLAG_MATURE;
+        }
+        if (maturity >= SearchGridQuery.MATURITY_ADULT) {
+            flags |= CLASSIFIED_QUERY_INC_ADULT;
+        }
+        return flags;
+    }
+
+    /** Build 9.63: classified search text with
+     * Firestorm's short-word filter (words of length
+     * <= 2 dropped). Empty result = send no query. */
+    public static String classifiedQueryText(String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        for (String word : text.trim().split("\\s+")) {
+            if (word.length() > 2) {
+                if (out.length() > 0) {
+                    out.append(' ');
+                }
+                out.append(word);
+            }
+        }
+        return out.toString();
+    }
+
+    /** Build 9.63: classified mature badge test
+     * (FLAG_MATURE or QUERY_INC_MATURE bit). */
+    public static boolean classifiedIsMature(int flags) {
+        return (flags & (CLASSIFIED_FLAG_MATURE
+                | CLASSIFIED_QUERY_INC_MATURE)) != 0;
     }
 
     private final AtomicReference<SearchGridQuery> currentSearchQuery;
     private final RequestHandler<Integer> eventInfoRequestHandler;
     private final ResultHandler<Integer, EventInfoReply> eventInfoResultHandler;
+    private final RequestHandler<UUID> classifiedInfoRequestHandler;
+    private final ResultHandler<UUID, ClassifiedInfoReply> classifiedInfoResultHandler;
     private final RequestHandler<UUID> parcelInfoRequestHandler;
     private final ResultHandler<UUID, ParcelInfoReply> parcelInfoResultHandler;
     private final RequestHandler<SearchGridQuery> searchRequestHandler;
@@ -284,55 +441,36 @@ public final class SLSearch extends SLModule {
         }, false, 3, 15000L);
         this.searchRequestHandler = new AsyncRequestHandler(getAgentCircuit(), new SimpleRequestHandler<SearchGridQuery>() { // from class: com.lumiyaviewer.lumiya.slproto.modules.search.SLSearch.2
 
-            /* JADX INFO: renamed from: com.lumiyaviewer.lumiya.slproto.modules.search.SLSearch$2$WhenMappings */
-            /* JADX INFO: compiled from: SLSearch.kt */
-            @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
-            public /* synthetic */ class WhenMappings {
-                public static final /* synthetic */ int[] $EnumSwitchMapping$0;
-
-                static {
-                    int[] iArr = new int[SearchGridQuery.SearchType.values().length];
-                    try {
-                        iArr[SearchGridQuery.SearchType.Groups.ordinal()] = 1;
-                    } catch (NoSuchFieldError e) {
-                    }
-                    try {
-                        iArr[SearchGridQuery.SearchType.People.ordinal()] = 2;
-                    } catch (NoSuchFieldError e2) {
-                    }
-                    try {
-                        iArr[SearchGridQuery.SearchType.Places.ordinal()] = 3;
-                    } catch (NoSuchFieldError e3) {
-                    }
-                    try {
-                        // Build 9.59: 9.58 added case 4
-                        // (SearchEvents) but never mapped
-                        // Events here, so it mapped to 0 and
-                        // events searches sent nothing.
-                        iArr[SearchGridQuery.SearchType.Events.ordinal()] = 4;
-                    } catch (NoSuchFieldError e4) {
-                    }
-                    $EnumSwitchMapping$0 = iArr;
-                }
-            }
-
             @Override // com.lumiyaviewer.lumiya.react.RequestHandler
             public void onRequest(SearchGridQuery searchGridQuery) {
                 Intrinsics.checkNotNullParameter(searchGridQuery, "searchGridQuery");
                 SLSearch.this.currentSearchQuery.set(searchGridQuery);
-                switch (WhenMappings.$EnumSwitchMapping$0[searchGridQuery.getSearchType().ordinal()]) {
-                    case 1:
-                        SLSearch.this.SearchGroups(searchGridQuery.getSearchText(), searchGridQuery.getSearchUUID());
-                        break;
-                    case 2:
-                        SLSearch.this.SearchPeople(searchGridQuery.getSearchText(), searchGridQuery.getSearchUUID());
-                        break;
-                    case 3:
-                        SLSearch.this.SearchPlaces(searchGridQuery.getSearchText(), searchGridQuery.getSearchUUID());
-                        break;
-                    case 4:
-                        SLSearch.this.SearchEvents(searchGridQuery.getSearchText(), searchGridQuery.getSearchUUID());
-                        break;
+                // Build 9.63: plain if/else dispatch.
+                // The synthetic WhenMappings switch is
+                // what left Events unmapped (mapped to
+                // 0, sent nothing) in 9.58; every
+                // SearchType must appear here.
+                SearchGridQuery.SearchType type =
+                        searchGridQuery.getSearchType();
+                String text = searchGridQuery.getSearchText();
+                UUID uuid = searchGridQuery.getSearchUUID();
+                if (type == SearchGridQuery.SearchType.Groups) {
+                    SLSearch.this.SearchGroups(text, uuid);
+                } else if (type
+                        == SearchGridQuery.SearchType.People) {
+                    SLSearch.this.SearchPeople(text, uuid);
+                } else if (type
+                        == SearchGridQuery.SearchType.Places) {
+                    SLSearch.this.SearchPlaces(text, uuid);
+                } else if (type
+                        == SearchGridQuery.SearchType.Events) {
+                    SLSearch.this.SearchEvents(text, uuid);
+                } else if (type
+                        == SearchGridQuery.SearchType.Land) {
+                    SLSearch.this.SearchLand(uuid);
+                } else if (type
+                        == SearchGridQuery.SearchType.Classifieds) {
+                    SLSearch.this.SearchClassifieds(text, uuid);
                 }
             }
         });
@@ -347,15 +485,31 @@ public final class SLSearch extends SLModule {
                 SLSearch.this.SendMessage(request);
             }
         }, false, 3, 15000L);
+        this.classifiedInfoRequestHandler = new AsyncLimitsRequestHandler(getAgentCircuit(), new SimpleRequestHandler<UUID>() {
+            @Override // com.lumiyaviewer.lumiya.react.RequestHandler
+            public void onRequest(UUID uuid) {
+                ClassifiedInfoRequest request =
+                        new ClassifiedInfoRequest();
+                request.AgentData_Field.AgentID =
+                        SLSearch.this.getCircuitInfoField().agentID;
+                request.AgentData_Field.SessionID =
+                        SLSearch.this.getCircuitInfoField().sessionID;
+                request.Data_Field.ClassifiedID = uuid;
+                request.setReliable(true);
+                SLSearch.this.SendMessage(request);
+            }
+        }, false, 3, 15000L);
         this.userManager = UserManager.INSTANCE.getUserManager(sLAgentCircuit.getAgentUUID());
         if (this.userManager != null) {
             this.searchResultHandler = this.userManager.getSearchManager().searchResults().attachRequestHandler(this.searchRequestHandler);
             this.parcelInfoResultHandler = this.userManager.parcelInfoData().getRequestSource().attachRequestHandler(this.parcelInfoRequestHandler);
             this.eventInfoResultHandler = this.userManager.getSearchManager().eventInfo().attachRequestHandler(this.eventInfoRequestHandler);
+            this.classifiedInfoResultHandler = this.userManager.getSearchManager().classifiedInfo().attachRequestHandler(this.classifiedInfoRequestHandler);
         } else {
             this.searchResultHandler = null;
             this.parcelInfoResultHandler = null;
             this.eventInfoResultHandler = null;
+            this.classifiedInfoResultHandler = null;
         }
     }
 
@@ -428,11 +582,79 @@ public final class SLSearch extends SLModule {
         dirFindQuery.AgentData_Field.AgentID = getCircuitInfoField().agentID;
         dirFindQuery.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
         dirFindQuery.QueryData_Field.QueryID = uuid;
-        dirFindQuery.QueryData_Field.QueryText = SLMessage.INSTANCE.stringToVariableUTF(eventsQueryText(str));
+        SearchGridQuery query = this.currentSearchQuery.get();
+        dirFindQuery.QueryData_Field.QueryText = SLMessage.INSTANCE.stringToVariableUTF(query != null
+                ? eventsQueryText(query.getEventCurrentOnly(),
+                        query.getEventDayOffset(),
+                        query.getCategory(), str)
+                : eventsQueryText(str));
         dirFindQuery.QueryData_Field.QueryFlags = queryFlagsFor(SearchGridQuery.SearchType.Events, currentMaturity(), false);
         dirFindQuery.QueryData_Field.QueryStart = currentQueryStart();
         dirFindQuery.setReliable(true);
         SendMessage(dirFindQuery);
+    }
+
+    /** Build 9.63 land search: DirLandQuery has no
+     * query text; type/limits/sort ride the query.
+     * Limit values send 0 when off (flags carry
+     * enablement, Firestorm parity). */
+    public final void SearchLand(UUID uuid) {
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        SearchGridQuery query = this.currentSearchQuery.get();
+        DirLandQuery dirLandQuery = new DirLandQuery();
+        dirLandQuery.AgentData_Field.AgentID = getCircuitInfoField().agentID;
+        dirLandQuery.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
+        dirLandQuery.QueryData_Field.QueryID = uuid;
+        int priceLimit = query != null
+                ? query.getPriceLimit() : -1;
+        int areaLimit = query != null
+                ? query.getAreaLimit() : -1;
+        dirLandQuery.QueryData_Field.QueryFlags =
+                landQueryFlagsFor(currentMaturity(),
+                        query != null ? query.getSortMode()
+                                : SearchGridQuery
+                                        .LAND_SORT_PER_METER,
+                        query == null
+                                || query.getSortAscending(),
+                        priceLimit, areaLimit);
+        dirLandQuery.QueryData_Field.SearchType = query != null
+                ? query.getLandSearchType() : ST_ALL;
+        dirLandQuery.QueryData_Field.Price =
+                priceLimit >= 0 ? priceLimit : 0;
+        dirLandQuery.QueryData_Field.Area =
+                areaLimit >= 0 ? areaLimit : 0;
+        dirLandQuery.QueryData_Field.QueryStart =
+                currentQueryStart();
+        dirLandQuery.setReliable(true);
+        SendMessage(dirLandQuery);
+    }
+
+    /** Build 9.63 classifieds search. Short words
+     * are filtered Firestorm-style; if nothing
+     * survives, no query is sent (the fragment
+     * pre-checks and toasts, this is the backstop). */
+    public final void SearchClassifieds(String str, UUID uuid) {
+        Intrinsics.checkNotNullParameter(str, "str");
+        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        String text = classifiedQueryText(str);
+        if (text.isEmpty()) {
+            return;
+        }
+        SearchGridQuery query = this.currentSearchQuery.get();
+        DirClassifiedQuery dirClassifiedQuery =
+                new DirClassifiedQuery();
+        dirClassifiedQuery.AgentData_Field.AgentID = getCircuitInfoField().agentID;
+        dirClassifiedQuery.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
+        dirClassifiedQuery.QueryData_Field.QueryID = uuid;
+        dirClassifiedQuery.QueryData_Field.QueryText = SLMessage.INSTANCE.stringToVariableUTF(text);
+        dirClassifiedQuery.QueryData_Field.QueryFlags =
+                classifiedQueryFlagsFor(currentMaturity());
+        dirClassifiedQuery.QueryData_Field.Category =
+                query != null ? query.getCategory() : 0;
+        dirClassifiedQuery.QueryData_Field.QueryStart =
+                currentQueryStart();
+        dirClassifiedQuery.setReliable(true);
+        SendMessage(dirClassifiedQuery);
     }
 
     /** Build 9.58: "Remind me" for an event, via the
@@ -483,6 +705,12 @@ public final class SLSearch extends SLModule {
     @SLMessageHandler
     public final void DirPeopleReply(DirPeopleReply dirPeopleReply) {
         Intrinsics.checkNotNullParameter(dirPeopleReply, "dirPeopleReply");
+        /* BUILD 9.67: a Privacy add-by-name search reply
+         * is diverted by query id and never reaches the
+         * search screen. */
+        if (PrivacyAlarm.consumePeopleReply(dirPeopleReply)) {
+            return;
+        }
         SearchGridQuery searchGridQuery = this.currentSearchQuery.get();
         UUID uuid = dirPeopleReply.QueryData_Field.QueryID;
         if (!Objects.equal(searchGridQuery != null ? searchGridQuery.getSearchUUID() : null, uuid) || this.userManager == null || this.searchResultHandler == null) {
@@ -564,6 +792,71 @@ public final class SLSearch extends SLModule {
     }
 
     @SLMessageHandler
+    public final void DirLandReply(DirLandReply dirLandReply) {
+        Intrinsics.checkNotNullParameter(dirLandReply, "dirLandReply");
+        UUID uuid = dirLandReply.QueryData_Field.QueryID;
+        SearchGridQuery searchGridQuery = this.currentSearchQuery.get();
+        if (!Objects.equal(searchGridQuery != null ? searchGridQuery.getSearchUUID() : null, uuid) || this.userManager == null || this.searchResultHandler == null) {
+            return;
+        }
+        Intrinsics.checkNotNull(searchGridQuery);
+        SearchGridResultDao searchGridResultDao = this.userManager.getSearchManager().getSearchGridResultDao();
+        for (DirLandReply.QueryReplies queryReplies : dirLandReply.QueryReplies_Fields) {
+            if (!Intrinsics.areEqual(queryReplies.ParcelID, UUIDPool.ZeroUUID)) {
+                String name = SLMessage.INSTANCE.stringFromVariableOEM(queryReplies.Name);
+                // memberCount encodes sale price for
+                // land (survives process death)
+                SearchGridResult row = new SearchGridResult(null, uuid, SearchGridQuery.SearchType.Land.ordinal(), queryReplies.ParcelID, name, 0, Integer.valueOf(queryReplies.SalePrice));
+                row.setSalePrice(queryReplies.SalePrice);
+                row.setActualArea(queryReplies.ActualArea);
+                row.setForSale(queryReplies.ForSale);
+                row.setAuction(queryReplies.Auction);
+                registerMeta(row);
+                searchGridResultDao.insert(row);
+            }
+        }
+        updateSearchResults(searchGridResultDao, searchGridQuery);
+    }
+
+    @SLMessageHandler
+    public final void DirClassifiedReply(DirClassifiedReply dirClassifiedReply) {
+        Intrinsics.checkNotNullParameter(dirClassifiedReply, "dirClassifiedReply");
+        UUID uuid = dirClassifiedReply.QueryData_Field.QueryID;
+        SearchGridQuery searchGridQuery = this.currentSearchQuery.get();
+        if (!Objects.equal(searchGridQuery != null ? searchGridQuery.getSearchUUID() : null, uuid) || this.userManager == null || this.searchResultHandler == null) {
+            return;
+        }
+        Intrinsics.checkNotNull(searchGridQuery);
+        SearchGridResultDao searchGridResultDao = this.userManager.getSearchManager().getSearchGridResultDao();
+        for (DirClassifiedReply.QueryReplies queryReplies : dirClassifiedReply.QueryReplies_Fields) {
+            // zero ClassifiedID is the no-results
+            // sentinel, never a row
+            if (!Intrinsics.areEqual(queryReplies.ClassifiedID, UUIDPool.ZeroUUID)) {
+                String name = SLMessage.INSTANCE.stringFromVariableOEM(queryReplies.Name);
+                // memberCount encodes listing price
+                SearchGridResult row = new SearchGridResult(null, uuid, SearchGridQuery.SearchType.Classifieds.ordinal(), queryReplies.ClassifiedID, name, LevensteinDistance.computeLevensteinDistance(name, searchGridQuery.getSearchText()), Integer.valueOf(queryReplies.PriceForListing));
+                row.setPriceForListing(queryReplies.PriceForListing);
+                row.setClassifiedFlags(queryReplies.ClassifiedFlags);
+                row.setCreationDate(queryReplies.CreationDate);
+                registerMeta(row);
+                searchGridResultDao.insert(row);
+            }
+        }
+        updateSearchResults(searchGridResultDao, searchGridQuery);
+    }
+
+    @SLMessageHandler
+    public final void ClassifiedInfoReply(ClassifiedInfoReply classifiedInfoReply) {
+        Intrinsics.checkNotNullParameter(classifiedInfoReply, "classifiedInfoReply");
+        if (this.classifiedInfoResultHandler != null
+                && classifiedInfoReply.Data_Field.ClassifiedID != null) {
+            this.classifiedInfoResultHandler.onResultData(
+                    classifiedInfoReply.Data_Field.ClassifiedID,
+                    classifiedInfoReply);
+        }
+    }
+
+    @SLMessageHandler
     public final void EventInfoReply(EventInfoReply eventInfoReply) {
         Intrinsics.checkNotNullParameter(eventInfoReply, "eventInfoReply");
         if (this.eventInfoResultHandler != null) {
@@ -579,6 +872,7 @@ public final class SLSearch extends SLModule {
             this.userManager.getSearchManager().searchResults().detachRequestHandler(this.searchRequestHandler);
             this.userManager.parcelInfoData().getRequestSource().detachRequestHandler(this.parcelInfoRequestHandler);
             this.userManager.getSearchManager().eventInfo().detachRequestHandler(this.eventInfoRequestHandler);
+            this.userManager.getSearchManager().classifiedInfo().detachRequestHandler(this.classifiedInfoRequestHandler);
         }
         super.HandleCloseCircuit();
     }

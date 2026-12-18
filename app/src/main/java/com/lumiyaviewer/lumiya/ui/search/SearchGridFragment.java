@@ -1,6 +1,7 @@
 package com.lumiyaviewer.lumiya.ui.search;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,22 +20,35 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.RadioButton;
+import android.widget.LinearLayout;
 import android.widget.RadioGroup;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
 import com.lumiyaviewer.lumiya.dao.SearchGridResult;
+import com.lumiyaviewer.lumiya.eventbus.EventBus;
+import com.lumiyaviewer.lumiya.eventbus.EventHandler;
 import com.lumiyaviewer.lumiya.databinding.SearchFragmentBinding;
 import com.lumiyaviewer.lumiya.phoenix.R;
+import com.lumiyaviewer.lumiya.react.Subscription;
 import com.lumiyaviewer.lumiya.react.SubscriptionData;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
 import com.lumiyaviewer.lumiya.slproto.modules.search.SLSearch;
+import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
+import com.lumiyaviewer.lumiya.slproto.events.SLJoinLeaveGroupEvent;
+import com.lumiyaviewer.lumiya.slproto.messages.GroupProfileReply;
+import com.lumiyaviewer.lumiya.slproto.messages.ParcelInfoReply;
+import com.lumiyaviewer.lumiya.slproto.modules.groups.AvatarGroupList;
 import com.lumiyaviewer.lumiya.slproto.modules.search.SearchGridQuery;
+import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.chat.ChatFragment;
@@ -48,9 +62,15 @@ import com.lumiyaviewer.lumiya.ui.chat.profiles.GroupProfileFragment;
 import com.lumiyaviewer.lumiya.ui.chat.profiles.UserProfileFragment;
 import com.lumiyaviewer.lumiya.ui.common.ChatterReloadableFragment;
 import com.lumiyaviewer.lumiya.ui.common.LoadingLayout;
+import com.lumiyaviewer.lumiya.ui.common.TeleportProgressDialog;
 import com.lumiyaviewer.lumiya.ui.common.loadmon.Loadable;
 import de.greenrobot.dao.query.LazyList;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.UUID;
@@ -85,6 +105,56 @@ public class SearchGridFragment extends FragmentWithTitle
     private static final String PREFS = "search958";
     private static final String PREF_MATURITY = "maturity";
     private static final String PREF_ONLINE = "onlineOnly";
+    // Build 9.63 filter prefs (same search958 file).
+    private static final String PREF_LAND_TYPE = "landType";
+    private static final String PREF_LAND_SORT = "landSort";
+    private static final String PREF_LAND_ASC = "landAsc";
+    private static final String PREF_LAND_PRICE_ON =
+            "landPriceOn";
+    private static final String PREF_LAND_PRICE = "landPrice";
+    private static final String PREF_LAND_AREA_ON =
+            "landAreaOn";
+    private static final String PREF_LAND_AREA = "landArea";
+    private static final String PREF_CLASSIFIED_CAT =
+            "classifiedCat";
+    private static final String PREF_EVENT_CAT = "eventCat";
+    private static final String PREF_EVENT_UPCOMING =
+            "eventUpcoming";
+
+    /** Firestorm event category ids, parallel to
+     * EVENT_CATEGORY_NAMES. */
+    public static final int[] EVENT_CATEGORY_IDS = {
+            0, 18, 19, 20, 30, 22, 23, 24, 25, 26, 27,
+            28, 29};
+    public static final String[] EVENT_CATEGORY_NAMES = {
+            "Any category", "Discussion", "Sports",
+            "Live Music", "Live DJ", "Commercial",
+            "Nightlife/Entertainment", "Games/Contests",
+            "Pageants", "Education", "Arts and Culture",
+            "Charity/Support Groups", "Miscellaneous"};
+    private static final int[] LAND_TYPE_VALUES = {
+            SLSearch.ST_ALL, SLSearch.ST_AUCTION,
+            SLSearch.ST_MAINLAND, SLSearch.ST_ESTATE};
+    private static final String[] LAND_TYPE_NAMES = {
+            "All land", "Auction", "Mainland", "Estate"};
+    private static final String[] LAND_SORT_NAMES = {
+            "L$/m\u00b2", "Price", "Area", "Name"};
+
+    /** SL-day label for the event date stepper
+     * (America/Los_Angeles, today + offset). */
+    public static String eventDateLabel(int dayOffset,
+            long nowMillis) {
+        Calendar calendar = Calendar.getInstance(
+                TimeZone.getTimeZone("America/Los_Angeles"));
+        calendar.setTimeInMillis(nowMillis);
+        calendar.add(Calendar.DAY_OF_YEAR, dayOffset);
+        SimpleDateFormat format = new SimpleDateFormat(
+                "EEE MMM d", Locale.US);
+        format.setTimeZone(
+                TimeZone.getTimeZone("America/Los_Angeles"));
+        return format.format(new Date(
+                calendar.getTimeInMillis()));
+    }
     private static final String STATE_TYPE = "searchType";
     private static final String STATE_TEXT = "searchText";
     private static final String STATE_SEARCHED = "searched";
@@ -126,6 +196,44 @@ public class SearchGridFragment extends FragmentWithTitle
     private RadioGroup maturityGroup;
     private CheckBox onlineOnlyBox;
     private boolean restoredSearched;
+    // Build 9.63 filter state.
+    private int landType = SLSearch.ST_ALL;
+    private int landSort =
+            SearchGridQuery.LAND_SORT_PER_METER;
+    private boolean landAscending = true;
+    private boolean landPriceOn;
+    private int landPrice;
+    private boolean landAreaOn;
+    private int landArea;
+    private int classifiedCategory;
+    private int eventCategory;
+    private boolean eventUpcoming = true;
+    private int eventDayOffset;
+    private View landFilters;
+    private View classifiedFilters;
+    private View eventFilters;
+    private Spinner landTypeSpinner;
+    private Spinner landSortSpinner;
+    private CheckBox landAscendingBox;
+    private CheckBox landPriceOnBox;
+    private EditText landPriceEdit;
+    private CheckBox landAreaOnBox;
+    private EditText landAreaEdit;
+    private Spinner classifiedCategorySpinner;
+    private Spinner eventCategorySpinner;
+    private CheckBox eventUpcomingBox;
+    private TextView eventDateView;
+    private View historyScroll;
+    private LinearLayout historyRow;
+    private List<SearchHistoryStore.Entry> history =
+            new ArrayList<>();
+    private UUID historyAgentId;
+    // Join/teleport one-shot state.
+    private final List<Subscription<?, ?>> pendingSubs =
+            new ArrayList<>();
+    private UUID joinInFlight;
+    private UUID teleportInFlight;
+    private Handler actionHandler;
 
     private final SubscriptionData<SearchGridQuery,
             LazyList<SearchGridResult>> searchResults =
@@ -219,6 +327,8 @@ public class SearchGridFragment extends FragmentWithTitle
                 getString(R.string.enter_text_to_search),
                 getString(R.string.search_fail));
 
+        setupFiltersAndHistory(root, prefs, agentId);
+        EventBus.INSTANCE.getInstance().subscribe(this);
         styleChips(root);
         this.suppressChipEvents = true;
         inflate.radiogroupSearchType.check(
@@ -260,7 +370,7 @@ public class SearchGridFragment extends FragmentWithTitle
                     reSearchCurrent();
                 });
         inflate.startSearchButton.setOnClickListener(
-                v -> beginSearch());
+                v -> beginSearch(true));
         this.clearButton.setOnClickListener(v -> clearSearch());
         inflate.searchString.setOnEditorActionListener(
                 (view, actionId, event) -> {
@@ -269,7 +379,7 @@ public class SearchGridFragment extends FragmentWithTitle
                             || (event != null
                             && event.getKeyCode()
                             == KeyEvent.KEYCODE_ENTER)) {
-                        beginSearch();
+                        beginSearch(true);
                         return true;
                     }
                     return false;
@@ -289,17 +399,25 @@ public class SearchGridFragment extends FragmentWithTitle
                     @Override
                     public void afterTextChanged(Editable s) {
                         updateClearVisibility();
+                        updateHistoryVisibility();
                     }
                 });
         updateCategoryChrome();
         updateClearVisibility();
         renderCurrentState();
         if (this.restoredSearched
-                && !currentText().isEmpty()
-                && stateFor(this.currentType).query() == null) {
+                && stateFor(this.currentType).query() == null
+                && (!currentText().isEmpty()
+                        || this.currentType
+                                == SearchGridQuery
+                                        .SearchType.Land
+                        || this.currentType
+                                == SearchGridQuery
+                                        .SearchType.Events)) {
             // rotation: re-run the visible query rather
-            // than showing an empty list
-            beginSearch();
+            // than showing an empty list (land/events
+            // browse with empty text)
+            beginSearch(false);
         }
         Intrinsics.checkNotNullExpressionValue(root,
                 "binding.getRoot()");
@@ -309,6 +427,17 @@ public class SearchGridFragment extends FragmentWithTitle
     @Override
     public void onDestroyView() {
         cancelQuietFinalize();
+        EventBus.INSTANCE.getInstance().unsubscribe(this);
+        for (Subscription<?, ?> sub : this.pendingSubs) {
+            sub.unsubscribe();
+        }
+        this.pendingSubs.clear();
+        this.joinInFlight = null;
+        this.teleportInFlight = null;
+        if (this.actionHandler != null) {
+            this.actionHandler.removeCallbacksAndMessages(
+                    null);
+        }
         this.binding = null;
         this.adapter = null;
         this.resultCountView = null;
@@ -316,6 +445,11 @@ public class SearchGridFragment extends FragmentWithTitle
         this.maturityRow = null;
         this.maturityGroup = null;
         this.onlineOnlyBox = null;
+        this.landFilters = null;
+        this.classifiedFilters = null;
+        this.eventFilters = null;
+        this.historyScroll = null;
+        this.historyRow = null;
         super.onDestroyView();
     }
 
@@ -337,6 +471,21 @@ public class SearchGridFragment extends FragmentWithTitle
                 Context.MODE_PRIVATE).edit()
                 .putInt(PREF_MATURITY, this.maturity)
                 .putBoolean(PREF_ONLINE, this.onlineOnly)
+                .putInt(PREF_LAND_TYPE, this.landType)
+                .putInt(PREF_LAND_SORT, this.landSort)
+                .putBoolean(PREF_LAND_ASC,
+                        this.landAscending)
+                .putBoolean(PREF_LAND_PRICE_ON,
+                        this.landPriceOn)
+                .putInt(PREF_LAND_PRICE, this.landPrice)
+                .putBoolean(PREF_LAND_AREA_ON,
+                        this.landAreaOn)
+                .putInt(PREF_LAND_AREA, this.landArea)
+                .putInt(PREF_CLASSIFIED_CAT,
+                        this.classifiedCategory)
+                .putInt(PREF_EVENT_CAT, this.eventCategory)
+                .putBoolean(PREF_EVENT_UPCOMING,
+                        this.eventUpcoming)
                 .apply();
     }
 
@@ -351,6 +500,8 @@ public class SearchGridFragment extends FragmentWithTitle
             case Places: return R.id.radio_places;
             case Groups: return R.id.radio_groups;
             case Events: return R.id.radio_events;
+            case Land: return R.id.radio_land;
+            case Classifieds: return R.id.radio_classifieds;
             default: return R.id.radio_people;
         }
     }
@@ -367,6 +518,12 @@ public class SearchGridFragment extends FragmentWithTitle
         }
         if (id == R.id.radio_people) {
             return SearchGridQuery.SearchType.People;
+        }
+        if (id == R.id.radio_land) {
+            return SearchGridQuery.SearchType.Land;
+        }
+        if (id == R.id.radio_classifieds) {
+            return SearchGridQuery.SearchType.Classifieds;
         }
         return null;
     }
@@ -396,6 +553,9 @@ public class SearchGridFragment extends FragmentWithTitle
             case Places: return R.string.search_places_hint;
             case Groups: return R.string.search_groups_hint;
             case Events: return R.string.search_events_hint;
+            case Land: return R.string.search_land_hint;
+            case Classifieds:
+                return R.string.search_classifieds_hint;
             default: return R.string.search_people_hint;
         }
     }
@@ -409,6 +569,11 @@ public class SearchGridFragment extends FragmentWithTitle
                 return getString(R.string.search_category_groups);
             case Events:
                 return getString(R.string.search_category_events);
+            case Land:
+                return getString(R.string.search_category_land);
+            case Classifieds:
+                return getString(
+                        R.string.search_category_classifieds);
             default:
                 return getString(R.string.search_category_people);
         }
@@ -420,7 +585,8 @@ public class SearchGridFragment extends FragmentWithTitle
      * drawables. */
     private void styleChips(View root) {
         int[] chipIds = {R.id.radio_people, R.id.radio_places,
-                R.id.radio_groups, R.id.radio_events};
+                R.id.radio_groups, R.id.radio_events,
+                R.id.radio_land, R.id.radio_classifieds};
         TypedValue accentValue = new TypedValue();
         TypedValue surfaceValue = new TypedValue();
         TypedValue textValue = new TypedValue();
@@ -484,10 +650,26 @@ public class SearchGridFragment extends FragmentWithTitle
                 hintFor(this.currentType));
         boolean people = this.currentType
                 == SearchGridQuery.SearchType.People;
-        // maturity applies to places/groups/events;
-        // online-only applies to people
+        // maturity applies to every category but
+        // people; online-only applies to people
         this.maturityGroup.setVisibility(people ? 8 : 0);
         this.onlineOnlyBox.setVisibility(people ? 0 : 8);
+        if (this.landFilters != null) {
+            this.landFilters.setVisibility(this.currentType
+                    == SearchGridQuery.SearchType.Land
+                    ? 0 : 8);
+        }
+        if (this.classifiedFilters != null) {
+            this.classifiedFilters.setVisibility(
+                    this.currentType == SearchGridQuery
+                            .SearchType.Classifieds ? 0 : 8);
+        }
+        if (this.eventFilters != null) {
+            this.eventFilters.setVisibility(
+                    this.currentType == SearchGridQuery
+                            .SearchType.Events ? 0 : 8);
+        }
+        updateHistoryVisibility();
     }
 
     private void updateClearVisibility() {
@@ -517,13 +699,21 @@ public class SearchGridFragment extends FragmentWithTitle
         // auto re-search: never leave the previous
         // category's rows under the new chip
         renderCurrentState();
-        beginSearch();
+        beginSearch(false);
     }
 
     private void reSearchCurrent() {
-        if (!currentText().isEmpty()
-                && stateFor(this.currentType).query() != null) {
-            beginSearch();
+        // Filter changes re-run a searched category,
+        // including empty-text land/events browse.
+        if (stateFor(this.currentType).query() != null
+                && (!currentText().isEmpty()
+                        || this.currentType
+                                == SearchGridQuery
+                                        .SearchType.Land
+                        || this.currentType
+                                == SearchGridQuery
+                                        .SearchType.Events)) {
+            beginSearch(false);
         }
     }
 
@@ -540,17 +730,36 @@ public class SearchGridFragment extends FragmentWithTitle
         updateClearVisibility();
     }
 
-    private void beginSearch() {
+    private void beginSearch(boolean explicit) {
         String text = currentText();
         dismissKeyboard();
-        if (text.isEmpty()) {
+        SearchGridQuery.SearchType type = this.currentType;
+        // Land has no query text; events may browse
+        // empty; classifieds need a surviving word.
+        String effective = type
+                == SearchGridQuery.SearchType.Land
+                ? "" : text;
+        if (effective.isEmpty()
+                && type != SearchGridQuery.SearchType.Land
+                && type != SearchGridQuery.SearchType.Events) {
             Toast.makeText(getContext(),
                     R.string.enter_text_to_search,
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        SearchCategoryState state = stateFor(this.currentType);
-        state.beginQuery(text);
+        if (type == SearchGridQuery.SearchType.Classifieds
+                && SLSearch.classifiedQueryText(effective)
+                        .isEmpty()) {
+            Toast.makeText(getContext(),
+                    R.string.search_classified_too_short,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (explicit && !effective.isEmpty()) {
+            recordHistory(effective, type);
+        }
+        SearchCategoryState state = stateFor(type);
+        state.beginQuery(effective);
         this.lastQueryId = null;
         cancelQuietFinalize();
         // Build 9.59: skeletons/searching BEFORE the
@@ -561,8 +770,8 @@ public class SearchGridFragment extends FragmentWithTitle
             this.adapter.setHasMore(false);
             this.adapter.setLoading(true);
         }
-        setResultCount(getString(R.string.searching) + "…");
-        runQuery(text, this.currentType, 0, false);
+        setResultCount(getString(R.string.searching) + "\u2026");
+        runQuery(effective, type, 0, false);
         if (this.inFlightQueryId == null
                 && this.adapter != null) {
             // query could not be sent (no user manager):
@@ -585,9 +794,19 @@ public class SearchGridFragment extends FragmentWithTitle
         this.inFlightAppend = append;
         this.inFlightStart = queryStart;
         cancelQuietFinalize();
+        int category = type
+                == SearchGridQuery.SearchType.Classifieds
+                ? this.classifiedCategory
+                : type == SearchGridQuery.SearchType.Events
+                        ? this.eventCategory : 0;
         SearchGridQuery query = SearchGridQuery.create(
                 queryId, text, type, queryStart,
-                this.maturity, this.onlineOnly);
+                this.maturity, this.onlineOnly, category,
+                this.landType,
+                this.landPriceOn ? this.landPrice : -1,
+                this.landAreaOn ? this.landArea : -1,
+                this.landSort, this.landAscending,
+                this.eventDayOffset, this.eventUpcoming);
         this.searchResults.subscribe(
                 userManager.getSearchManager()
                         .searchResults(), query);
@@ -644,16 +863,34 @@ public class SearchGridFragment extends FragmentWithTitle
         }
         SLSearch.enrichResults(rows);
         SearchCategoryState state = stateFor(type);
-        if (!append) {
+        // Exact-name pin except land (no text, sort
+        // order is the point) and classifieds (server
+        // order is paid placement).
+        if (!append
+                && type != SearchGridQuery.SearchType.Land
+                && type != SearchGridQuery.SearchType
+                        .Classifieds) {
             rows = SLSearch.orderResults(rows, state.query());
         }
         // Cumulative delivery: each packet re-delivers
         // every row for this query so far. Accepting
         // progressively renders as packets land; the
         // state dedupes/replaces so re-accept is safe.
-        state.acceptCumulative(rows, append, pageStart);
+        // Land auctions do not count toward the page.
+        if (type == SearchGridQuery.SearchType.Land) {
+            state.acceptCumulativeLand(rows, append,
+                    pageStart);
+        } else {
+            state.acceptCumulative(rows, append, pageStart);
+        }
         if (inFlightMatch) {
-            if (rows.size() > SLSearch.PAGE_SIZE) {
+            boolean fullPage = type
+                    == SearchGridQuery.SearchType.Land
+                    ? SearchCategoryState
+                            .nonAuctionCount(rows)
+                            > SLSearch.PAGE_SIZE
+                    : rows.size() > SLSearch.PAGE_SIZE;
+            if (fullPage) {
                 // full page + sentinel: reply complete
                 finalizeInFlight();
             } else {
@@ -736,23 +973,37 @@ public class SearchGridFragment extends FragmentWithTitle
             setResultCount(null);
             return;
         }
+        boolean browse = state.query().isEmpty();
         if (state.results().isEmpty()) {
-            setResultCount(getString(
-                    R.string.search_nothing_format,
-                    categoryNoun(this.currentType),
-                    state.query()));
+            setResultCount(browse ? getString(
+                    R.string.search_nothing_browse_format,
+                    categoryNoun(this.currentType))
+                    : getString(
+                            R.string.search_nothing_format,
+                            categoryNoun(this.currentType),
+                            state.query()));
         } else if (state.hasMore()) {
-            setResultCount(getString(
-                    R.string.search_result_more_format,
+            setResultCount(browse ? getString(
+                    R.string.search_result_browse_more_format,
                     Integer.valueOf(state.results().size()),
-                    categoryNoun(this.currentType),
-                    state.query()));
+                    categoryNoun(this.currentType))
+                    : getString(
+                            R.string.search_result_more_format,
+                            Integer.valueOf(
+                                    state.results().size()),
+                            categoryNoun(this.currentType),
+                            state.query()));
         } else {
-            setResultCount(getString(
-                    R.string.search_result_count_format,
+            setResultCount(browse ? getString(
+                    R.string.search_result_browse_format,
                     Integer.valueOf(state.results().size()),
-                    categoryNoun(this.currentType),
-                    state.query()));
+                    categoryNoun(this.currentType))
+                    : getString(
+                            R.string.search_result_count_format,
+                            Integer.valueOf(
+                                    state.results().size()),
+                            categoryNoun(this.currentType),
+                            state.query()));
         }
     }
 
@@ -846,7 +1097,737 @@ public class SearchGridFragment extends FragmentWithTitle
                             agentId,
                             searchGridResult.getEventId(),
                             searchGridResult.getItemName()));
+        } else if (itemType
+                == SearchGridQuery.SearchType.Land.ordinal()) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(activity,
+                    ParcelInfoFragment.class,
+                    ParcelInfoFragment.INSTANCE.makeSelection(
+                            agentId,
+                            searchGridResult.getItemUUID()));
+        } else if (itemType
+                == SearchGridQuery.SearchType.Classifieds
+                        .ordinal()) {
+            DetailsActivity.INSTANCE.showEmbeddedDetails(activity,
+                    ClassifiedInfoFragment.class,
+                    ClassifiedInfoFragment.makeSelection(
+                            agentId,
+                            searchGridResult.getItemUUID(),
+                            searchGridResult.getItemName()));
         }
+    }
+
+    // ---- Build 9.63 filters + history ----
+
+    private void setupFiltersAndHistory(View root,
+            SharedPreferences prefs, UUID agentId) {
+        this.landType = prefs.getInt(PREF_LAND_TYPE,
+                SLSearch.ST_ALL);
+        this.landSort = prefs.getInt(PREF_LAND_SORT,
+                SearchGridQuery.LAND_SORT_PER_METER);
+        this.landAscending = prefs.getBoolean(
+                PREF_LAND_ASC, true);
+        this.landPriceOn = prefs.getBoolean(
+                PREF_LAND_PRICE_ON, false);
+        this.landPrice = prefs.getInt(PREF_LAND_PRICE, 0);
+        this.landAreaOn = prefs.getBoolean(
+                PREF_LAND_AREA_ON, false);
+        this.landArea = prefs.getInt(PREF_LAND_AREA, 0);
+        this.classifiedCategory = prefs.getInt(
+                PREF_CLASSIFIED_CAT, 0);
+        this.eventCategory = prefs.getInt(PREF_EVENT_CAT, 0);
+        this.eventUpcoming = prefs.getBoolean(
+                PREF_EVENT_UPCOMING, true);
+        this.eventDayOffset = 0;
+        this.historyAgentId = agentId;
+        this.history = SearchHistoryStore.decode(
+                prefs.getString(historyKey(), null));
+
+        this.landFilters = root.findViewById(
+                R.id.search_land_filters);
+        this.classifiedFilters = root.findViewById(
+                R.id.search_classified_filters);
+        this.eventFilters = root.findViewById(
+                R.id.search_event_filters);
+        this.landTypeSpinner = root.findViewById(
+                R.id.search_land_type);
+        this.landSortSpinner = root.findViewById(
+                R.id.search_land_sort);
+        this.landAscendingBox = root.findViewById(
+                R.id.search_land_ascending);
+        this.landPriceOnBox = root.findViewById(
+                R.id.search_land_price_on);
+        this.landPriceEdit = root.findViewById(
+                R.id.search_land_price);
+        this.landAreaOnBox = root.findViewById(
+                R.id.search_land_area_on);
+        this.landAreaEdit = root.findViewById(
+                R.id.search_land_area);
+        this.classifiedCategorySpinner = root.findViewById(
+                R.id.search_classified_category);
+        this.eventCategorySpinner = root.findViewById(
+                R.id.search_event_category);
+        this.eventUpcomingBox = root.findViewById(
+                R.id.search_event_upcoming);
+        this.eventDateView = root.findViewById(
+                R.id.search_event_date);
+        this.historyScroll = root.findViewById(
+                R.id.search_history_scroll);
+        this.historyRow = root.findViewById(
+                R.id.search_history_row);
+
+        this.suppressChipEvents = true;
+        setSpinnerItems(this.landTypeSpinner,
+                LAND_TYPE_NAMES);
+        this.landTypeSpinner.setSelection(
+                indexOfLandType(this.landType));
+        setSpinnerItems(this.landSortSpinner,
+                LAND_SORT_NAMES);
+        this.landSortSpinner.setSelection(
+                Math.max(0, Math.min(LAND_SORT_NAMES.length - 1,
+                        this.landSort)));
+        this.landAscendingBox.setChecked(
+                this.landAscending);
+        this.landPriceOnBox.setChecked(this.landPriceOn);
+        if (this.landPrice > 0) {
+            this.landPriceEdit.setText(
+                    String.valueOf(this.landPrice));
+        }
+        this.landAreaOnBox.setChecked(this.landAreaOn);
+        if (this.landArea > 0) {
+            this.landAreaEdit.setText(
+                    String.valueOf(this.landArea));
+        }
+        setSpinnerItems(this.classifiedCategorySpinner,
+                ClassifiedInfoFragment.CATEGORY_NAMES);
+        this.classifiedCategorySpinner.setSelection(
+                Math.max(0, Math.min(
+                        ClassifiedInfoFragment
+                                .CATEGORY_NAMES.length - 1,
+                        this.classifiedCategory)));
+        setSpinnerItems(this.eventCategorySpinner,
+                EVENT_CATEGORY_NAMES);
+        this.eventCategorySpinner.setSelection(
+                indexOfEventCategory(this.eventCategory));
+        this.eventUpcomingBox.setChecked(
+                this.eventUpcoming);
+        this.suppressChipEvents = false;
+        updateEventDateLabel();
+        renderHistory();
+
+        this.landTypeSpinner.setOnItemSelectedListener(
+                new SimpleItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(int position) {
+                        if (suppressChipEvents) {
+                            return;
+                        }
+                        landType = LAND_TYPE_VALUES[position];
+                        savePrefs();
+                        reSearchCurrent();
+                    }
+                });
+        this.landSortSpinner.setOnItemSelectedListener(
+                new SimpleItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(int position) {
+                        if (suppressChipEvents) {
+                            return;
+                        }
+                        landSort = position;
+                        savePrefs();
+                        reSearchCurrent();
+                    }
+                });
+        this.landAscendingBox.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    this.landAscending = checked;
+                    savePrefs();
+                    reSearchCurrent();
+                });
+        this.landPriceOnBox.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    this.landPriceOn = checked;
+                    this.landPrice = parseLimit(
+                            this.landPriceEdit);
+                    savePrefs();
+                    reSearchCurrent();
+                });
+        this.landAreaOnBox.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    this.landAreaOn = checked;
+                    this.landArea = parseLimit(
+                            this.landAreaEdit);
+                    savePrefs();
+                    reSearchCurrent();
+                });
+        TextWatcher limitWatcher = new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s,
+                    int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s,
+                    int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                landPrice = parseLimit(landPriceEdit);
+                landArea = parseLimit(landAreaEdit);
+                savePrefs();
+            }
+        };
+        this.landPriceEdit.addTextChangedListener(
+                limitWatcher);
+        this.landAreaEdit.addTextChangedListener(
+                limitWatcher);
+        this.classifiedCategorySpinner
+                .setOnItemSelectedListener(
+                        new SimpleItemSelectedListener() {
+                            @Override
+                            public void onItemSelected(
+                                    int position) {
+                                if (suppressChipEvents) {
+                                    return;
+                                }
+                                classifiedCategory = position;
+                                savePrefs();
+                                reSearchCurrent();
+                            }
+                        });
+        this.eventCategorySpinner.setOnItemSelectedListener(
+                new SimpleItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(int position) {
+                        if (suppressChipEvents) {
+                            return;
+                        }
+                        eventCategory =
+                                EVENT_CATEGORY_IDS[position];
+                        savePrefs();
+                        reSearchCurrent();
+                    }
+                });
+        this.eventUpcomingBox.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (this.suppressChipEvents) {
+                        return;
+                    }
+                    this.eventUpcoming = checked;
+                    savePrefs();
+                    updateEventDateLabel();
+                    reSearchCurrent();
+                });
+        root.findViewById(R.id.search_event_prev_day)
+                .setOnClickListener(v -> {
+                    this.eventDayOffset--;
+                    this.eventUpcoming = false;
+                    this.suppressChipEvents = true;
+                    this.eventUpcomingBox.setChecked(false);
+                    this.suppressChipEvents = false;
+                    savePrefs();
+                    updateEventDateLabel();
+                    reSearchCurrent();
+                });
+        root.findViewById(R.id.search_event_next_day)
+                .setOnClickListener(v -> {
+                    this.eventDayOffset++;
+                    this.eventUpcoming = false;
+                    this.suppressChipEvents = true;
+                    this.eventUpcomingBox.setChecked(false);
+                    this.suppressChipEvents = false;
+                    savePrefs();
+                    updateEventDateLabel();
+                    reSearchCurrent();
+                });
+        root.findViewById(R.id.search_event_today)
+                .setOnClickListener(v -> {
+                    this.eventDayOffset = 0;
+                    updateEventDateLabel();
+                    reSearchCurrent();
+                });
+        if (this.binding != null) {
+            this.binding.searchString
+                    .setOnFocusChangeListener(
+                            (v, hasFocus) ->
+                                    updateHistoryVisibility());
+        }
+    }
+
+    private abstract static class SimpleItemSelectedListener
+            implements android.widget.AdapterView
+                    .OnItemSelectedListener {
+        public abstract void onItemSelected(int position);
+
+        @Override
+        public void onItemSelected(
+                android.widget.AdapterView<?> parent,
+                View view, int position, long id) {
+            onItemSelected(position);
+        }
+
+        @Override
+        public void onNothingSelected(
+                android.widget.AdapterView<?> parent) {
+        }
+    }
+
+    private void setSpinnerItems(Spinner spinner,
+            String[] items) {
+        if (spinner == null || getContext() == null) {
+            return;
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                getContext(),
+                android.R.layout.simple_spinner_item, items);
+        adapter.setDropDownViewResource(
+                android.R.layout
+                        .simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+    }
+
+    private static int indexOfLandType(int value) {
+        for (int i = 0; i < LAND_TYPE_VALUES.length; i++) {
+            if (LAND_TYPE_VALUES[i] == value) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int indexOfEventCategory(int value) {
+        for (int i = 0; i < EVENT_CATEGORY_IDS.length;
+                i++) {
+            if (EVENT_CATEGORY_IDS[i] == value) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int parseLimit(EditText edit) {
+        if (edit == null) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(
+                    edit.getText().toString().trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private void updateEventDateLabel() {
+        if (this.eventDateView != null) {
+            this.eventDateView.setText(eventDateLabel(
+                    this.eventDayOffset,
+                    System.currentTimeMillis()));
+            this.eventDateView.setAlpha(
+                    this.eventUpcoming ? 0.5f : 1.0f);
+        }
+    }
+
+    private String historyKey() {
+        return "history_" + (this.historyAgentId != null
+                ? this.historyAgentId.toString() : "none");
+    }
+
+    private void recordHistory(String text,
+            SearchGridQuery.SearchType type) {
+        this.history = SearchHistoryStore.record(
+                this.history, text, type);
+        Context context = getContext();
+        if (context != null) {
+            context.getSharedPreferences(PREFS,
+                    Context.MODE_PRIVATE).edit()
+                    .putString(historyKey(),
+                            SearchHistoryStore.encode(
+                                    this.history))
+                    .apply();
+        }
+        renderHistory();
+    }
+
+    private void renderHistory() {
+        if (this.historyRow == null
+                || getContext() == null) {
+            return;
+        }
+        this.historyRow.removeAllViews();
+        float density = getResources()
+                .getDisplayMetrics().density;
+        for (SearchHistoryStore.Entry entry : this.history) {
+            Button chip = new Button(getContext());
+            chip.setText(entry.text + " · "
+                    + categoryNoun(entry.type));
+            chip.setAllCaps(false);
+            chip.setTextSize(12);
+            chip.setMinHeight((int) (40 * density));
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.rightMargin = (int) (6 * density);
+            chip.setLayoutParams(params);
+            chip.setOnClickListener(v -> {
+                if (this.binding == null) {
+                    return;
+                }
+                this.currentType = entry.type;
+                this.suppressChipEvents = true;
+                this.binding.radiogroupSearchType.check(
+                        chipIdFor(entry.type));
+                this.suppressChipEvents = false;
+                this.binding.searchString.setText(entry.text);
+                updateCategoryChrome();
+                updateClearVisibility();
+                beginSearch(true);
+            });
+            this.historyRow.addView(chip);
+        }
+        if (!this.history.isEmpty()) {
+            Button clear = new Button(getContext());
+            clear.setText(R.string.search_history_clear);
+            clear.setAllCaps(false);
+            clear.setTextSize(12);
+            clear.setMinHeight((int) (40 * density));
+            clear.setOnClickListener(v -> {
+                this.history = new ArrayList<>();
+                Context context = getContext();
+                if (context != null) {
+                    context.getSharedPreferences(PREFS,
+                            Context.MODE_PRIVATE).edit()
+                            .remove(historyKey()).apply();
+                }
+                renderHistory();
+            });
+            this.historyRow.addView(clear);
+        }
+        updateHistoryVisibility();
+    }
+
+    private void updateHistoryVisibility() {
+        if (this.historyScroll == null) {
+            return;
+        }
+        boolean focused = this.binding != null
+                && this.binding.searchString.hasFocus();
+        boolean show = !this.history.isEmpty()
+                && (currentText().isEmpty() || focused);
+        this.historyScroll.setVisibility(show ? 0 : 8);
+    }
+
+    // ---- Build 9.63 group Join quick action ----
+
+    @Override
+    public void onSearchResultJoinClicked(
+            SearchGridResult result) {
+        final UserManager userManager =
+                ActivityUtils.getUserManager(getArguments());
+        final UUID groupId = result.getItemUUID();
+        final UUID agentId =
+                ActivityUtils.getActiveAgentID(getArguments());
+        if (userManager == null || groupId == null
+                || agentId == null || this.adapter == null
+                || groupId.equals(this.joinInFlight)
+                || this.adapter.isGroupJoined(groupId)) {
+            return;
+        }
+        // Never blind-join: fetch the group profile
+        // (fee + open enrollment) and our group list
+        // (membership) first, then confirm.
+        this.joinInFlight = groupId;
+        this.adapter.setRowBusy(groupId, true);
+        final GroupProfileReply[] profile =
+                new GroupProfileReply[1];
+        final AvatarGroupList[] groupList =
+                new AvatarGroupList[1];
+        final boolean[] settled = {false};
+        final Subscription<UUID, GroupProfileReply>
+                profileSub = userManager
+                        .getCachedGroupProfiles().getPool()
+                        .subscribe(groupId,
+                                UIThreadExecutor.INSTANCE
+                                        .getInstance(),
+                                data -> {
+                                    profile[0] = data;
+                                    maybeConfirmJoin(result,
+                                            userManager,
+                                            profile[0],
+                                            groupList[0],
+                                            settled);
+                                });
+        final Subscription<UUID, AvatarGroupList> listSub =
+                userManager.getAvatarGroupLists().getPool()
+                        .subscribe(agentId,
+                                UIThreadExecutor.INSTANCE
+                                        .getInstance(),
+                                data -> {
+                                    groupList[0] = data;
+                                    maybeConfirmJoin(result,
+                                            userManager,
+                                            profile[0],
+                                            groupList[0],
+                                            settled);
+                                });
+        this.pendingSubs.add(profileSub);
+        this.pendingSubs.add(listSub);
+        scheduleActionTimeout(() -> {
+            if (!settled[0]
+                    && groupId.equals(this.joinInFlight)) {
+                settled[0] = true;
+                profileSub.unsubscribe();
+                listSub.unsubscribe();
+                this.joinInFlight = null;
+                if (this.adapter != null) {
+                    this.adapter.setRowBusy(groupId, false);
+                }
+                Toast.makeText(getContext(),
+                        R.string.search_group_profile_failed,
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void maybeConfirmJoin(SearchGridResult result,
+            UserManager userManager,
+            GroupProfileReply profile,
+            AvatarGroupList groupList, boolean[] settled) {
+        UUID groupId = result.getItemUUID();
+        if (settled[0] || profile == null
+                || groupList == null
+                || !groupId.equals(this.joinInFlight)
+                || getActivity() == null) {
+            return;
+        }
+        settled[0] = true;
+        if (groupList.Groups != null
+                && groupList.Groups.get(groupId) != null) {
+            this.joinInFlight = null;
+            if (this.adapter != null) {
+                this.adapter.setRowBusy(groupId, false);
+                this.adapter.setGroupJoined(groupId, true);
+            }
+            Toast.makeText(getContext(),
+                    R.string.search_group_already_member,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!profile.GroupData_Field.OpenEnrollment) {
+            this.joinInFlight = null;
+            if (this.adapter != null) {
+                this.adapter.setRowBusy(groupId, false);
+            }
+            Toast.makeText(getContext(),
+                    R.string.search_group_closed,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int fee = profile.GroupData_Field.MembershipFee;
+        AlertDialog.Builder builder =
+                new AlertDialog.Builder(getActivity());
+        builder.setTitle(R.string.join_group_dialog_title);
+        if (fee == 0) {
+            builder.setMessage(
+                    R.string.join_group_question_message_free);
+        } else {
+            builder.setMessage(getString(
+                    R.string.join_group_question_message_not_free,
+                    Integer.valueOf(fee)));
+        }
+        builder.setPositiveButton(R.string.yes_join_button,
+                (dialog, which) -> {
+                    dialog.dismiss();
+                    SLAgentCircuit circuit = userManager
+                            .getActiveAgentCircuit();
+                    if (circuit != null
+                            && circuit.getModules() != null) {
+                        circuit.getModules().getGroupManager()
+                                .RequestJoinGroup(groupId);
+                        // busy until the join reply event
+                        // (or timeout) settles the row
+                        scheduleActionTimeout(() -> {
+                            if (groupId.equals(
+                                    this.joinInFlight)) {
+                                this.joinInFlight = null;
+                                if (this.adapter != null) {
+                                    this.adapter.setRowBusy(
+                                            groupId, false);
+                                }
+                            }
+                        });
+                    } else {
+                        this.joinInFlight = null;
+                        if (this.adapter != null) {
+                            this.adapter.setRowBusy(
+                                    groupId, false);
+                        }
+                    }
+                });
+        builder.setNegativeButton(R.string.cancel,
+                (dialog, which) -> {
+                    dialog.cancel();
+                    this.joinInFlight = null;
+                    if (this.adapter != null) {
+                        this.adapter.setRowBusy(groupId, false);
+                    }
+                });
+        builder.setOnCancelListener(dialog -> {
+            this.joinInFlight = null;
+            if (this.adapter != null) {
+                this.adapter.setRowBusy(groupId, false);
+            }
+        });
+        builder.create().show();
+    }
+
+    @EventHandler
+    public void onJoinLeaveGroup(
+            SLJoinLeaveGroupEvent event) {
+        if (event == null || !event.isJoin
+                || event.groupID == null) {
+            return;
+        }
+        if (event.groupID.equals(this.joinInFlight)) {
+            this.joinInFlight = null;
+        }
+        if (this.adapter != null) {
+            this.adapter.setRowBusy(event.groupID, false);
+            if (event.success) {
+                this.adapter.setGroupJoined(
+                        event.groupID, true);
+            }
+        }
+        if (getContext() != null) {
+            if (event.success) {
+                String name = groupNameFor(event.groupID);
+                Toast.makeText(getContext(), name != null
+                        ? getString(
+                                R.string.search_group_joined_format,
+                                name)
+                        : getString(R.string.search_joined),
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(getContext(),
+                        R.string.search_group_join_failed,
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private String groupNameFor(UUID groupId) {
+        SearchCategoryState state = stateFor(
+                SearchGridQuery.SearchType.Groups);
+        for (SearchGridResult row : state.results()) {
+            if (groupId.equals(row.getItemUUID())) {
+                return row.getItemName();
+            }
+        }
+        return null;
+    }
+
+    // ---- Build 9.63 place/land Teleport quick action ----
+
+    @Override
+    public void onSearchResultTeleportClicked(
+            SearchGridResult result) {
+        final UserManager userManager =
+                ActivityUtils.getUserManager(getArguments());
+        final UUID parcelId = result.getItemUUID();
+        if (userManager == null || parcelId == null
+                || this.adapter == null
+                || this.teleportInFlight != null) {
+            return;
+        }
+        this.teleportInFlight = parcelId;
+        this.adapter.setRowBusy(parcelId, true);
+        final boolean[] settled = {false};
+        final Subscription<UUID, ParcelInfoReply> sub =
+                userManager.parcelInfoData().getPool()
+                        .subscribe(parcelId,
+                                UIThreadExecutor.INSTANCE
+                                        .getInstance(),
+                                data -> {
+                                    if (settled[0]) {
+                                        return;
+                                    }
+                                    settled[0] = true;
+                                    this.teleportInFlight = null;
+                                    if (this.adapter != null) {
+                                        this.adapter.setRowBusy(
+                                                parcelId, false);
+                                    }
+                                    confirmTeleport(result,
+                                            userManager, data);
+                                });
+        this.pendingSubs.add(sub);
+        scheduleActionTimeout(() -> {
+            if (!settled[0]
+                    && parcelId.equals(
+                            this.teleportInFlight)) {
+                settled[0] = true;
+                sub.unsubscribe();
+                this.teleportInFlight = null;
+                if (this.adapter != null) {
+                    this.adapter.setRowBusy(parcelId, false);
+                }
+                Toast.makeText(getContext(),
+                        R.string.search_teleport_failed,
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void confirmTeleport(SearchGridResult result,
+            UserManager userManager, ParcelInfoReply data) {
+        FragmentActivity activity = getActivity();
+        if (activity == null || data == null
+                || data.Data_Field == null) {
+            return;
+        }
+        final LLVector3 pos = new LLVector3(
+                data.Data_Field.GlobalX,
+                data.Data_Field.GlobalY,
+                data.Data_Field.GlobalZ);
+        String name = result.getItemName() != null
+                ? result.getItemName().trim() : "";
+        new AlertDialog.Builder(activity)
+                .setMessage(getString(
+                        R.string.search_teleport_confirm_format,
+                        name))
+                .setCancelable(true)
+                .setPositiveButton("Yes", (dialog, which) -> {
+                    dialog.dismiss();
+                    SLAgentCircuit circuit = userManager
+                            .getActiveAgentCircuit();
+                    if (circuit != null) {
+                        new TeleportProgressDialog(activity,
+                                userManager,
+                                R.string.teleporting_progress_message)
+                                .show();
+                        circuit.TeleportToGlobalPosition(pos);
+                    }
+                })
+                .setNegativeButton("No", null)
+                .show();
+    }
+
+    private void scheduleActionTimeout(Runnable runnable) {
+        if (this.actionHandler == null) {
+            this.actionHandler =
+                    new Handler(Looper.getMainLooper());
+        }
+        this.actionHandler.postDelayed(runnable, 15000L);
     }
 
     public static final Companion INSTANCE = new Companion();

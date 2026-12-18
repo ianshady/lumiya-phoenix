@@ -87,9 +87,6 @@ public class UserFirstLifeProfileTab extends ChatterReloadableFragment implement
         binding.userPicView.setAlignTop(true);
         binding.userPicView.setVerticalFit(true);
         ProfileImageViewer.attach(binding.userPicView);
-        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
-                binding.userProfileAboutText,
-                (android.widget.Button) binding.getRoot().findViewById(R.id.about_expand_button));
         binding.loadingLayout.setSwipeRefreshLayout(binding.swipeRefreshLayout);
         this.loadableMonitor.setLoadingLayout(binding.loadingLayout, getString(R.string.no_user_selected), getString(R.string.user_profile_fail));
         this.loadableMonitor.setSwipeRefreshLayout(binding.swipeRefreshLayout);

@@ -1,6 +1,6 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.62** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.68** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
@@ -247,19 +247,19 @@ parsed and dropped. Phoenix implements it:
 - The voice indicator has not yet been tested with other participants in
   the channel; reports welcome.
 - Avatar Center animesh vertical placement remains parked.
-- Search covers People, Places, Groups, and Events; Land and Classifieds
-  search are not yet built. Events search dispatch was fixed in 9.59 but
-  its end-to-end behaviour still awaits device confirmation.
+- Windlight/EEP covers the region environment, shared day cycle, fixed
+  times, and 64 bundled Firestorm sky presets. Parcel environment,
+  altitude tracks, EEP editing, and sun/moon/cloud texture images are
+  not yet built.
 - The picks list has no thumbnails (the pick reply carries no snapshot
   ID); pick detail images are full-screen tappable. Empty About cards
   still render.
 - Friend permission changes (online/map/edit) are sent to the server from
   the friend profile; persistence across relogin is still awaiting device
   verification.
-- Legacy emissive-alpha markings (for example on some mesh bodies) now
-  render with the skin instead of the body disappearing, but the markings
-  do not glow as they do in Firestorm; the emissive addition is not yet
-  reproduced.
+- Legacy emissive-alpha markings (for example on some mesh bodies) render
+  with the skin and stay bright in shadow, mixing toward unlit diffuse as
+  in Firestorm; there is no fullbright/halo bloom.
 
 ## Building
 
@@ -274,7 +274,26 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.62** is the current release. Since 9.58 it fixes menu search
+**Build 9.68** is the current release. Since 9.62: long profile text
+(About, First Life, notes, picks, group charter) now sits in a
+scrollable box with the full text fetched via the AgentProfile
+capability instead of the truncating legacy reply; search gains Land
+and Classifieds, group Join with fee confirmation, one-tap place/land
+teleport, event category/date filters, and per-account search history;
+legacy emissive markings stay bright in shadow (9.63). Object
+permission dialogs work: Allow/Deny are no longer silently disabled by
+GUI idle fade, permission bits above 2048 (such as teleport) are
+granted in full, and Deny answers the script (9.64). Stand/deselect
+buttons stay onscreen with voice active while sitting or selecting,
+and Windlight arrives: a main-menu entry opening region environment
+(EEP), shared day cycle, fixed times, and Firestorm sky presets —
+64 in total by 9.67 — in a compact stay-open menu (9.65–9.67, EEP
+pitch-black fixed in 9.66). Settings gains a Privacy proximity alarm:
+list avatars, and when one is in the same sim an alarm sounds with a
+popup naming them and TP home / Stop alarm / Sign out buttons; the
+add-from-friends picker loads properly (9.67–9.68). Device-checked:
+"Windlight works great", "everything else is good", and all tests
+completed for 9.68. Build 9.62 before it, since 9.58, fixes menu search
 not populating (9.58 replies arrived but copying the result list threw
 and wedged delivery for the session; results now render progressively
 with Load-more, and Events search dispatch — never wired up in 9.58 —
@@ -310,11 +329,10 @@ markings. GL20 now mirrors the GL30 opaque/blended two-pass split
 for rigged attachments, and basic rendering draws opaque-class faces
 without the blend/alpha-test state that discarded them. Built and
 rig-verified; the device verdict on these tiers is still pending, and
-the markings still do not glow (see Known issues). Build 9.52 before
+the markings then did not glow (fixed in 9.63). Build 9.52 before
 it, since 9.50, fixes mesh bodies
 with legacy emissive alpha mode rendering invisible except for their
-markings (device-confirmed fixed; the markings do not yet glow — see
-Known issues), moves the chat window's Float/move/close buttons to a
+markings (device-confirmed fixed; markings brightened in 9.63), moves the chat window's Float/move/close buttons to a
 slim row above the chat tabs at about half their previous size, keeps
 closed group chats closed when new messages arrive (they are stored
 with unread counts until reopened), adds an optional "Show online
@@ -392,6 +410,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

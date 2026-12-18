@@ -20,7 +20,9 @@ import java.text.DateFormat;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import kotlin.jvm.internal.Intrinsics;
 
@@ -44,11 +46,53 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     private boolean hasMore;
     private final OnSearchResultClickListener onSearchResultClickListener;
     private int skeletonCount;
+    // Build 9.63 row-action state: groups already
+    // joined (button reads Joined, disabled) and
+    // rows with a join/teleport fetch in flight.
+    private final Set<UUID> joinedGroups = new HashSet<>();
+    private final Set<UUID> busyRows = new HashSet<>();
+
+    public void setGroupJoined(UUID groupId, boolean joined) {
+        if (groupId == null) {
+            return;
+        }
+        if (joined) {
+            this.joinedGroups.add(groupId);
+        } else {
+            this.joinedGroups.remove(groupId);
+        }
+        notifyDataSetChanged();
+    }
+
+    public boolean isGroupJoined(UUID groupId) {
+        return groupId != null
+                && this.joinedGroups.contains(groupId);
+    }
+
+    public void setRowBusy(UUID itemId, boolean busy) {
+        if (itemId == null) {
+            return;
+        }
+        if (busy) {
+            this.busyRows.add(itemId);
+        } else {
+            this.busyRows.remove(itemId);
+        }
+        notifyDataSetChanged();
+    }
 
     public interface OnSearchResultClickListener {
         void onSearchResultClicked(SearchGridResult searchGridResult);
 
         default void onSearchResultMessageClicked(
+                SearchGridResult searchGridResult) {
+        }
+
+        default void onSearchResultJoinClicked(
+                SearchGridResult searchGridResult) {
+        }
+
+        default void onSearchResultTeleportClicked(
                 SearchGridResult searchGridResult) {
         }
 
@@ -185,10 +229,26 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             if (this.messageButton != null) {
                 this.messageButton.setOnClickListener(v -> {
                     SearchGridResult result = this.searchGridResult;
-                    if (result != null
-                            && onSearchResultClickListener != null) {
+                    if (result == null
+                            || onSearchResultClickListener == null) {
+                        return;
+                    }
+                    int type = result.getItemType();
+                    if (type == SearchGridQuery.SearchType
+                            .Groups.ordinal()) {
                         onSearchResultClickListener
-                                .onSearchResultMessageClicked(result);
+                                .onSearchResultJoinClicked(result);
+                    } else if (type == SearchGridQuery
+                            .SearchType.Places.ordinal()
+                            || type == SearchGridQuery
+                                    .SearchType.Land.ordinal()) {
+                        onSearchResultClickListener
+                                .onSearchResultTeleportClicked(
+                                        result);
+                    } else {
+                        onSearchResultClickListener
+                                .onSearchResultMessageClicked(
+                                        result);
                     }
                 });
             }
@@ -207,6 +267,8 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             boolean groups = type == SearchGridQuery.SearchType.Groups.ordinal();
             boolean places = type == SearchGridQuery.SearchType.Places.ordinal();
             boolean events = type == SearchGridQuery.SearchType.Events.ordinal();
+            boolean land = type == SearchGridQuery.SearchType.Land.ordinal();
+            boolean classifieds = type == SearchGridQuery.SearchType.Classifieds.ordinal();
             NumberFormat numbers = NumberFormat.getInstance();
 
             String subtitle = "";
@@ -241,6 +303,45 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
                 }
                 badge = EventInfoFragment.maturityLabel(
                         result.getEventFlags());
+            } else if (land) {
+                if (result.getAuction()) {
+                    badge = context.getString(
+                            R.string.search_auction);
+                } else {
+                    int area = result.getActualArea();
+                    double perMeter = area > 0
+                            ? (double) result.getSalePrice()
+                                    / area : 0;
+                    subtitle = context.getString(
+                            R.string.search_land_subtitle_format,
+                            numbers.format(
+                                    result.getSalePrice()),
+                            numbers.format(area),
+                            String.format(
+                                    java.util.Locale.US,
+                                    "%.1f", perMeter));
+                    if (result.getForSale()) {
+                        badge = context.getString(
+                                R.string.search_for_sale);
+                    }
+                }
+            } else if (classifieds) {
+                String date = result.getCreationDate() > 0
+                        ? DateFormat.getDateInstance(
+                                DateFormat.MEDIUM).format(
+                                new Date(result
+                                        .getCreationDate()
+                                        * 1000L)) : "";
+                subtitle = context.getString(
+                        R.string.search_classified_subtitle_format,
+                        numbers.format(
+                                result.getPriceForListing()),
+                        date);
+                if (SLSearch.classifiedIsMature(
+                        result.getClassifiedFlags())) {
+                    badge = context.getString(
+                            R.string.search_mature_badge);
+                }
             }
             this.resultItemSubtitle.setText(subtitle);
             this.resultItemSubtitle.setVisibility(
@@ -253,10 +354,37 @@ public class SearchGridAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             }
             this.onlineDot.setVisibility(
                     people && result.getOnline() ? 0 : 8);
-            this.messageButton.setVisibility(people ? 0 : 8);
+            // Build 9.63: one action slot per row --
+            // Message (people), Join/Joined (groups),
+            // Teleport (places/land).
+            boolean action = people || groups || places
+                    || land;
+            this.messageButton.setVisibility(action ? 0 : 8);
+            if (groups) {
+                boolean joined = isGroupJoined(
+                        result.getItemUUID());
+                this.messageButton.setText(joined
+                        ? R.string.search_joined
+                        : R.string.search_join);
+                this.messageButton.setEnabled(!joined
+                        && !busyRows.contains(
+                                result.getItemUUID()));
+            } else if (places || land) {
+                this.messageButton.setText(
+                        R.string.teleport_button_caption);
+                this.messageButton.setEnabled(
+                        !busyRows.contains(
+                                result.getItemUUID()));
+            } else if (people) {
+                this.messageButton.setText(
+                        R.string.search_message);
+                this.messageButton.setEnabled(true);
+            }
             this.placeGlyph.setVisibility(
-                    places || events ? 0 : 8);
-            this.placeGlyph.setText(events ? "\u2605" : "\u2316");
+                    places || events || land || classifieds
+                            ? 0 : 8);
+            this.placeGlyph.setText(events ? "\u2605"
+                    : classifieds ? "\u2630" : "\u2316");
 
             ChatterNameRetriever retriever = this.chatterNameRetriever;
             if (retriever != null) {

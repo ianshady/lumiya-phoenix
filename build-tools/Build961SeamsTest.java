@@ -12,7 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.ui.common.ImageAssetView;
-import com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander;
+import com.lumiyaviewer.lumiya.ui.common.ProfileTextScrollBox;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -64,16 +64,18 @@ public class Build961SeamsTest {
     }
 
     @Test
-    public void longTextExpandsAndCollapses() {
+    public void longTextScrollsInBox() {
+        // BUILD 9.63: Read more/less replaced by a
+        // scrollable box capped at 10 lines; full text
+        // always present and selectable.
         Context ctx = new ContextThemeWrapper(
             RuntimeEnvironment.getApplication(), R.style.Theme_Lumiya_Grey);
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
+        ProfileTextScrollBox box = new ProfileTextScrollBox(ctx);
         TextView text = new TextView(ctx);
-        Button toggle = new Button(ctx);
-        root.addView(text, new LinearLayout.LayoutParams(1000, -2));
-        root.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
-        ProfileTextExpander.attach(text, toggle);
+        box.addView(text, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(box, new LinearLayout.LayoutParams(1000, -2));
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 40; i++) {
             sb.append("A long about line that wraps across the card. ");
@@ -83,25 +85,24 @@ public class Build961SeamsTest {
             View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.AT_MOST));
         root.layout(0, 0, 1000, root.getMeasuredHeight());
         ShadowLooper.idleMainLooper();
-        root.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.AT_MOST));
-        root.layout(0, 0, 1000, root.getMeasuredHeight());
-        assertEquals(View.VISIBLE, toggle.getVisibility());
-        // BUILD 9.62: collapsed cap is pixel height (maxHeight
-        // mode), ellipsize never armed; expanded uncapped.
-        assertTrue(text.getMaxHeight() < Integer.MAX_VALUE);
+        int cap = ProfileTextScrollBox.MAX_VISIBLE_LINES
+            * text.getLineHeight() + box.getPaddingTop()
+            + box.getPaddingBottom() + text.getPaddingTop()
+            + text.getPaddingBottom();
+        assertTrue("box height " + box.getHeight() + " cap " + cap,
+            box.getHeight() <= cap + 2);
+        assertTrue("child taller than box",
+            text.getHeight() > box.getHeight());
         assertEquals(null, text.getEllipsize());
-        toggle.performClick();
-        assertEquals(Integer.MAX_VALUE, text.getMaxHeight());
-        toggle.performClick();
-        assertTrue(text.getMaxHeight() < Integer.MAX_VALUE);
-        // Short text: no button.
+        assertTrue(text.isTextSelectable());
+        // Short text: box hugs content.
         text.setText("Short.");
         root.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.AT_MOST));
         root.layout(0, 0, 1000, root.getMeasuredHeight());
         ShadowLooper.idleMainLooper();
-        assertEquals(View.GONE, toggle.getVisibility());
+        assertTrue("short box height " + box.getHeight(),
+            box.getHeight() < cap / 2);
     }
 
     @Test
@@ -140,8 +141,11 @@ public class Build961SeamsTest {
             }
             View main = LayoutInflater.from(ctx).inflate(
                 R.layout.user_profile_tab_main, null, false);
-            assertNotNull(main.findViewById(R.id.about_expand_button));
-            assertNotNull(main.findViewById(R.id.notes_expand_button));
+            // BUILD 9.63: expand buttons gone, scroll boxes in.
+            assertTrue(main.findViewById(R.id.user_profile_about_text)
+                .getParent() instanceof ProfileTextScrollBox);
+            assertTrue(main.findViewById(R.id.text_profile_notes_text)
+                .getParent() instanceof ProfileTextScrollBox);
         }
     }
 }

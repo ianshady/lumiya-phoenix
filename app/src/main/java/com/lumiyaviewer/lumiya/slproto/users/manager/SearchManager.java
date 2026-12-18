@@ -8,7 +8,9 @@ import com.lumiyaviewer.lumiya.data.repository.SearchGridResultRepositoryAdapter
 import com.lumiyaviewer.lumiya.data.room.LumiyaRoomDatabase;
 import com.lumiyaviewer.lumiya.react.DisposeHandler;
 import com.lumiyaviewer.lumiya.react.SubscriptionPool;
+import com.lumiyaviewer.lumiya.slproto.messages.ClassifiedInfoReply;
 import com.lumiyaviewer.lumiya.slproto.messages.EventInfoReply;
+import java.util.UUID;
 import com.lumiyaviewer.lumiya.slproto.modules.search.SearchGridQuery;
 import de.greenrobot.dao.query.LazyList;
 import java.util.concurrent.Executor;
@@ -25,6 +27,8 @@ public final class SearchManager {
     private final SubscriptionPool<SearchGridQuery, LazyList<SearchGridResult>> searchResults;
     // Build 9.58: event detail replies by event ID.
     private final SubscriptionPool<Integer, EventInfoReply> eventInfo;
+    // Build 9.63: classified detail replies by ID.
+    private final SubscriptionPool<UUID, ClassifiedInfoReply> classifiedInfo;
 
     public SearchManager(UserManager userManager, DaoSession daoSession) {
         Intrinsics.checkNotNullParameter(userManager, "userManager");
@@ -33,6 +37,7 @@ public final class SearchManager {
         this.searchGridResultDao = daoSession.getSearchGridResultDao();
         this.searchResults = new SubscriptionPool<>(null, 1, null);
         this.eventInfo = new SubscriptionPool<>(null, 1, null);
+        this.classifiedInfo = new SubscriptionPool<>(null, 1, null);
         LumiyaRoomDatabase roomDatabase = DaoManager.getRoomDatabase(daoSession);
         this.searchRepository = new SearchGridResultRepositoryAdapter(this.searchGridResultDao, roomDatabase != null ? roomDatabase.searchGridResultDao() : null);
         this.searchResults.setDisposeHandler(new DisposeHandler() { // from class: com.lumiyaviewer.lumiya.slproto.users.manager.SearchManager$$ExternalSyntheticLambda0
@@ -65,5 +70,9 @@ public final class SearchManager {
 
     public final SubscriptionPool<Integer, EventInfoReply> eventInfo() {
         return this.eventInfo;
+    }
+
+    public final SubscriptionPool<UUID, ClassifiedInfoReply> classifiedInfo() {
+        return this.classifiedInfo;
     }
 }

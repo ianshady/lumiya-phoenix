@@ -9,7 +9,9 @@ import androidx.core.view.MotionEventCompat;
 import androidx.core.view.ViewCompat;
 import com.google.common.base.Ascii;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarPropertiesReply;
 import com.lumiyaviewer.lumiya.slproto.messages.SLMessageFactory;
+import com.lumiyaviewer.lumiya.slproto.modules.AgentProfileOverlay;
 import com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler;
 import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
@@ -60,6 +62,10 @@ public abstract class SLMessage implements Parcelable {
             Intrinsics.checkNotNullParameter(parcel, "parcel");
             byte[] bytes = new byte[parcel.readInt()];
             parcel.readByteArray(bytes);
+            /* BUILD 9.63: APR1 parcel (full profile text). */
+            if (AgentProfileOverlay.hasMagic(bytes)) {
+                return AgentProfileOverlay.fromCacheBytes(bytes);
+            }
             ByteBuffer order = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());
             SLMessage.Companion companion = SLMessage.INSTANCE;
             Intrinsics.checkNotNull(order);
@@ -362,13 +368,21 @@ public abstract class SLMessage implements Parcelable {
     protected final void packVariable(ByteBuffer byteBuffer, byte[] bytesIn, int i) {
         Intrinsics.checkNotNullParameter(byteBuffer, "byteBuffer");
         Intrinsics.checkNotNull(bytesIn);
+        /* BUILD 9.63: clamp to the length-prefix capacity.
+         * A >255-byte variable-1 field (full First Life text
+         * from the AgentProfile cap) previously wrote a
+         * wrapped header plus ALL bytes, corrupting every
+         * following field on re-parse. Header and payload
+         * now agree; framing can never be corrupted. */
+        int capacity = i == 1 ? 255 : 65535;
+        int length = Math.min(bytesIn.length, capacity);
         if (i == 1) {
-            byteBuffer.put((byte) bytesIn.length);
+            byteBuffer.put((byte) length);
         } else {
-            byteBuffer.put((byte) (bytesIn.length & 255));
-            byteBuffer.put((byte) ((bytesIn.length >>> 8) & 255));
+            byteBuffer.put((byte) (length & 255));
+            byteBuffer.put((byte) ((length >>> 8) & 255));
         }
-        byteBuffer.put(bytesIn);
+        byteBuffer.put(bytesIn, 0, length);
     }
 
     public final void setEventListener(SLMessageEventListener messageEventListener) {
@@ -487,6 +501,18 @@ public abstract class SLMessage implements Parcelable {
     @Override // android.os.Parcelable
     public void writeToParcel(Parcel parcel, int i) {
         Intrinsics.checkNotNullParameter(parcel, "parcel");
+        /* BUILD 9.63: a merged AvatarPropertiesReply can carry
+         * >255-byte FL text, which the variable-1 wire field
+         * cannot parcel; use the APR1 LLSD form instead. */
+        if (this instanceof AvatarPropertiesReply) {
+            byte[] apr = AgentProfileOverlay.toCacheBytes(
+                    (AvatarPropertiesReply) this);
+            if (apr != null) {
+                parcel.writeInt(apr.length);
+                parcel.writeByteArray(apr);
+                return;
+            }
+        }
         int calcPayloadSize = CalcPayloadSize();
         byte[] bytes = new byte[calcPayloadSize];
         ByteBuffer byteBufferOrder = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());

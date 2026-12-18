@@ -32,6 +32,7 @@ public class PrimProgram extends BasicPrimProgram {
     public int uSpecExponent;
     public int uEnvIntensity;
     public int uAlphaCutoff;
+    public int uLegacyEmissive;
     public int uNormalScale;
     public int uUseMRTexture;
     public int uUseNormalTexture;
@@ -68,6 +69,7 @@ public class PrimProgram extends BasicPrimProgram {
         this.uSpecExponent = GLES20.glGetUniformLocation(this.handle, "uSpecExponent");
         this.uEnvIntensity = GLES20.glGetUniformLocation(this.handle, "uEnvIntensity");
         this.uAlphaCutoff = GLES20.glGetUniformLocation(this.handle, "uAlphaCutoff");
+        this.uLegacyEmissive = GLES20.glGetUniformLocation(this.handle, "uLegacyEmissive");
         this.uNormalScale = GLES20.glGetUniformLocation(this.handle, "uNormalScale");
         this.uUseMRTexture = GLES20.glGetUniformLocation(this.handle, "uUseMRTexture");
         this.uUseNormalTexture = GLES20.glGetUniformLocation(this.handle, "uUseNormalTexture");

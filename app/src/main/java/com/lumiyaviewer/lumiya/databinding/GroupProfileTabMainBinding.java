@@ -6,7 +6,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
 import android.widget.TextView;
 import androidx.cardview.widget.CardView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -43,7 +43,7 @@ public final class GroupProfileTabMainBinding implements ViewBinding {
     public final LoadingLayout loadingLayout;
     public final CardView membershipSettingsCardView;
     public final LinearLayout profileMinorDetails;
-    public final ScrollView profileScroll;
+    public final NestedScrollView profileScroll;
     private final SwipeRefreshLayout rootView;
     public final CheckBox showInProfileCheckbox;
     public final SwipeRefreshLayout swipeRefreshLayout;
@@ -53,7 +53,7 @@ public final class GroupProfileTabMainBinding implements ViewBinding {
     public final TextView textProfileOpenEnrollment;
     public final TextView textProfileShowInSearch;
 
-    private GroupProfileTabMainBinding(SwipeRefreshLayout rootView, CheckBox activeGroupCheckbox, Button buttonCopyGroupKey, Button groupChangeRoleButton, CardView groupFounderCardView, TextView groupFounderName, ChatterPicView groupFounderPic, Button groupInviteButton, Button groupJoinButton, CardView groupKeyCardView, Button groupLeaveButton, CardView groupMainCardView, TextView groupMembershipCaption, CardView groupMembershipCardView, TextView groupMembershipRole, ImageAssetView groupPicView, CardView groupProfileCharterCardView, TextView groupProfileCharterText, Button groupProfileContributionButton, LinearLayout groupProfileDetails, Button groupProfileViewFounderButton, TextView landContributionText, LoadingLayout loadingLayout, CardView membershipSettingsCardView, LinearLayout profileMinorDetails, ScrollView profileScroll, CheckBox showInProfileCheckbox, SwipeRefreshLayout swipeRefreshLayout, TextView textProfileGroupKey, TextView textProfileJoinFee, TextView textProfileMemberCount, TextView textProfileOpenEnrollment, TextView textProfileShowInSearch) {
+    private GroupProfileTabMainBinding(SwipeRefreshLayout rootView, CheckBox activeGroupCheckbox, Button buttonCopyGroupKey, Button groupChangeRoleButton, CardView groupFounderCardView, TextView groupFounderName, ChatterPicView groupFounderPic, Button groupInviteButton, Button groupJoinButton, CardView groupKeyCardView, Button groupLeaveButton, CardView groupMainCardView, TextView groupMembershipCaption, CardView groupMembershipCardView, TextView groupMembershipRole, ImageAssetView groupPicView, CardView groupProfileCharterCardView, TextView groupProfileCharterText, Button groupProfileContributionButton, LinearLayout groupProfileDetails, Button groupProfileViewFounderButton, TextView landContributionText, LoadingLayout loadingLayout, CardView membershipSettingsCardView, LinearLayout profileMinorDetails, NestedScrollView profileScroll, CheckBox showInProfileCheckbox, SwipeRefreshLayout swipeRefreshLayout, TextView textProfileGroupKey, TextView textProfileJoinFee, TextView textProfileMemberCount, TextView textProfileOpenEnrollment, TextView textProfileShowInSearch) {
         this.rootView = rootView;
         this.activeGroupCheckbox = activeGroupCheckbox;
         this.buttonCopyGroupKey = buttonCopyGroupKey;
@@ -180,7 +180,7 @@ public final class GroupProfileTabMainBinding implements ViewBinding {
                                                                                                     LinearLayout profileMinorDetails = (LinearLayout) ViewBindings.findChildViewById(rootView, R.id.profile_minor_details);
                                                                                                     if (profileMinorDetails != null) {
                                                                                                         id = R.id.profile_scroll;
-                                                                                                        ScrollView profileScroll = (ScrollView) ViewBindings.findChildViewById(rootView, R.id.profile_scroll);
+                                                                                                        NestedScrollView profileScroll = (NestedScrollView) ViewBindings.findChildViewById(rootView, R.id.profile_scroll);
                                                                                                         if (profileScroll != null) {
                                                                                                             id = R.id.show_in_profile_checkbox;
                                                                                                             CheckBox showInProfileCheckbox = (CheckBox) ViewBindings.findChildViewById(rootView, R.id.show_in_profile_checkbox);

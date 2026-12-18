@@ -21,6 +21,10 @@ uniform vec3 uSpecColor;
 uniform float uSpecExponent;
 uniform float uEnvIntensity;
 uniform float uAlphaCutoff;
+// BUILD 9.63: legacy EMISSIVE (alphaMode 3) mask strength,
+// staged 0/1 per face (AlphaMaskPolicy.legacyEmissiveEligible).
+// Firestorm getEmissive: e = texel.a; mix(lit, unlit diffuse, e).
+uniform float uLegacyEmissive;
 uniform float uNormalScale;
 uniform bool uUseMRTexture;
 uniform bool uUseNormalTexture;
@@ -141,7 +145,9 @@ void main() {
         // Solarian body (alpha ~0 over skin, 255 on
         // markings) rendered as floating markings.
         vec4 classic = useTexture ? (vLightColor * texel) : vLightColor;
-        fragmentColor = vec4(classic.rgb, 1.0);
+        float e = uLegacyEmissive * texel.a;
+        vec3 rgb = mix(classic.rgb, vBaseColor.rgb * texel.rgb, e);
+        fragmentColor = vec4(rgb, 1.0);
         return;
     }
     vec4 base = vBaseColor * texel;
@@ -257,5 +263,6 @@ void main() {
     // BUILD 9.52: alpha 1.0, as classic mode 0 above
     // (cutoff discard already applied; base.a of an
     // EMISSIVE/NONE/MASK-surviving face is not opacity).
-    fragmentColor = vec4(toneMapMaterial(lit), 1.0);
+    float e = uLegacyEmissive * texel.a;
+    fragmentColor = vec4(mix(toneMapMaterial(lit), base.rgb, e), 1.0);
 }

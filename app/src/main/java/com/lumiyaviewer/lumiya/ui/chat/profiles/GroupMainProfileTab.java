@@ -386,9 +386,6 @@ public class GroupMainProfileTab extends ChatterReloadableFragment implements Lo
          * picture tap opens the founder profile. */
         com.lumiyaviewer.lumiya.ui.common.ProfileImageViewer.attach(
                 (ImageAssetView) inflate.findViewById(R.id.group_pic_view));
-        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
-                (TextView) inflate.findViewById(R.id.group_profile_charter_text),
-                (android.widget.Button) inflate.findViewById(R.id.charter_expand_button));
         View founderPic = inflate.findViewById(R.id.group_founder_pic);
         founderPic.setClickable(true);
         founderPic.setContentDescription(getString(R.string.button_view_profile));

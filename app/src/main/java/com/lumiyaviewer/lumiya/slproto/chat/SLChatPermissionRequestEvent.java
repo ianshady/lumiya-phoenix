@@ -36,7 +36,8 @@ public final class SLChatPermissionRequestEvent extends SLChatYesNoEvent {
         this.ObjectOwner = itemName == null ? "" : itemName;
         Integer questionMask = chatMessage.getQuestionMask();
         Intrinsics.checkNotNull(questionMask);
-        this.Questions = questionMask.intValue();
+        // BUILD 9.64: known bits only (1..20), as below.
+        this.Questions = questionMask.intValue() & 0x1FFFFE;
     }
 
     /* JADX WARN: Illegal instructions before constructor call */
@@ -46,13 +47,13 @@ public final class SLChatPermissionRequestEvent extends SLChatYesNoEvent {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         this.ObjectOwner = SLMessage.INSTANCE.stringFromVariableOEM(scriptQuestion.Data_Field.ObjectOwner);
         this.ItemID = scriptQuestion.Data_Field.ItemID;
-        int i = 0;
-        for (SLScriptPermissions sLScriptPermissions : SLScriptPermissions.INSTANCE.valuesCustom()) {
-            if ((scriptQuestion.Data_Field.Questions & sLScriptPermissions.getPermMask()) != 0) {
-                i |= sLScriptPermissions.getPermMask();
-            }
-        }
-        this.Questions = i;
+        // BUILD 9.64: Firestorm known-mask rule -- keep
+        // every known bit (1..20, 0x1FFFFE) for display
+        // and for the Allow answer; unknown bits are
+        // dropped, never silently granted. The old enum
+        // rebuild stopped at 2048, so high-bit-only
+        // requests filtered to 0 and showed no dialog.
+        this.Questions = scriptQuestion.Data_Field.Questions & 0x1FFFFE;
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.chat.SLChatTextEvent, com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent
@@ -132,6 +133,22 @@ public final class SLChatPermissionRequestEvent extends SLChatYesNoEvent {
         Intrinsics.checkNotNullParameter(context, "context");
         Intrinsics.checkNotNullParameter(userManager, "userManager");
         super.onNoAction(context, userManager);
+        // BUILD 9.64: Firestorm deny -- answer with the
+        // same ScriptAnswerYes (Low 132, reliable) and a
+        // zero mask, so the script's run_time_permissions
+        // fires with 0 instead of waiting forever. The
+        // original sent nothing on Deny.
+        SLAgentCircuit activeAgentCircuit = userManager.getActiveAgentCircuit();
+        if (activeAgentCircuit != null) {
+            SLModules modules = activeAgentCircuit.getModules();
+            Intrinsics.checkNotNull(modules);
+            SLAvatarControl avatarControl = modules.getAvatarControl();
+            UUID uuid = this.ItemID;
+            Intrinsics.checkNotNull(uuid);
+            UUID sourceUUID = getSourceField().getUuid();
+            Intrinsics.checkNotNull(sourceUUID);
+            avatarControl.ScriptAnswerYes(uuid, sourceUUID, 0);
+        }
         userManager.getObjectPopupsManager().cancelObjectPopup(this);
     }
 

@@ -1789,20 +1789,74 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 rc.underWater = pi.terrainData.isUnderWater(rc.frameCamera.getZ());
                 rc.setWaterTime((this.thisFrameTime % ((long) DurationKt.NANOS_IN_MILLIS)) / 1000.0f);
                 if (rc.getHasGL20()) {
+                    /* BUILD 9.65 (Windlight/EEP): the
+                     * environment choice from the main
+                     * menu applies every frame (cheap
+                     * interpolation) so menu changes and
+                     * a late-arriving region day take
+                     * effect immediately. "region" = EEP
+                     * day via ExtEnvironment cap, shared
+                     * day until it lands / no cap; numeric
+                     * = fixed preset time; "shared" =
+                     * legacy cycle. Forced time-of-day
+                     * still sets the fraction. */
                     float forced = this.forcedTime;
                     if (Float.isNaN(forced)) {
-                        if (pi.getSunHour(this.simSunHour, Float.isNaN(this.simSunHour[0]))) {
-                            Debug.Printf("Windlight: using sim hour of %f", Float.valueOf(this.simSunHour[0]));
-                            rc.windlightDay.InterpolatePreset(rc.getWindlightPreset(), this.simSunHour[0]);
+                        pi.getSunHour(this.simSunHour,
+                                Float.isNaN(this.simSunHour[0]));
+                    } else {
+                        this.simSunHour[0] = forced;
+                    }
+                    float dayFraction = Float.isNaN(
+                            this.simSunHour[0])
+                            ? 0.5f : this.simSunHour[0];
+                    String envMode = GlobalOptions.INSTANCE
+                            .getInstance().environmentMode;
+                    boolean envApplied = false;
+                    if ("region".equals(envMode)) {
+                        SLAgentCircuit circuit = null;
+                        try {
+                            circuit = this.agentCircuit.get();
+                        } catch (Exception ignored) {
                         }
-                    } else if (Float.isNaN(this.simSunHour[0])) {
-                        this.simSunHour[0] = forced;
-                        Debug.Printf("Windlight: using forced hour of %f", Float.valueOf(this.simSunHour[0]));
-                        rc.windlightDay.InterpolatePreset(rc.getWindlightPreset(), this.simSunHour[0]);
-                    } else if (!(this.simSunHour[0] == forced)) {
-                        this.simSunHour[0] = forced;
-                        Debug.Printf("Windlight: using forced hour of %f", Float.valueOf(this.simSunHour[0]));
-                        rc.windlightDay.InterpolatePreset(rc.getWindlightPreset(), this.simSunHour[0]);
+                        if (circuit != null) {
+                            com.lumiyaviewer.lumiya.slproto
+                                    .windlight
+                                    .EnvironmentManager.INSTANCE
+                                    .maybeFetch(circuit.getCaps()
+                                            .getCapability(
+                                            SLCaps.SLCapability
+                                                    .ExtEnvironment));
+                        }
+                        envApplied = com.lumiyaviewer.lumiya
+                                .slproto.windlight
+                                .EnvironmentManager.INSTANCE
+                                .applyRegionDay(
+                                        rc.getWindlightPreset(),
+                                        dayFraction);
+                    } else if (envMode != null
+                            && envMode.startsWith("preset:")) {
+                        /* BUILD 9.66: named Firestorm
+                         * sky preset. */
+                        envApplied = rc.windlightDay
+                                .applyNamedPreset(
+                                        rc.getWindlightPreset(),
+                                        envMode.substring(7));
+                    } else if (envMode != null
+                            && !"shared".equals(envMode)) {
+                        try {
+                            rc.windlightDay.InterpolatePreset(
+                                    rc.getWindlightPreset(),
+                                    Float.parseFloat(envMode));
+                            envApplied = true;
+                        } catch (NumberFormatException e) {
+                            envApplied = false;
+                        }
+                    }
+                    if (!envApplied) {
+                        rc.windlightDay.InterpolatePreset(
+                                rc.getWindlightPreset(),
+                                dayFraction);
                     }
                 }
             }

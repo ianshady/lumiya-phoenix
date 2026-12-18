@@ -70,6 +70,42 @@ public final class LumiyaApp extends Application {
         super.onCreate();
         mContext = this;
         GlobalOptions.INSTANCE.getInstance().initialize();
+        /* BUILD 9.67: track the foreground activity so
+         * the Privacy alarm popup can show wherever the
+         * user is in the app. */
+        registerActivityLifecycleCallbacks(
+                new android.app.Application
+                        .ActivityLifecycleCallbacks() {
+            @Override public void onActivityResumed(
+                    android.app.Activity activity) {
+                com.lumiyaviewer.lumiya.ui.settings
+                        .PrivacyAlarm
+                        .setForegroundActivity(activity);
+            }
+            @Override public void onActivityPaused(
+                    android.app.Activity activity) {
+                com.lumiyaviewer.lumiya.ui.settings
+                        .PrivacyAlarm
+                        .clearForegroundActivity(activity);
+            }
+            @Override public void onActivityCreated(
+                    android.app.Activity a,
+                    android.os.Bundle b) {
+            }
+            @Override public void onActivityStarted(
+                    android.app.Activity a) {
+            }
+            @Override public void onActivityStopped(
+                    android.app.Activity a) {
+            }
+            @Override public void onActivitySaveInstanceState(
+                    android.app.Activity a,
+                    android.os.Bundle b) {
+            }
+            @Override public void onActivityDestroyed(
+                    android.app.Activity a) {
+            }
+        });
     }
 
     /* JADX INFO: compiled from: LumiyaApp.kt */

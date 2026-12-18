@@ -63,6 +63,7 @@ import com.lumiyaviewer.lumiya.render.picking.TouchSurface;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
+import com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent;
 import com.lumiyaviewer.lumiya.slproto.events.SLBakingProgressEvent;
 import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarControl;
 import com.lumiyaviewer.lumiya.slproto.modules.SLDrawDistance;
@@ -355,7 +356,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 @Override // java.lang.Runnable
                 public void run() {
                     worldViewActivity.buttonsFadeTimerStarted = false;
-                    if (!worldViewActivity.chatPanelOpen && !worldViewActivity.detailsVisible() && !worldViewActivity.isDragging && worldViewActivity.agentCircuit.hasData()) {
+                    if (!worldViewActivity.chatPanelOpen && !worldViewActivity.hasObjectPopupDisplayed() && !worldViewActivity.detailsVisible() && !worldViewActivity.isDragging && worldViewActivity.agentCircuit.hasData()) {
                         VoiceChatInfo info = (VoiceChatInfo) worldViewActivity.voiceChatInfo.getData();
                         if (info == null || info.getState() != VoiceChatInfo.VoiceChatState.Active || !info.getLocalMicActive()) {
                             long remaining = (worldViewActivity.lastActivityTime + worldViewActivity.guiFadeDelayMillis()) - SystemClock.uptimeMillis();
@@ -2336,9 +2337,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * in the cluster's own idiom (world_view.xml: the
      * move-control background attr, fab diameter, 14dp
      * padding, fitCenter) with the existing close icon.
-     * The row's weighted spacer absorbs the added width,
-     * so the right-anchored run/sit/stand buttons do not
-     * move when the button appears. */
+     * BUILD 9.65: selection hides the move pad + run
+     * toggle GONE, freeing far more width than this
+     * button takes, so the right-anchored sit/stand
+     * buttons stay on-screen when it appears. */
     private void setupDeselectButton() {
         WorldViewBinding b = this.binding;
         if (b == null) {
@@ -2981,16 +2983,23 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * receiver, voice status (incoming call/mic), object
      * popups/script dialogs, offline-notify, FPS overlay,
      * fading chat log (already suppressed while chat open).
-     * Those exempt surfaces are disabled only under idle
-     * fade, where alpha would otherwise leave them invisible
-     * and tappable. */
+     * Voice status is disabled only under idle fade, where
+     * alpha would otherwise leave it invisible and tappable.
+     * BUILD 9.64: object popups are NEVER gated -- the
+     * idle-fade gate silently disabled Allow/Deny on a
+     * script-permission card (first tap only woke the GUI),
+     * and the card sits inside insetsBackground, so the
+     * fade itself is suppressed while a popup is displayed
+     * and popup arrival wakes the GUI (onNewObjectPopup). */
     private final void applyOverlayGating() {
         WorldViewBinding b = this.binding;
         if (b == null) {
             return;
         }
         boolean chat = this.chatPanelOpen;
-        if (chat) {
+        if (chat || hasObjectPopupDisplayed()) {
+            // BUILD 9.64: a displayed popup stays visible
+            // and tappable even if the GUI had idle-faded.
             this.overlayIdleFaded = false;
             b.insetsBackground.setAlpha(1.0f);
         }
@@ -3071,13 +3080,21 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 invisible);
         gateRecursive951(b.flyButtonsLayout,
                 effectiveMovementGated, invisible, null, null);
+        if (chat && movementGated) {
+            // BUILD 9.65: gated movement frees its width
+            // (GONE) instead of reserving it INVISIBLE,
+            // so nothing else in the bottom row is pushed
+            // off-screen while chat is docked bottom.
+            b.moveButtonsLayout.setVisibility(View.GONE);
+            b.buttonRunToggle.setVisibility(View.GONE);
+        }
         if (chat && !movementGated) {
             b.moveButtonsLayout.setVisibility(
                     this.lastShowMoveControls
-                            ? View.VISIBLE : View.INVISIBLE);
+                            ? View.VISIBLE : View.GONE);
             b.buttonRunToggle.setVisibility(
                     this.lastShowMoveControls
-                            ? View.VISIBLE : View.INVISIBLE);
+                            ? View.VISIBLE : View.GONE);
             b.flyButtonsLayout.setVisibility(
                     this.lastShowMoveControls
                             ? View.VISIBLE : View.GONE);
@@ -3092,8 +3109,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         boolean idleOnly = !chat && this.overlayIdleFaded;
         gateRecursive951(b.voiceStatusView3d, idleOnly, false,
                 null, null);
-        gateRecursive951(b.objectPopupsContainer, idleOnly, false,
-                null, null);
+        // BUILD 9.64: never gate the popup container.
+        // While a popup is displayed, explicitly keep it
+        // (and Allow/Deny inside it) enabled.
+        if (hasObjectPopupDisplayed()) {
+            gateRecursive951(b.objectPopupsContainer, false,
+                    false, null, null);
+        }
     }
 
     private final void applyImmersiveFullscreen() {
@@ -3591,7 +3613,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
 
     public final void startFadingButtons() {
         // BUILD 9.51 (item 4): never fade while chat is open.
-        if (this.chatPanelOpen) {
+        // BUILD 9.64: nor while an object popup is displayed
+        // (the card is inside the fading insets background).
+        if (this.chatPanelOpen || hasObjectPopupDisplayed()) {
             return;
         }
         ValueAnimator valueAnimator;
@@ -3929,7 +3953,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding11 = null;
         }
-        worldViewBinding11.moveButtonsLayout.setVisibility(showMoveControls ? 0 : 4);
+        // BUILD 9.65: GONE, not INVISIBLE -- the hidden
+        // move pad (168dp) + run toggle (56dp) reserved
+        // dead width in the bottom row, pushing the
+        // stand button (sitting, Talk visible) and the
+        // deselect button (object selected) off the
+        // right edge of the screen.
+        worldViewBinding11.moveButtonsLayout.setVisibility(showMoveControls ? 0 : 8);
         WorldViewBinding worldViewBinding12 = this.binding;
         if (worldViewBinding12 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -3941,7 +3971,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBindingRunToggle2 = null;
         }
-        worldViewBindingRunToggle2.buttonRunToggle.setVisibility(showMoveControls ? 0 : 4);
+        worldViewBindingRunToggle2.buttonRunToggle.setVisibility(showMoveControls ? 0 : 8);
         SLAvatarControl runControl = this.avatarControl;
         worldViewBindingRunToggle2.buttonRunToggle.setSelected(runControl != null && runControl.getAlwaysRun());
         if (isSitting) {
@@ -4708,7 +4738,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding = null;
         }
-        if (this$0.chatPanelOpen) {
+        if (this$0.chatPanelOpen
+                || this$0.hasObjectPopupDisplayed()) {
+            // BUILD 9.64: popup up -- no fade, no gating.
+            this$0.overlayIdleFaded = false;
             worldViewBinding.insetsBackground.setAlpha(1.0f);
             return;
         }
@@ -5394,6 +5427,20 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 return false;
             default:
                 return false;
+        }
+    }
+
+    /* BUILD 9.64: a popup arriving while the GUI is
+     * idle-faded wakes it (alpha back, gating lifted via
+     * buttonsRestoreTask) so Allow/Deny are visible and
+     * tappable on the first tap. Fade stays suppressed
+     * while the popup is displayed. */
+    @Override
+    public void onNewObjectPopup(SLChatEvent chatEvent) {
+        super.onNewObjectPopup(chatEvent);
+        if (chatEvent != null) {
+            this.mHandler.post(this.buttonsRestoreTask);
+            beginCountingButtonsFade();
         }
     }
 

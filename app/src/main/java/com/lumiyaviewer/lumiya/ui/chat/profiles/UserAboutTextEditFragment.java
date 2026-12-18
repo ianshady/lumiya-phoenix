@@ -61,7 +61,7 @@ public final class UserAboutTextEditFragment extends ProfileTextFieldEditFragmen
         Intrinsics.checkNotNullParameter(avatarPropertiesReply, "avatarPropertiesReply");
         this.avatarProperties = avatarPropertiesReply;
         if (isFirstLife()) {
-            strStringFromVariableUTF = SLMessage.INSTANCE.stringFromVariableOEM(avatarPropertiesReply.PropertiesData_Field.FLAboutText);
+            strStringFromVariableUTF = SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.FLAboutText);
         } else {
             strStringFromVariableUTF = SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText);
         }
@@ -78,7 +78,7 @@ public final class UserAboutTextEditFragment extends ProfileTextFieldEditFragmen
             return false;
         }
         String aboutText = SLMessage.INSTANCE.stringFromVariableUTF(properties.PropertiesData_Field.AboutText);
-        String flAboutText = SLMessage.INSTANCE.stringFromVariableOEM(properties.PropertiesData_Field.FLAboutText);
+        String flAboutText = SLMessage.INSTANCE.stringFromVariableUTF(properties.PropertiesData_Field.FLAboutText);
         if (isFirstLife()) {
             flAboutText = text;
         } else {
@@ -87,6 +87,12 @@ public final class UserAboutTextEditFragment extends ProfileTextFieldEditFragmen
         SLModules modules = agentCircuit.getModules();
         Intrinsics.checkNotNull(modules);
         SLUserProfiles userProfiles = modules.getUserProfiles();
+        /* BUILD 9.63: AgentProfile single-field PUT when the
+         * cap is present -- the UDP update below trims long
+         * About/FL text server-side. */
+        if (userProfiles.PutAvatarAboutText(isFirstLife(), text)) {
+            return true;
+        }
         UUID uuid = properties.PropertiesData_Field.ImageID;
         Intrinsics.checkNotNull(uuid);
         UUID uuid2 = properties.PropertiesData_Field.FLImageID;

@@ -11,7 +11,7 @@ import android.widget.Button;
 import android.widget.TextView;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.ui.common.ImageAssetView;
-import com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander;
+import com.lumiyaviewer.lumiya.ui.common.ProfileTextScrollBox;
 import java.lang.reflect.Field;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -64,57 +64,46 @@ public class Build962SeamsTest {
 
     @Test
     public void expandedAboutShowsFullText() {
+        // BUILD 9.63: the scroll box replaces Read
+        // more/less; the full About (past the divider)
+        // is present, laid out, and reachable by
+        // scrolling inside the capped box.
         View root = LayoutInflater.from(ctx()).inflate(
             R.layout.user_profile_tab_main, null, false);
         TextView about = root.findViewById(R.id.user_profile_about_text);
-        Button toggle = root.findViewById(R.id.about_expand_button);
         assertNotNull(about);
-        assertNotNull(toggle);
-        ProfileTextExpander.attach(about, toggle);
+        assertTrue(about.getParent() instanceof ProfileTextScrollBox);
+        ProfileTextScrollBox box =
+            (ProfileTextScrollBox) about.getParent();
         String full = longAbout();
         about.setText(full);
         measureLayout(root);
         measureLayout(root);
-        assertEquals(View.VISIBLE, toggle.getVisibility());
-        int collapsedHeight = about.getHeight();
-        assertTrue("collapsed preview height " + collapsedHeight,
-            collapsedHeight > 0 && collapsedHeight < 1200);
-
-        toggle.performClick(); // Read more
-        measureLayout(root);
-        measureLayout(root);
-        // Full text present, laid out, and inside the view bounds.
         assertTrue(about.getText().toString().contains("END-OF-ABOUT-MARKER"));
         assertNotNull(about.getLayout());
         int lines = about.getLayout().getLineCount();
-        assertTrue("expanded line count " + lines, lines > 50);
-        int lastBottom = about.getLayout().getLineBottom(lines - 1)
-            + about.getPaddingTop();
-        assertTrue("last line bottom " + lastBottom
-                + " within text height " + about.getHeight(),
-            lastBottom <= about.getHeight());
-        assertTrue("expanded height " + about.getHeight()
-                + " > collapsed " + collapsedHeight,
-            about.getHeight() > collapsedHeight * 2);
-        // No ellipsize truncation machinery left armed when expanded.
+        assertTrue("line count " + lines, lines > 50);
+        int cap = ProfileTextScrollBox.MAX_VISIBLE_LINES
+            * about.getLineHeight() + box.getPaddingTop()
+            + box.getPaddingBottom() + about.getPaddingTop()
+            + about.getPaddingBottom();
+        assertTrue("box height " + box.getHeight() + " cap " + cap,
+            box.getHeight() <= cap + 2);
+        assertTrue("child " + about.getHeight()
+                + " taller than box " + box.getHeight(),
+            about.getHeight() > box.getHeight() * 2);
         assertEquals(null, about.getEllipsize());
-        assertEquals(Integer.MAX_VALUE, about.getMaxHeight());
-
-        // Profile data re-delivery with identical text must not
-        // collapse what she is reading.
+        // Scrolling inside the box moves; identical
+        // re-delivery keeps the scroll position.
+        box.scrollTo(0, 300);
+        assertEquals(300, box.getScrollY());
         about.setText(new String(full));
         measureLayout(root);
+        assertEquals(300, box.getScrollY());
+        // Changed text resets to the top.
+        about.setText(full + " changed");
         measureLayout(root);
-        assertEquals(Integer.MAX_VALUE, about.getMaxHeight());
-        assertTrue("still expanded after re-delivery, height "
-            + about.getHeight(), about.getHeight() > collapsedHeight * 2);
-        assertTrue(toggle.getText().toString().toLowerCase().contains("less"));
-
-        // Collapse again works.
-        toggle.performClick();
-        measureLayout(root);
-        assertTrue("re-collapsed height " + about.getHeight(),
-            about.getHeight() <= collapsedHeight + 4);
+        assertEquals(0, box.getScrollY());
     }
 
     @Test
@@ -122,8 +111,6 @@ public class Build962SeamsTest {
         View root = LayoutInflater.from(ctx()).inflate(
             R.layout.user_profile_tab_main, null, false);
         TextView about = root.findViewById(R.id.user_profile_about_text);
-        Button toggle = root.findViewById(R.id.about_expand_button);
-        ProfileTextExpander.attach(about, toggle);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 20; i++) {
             sb.append("About line ").append(i).append(" with some text.\n");
@@ -132,14 +119,10 @@ public class Build962SeamsTest {
         about.setText(sb.toString());
         measureLayout(root);
         measureLayout(root);
-        toggle.performClick();
-        measureLayout(root);
-        measureLayout(root);
         assertTrue(about.getText().toString().trim().endsWith("Last real line."));
         int lines = about.getLayout().getLineCount();
         int lastBottom = about.getLayout().getLineBottom(lines - 1)
             + about.getPaddingTop();
-        // View height hugs the last line: no multi-line blank gap.
         assertTrue("gap below last line: height " + about.getHeight()
                 + " lastBottom " + lastBottom,
             about.getHeight() - lastBottom <= about.getLineHeight());

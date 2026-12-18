@@ -7,7 +7,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
 import android.widget.TextView;
 import androidx.cardview.widget.CardView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -33,7 +33,7 @@ public final class UserProfileTabMainBinding implements ViewBinding {
     public final ImageView friendPermOnlineIcon;
     public final LoadingLayout loadingLayout;
     public final LinearLayout profileMinorDetails;
-    public final ScrollView profileScroll;
+    public final NestedScrollView profileScroll;
     private final LoadingLayout rootView;
     public final SwipeRefreshLayout swipeRefreshLayout;
     public final TextView textProfileAge;
@@ -57,7 +57,7 @@ public final class UserProfileTabMainBinding implements ViewBinding {
     public final CardView userWebProfileCardView;
     public final TextView userWebProfileLink;
 
-    private UserProfileTabMainBinding(LoadingLayout rootView, Button aboutEditButton, Button buttonCopyAgentKey, Button buttonEditNotes, Button changePicButton, CardView friendPermissionsCardView, CheckBox friendPermEditCheckbox, ImageView friendPermEditIcon, CheckBox friendPermMapCheckbox, ImageView friendPermMapIcon, CheckBox friendPermOnlineCheckbox, ImageView friendPermOnlineIcon, LoadingLayout loadingLayout, LinearLayout profileMinorDetails, ScrollView profileScroll, SwipeRefreshLayout swipeRefreshLayout, TextView textProfileAge, TextView textProfileAgentKey, TextView textProfileNotesText, TextView textProfileOnline, TextView textProfilePrimaryName, TextView textProfileSecondaryName, CardView userAgentKeyCardView, CardView userMainCardView, CardView userPartnerCardView, ImageAssetView userPicView, CardView userProfileAboutCardView, TextView userProfileAboutText, LinearLayout userProfileDetails, TextView userProfileNotesCaption, CardView userProfileNotesCardView, TextView userProfilePartnerName, ChatterPicView userProfilePartnerPic, Button userProfileViewPartnerButton, CardView userWebProfileCardView, TextView userWebProfileLink) {
+    private UserProfileTabMainBinding(LoadingLayout rootView, Button aboutEditButton, Button buttonCopyAgentKey, Button buttonEditNotes, Button changePicButton, CardView friendPermissionsCardView, CheckBox friendPermEditCheckbox, ImageView friendPermEditIcon, CheckBox friendPermMapCheckbox, ImageView friendPermMapIcon, CheckBox friendPermOnlineCheckbox, ImageView friendPermOnlineIcon, LoadingLayout loadingLayout, LinearLayout profileMinorDetails, NestedScrollView profileScroll, SwipeRefreshLayout swipeRefreshLayout, TextView textProfileAge, TextView textProfileAgentKey, TextView textProfileNotesText, TextView textProfileOnline, TextView textProfilePrimaryName, TextView textProfileSecondaryName, CardView userAgentKeyCardView, CardView userMainCardView, CardView userPartnerCardView, ImageAssetView userPicView, CardView userProfileAboutCardView, TextView userProfileAboutText, LinearLayout userProfileDetails, TextView userProfileNotesCaption, CardView userProfileNotesCardView, TextView userProfilePartnerName, ChatterPicView userProfilePartnerPic, Button userProfileViewPartnerButton, CardView userWebProfileCardView, TextView userWebProfileLink) {
         this.rootView = rootView;
         this.aboutEditButton = aboutEditButton;
         this.buttonCopyAgentKey = buttonCopyAgentKey;
@@ -152,7 +152,7 @@ public final class UserProfileTabMainBinding implements ViewBinding {
                         LinearLayout profileMinorDetails = (LinearLayout) ViewBindings.findChildViewById(rootView, R.id.profile_minor_details);
                         if (profileMinorDetails != null) {
                             id = R.id.profile_scroll;
-                            ScrollView profileScroll = (ScrollView) ViewBindings.findChildViewById(rootView, R.id.profile_scroll);
+                            NestedScrollView profileScroll = (NestedScrollView) ViewBindings.findChildViewById(rootView, R.id.profile_scroll);
                             if (profileScroll != null) {
                                 id = R.id.swipe_refresh_layout;
                                 SwipeRefreshLayout swipeRefreshLayout = (SwipeRefreshLayout) ViewBindings.findChildViewById(rootView, R.id.swipe_refresh_layout);

@@ -139,7 +139,7 @@ public final class AlphaMaskPolicy {
      * alphaMode (LLPipeline::getPoolTypeFromTE). Returns 1
      * for a blended face (legacy DIFFUSE_ALPHA_MODE_BLEND,
      * glTF ALPHA_MODE_BLEND), 0 for an opaque/mask face
-     * (legacy NONE/MASK/EMBOSS, glTF OPAQUE/MASK -- these
+     * (legacy NONE/MASK/EMISSIVE, glTF OPAQUE/MASK -- these
      * never enter the alpha pool on texture alpha alone),
      * and -1 where there is no material to classify by: no
      * record, or the shiny-byte synthesis, which Firestorm
@@ -164,8 +164,8 @@ public final class AlphaMaskPolicy {
      * Firestorm LLFace::canRenderAsMask exactly: a glTF/PBR
      * render material disqualifies, and a legacy LLMaterial
      * disqualifies only in DIFFUSE_ALPHA_MODE_BLEND (1).
-     * Everything else does NOT: legacy NONE (0), MASK (2)
-     * and EMBOSS (3) records, and the shiny-byte synthesis
+     * Legacy NONE (0) and MASK (2) records do NOT, nor
+     * does the shiny-byte synthesis
      * (pbr == false, fromLegacy == false -- Firestorm has
      * no material record for a shiny face at all; Phoenix
      * synthesises one for specular, and 9.30's blanket
@@ -180,7 +180,30 @@ public final class AlphaMaskPolicy {
         if (pbr) {
             return true;
         }
-        return fromLegacy && alphaMode == 1; // DIFFUSE_ALPHA_MODE_BLEND
+        // BUILD 9.63: EMISSIVE (3) disqualifies too. Firestorm's
+        // canRenderAsMask excludes only BLEND, but its caller
+        // auto-masks material-free faces only; Phoenix invokes
+        // this for material faces, where the 0.33 cutoff would
+        // discard the skin the emissive mask is painted on
+        // (alpha ~0 over skin, 255 on markings).
+        return fromLegacy && (alphaMode == 1 || alphaMode == 3);
+    }
+
+    /**
+     * BUILD 9.63: whether a face stages uLegacyEmissive = 1.
+     * Legacy (not PBR, not shiny synthesis) alphaMode 3
+     * (EMISSIVE), tint alpha 1, not highlight, pass 1 or 3.
+     * Pass 2 (tint-partial / BLEND pool) never glows: Firestorm
+     * compiles the alpha pool as BLEND, where getEmissive
+     * returns only the fullbright flag. Future fullbright
+     * plumbing enters here as max(texel.a, fullbright).
+     */
+    public static boolean legacyEmissiveEligible(boolean hasDraw, boolean pbr,
+            boolean fromLegacy, int alphaMode, boolean tintAlphaIsOne,
+            int passMask, boolean highlight) {
+        return hasDraw && !pbr && fromLegacy && alphaMode == 3
+                && tintAlphaIsOne && !highlight
+                && (passMask == 1 || passMask == 3);
     }
 
     /**
@@ -203,7 +226,7 @@ public final class AlphaMaskPolicy {
      * Phoenix can know them at classification time: texture
      * histogram qualifies, tint alpha is 1, glow is 0, not
      * rigged, no DISQUALIFYING material (materialDisqualifies
-     * above: glTF/PBR or legacy BLEND only -- shiny-only
+     * above: glTF/PBR or legacy BLEND/EMISSIVE -- shiny-only
      * and legacy NONE/MASK records qualify since 9.31),
      * and not the HUD pass (Firestorm: isHUDAttachment
      * never masks; Phoenix HUDs draw with pass mask 3, and

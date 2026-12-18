@@ -301,7 +301,18 @@ public final class TerrainPatchGeometry {
             GLES20.glUseProgram(waterProgram.getHandle());
             WaterProgram waterProgram2 = context.getWaterProgram();
             Intrinsics.checkNotNull(waterProgram2);
-            GLES20.glUniform4f(waterProgram2.vColor, 0.4f, 0.4f, 0.6f, 1.0f);
+            /* BUILD 9.65 (EEP water): region water fog
+             * colour when set, legacy blue otherwise. */
+            float[] waterFog = context.getWindlightPreset()
+                    .waterFogColor;
+            if (waterFog[3] > 0.0f) {
+                GLES20.glUniform4f(waterProgram2.vColor,
+                        waterFog[0], waterFog[1],
+                        waterFog[2], 1.0f);
+            } else {
+                GLES20.glUniform4f(waterProgram2.vColor,
+                        0.4f, 0.4f, 0.6f, 1.0f);
+            }
             WaterProgram waterProgram3 = context.getWaterProgram();
             Intrinsics.checkNotNull(waterProgram3);
             context.glModelApplyMatrix(waterProgram3.uMVPMatrix);

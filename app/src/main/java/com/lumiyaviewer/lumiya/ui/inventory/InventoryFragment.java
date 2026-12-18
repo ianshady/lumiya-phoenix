@@ -748,7 +748,12 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             SLUserProfiles userProfiles = modules.getUserProfiles();
             Intrinsics.checkNotNull(uuid);
             Intrinsics.checkNotNull(uuid2);
-            userProfiles.UpdateAvatarProperties(uuid, uuid2, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText), SLMessage.INSTANCE.stringFromVariableOEM(avatarPropertiesReply.PropertiesData_Field.FLAboutText), (avatarPropertiesReply.PropertiesData_Field.Flags & 1) != 0, (avatarPropertiesReply.PropertiesData_Field.Flags & 2) != 0, SLMessage.INSTANCE.stringFromVariableOEM(avatarPropertiesReply.PropertiesData_Field.ProfileURL));
+            /* BUILD 9.63: PUT only the image id when the cap is
+             * present; resending both texts via UDP would trim
+             * a long About. */
+            if (!userProfiles.PutAvatarProfileImage(z, z ? uuid2 : uuid)) {
+                userProfiles.UpdateAvatarProperties(uuid, uuid2, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText), SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.FLAboutText), (avatarPropertiesReply.PropertiesData_Field.Flags & 1) != 0, (avatarPropertiesReply.PropertiesData_Field.Flags & 2) != 0, SLMessage.INSTANCE.stringFromVariableOEM(avatarPropertiesReply.PropertiesData_Field.ProfileURL));
+            }
         }
         FragmentActivity activity = getActivity();
         if (activity != null) {

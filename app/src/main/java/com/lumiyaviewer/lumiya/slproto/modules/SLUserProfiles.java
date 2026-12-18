@@ -13,6 +13,7 @@ import com.lumiyaviewer.lumiya.slproto.caps.SLCapEventQueue;
 import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
 import com.lumiyaviewer.lumiya.slproto.handler.SLEventQueueMessageHandler;
 import com.lumiyaviewer.lumiya.slproto.handler.SLMessageHandler;
+import com.lumiyaviewer.lumiya.slproto.https.GenericHTTPExecutor;
 import com.lumiyaviewer.lumiya.slproto.https.LLSDXMLRequest;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
@@ -39,6 +40,11 @@ import com.lumiyaviewer.lumiya.slproto.users.manager.AvatarPickKey;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import java.io.IOException;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
 
@@ -64,6 +70,27 @@ public final class SLUserProfiles extends SLModule {
     private final RequestHandler<UUID> avatarPropertiesRequestHandler;
     private ResultHandler<UUID, AvatarPropertiesReply> avatarPropertiesResultHandler;
     private boolean requestedNewGroupData;
+    /* BUILD 9.63: AgentProfile cap overlay (see
+     * AgentProfileOverlay). Caps may not be ready at module
+     * construction, so the URL is looked up per request. */
+    private final SLCaps caps;
+    private static final long AGENT_PROFILE_TIMEOUT_MS = 5000L;
+    private static final ScheduledExecutorService PROFILE_TIMEOUTS =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread th = new Thread(r, "AgentProfileTimeout");
+                th.setDaemon(true);
+                return th;
+            });
+    private final ConcurrentHashMap<UUID, PendingProfile> pendingProfiles =
+            new ConcurrentHashMap<>();
+
+    private static final class PendingProfile {
+        AvatarPropertiesReply legacy;
+        LLSDNode capNode;
+        boolean capDone;
+        boolean delivered;
+        ScheduledFuture<?> timeout;
+    }
     private final String setHomeLocationCap;
     private final UserManager userManager;
 
@@ -122,12 +149,14 @@ public final class SLUserProfiles extends SLModule {
                 avatarPropertiesRequest.AgentData_Field.AvatarID = uuid;
                 avatarPropertiesRequest.setReliable(true);
                 SLUserProfiles.this.SendMessage(avatarPropertiesRequest);
+                SLUserProfiles.this.fetchAgentProfile(uuid);
                 if (Intrinsics.areEqual(uuid, SLUserProfiles.this.getCircuitInfoField().agentID)) {
                     SLUserProfiles.this.requestAgentDataUpdate();
                 }
             }
         }, false, 3, 15000L);
         this.userManager = UserManager.INSTANCE.getUserManager(getCircuitInfoField().agentID);
+        this.caps = caps;
         this.setHomeLocationCap = caps.getCapability(SLCaps.SLCapability.HomeLocation);
     }
 
@@ -261,13 +290,146 @@ public final class SLUserProfiles extends SLModule {
     @SLMessageHandler
     public final void HandleAvatarPropertiesReply(AvatarPropertiesReply avatarPropertiesReply) {
         Intrinsics.checkNotNullParameter(avatarPropertiesReply, "avatarPropertiesReply");
-        if (this.avatarPropertiesResultHandler != null) {
-            ResultHandler<UUID, AvatarPropertiesReply> resultHandler = this.avatarPropertiesResultHandler;
-            Intrinsics.checkNotNull(resultHandler);
-            UUID uuid = avatarPropertiesReply.AgentData_Field.AvatarID;
-            Intrinsics.checkNotNull(uuid);
-            resultHandler.onResultData(uuid, avatarPropertiesReply);
+        UUID uuid = avatarPropertiesReply.AgentData_Field.AvatarID;
+        Intrinsics.checkNotNull(uuid);
+        PendingProfile pending = this.pendingProfiles.get(uuid);
+        if (pending != null) {
+            synchronized (pending) {
+                if (!pending.delivered) {
+                    pending.legacy = avatarPropertiesReply;
+                    if (!pending.capDone) {
+                        /* Merge-hold: wait for the cap (timeout
+                         * fallback delivers legacy alone). */
+                        return;
+                    }
+                }
+            }
+            deliverPendingProfile(uuid, pending);
+            return;
         }
+        deliverAvatarProperties(uuid, avatarPropertiesReply);
+    }
+
+    private void deliverAvatarProperties(UUID uuid, AvatarPropertiesReply reply) {
+        if (this.avatarPropertiesResultHandler != null) {
+            this.avatarPropertiesResultHandler.onResultData(uuid, reply);
+        }
+    }
+
+    /* BUILD 9.63: GET AgentProfile cap/<uuid> on the HTTP
+     * executor (never the circuit thread). No cap (OpenSim)
+     * = legacy only, exactly as before. */
+    private void fetchAgentProfile(final UUID uuid) {
+        final String cap = this.caps == null ? null
+                : this.caps.getCapability(SLCaps.SLCapability.AgentProfile);
+        if (cap == null) {
+            return;
+        }
+        final PendingProfile pending = new PendingProfile();
+        if (this.pendingProfiles.putIfAbsent(uuid, pending) != null) {
+            return; // fetch already in flight for this avatar
+        }
+        pending.timeout = PROFILE_TIMEOUTS.schedule(new Runnable() {
+            @Override public void run() {
+                deliverPendingProfile(uuid, pending);
+            }
+        }, AGENT_PROFILE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        GenericHTTPExecutor.getInstance().execute(new Runnable() {
+            @Override public void run() {
+                LLSDNode node = null;
+                try {
+                    node = new LLSDXMLRequest().PerformRequest(
+                            cap + "/" + uuid.toString(), null);
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                }
+                synchronized (pending) {
+                    pending.capNode = node;
+                    pending.capDone = true;
+                    if (pending.legacy == null && !pending.delivered) {
+                        return; // legacy (or timeout) delivers
+                    }
+                }
+                deliverPendingProfile(uuid, pending);
+            }
+        });
+    }
+
+    private void deliverPendingProfile(UUID uuid, PendingProfile pending) {
+        AvatarPropertiesReply reply;
+        synchronized (pending) {
+            if (pending.delivered) {
+                return;
+            }
+            pending.delivered = true;
+            reply = pending.legacy;
+            if (reply != null && pending.capNode != null) {
+                AgentProfileOverlay.applyCapTexts(reply, pending.capNode, uuid);
+            }
+        }
+        this.pendingProfiles.remove(uuid, pending);
+        if (pending.timeout != null) {
+            pending.timeout.cancel(false);
+        }
+        if (reply != null) {
+            deliverAvatarProperties(uuid, reply);
+        }
+    }
+
+    public final String agentProfileCap() {
+        return this.caps == null ? null
+                : this.caps.getCapability(SLCaps.SLCapability.AgentProfile);
+    }
+
+    /* BUILD 9.63: single-field AgentProfile PUT save. Returns
+     * false when the cap is absent (caller uses the UDP
+     * fallback, which trims long text -- OpenSim only). */
+    public final boolean PutAvatarAboutText(final boolean firstLife, String text) {
+        final String cap = agentProfileCap();
+        if (cap == null) {
+            return false;
+        }
+        final UUID ownId = getCircuitInfoField().agentID;
+        final LLSDMap body = AgentProfileOverlay.putTextMap(firstLife, text);
+        GenericHTTPExecutor.getInstance().execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    new LLSDXMLRequest().PerformPutRequest(
+                            cap + "/" + ownId.toString(), body);
+                    UserManager um = SLUserProfiles.this.userManager;
+                    if (um != null) {
+                        um.getAvatarProperties().requestUpdate(um.getUserID());
+                    }
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                }
+            }
+        });
+        return true;
+    }
+
+    public final boolean PutAvatarProfileImage(final boolean firstLife, UUID imageId) {
+        final String cap = agentProfileCap();
+        if (cap == null) {
+            return false;
+        }
+        final UUID ownId = getCircuitInfoField().agentID;
+        final LLSDMap body = AgentProfileOverlay.putImageMap(firstLife, imageId);
+        GenericHTTPExecutor.getInstance().execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    new LLSDXMLRequest().PerformPutRequest(
+                            cap + "/" + ownId.toString(), body);
+                    UserManager um = SLUserProfiles.this.userManager;
+                    if (um != null) {
+                        um.getAvatarProperties().requestUpdate(um.getUserID());
+                    }
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                }
+            }
+        });
+        return true;
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.modules.SLModule
@@ -284,6 +446,15 @@ public final class SLUserProfiles extends SLModule {
 
     @Override // com.lumiyaviewer.lumiya.slproto.modules.SLModule
     public void HandleCloseCircuit() {
+        for (PendingProfile pending : this.pendingProfiles.values()) {
+            synchronized (pending) {
+                pending.delivered = true;
+            }
+            if (pending.timeout != null) {
+                pending.timeout.cancel(false);
+            }
+        }
+        this.pendingProfiles.clear();
         if (this.userManager != null) {
             this.userManager.getAvatarProperties().getRequestSource().detachRequestHandler(this.avatarPropertiesRequestHandler);
             this.userManager.getAvatarNotes().getRequestSource().detachRequestHandler(this.avatarNotesRequestHandler);
@@ -363,7 +534,7 @@ public final class SLUserProfiles extends SLModule {
         avatarPropertiesUpdate.PropertiesData_Field.ImageID = uuid;
         avatarPropertiesUpdate.PropertiesData_Field.FLImageID = uuid2;
         avatarPropertiesUpdate.PropertiesData_Field.AboutText = SLMessage.INSTANCE.stringToVariableUTF(str);
-        avatarPropertiesUpdate.PropertiesData_Field.FLAboutText = SLMessage.INSTANCE.stringToVariableOEM(str2);
+        avatarPropertiesUpdate.PropertiesData_Field.FLAboutText = SLMessage.INSTANCE.stringToVariableUTF(str2); // BUILD 9.63: FL is UTF everywhere
         avatarPropertiesUpdate.PropertiesData_Field.AllowPublish = z;
         avatarPropertiesUpdate.PropertiesData_Field.MaturePublish = z2;
         avatarPropertiesUpdate.PropertiesData_Field.ProfileURL = SLMessage.INSTANCE.stringToVariableOEM(str3);

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen android:title="@string/prefs_category_privacy"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <CheckBoxPreference android:title="@string/pref_privacy_alarm_enabled" android:key="privacy_alarm_enabled" android:summary="@string/pref_privacy_alarm_enabled_summary" android:defaultValue="true" />
+    <CheckBoxPreference android:title="@string/pref_privacy_alarm_sound" android:key="privacy_alarm_sound" android:summary="@string/pref_privacy_alarm_sound_summary" android:defaultValue="true" />
+    <Preference android:title="@string/pref_privacy_alarm_add" android:key="privacy_alarm_add" android:summary="@string/pref_privacy_alarm_add_summary" />
+    <Preference android:title="@string/pref_privacy_alarm_list" android:key="privacy_alarm_list_pref" android:summary="@string/pref_privacy_alarm_list_summary" />
+</PreferenceScreen>

@@ -5,7 +5,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
 import android.widget.TextView;
 import androidx.cardview.widget.CardView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -21,7 +21,7 @@ public final class UserProfileTabFirstBinding implements ViewBinding {
     public final Button changePicButton;
     public final LoadingLayout loadingLayout;
     public final LinearLayout profileMinorDetails;
-    public final ScrollView profileScroll;
+    public final NestedScrollView profileScroll;
     private final LoadingLayout rootView;
     public final SwipeRefreshLayout swipeRefreshLayout;
     public final TextView textProfilePaymentInfo;
@@ -31,7 +31,7 @@ public final class UserProfileTabFirstBinding implements ViewBinding {
     public final TextView userProfileAboutText;
     public final LinearLayout userProfileDetails;
 
-    private UserProfileTabFirstBinding(LoadingLayout rootView, Button aboutEditButton, Button changePicButton, LoadingLayout loadingLayout, LinearLayout profileMinorDetails, ScrollView profileScroll, SwipeRefreshLayout swipeRefreshLayout, TextView textProfilePaymentInfo, CardView userMainCardView, ImageAssetView userPicView, CardView userProfileAboutCardView, TextView userProfileAboutText, LinearLayout userProfileDetails) {
+    private UserProfileTabFirstBinding(LoadingLayout rootView, Button aboutEditButton, Button changePicButton, LoadingLayout loadingLayout, LinearLayout profileMinorDetails, NestedScrollView profileScroll, SwipeRefreshLayout swipeRefreshLayout, TextView textProfilePaymentInfo, CardView userMainCardView, ImageAssetView userPicView, CardView userProfileAboutCardView, TextView userProfileAboutText, LinearLayout userProfileDetails) {
         this.rootView = rootView;
         this.aboutEditButton = aboutEditButton;
         this.changePicButton = changePicButton;
@@ -76,7 +76,7 @@ public final class UserProfileTabFirstBinding implements ViewBinding {
                 LinearLayout profileMinorDetails = (LinearLayout) ViewBindings.findChildViewById(rootView, R.id.profile_minor_details);
                 if (profileMinorDetails != null) {
                     id = R.id.profile_scroll;
-                    ScrollView profileScroll = (ScrollView) ViewBindings.findChildViewById(rootView, R.id.profile_scroll);
+                    NestedScrollView profileScroll = (NestedScrollView) ViewBindings.findChildViewById(rootView, R.id.profile_scroll);
                     if (profileScroll != null) {
                         id = R.id.swipe_refresh_layout;
                         SwipeRefreshLayout swipeRefreshLayout = (SwipeRefreshLayout) ViewBindings.findChildViewById(rootView, R.id.swipe_refresh_layout);

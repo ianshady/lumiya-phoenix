@@ -282,6 +282,16 @@ public class ConnectedActivity extends ThemedActivity implements ObjectPopupsAct
         }
     }
 
+    /* BUILD 9.64: whether an object popup (single card
+     * or the popup list, both in object_popups_container)
+     * is currently displayed. WorldViewActivity uses it
+     * to keep the idle fade from hiding/disabling a
+     * script-permission Allow/Deny card. */
+    protected final boolean hasObjectPopupDisplayed() {
+        return this.singleObjectPopupsDisplayed
+            || this.objectPopupsDisplayed;
+    }
+
     @Override // com.lumiyaviewer.lumiya.slproto.users.manager.ObjectPopupsManager.ObjectPopupListener
     public void onNewObjectPopup(SLChatEvent chatEvent) {
         UUID activeAgentID;

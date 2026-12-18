@@ -3,7 +3,9 @@ package com.lumiyaviewer.lumiya.slproto.users;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.dao.DaoSession;
 import com.lumiyaviewer.lumiya.slproto.SLMessage;
+import com.lumiyaviewer.lumiya.slproto.messages.AvatarPropertiesReply;
 import com.lumiyaviewer.lumiya.slproto.messages.SLMessageFactory;
+import com.lumiyaviewer.lumiya.slproto.modules.AgentProfileOverlay;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.Executor;
@@ -26,6 +28,11 @@ public class SLMessageResponseCacher<Key, MessageType extends SLMessage> extends
     @Override // com.lumiyaviewer.lumiya.slproto.users.ResponseCacher
     public MessageType loadCached(byte[] bytes) {
         Intrinsics.checkNotNullParameter(bytes, "bytes");
+        /* BUILD 9.63: APR1 rows; legacy packed rows fall
+         * through to the old path below. */
+        if (AgentProfileOverlay.hasMagic(bytes)) {
+            return (MessageType) AgentProfileOverlay.fromCacheBytes(bytes);
+        }
         ByteBuffer byteBufferOrder = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());
         SLMessage.Companion companion = SLMessage.INSTANCE;
         Intrinsics.checkNotNull(byteBufferOrder);
@@ -43,6 +50,13 @@ public class SLMessageResponseCacher<Key, MessageType extends SLMessage> extends
     @Override // com.lumiyaviewer.lumiya.slproto.users.ResponseCacher
     public byte[] storeCached(MessageType messagetype) {
         Intrinsics.checkNotNullParameter(messagetype, "messagetype");
+        if (messagetype instanceof AvatarPropertiesReply) {
+            byte[] apr = AgentProfileOverlay.toCacheBytes(
+                    (AvatarPropertiesReply) messagetype);
+            if (apr != null) {
+                return apr;
+            }
+        }
         byte[] bytes = new byte[messagetype.CalcPayloadSize()];
         ByteBuffer byteBufferOrder = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());
         Intrinsics.checkNotNullExpressionValue(byteBufferOrder, "order(...)");

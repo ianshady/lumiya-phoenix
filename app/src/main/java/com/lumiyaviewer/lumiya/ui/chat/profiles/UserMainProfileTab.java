@@ -231,13 +231,7 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
         /* BUILD 9.60: tap the profile image for full screen;
          * tap the partner picture to open their profile. */
         ProfileImageViewer.attach(binding.userPicView);
-        /* BUILD 9.61: long About/notes expand in place. */
-        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
-                binding.userProfileAboutText,
-                (android.widget.Button) binding.getRoot().findViewById(R.id.about_expand_button));
-        com.lumiyaviewer.lumiya.ui.common.ProfileTextExpander.attach(
-                binding.textProfileNotesText,
-                (android.widget.Button) binding.getRoot().findViewById(R.id.notes_expand_button));
+        /* BUILD 9.63: long About/notes scroll in ProfileTextScrollBox (layout). */
         binding.userProfilePartnerPic.setClickable(true);
         binding.userProfilePartnerPic.setContentDescription(getString(R.string.button_view_profile));
         binding.userProfilePartnerPic.setOnClickListener(new View.OnClickListener() {

@@ -60,7 +60,7 @@
                                             <Button android:textSize="12.0dip" android:layout_gravity="bottom" android:id="@+id/button_talk" android:background="?buttonShapeMoveControlRun" android:padding="10.0dip" android:visibility="gone" android:layout_width="67.2dip" android:layout_height="67.2dip" android:text="Talk" android:contentDescription="Talk" style="@style/Widget.AppCompat.Button.Borderless" />
                                         </LinearLayout>
                                     </LinearLayout>
-                                    <Space android:layout_width="fill_parent" android:layout_height="0.0px" android:layout_weight="1.0" />
+                                    <Space android:layout_width="0.0px" android:layout_height="0.0px" android:layout_weight="1.0" />
                                     <LinearLayout android:layout_gravity="right|bottom" android:orientation="vertical" android:id="@id/move_buttons_layout" android:layout_width="wrap_content" android:layout_height="wrap_content">
                                         <TableLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
                                             <TableRow>

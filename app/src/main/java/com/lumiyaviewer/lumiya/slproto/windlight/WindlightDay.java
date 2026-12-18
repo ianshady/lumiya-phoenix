@@ -18,6 +18,45 @@ public class WindlightDay {
         }
     }
 
+    /* BUILD 9.66: named Firestorm sky presets bundled
+     * under assets/windlight/presets/, loaded once and
+     * cached. Returns false for an unknown name so the
+     * caller falls back to the shared day. */
+    private final java.util.Map<String, WindlightPreset>
+            namedPresets =
+            new java.util.HashMap<String, WindlightPreset>();
+
+    public final boolean applyNamedPreset(
+            WindlightPreset out, String name) {
+        if (out == null || name == null
+                || !name.matches("[a-z0-9-]+")) {
+            return false;
+        }
+        WindlightPreset preset = this.namedPresets.get(name);
+        if (preset == null) {
+            /* Unknown name must fall back, never apply
+             * a zero (black) preset. */
+            try {
+                android.content.res.AssetManager assets =
+                        com.lumiyaviewer.lumiya.LumiyaApp
+                                .INSTANCE.getAssetManager();
+                if (assets == null) {
+                    return false;
+                }
+                java.io.InputStream in = assets.open(
+                        "windlight/presets/" + name + ".xml");
+                in.close();
+            } catch (Exception e) {
+                return false;
+            }
+            preset = new WindlightPreset(
+                    "windlight/presets/" + name + ".xml");
+            this.namedPresets.put(name, preset);
+        }
+        out.setByInterpolation(preset, preset, 0.0f);
+        return true;
+    }
+
     public final void InterpolatePreset(WindlightPreset windlightPreset, float f) {
         int i;
         Intrinsics.checkNotNullParameter(windlightPreset, "windlightPreset");

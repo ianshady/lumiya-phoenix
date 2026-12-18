@@ -88,11 +88,14 @@ public class Build952SeamsTest {
             // Classic mode 0: RGB from the lit texel,
             // alpha forced opaque. The diffuse alpha of
             // an EMISSIVE/NONE face is not opacity.
+            // BUILD 9.63: classic output is the emissive
+            // mix, still alpha 1.0.
             assertTrue(name + " classic alpha 1.0",
                 src.contains("vec4 classic = useTexture"
                     + " ? (vLightColor * texel) : vLightColor;")
+                && src.contains("mix(classic.rgb,")
                 && src.contains(outVar(name)
-                    + " = vec4(classic.rgb, 1.0);"));
+                    + " = vec4(rgb, 1.0);"));
             // The pre-9.52 form that blended skin away.
             assertFalse(name + " no texel-alpha classic output",
                 src.contains(outVar(name)
@@ -111,8 +114,8 @@ public class Build952SeamsTest {
         for (String name : OPAQUE) {
             String src = read(name);
             assertTrue(name + " material alpha 1.0",
-                src.contains(outVar(name)
-                    + " = vec4(toneMapMaterial(lit), 1.0);"));
+                src.contains("vec4(mix(toneMapMaterial(lit),"
+                    + " base.rgb, e), 1.0)"));
             assertFalse(name + " no base-alpha material output",
                 src.contains("vec4(toneMapMaterial(lit), base.a)"));
             // MASK cutoff discard still gates material
@@ -141,8 +144,21 @@ public class Build952SeamsTest {
         // be forced opaque by this fix.
         for (String name : BLENDED) {
             String src = read(name);
-            assertTrue(name + " blended material alpha kept",
-                src.contains("vec4(toneMapMaterial(lit), base.a)"));
+            // BUILD 9.63: prim.fsh pass-3 arm gates alpha
+            // on uLegacyEmissive (staged 0 in pass 2, so
+            // LaraX sheer keeps base.a); prim_30.fsh is
+            // byte-identical to 9.62.
+            if (name.equals("prim.fsh")) {
+                assertTrue(name + " blended alpha gated",
+                    src.contains(
+                        "uLegacyEmissive > 0.5 ? 1.0 : base.a"));
+            } else {
+                assertTrue(name + " blended material alpha kept",
+                    src.contains(
+                        "vec4(toneMapMaterial(lit), base.a)"));
+                assertFalse(name + " no emissive uniform",
+                    src.contains("uLegacyEmissive"));
+            }
             assertFalse(name + " blended not forced alpha 1",
                 src.contains("vec4(toneMapMaterial(lit), 1.0)")
                 || src.contains("vec4(classic.rgb, 1.0)"));

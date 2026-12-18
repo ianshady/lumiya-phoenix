@@ -24,7 +24,7 @@ public final class SLMaterial {
     public static final int DIFFUSE_ALPHA_MODE_NONE = 0;
     public static final int DIFFUSE_ALPHA_MODE_BLEND = 1;
     public static final int DIFFUSE_ALPHA_MODE_MASK = 2;
-    public static final int DIFFUSE_ALPHA_MODE_EMBOSS = 3;
+    public static final int DIFFUSE_ALPHA_MODE_EMISSIVE = 3;
 
     private static final float MATERIALS_MULTIPLIER = 10000.0f;
 

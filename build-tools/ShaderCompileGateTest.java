@@ -304,10 +304,14 @@ public class ShaderCompileGateTest {
     // and material modes 1/2; rim and the blended
     // prim_30.fsh untouched -- Holly Solarian EMISSIVE
     // diffuse-alpha fix). Deliberate.
+    // BUILD 9.63 replaced the prim_opaque_30 pin again for
+    // uLegacyEmissive (legacy EMISSIVE glow mix); prim_30.fsh
+    // and rigged_mesh_30.vsh pins MUST still match 9.62 --
+    // that is the LaraX byte-identity proof. Deliberate.
     static final String[][] ES3_TRIO_SHA256 = {
         {"rigged_mesh_30.vsh", "c118e9d50e6898e1bdbf8ebc86199522baabcda5d1b8a8c1fec99c538106a735"},
         {"prim_30.fsh", "7b59dad165ee582975b4b0c2133621032644166079856497a88426eeddf2c82a"},
-        {"prim_opaque_30.fsh", "86b8c609190c829b047a92f521b15f990f1373432adbd6316e6380edfd37c061"},
+        {"prim_opaque_30.fsh", "b403ea3d620c15e5d0ef2798efd08525cab66340108120e135c2eab8211f2915"},
     };
 
     static String sha256Hex(byte[] data) throws Exception {

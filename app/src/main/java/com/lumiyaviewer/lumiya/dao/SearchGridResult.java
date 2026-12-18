@@ -30,6 +30,12 @@ public final class SearchGridResult {
     private int eventId;
     private int eventUnixTime;
     private int eventFlags;
+    // Build 9.63 transient land/classified meta.
+    private int salePrice;
+    private int actualArea;
+    private int classifiedFlags;
+    private int creationDate;
+    private int priceForListing;
 
     public SearchGridResult() {
         this(null, null, 0, null, null, 0, null, 127, null);
@@ -191,5 +197,45 @@ public final class SearchGridResult {
 
     public final void setEventFlags(int eventFlags) {
         this.eventFlags = eventFlags;
+    }
+
+    public final int getSalePrice() {
+        return this.salePrice;
+    }
+
+    public final void setSalePrice(int salePrice) {
+        this.salePrice = salePrice;
+    }
+
+    public final int getActualArea() {
+        return this.actualArea;
+    }
+
+    public final void setActualArea(int actualArea) {
+        this.actualArea = actualArea;
+    }
+
+    public final int getClassifiedFlags() {
+        return this.classifiedFlags;
+    }
+
+    public final void setClassifiedFlags(int classifiedFlags) {
+        this.classifiedFlags = classifiedFlags;
+    }
+
+    public final int getCreationDate() {
+        return this.creationDate;
+    }
+
+    public final void setCreationDate(int creationDate) {
+        this.creationDate = creationDate;
+    }
+
+    public final int getPriceForListing() {
+        return this.priceForListing;
+    }
+
+    public final void setPriceForListing(int priceForListing) {
+        this.priceForListing = priceForListing;
     }
 }

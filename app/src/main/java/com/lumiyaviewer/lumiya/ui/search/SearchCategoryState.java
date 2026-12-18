@@ -130,6 +130,67 @@ public final class SearchCategoryState {
         this.searched = true;
     }
 
+    /** Build 9.63 land cumulative accept. Auction
+     * rows all arrive on page 1 and do NOT count
+     * toward the 100/page (Firestorm land panel):
+     * hasMore is non-auction count passing a page,
+     * display keeps every auction row plus the first
+     * 100 non-auction rows in server order, and the
+     * next offset still advances by one page. */
+    public void acceptCumulativeLand(
+            List<SearchGridResult> rows, boolean append,
+            int pageStart) {
+        List<SearchGridResult> clean = new ArrayList<>();
+        if (rows != null) {
+            for (SearchGridResult row : rows) {
+                if (row != null) {
+                    clean.add(row);
+                }
+            }
+        }
+        this.hasMore = nonAuctionCount(clean)
+                > SLSearch.PAGE_SIZE;
+        List<SearchGridResult> kept = new ArrayList<>();
+        int nonAuction = 0;
+        for (SearchGridResult row : clean) {
+            if (row.getAuction()) {
+                kept.add(row);
+            } else if (nonAuction < SLSearch.PAGE_SIZE) {
+                kept.add(row);
+                nonAuction++;
+            }
+        }
+        if (!append) {
+            this.results.clear();
+        }
+        Set<String> seen = new HashSet<>();
+        for (SearchGridResult existing : this.results) {
+            if (existing != null) {
+                seen.add(keyOf(existing));
+            }
+        }
+        for (SearchGridResult row : kept) {
+            if (seen.add(keyOf(row))) {
+                this.results.add(row);
+            }
+        }
+        this.nextStart = pageStart + SLSearch.PAGE_SIZE;
+        this.searched = true;
+    }
+
+    public static int nonAuctionCount(
+            List<SearchGridResult> rows) {
+        int count = 0;
+        if (rows != null) {
+            for (SearchGridResult row : rows) {
+                if (row != null && !row.getAuction()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     private static String keyOf(SearchGridResult row) {
         if (row.getEventId() != 0) {
             return "event:" + row.getEventId();

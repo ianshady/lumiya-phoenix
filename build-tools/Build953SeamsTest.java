@@ -354,8 +354,10 @@ public class Build953SeamsTest {
     @Test public void shaderAndHudPins() throws Exception {
         String opaque = new String(Files.readAllBytes(Paths.get(
                 "../app/src/main/assets/shaders/prim_opaque.fsh")));
+        // BUILD 9.63: alpha-1 via the emissive mix.
         assertTrue("9.52 opaque alpha1 kept",
-                opaque.contains("vec4(classic.rgb, 1.0)"));
+                opaque.contains("mix(classic.rgb,")
+                && opaque.contains("vec4(rgb, 1.0)"));
         String blended = new String(Files.readAllBytes(Paths.get(
                 "../app/src/main/assets/shaders/prim.fsh")));
         assertTrue("blended discard untouched (HUD/LaraX)",

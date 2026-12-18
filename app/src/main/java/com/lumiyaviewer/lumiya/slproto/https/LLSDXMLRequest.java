@@ -40,12 +40,27 @@ public class LLSDXMLRequest {
         }
     }
 
+    /* BUILD 9.63: AgentProfile save is a PUT (Firestorm
+     * put_avatar_properties_coro). Same client/LLSD body. */
+    public LLSDNode PerformPutRequest(String str, LLSDNode lsdNode) throws IOException, LLSDXMLException {
+        return perform(str, lsdNode, true);
+    }
+
     public LLSDNode PerformRequest(String str, LLSDNode lsdNode) throws IOException, LLSDXMLException {
+        return perform(str, lsdNode, false);
+    }
+
+    private LLSDNode perform(String str, LLSDNode lsdNode, boolean put) throws IOException, LLSDXMLException {
         String str2 = EnvironmentCompat.MEDIA_UNKNOWN;
         Intrinsics.checkNotNullParameter(str, "str");
         Request.Builder builder = new Request.Builder().url(str);
         if (lsdNode != null) {
-            builder.post(RequestBody.Companion.create(lsdNode.serializeToXML(), MEDIA_TYPE_LLSD_XML));
+            RequestBody body = RequestBody.Companion.create(lsdNode.serializeToXML(), MEDIA_TYPE_LLSD_XML);
+            if (put) {
+                builder.put(body);
+            } else {
+                builder.post(body);
+            }
         }
         builder.header(HttpHeaders.ACCEPT, "application/llsd+binary;q=0.5,application/llsd+xml;q=0.1");
         Call newCall = SLHTTPSConnection.INSTANCE.getOkHttpClient().newCall(builder.build());

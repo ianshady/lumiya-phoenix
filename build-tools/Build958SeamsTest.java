@@ -489,7 +489,7 @@ public class Build958SeamsTest {
         RadioGroup chips = root.findViewById(
             R.id.radiogroup_search_type);
         assertNotNull(chips);
-        assertEquals(4, chips.getChildCount());
+        assertEquals(6, chips.getChildCount());
         RadioButton events = root.findViewById(R.id.radio_events);
         assertNotNull(events);
         assertEquals("Events", events.getText().toString());

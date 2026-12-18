@@ -20,7 +20,23 @@ public enum SLScriptPermissions {
     SCRIPT_PERMISSION_CHANGE_JOINTS(256, "add and remove joints with other objects"),
     SCRIPT_PERMISSION_CHANGE_PERMISSIONS(512, "change its permissions"),
     SCRIPT_PERMISSION_TRACK_CAMERA(1024, "track your camera"),
-    SCRIPT_PERMISSION_CONTROL_CAMERA(2048, "control your camera");
+    SCRIPT_PERMISSION_CONTROL_CAMERA(2048, "control your camera"),
+    // BUILD 9.64: known LSL permission bits above the
+    // original enum's 2048 ceiling (Firestorm
+    // SCRIPT_PERMISSIONS, bits 1..20). Without these the
+    // event ctor filtered them out of both the dialog
+    // text and the ScriptAnswerYes mask -- e.g. a club
+    // entrance requesting PERMISSION_TELEPORT (4096)
+    // was granted 3124 instead of 7220 and did nothing.
+    SCRIPT_PERMISSION_TELEPORT(4096, "teleport your agent"),
+    SCRIPT_PERMISSION_JOIN_EXPERIENCE(8192, "join an experience"),
+    SCRIPT_PERMISSION_SILENT_ESTATE_ACCESS(16384, "silently manage estate access"),
+    SCRIPT_PERMISSION_OVERRIDE_ANIMATIONS(32768, "override your animations"),
+    SCRIPT_PERMISSION_RETURN_OBJECTS(65536, "return objects"),
+    SCRIPT_PERMISSION_FORCE_SIT(131072, "force you to sit"),
+    SCRIPT_PERMISSION_CHANGE_ENVIRONMENT(262144, "change environment settings"),
+    SCRIPT_PERMISSION_PRIVILEGED_LAND_ACCESS(524288, "use privileged land access"),
+    SCRIPT_PERMISSION_GAME_CONTROL_INPUTS(1048576, "use game control inputs");
 
     private final String message;
     private final int permMask;

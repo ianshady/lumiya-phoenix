@@ -434,6 +434,7 @@
     <item type="id" name="item_outfits" />
     <item type="id" name="item_pay_user" />
     <item type="id" name="item_people_search" />
+    <item type="id" name="item_windlight" />
     <item type="id" name="item_people_search_do" />
     <item type="id" name="item_pick_delete" />
     <item type="id" name="item_pick_rename" />

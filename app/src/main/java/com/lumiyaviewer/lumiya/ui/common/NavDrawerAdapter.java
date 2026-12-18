@@ -37,7 +37,15 @@ public final class NavDrawerAdapter extends ArrayAdapter<NavDrawerAdapter.NavDra
                 TeleportHomeDialog.show((Activity) context);
             }
         }
-    }, new NavDrawerActivityItem(R.id.item_my_avatar, R.attr.MenuIconCardThemed, R.string.nav_my_avatar, MyAvatarActivity.class), new NavDrawerActivityItem(R.id.item_people_search, R.attr.MenuIconSearchThemed, R.string.nav_search, SearchGridActivity.class), new NavDrawerActivityItem(R.id.item_settings, R.attr.MenuIconSettingsThemed, R.string.nav_settings, SettingsActivity.class), new NavDrawerItem(R.id.item_signout, R.attr.MenuIconSignOffThemed, R.string.nav_signout) { // from class: com.lumiyaviewer.lumiya.ui.common.NavDrawerAdapter$Companion$items$2
+    }, new NavDrawerActivityItem(R.id.item_my_avatar, R.attr.MenuIconCardThemed, R.string.nav_my_avatar, MyAvatarActivity.class), new NavDrawerActivityItem(R.id.item_people_search, R.attr.MenuIconSearchThemed, R.string.nav_search, SearchGridActivity.class), new NavDrawerItem(R.id.item_windlight, R.attr.MenuIconWorldViewThemed, R.string.nav_windlight) { // BUILD 9.65: Windlight secondary menu
+        @Override // com.lumiyaviewer.lumiya.ui.common.NavDrawerAdapter.NavDrawerItem
+        public void onClick(Context context) {
+            Intrinsics.checkNotNullParameter(context, "context");
+            if (context instanceof Activity) {
+                WindlightDialog.show((Activity) context);
+            }
+        }
+    }, new NavDrawerActivityItem(R.id.item_settings, R.attr.MenuIconSettingsThemed, R.string.nav_settings, SettingsActivity.class), new NavDrawerItem(R.id.item_signout, R.attr.MenuIconSignOffThemed, R.string.nav_signout) { // from class: com.lumiyaviewer.lumiya.ui.common.NavDrawerAdapter$Companion$items$2
         @Override // com.lumiyaviewer.lumiya.ui.common.NavDrawerAdapter.NavDrawerItem
         public void onClick(Context context) {
             Intrinsics.checkNotNullParameter(context, "context");

@@ -20,7 +20,9 @@
                     <RadioButton android:id="@+id/radio_people" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginRight="6.0dip" android:text="@string/search_type_people" android:singleLine="true" />
                     <RadioButton android:id="@+id/radio_places" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginRight="6.0dip" android:text="@string/search_type_places" android:singleLine="true" />
                     <RadioButton android:id="@+id/radio_groups" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginRight="6.0dip" android:text="@string/search_type_groups" android:singleLine="true" />
-                    <RadioButton android:id="@+id/radio_events" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/search_type_events" android:singleLine="true" />
+                    <RadioButton android:id="@+id/radio_events" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginRight="6.0dip" android:text="@string/search_type_events" android:singleLine="true" />
+                    <RadioButton android:id="@+id/radio_land" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginRight="6.0dip" android:text="@string/search_type_land" android:singleLine="true" />
+                    <RadioButton android:id="@+id/radio_classifieds" android:button="@null" android:paddingLeft="14.0dip" android:paddingRight="14.0dip" android:paddingTop="8.0dip" android:paddingBottom="8.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/search_type_classifieds" android:singleLine="true" />
                 </RadioGroup>
             </HorizontalScrollView>
             <LinearLayout android:id="@+id/search_maturity_row" android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="6.0dip" android:gravity="center_vertical">
@@ -31,6 +33,35 @@
                     <RadioButton android:id="@+id/radio_maturity_adult" android:paddingLeft="6.0dip" android:paddingRight="6.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/search_maturity_adult" android:singleLine="true" android:textSize="13.0sp" />
                 </RadioGroup>
                 <CheckBox android:id="@+id/search_online_only" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/search_online_only" android:singleLine="true" android:textSize="13.0sp" />
+            </LinearLayout>
+            <HorizontalScrollView android:id="@+id/search_history_scroll" android:layout_width="fill_parent" android:layout_height="wrap_content" android:scrollbars="none" android:visibility="gone">
+                <LinearLayout android:id="@+id/search_history_row" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6.0dip" android:layout_marginRight="6.0dip" android:layout_marginTop="2.0dip" />
+            </HorizontalScrollView>
+            <LinearLayout android:id="@+id/search_land_filters" android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="6.0dip" android:visibility="gone">
+                <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <Spinner android:id="@+id/search_land_type" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0" />
+                    <Spinner android:id="@+id/search_land_sort" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0" />
+                    <CheckBox android:id="@+id/search_land_ascending" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/search_sort_ascending" android:singleLine="true" android:textSize="13.0sp" android:checked="true" />
+                </LinearLayout>
+                <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <CheckBox android:id="@+id/search_land_price_on" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="13.0sp" />
+                    <EditText android:id="@+id/search_land_price" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0" android:hint="@string/search_price_max_hint" android:singleLine="true" android:inputType="number" android:textSize="13.0sp" />
+                    <CheckBox android:id="@+id/search_land_area_on" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="13.0sp" />
+                    <EditText android:id="@+id/search_land_area" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0" android:hint="@string/search_area_min_hint" android:singleLine="true" android:inputType="number" android:textSize="13.0sp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/search_classified_filters" android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="6.0dip" android:visibility="gone">
+                <Spinner android:id="@+id/search_classified_category" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/search_event_filters" android:orientation="vertical" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="10.0dip" android:layout_marginRight="6.0dip" android:visibility="gone">
+                <Spinner android:id="@+id/search_event_category" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+                    <CheckBox android:id="@+id/search_event_upcoming" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/search_event_upcoming" android:singleLine="true" android:textSize="13.0sp" android:checked="true" />
+                    <Button android:id="@+id/search_event_prev_day" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="40.0dip" android:minHeight="40.0dip" android:text="‹" />
+                    <TextView android:id="@+id/search_event_date" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0" android:gravity="center" android:textSize="13.0sp" />
+                    <Button android:id="@+id/search_event_next_day" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="40.0dip" android:minHeight="40.0dip" android:text="›" />
+                    <Button android:id="@+id/search_event_today" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="40.0dip" android:text="@string/search_event_today" android:textSize="13.0sp" />
+                </LinearLayout>
             </LinearLayout>
             <TextView android:id="@+id/search_result_count" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginLeft="12.0dip" android:layout_marginRight="12.0dip" android:layout_marginTop="2.0dip" android:textSize="13.0sp" android:visibility="gone" />
         </LinearLayout>

@@ -303,27 +303,20 @@ public class Build959SeamsTest {
 
     @Test
     public void dispatchMapsAllFourTypes() throws Exception {
-        Class<?> mappings = Class.forName(
-                "com.lumiyaviewer.lumiya.slproto.modules.search"
-                        + ".SLSearch$2$WhenMappings");
-        Field f = mappings.getDeclaredField(
-                "$EnumSwitchMapping$0");
-        f.setAccessible(true);
-        int[] map = (int[]) f.get(null);
-        assertEquals(1, map[SearchGridQuery.SearchType.Groups
-                .ordinal()]);
-        assertEquals(2, map[SearchGridQuery.SearchType.People
-                .ordinal()]);
-        assertEquals(3, map[SearchGridQuery.SearchType.Places
-                .ordinal()]);
-        // 9.58: 0 here, SearchEvents never ran
-        assertEquals(4, map[SearchGridQuery.SearchType.Events
-                .ordinal()]);
+        // BUILD 9.63: WhenMappings replaced by plain
+        // if/else covering all six types (the synthetic
+        // switch is what left Events unmapped in 9.58).
         String src = new String(Files.readAllBytes(Paths.get(
                 "../app/src/main/java/com/lumiyaviewer/lumiya"
                         + "/slproto/modules/search/SLSearch.java")));
-        assertTrue(src.contains("case 4:"));
+        assertFalse(src.contains("$EnumSwitchMapping"));
+        for (String type : new String[]{"Groups", "People",
+                "Places", "Events", "Land", "Classifieds"}) {
+            assertTrue(type, src.contains("SearchType." + type));
+        }
         assertTrue(src.contains("SearchEvents("));
+        assertTrue(src.contains("SearchLand("));
+        assertTrue(src.contains("SearchClassifieds("));
     }
 
     // ---------- 5. Skeletons before query ----------
@@ -333,7 +326,7 @@ public class Build959SeamsTest {
         String src = new String(Files.readAllBytes(Paths.get(
                 "../app/src/main/java/com/lumiyaviewer/lumiya"
                         + "/ui/search/SearchGridFragment.java")));
-        int begin = src.indexOf("private void beginSearch()");
+        int begin = src.indexOf("private void beginSearch(boolean");
         int end = src.indexOf("private void runQuery", begin);
         String body = src.substring(begin, end);
         int loading = body.indexOf("setLoading(true)");

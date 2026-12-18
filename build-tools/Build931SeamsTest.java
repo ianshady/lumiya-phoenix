@@ -124,7 +124,7 @@ public class Build931SeamsTest {
         assertFalse(AlphaMaskPolicy.materialDisqualifies(false, true, 0)); // legacy NONE
         assertTrue(AlphaMaskPolicy.materialDisqualifies(false, true, 1));  // legacy BLEND
         assertFalse(AlphaMaskPolicy.materialDisqualifies(false, true, 2)); // legacy MASK
-        assertFalse(AlphaMaskPolicy.materialDisqualifies(false, true, 3)); // legacy EMBOSS
+        assertTrue(AlphaMaskPolicy.materialDisqualifies(false, true, 3)); // legacy EMISSIVE (9.63: auto-mask cutoff would discard skin)
         assertFalse(AlphaMaskPolicy.materialDisqualifies(false, false, 0)); // shiny
         // Real shiny-synthesised record (the convicted case):
         FaceMaterial shiny = FaceMaterial.fromShiny(2);

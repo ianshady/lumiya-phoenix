@@ -35,6 +35,11 @@ public class WindlightPreset {
     public float star_brightness;
     public float[] sunlightBelowWater;
     public float[] sunlight_color;
+    /* BUILD 9.65 (EEP water): fog colour/density from
+     * the region water track; alpha 0 = unset, water
+     * keeps its legacy colour. */
+    public float[] waterFogColor = new float[4];
+    public float waterFogDensity;
 
     public WindlightPreset() {
         this.ambient = new float[4];
@@ -140,6 +145,70 @@ public class WindlightPreset {
         loadFromAssetFile("windlight/A%2D12PM.xml");
     }
 
+    /* BUILD 9.65: apply one interpolated EEP sky frame
+     * (raw server values) with exactly the scaling the
+     * bundled asset presets get in loadFromAssetFile,
+     * so region and shared environments render in the
+     * same space. Water fog tints the underwater
+     * ambient/sunlight and the water surface colour. */
+    public final void applyEnvironmentFrame(float[] ambient,
+            float[] sunlight, float[] lightnorm,
+            float[] blueDensity, float[] blueHorizon,
+            float[] hazeDensity, float[] hazeHorizon,
+            float[] cloudColor, float[] cloudPos1,
+            float[] cloudPos2, float[] cloudShadow,
+            float starBrightness, float[] waterFog,
+            float waterDensity) {
+        copyScaled(this.ambient, ambient, 3.0f);
+        copyScaled(this.sunlight_color, sunlight, 3.0f);
+        copyScaled(this.lightnorm, lightnorm, 1.0f);
+        copyScaled(this.blue_density, blueDensity, 2.0f);
+        copyScaled(this.blue_horizon, blueHorizon, 2.0f);
+        copyScaled(this.haze_density, hazeDensity, 5.0f);
+        copyScaled(this.haze_horizon, hazeHorizon, 5.0f);
+        copyScaled(this.cloud_color, cloudColor, 1.0f);
+        copyScaled(this.cloud_pos_density1, cloudPos1, 3.0f);
+        copyScaled(this.cloud_pos_density2, cloudPos2, 3.0f);
+        copyScaled(this.cloud_shadow, cloudShadow, 1.0f);
+        this.star_brightness = starBrightness;
+        gammaFloatArray(this.ambient, WINDLIGHT_GAMMA, 1.25f);
+        gammaFloatArray(this.sunlight_color,
+                WINDLIGHT_GAMMA, 1.25f);
+        darkenUnderWater(this.ambientBelowWater, this.ambient);
+        darkenUnderWater(this.sunlightBelowWater,
+                this.sunlight_color);
+        if (waterFog != null
+                && (waterFog[0] > 0.0f || waterFog[1] > 0.0f
+                        || waterFog[2] > 0.0f)) {
+            this.waterFogColor[0] = waterFog[0];
+            this.waterFogColor[1] = waterFog[1];
+            this.waterFogColor[2] = waterFog[2];
+            this.waterFogColor[3] = 1.0f;
+            this.waterFogDensity = waterDensity;
+            // underwater light takes the water fog tint
+            for (int i = 0; i < 3; i++) {
+                this.ambientBelowWater[i] = waterFog[i] * 0.5f;
+                this.sunlightBelowWater[i] =
+                        this.sunlightBelowWater[i] * 0.5f
+                                + waterFog[i] * 0.25f;
+            }
+        } else {
+            this.waterFogColor[3] = 0.0f;
+            this.waterFogDensity = 0.0f;
+        }
+    }
+
+    private static void copyScaled(float[] dest, float[] src,
+            float divisor) {
+        if (src == null) {
+            return;
+        }
+        for (int i = 0; i < dest.length && i < src.length;
+                i++) {
+            dest[i] = src[i] / divisor;
+        }
+    }
+
     public final void setByInterpolation(WindlightPreset windlightPreset, WindlightPreset windlightPreset2, float f) {
         Intrinsics.checkNotNullParameter(windlightPreset, "windlightPreset");
         Intrinsics.checkNotNullParameter(windlightPreset2, "windlightPreset2");
@@ -157,6 +226,9 @@ public class WindlightPreset {
         INSTANCE.lerpFloatArray(this.cloud_pos_density1, windlightPreset.cloud_pos_density1, windlightPreset2.cloud_pos_density1, f);
         INSTANCE.lerpFloatArray(this.cloud_pos_density2, windlightPreset.cloud_pos_density2, windlightPreset2.cloud_pos_density2, f);
         INSTANCE.lerpFloatArray(this.cloud_shadow, windlightPreset.cloud_shadow, windlightPreset2.cloud_shadow, f);
+        // BUILD 9.65: shared/preset day has no EEP water
+        this.waterFogColor[3] = 0.0f;
+        this.waterFogDensity = 0.0f;
     }
 
     /* JADX INFO: compiled from: WindlightPreset.kt */

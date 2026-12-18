@@ -5,7 +5,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
 import android.widget.TextView;
 import androidx.cardview.widget.CardView;
 import androidx.viewbinding.ViewBinding;
@@ -17,17 +17,17 @@ import com.lumiyaviewer.lumiya.ui.common.ImageAssetView;
 public final class UserPickBinding implements ViewBinding {
     public final Button changePicButton;
     public final TextView pickDescription;
-    private final ScrollView rootView;
+    private final NestedScrollView rootView;
     public final CardView userPickCardView;
     public final Button userPickDescEditButton;
     public final LinearLayout userPickDetails;
     public final ImageAssetView userPickImageView;
-    public final ScrollView userPickMain;
+    public final NestedScrollView userPickMain;
     public final LinearLayout userPickMinorDetails;
     public final Button userPickSetLocationButton;
     public final Button userPickTeleportButton;
 
-    private UserPickBinding(ScrollView rootView, Button changePicButton, TextView pickDescription, CardView userPickCardView, Button userPickDescEditButton, LinearLayout userPickDetails, ImageAssetView userPickImageView, ScrollView userPickMain, LinearLayout userPickMinorDetails, Button userPickSetLocationButton, Button userPickTeleportButton) {
+    private UserPickBinding(NestedScrollView rootView, Button changePicButton, TextView pickDescription, CardView userPickCardView, Button userPickDescEditButton, LinearLayout userPickDetails, ImageAssetView userPickImageView, NestedScrollView userPickMain, LinearLayout userPickMinorDetails, Button userPickSetLocationButton, Button userPickTeleportButton) {
         this.rootView = rootView;
         this.changePicButton = changePicButton;
         this.pickDescription = pickDescription;
@@ -42,7 +42,7 @@ public final class UserPickBinding implements ViewBinding {
     }
 
     @Override // androidx.viewbinding.ViewBinding
-    public ScrollView getRoot() {
+    public NestedScrollView getRoot() {
         return this.rootView;
     }
 
@@ -77,7 +77,7 @@ public final class UserPickBinding implements ViewBinding {
                             id = R.id.user_pick_image_view;
                             ImageAssetView userPickImageView = (ImageAssetView) ViewBindings.findChildViewById(rootView, R.id.user_pick_image_view);
                             if (userPickImageView != null) {
-                                ScrollView userPickMain = (ScrollView) rootView;
+                                NestedScrollView userPickMain = (NestedScrollView) rootView;
                                 id = R.id.user_pick_minor_details;
                                 LinearLayout userPickMinorDetails = (LinearLayout) ViewBindings.findChildViewById(rootView, R.id.user_pick_minor_details);
                                 if (userPickMinorDetails != null) {
@@ -87,7 +87,7 @@ public final class UserPickBinding implements ViewBinding {
                                         id = R.id.user_pick_teleport_button;
                                         Button userPickTeleportButton = (Button) ViewBindings.findChildViewById(rootView, R.id.user_pick_teleport_button);
                                         if (userPickTeleportButton != null) {
-                                            return new UserPickBinding((ScrollView) rootView, changePicButton, pickDescription, userPickCardView, userPickDescEditButton, userPickDetails, userPickImageView, userPickMain, userPickMinorDetails, userPickSetLocationButton, userPickTeleportButton);
+                                            return new UserPickBinding((NestedScrollView) rootView, changePicButton, pickDescription, userPickCardView, userPickDescEditButton, userPickDetails, userPickImageView, userPickMain, userPickMinorDetails, userPickSetLocationButton, userPickTeleportButton);
                                         }
                                     }
                                 }

@@ -27,6 +27,7 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.types.ImmutableVector;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.media.ParcelMediaState;
+import com.lumiyaviewer.lumiya.ui.settings.PrivacyAlarm;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ParcelData;
 import com.lumiyaviewer.lumiya.slproto.users.manager.ActiveChattersManager;
@@ -438,6 +439,9 @@ public class SLMinimap extends SLModule {
 
     @Override // com.lumiyaviewer.lumiya.slproto.modules.SLModule
     public void HandleCloseCircuit() {
+        /* BUILD 9.67: silence/reset the Privacy alarm
+         * on sign-out/disconnect. */
+        PrivacyAlarm.onDisconnect();
         if (this.userManager != null) {
             this.userManager.getUserLocationsPool().detachRequestHandler(this.userLocationRequestHandler);
         }
@@ -610,6 +614,11 @@ public class SLMinimap extends SLModule {
         if ((myPositionChanged || modifiedAgentUUIDs != null) && (userManager = this.userManager) != null && (userLocationsPool = userManager.getUserLocationsPool()) != null) {
             userLocationsPool.requestUpdate(SubscriptionSingleKey.Value);
         }
+        /* BUILD 9.67: Privacy proximity alarm -- the
+         * coarse update lists every other agent in this
+         * region; hand the seen set to the alarm's
+         * episode logic (once per arrival). */
+        PrivacyAlarm.onRegionAgents(seenAgentUUIDs);
     }
 
     @SLMessageHandler
