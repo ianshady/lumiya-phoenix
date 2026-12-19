@@ -17,9 +17,14 @@ import kotlin.jvm.internal.Intrinsics;
 public final class GLTerrainTextureCache extends GLResourceCache<TerrainPatchInfo, OpenJPEG, GLLoadedTexture> {
     private final TerrainTextureCache terrainTextureCache;
 
+    /* BUILD 9.73: for DrawableStore.clearAllCaches. */
+    public final TerrainTextureCache terrainTextureCache() {
+        return this.terrainTextureCache;
+    }
+
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public GLTerrainTextureCache(GLLoadQueue glLoadQueue, TerrainTextureCache terrainTextureCache) {
-        super(glLoadQueue);
+        super(glLoadQueue, glPolicy("GLTerrainTextureCache", 24, 64, 0, false, true));
         Intrinsics.checkNotNullParameter(glLoadQueue, "glLoadQueue");
         Intrinsics.checkNotNullParameter(terrainTextureCache, "terrainTextureCache");
         this.terrainTextureCache = terrainTextureCache;

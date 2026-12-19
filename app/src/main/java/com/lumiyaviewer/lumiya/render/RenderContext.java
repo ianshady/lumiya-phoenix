@@ -152,6 +152,11 @@ public final class RenderContext {
      * forces uMatMode 0 -- the pre-7.1 diffuse-only path -- for
      * every face, whatever material records the params carry. */
     public boolean materialsEnabled;
+    /* BUILD 9.71: sampled at context creation like
+     * materialsEnabled; Settings changes apply on next
+     * 3D-view entry. */
+    public boolean fullbrightEnabled = true;
+    public float glowStrength = 0.325f;
     private final WaterProgram waterProgram;
     private float waterTime;
     public final WindlightDay windlightDay;
@@ -207,6 +212,8 @@ public final class RenderContext {
         this.useVBO = gl31 || this.gpuCapabilities.getSupportsEs3() || (reportsEs11 && supportsVbo);
         this.useFXAA = gl31 ? GlobalOptions.INSTANCE.getInstance().useFXAA : false;
         this.materialsEnabled = GlobalOptions.INSTANCE.getInstance().materialsEnabled;
+        this.fullbrightEnabled = GlobalOptions.INSTANCE.getInstance().fullbrightEnabled;
+        this.glowStrength = GlobalOptions.INSTANCE.getInstance().glowStrength;
         if (gl31) {
             GPUDetection gpuDetection = new GPUDetection(this.glRenderer);
             Debug.AlwaysPrintf("Detected GPU family '%s', version '%s', numeric version %d", gpuDetection.detectedFamily.or(EnvironmentCompat.MEDIA_UNKNOWN), gpuDetection.detectedVersion.or(EnvironmentCompat.MEDIA_UNKNOWN), Integer.valueOf(gpuDetection.detectedNumericVersion));

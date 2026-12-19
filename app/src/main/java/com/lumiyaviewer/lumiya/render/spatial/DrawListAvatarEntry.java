@@ -34,6 +34,12 @@ public final class DrawListAvatarEntry extends DrawListObjectEntry {
                 DrawableAvatarStub it = unchecked;
                 this.drawableAvatarStub = new WeakReference<>(it);
                 drawableAvatarStub = unchecked;
+            } else {
+                /* BUILD 9.74 (desk-b rank 1): touch cache
+                 * recency for a drawn stub. Without this the
+                 * strong cap's LRU is creation-time and can
+                 * evict a live entry. Harmless in weak mode. */
+                drawList.drawableStore.drawableAvatarStubCache.getIfPresent(this.objectAvatarInfo);
             }
             drawList.avatarStubs.add(drawableAvatarStub);
             return;
@@ -44,6 +50,13 @@ public final class DrawListAvatarEntry extends DrawListObjectEntry {
             DrawableAvatar it2 = unchecked2;
             this.drawableAvatar = new WeakReference<>(it2);
             drawableAvatar = unchecked2;
+        } else {
+            /* BUILD 9.74 (desk-b rank 1): touch cache
+             * recency for a drawn avatar, own avatar
+             * included -- it is created first at login and
+             * was a prime LRU eviction candidate under the
+             * 9.73 strong cap. Harmless in weak mode. */
+            drawList.drawableStore.drawableAvatarCache.getIfPresent(this.objectAvatarInfo);
         }
         drawList.avatars.add(drawableAvatar);
         if (this.objectAvatarInfo.getIsMyAvatarField()) {

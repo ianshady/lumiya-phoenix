@@ -282,6 +282,11 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
             c = getChatter(chatterID);
             if (c != null) {
                 this.chatMessageDao.queryBuilder().where(ChatMessageDao.Properties.ChatterID.eq(c.getId()), new WhereCondition[0]).buildDelete().executeDeleteWithoutDetachingEntities();
+                /* BUILD 9.75: cleared history must not leave
+                   stale unread / last-message pointers. */
+                c.setUnreadCount(0);
+                c.setLastMessageID(null);
+                this.chatterDao.update(c);
             }
             Unit unit = Unit.INSTANCE;
         }
@@ -294,7 +299,60 @@ public class ActiveChattersManager implements MessageSourceNameResolver.OnMessag
                 loader.reload();
             }
         }
+        this.unreadCountsPool.requestUpdate(chatterID);
         this.userManager.getNotificationManager().updateUnreadNotifications();
+    }
+
+    /* BUILD 9.75: clear chat/IM cache for this account
+       only, live, no restart. Conversation rows keep
+       active/muted/session state; only messages and
+       unread/last pointers go. Other tables untouched. */
+    public final void clearAllChatHistory(final Runnable done) {
+        this.userManager.getDatabaseExecutor().execute(new Runnable() {
+            @Override public void run() {
+                java.util.List<Chatter> all;
+                synchronized (ActiveChattersManager.this.chatEventLock) {
+                    all = ActiveChattersManager.this.chatterDao.loadAll();
+                    ActiveChattersManager.this.chatMessageDao.deleteAll();
+                    for (Chatter c : all) {
+                        c.setUnreadCount(0);
+                        c.setLastMessageID(null);
+                        ActiveChattersManager.this.chatterDao.update(c);
+                    }
+                }
+                for (Chatter c : all) {
+                    ActiveChattersManager.this.userManager
+                            .getNotificationManager()
+                            .clearFreshMessages(c);
+                    try {
+                        ActiveChattersManager.this.unreadCountsPool
+                                .requestUpdate(ChatterID.fromDatabaseObject(
+                                        ActiveChattersManager.this.userManager
+                                                .getUserID(), c));
+                    } catch (Exception ignored) {}
+                }
+                java.util.List<ChatMessageLoader> loaders =
+                        new java.util.ArrayList<ChatMessageLoader>();
+                synchronized (ActiveChattersManager.this.messageLoadersLock) {
+                    for (java.util.List<java.lang.ref.WeakReference<ChatMessageLoader>> refs
+                            : ActiveChattersManager.this.messageLoaders.values()) {
+                        for (java.lang.ref.WeakReference<ChatMessageLoader> ref : refs) {
+                            ChatMessageLoader loader = ref.get();
+                            if (loader != null) loaders.add(loader);
+                        }
+                    }
+                }
+                for (ChatMessageLoader loader : loaders) loader.reload();
+                if (ActiveChattersManager.this.chatterList != null) {
+                    ActiveChattersManager.this.chatterList
+                            .updateList(ChatterListType.Active);
+                }
+                ActiveChattersManager.this.userManager
+                        .getNotificationManager()
+                        .updateUnreadNotifications();
+                if (done != null) done.run();
+            }
+        });
     }
 
     private final void clearUnreadCount(ChatterID chatterID) {

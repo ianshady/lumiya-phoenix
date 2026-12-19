@@ -2,26 +2,259 @@ package com.lumiyaviewer.lumiya.res;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.common.cache.RemovalCause;
+import com.google.common.cache.RemovalListener;
+import com.google.common.cache.RemovalNotification;
+import com.google.common.cache.Weigher;
+import java.util.Collections;
 import java.util.Set;
-import kotlin.Metadata;
+import java.util.WeakHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import kotlin.jvm.internal.Intrinsics;
 
-/* JADX INFO: compiled from: ResourceMemoryCache.kt */
-/* JADX INFO: loaded from: classes12.dex */
-@Metadata(d1 = {"\u0000,\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0005\n\u0002\u0010\u0002\n\u0002\b\u0003\n\u0002\u0010\"\n\u0002\u0018\u0002\n\u0002\b\b\b&\u0018\u0000*\u0004\b\u0000\u0010\u0001*\u0004\b\u0001\u0010\u00022\u000e\u0012\u0004\u0012\u0002H\u0001\u0012\u0004\u0012\u0002H\u00020\u0003B\u0005¢\u0006\u0002\u0010\u0004J-\u0010\u000b\u001a\u00020\f2\u0006\u0010\r\u001a\u00028\u00002\b\u0010\u000e\u001a\u0004\u0018\u00018\u00012\f\u0010\u000f\u001a\b\u0012\u0004\u0012\u00020\u00110\u0010H\u0016¢\u0006\u0002\u0010\u0012J-\u0010\u0013\u001a\u00020\f2\u0006\u0010\r\u001a\u00028\u00002\b\u0010\u000e\u001a\u0004\u0018\u00018\u00012\f\u0010\u000f\u001a\b\u0012\u0004\u0012\u00020\u00110\u0010H\u0016¢\u0006\u0002\u0010\u0012J\u0013\u0010\u0014\u001a\u00020\f2\u0006\u0010\r\u001a\u00028\u0000¢\u0006\u0002\u0010\u0015J\u001d\u0010\u0016\u001a\u00020\f2\u0006\u0010\r\u001a\u00028\u00002\u0006\u0010\u0017\u001a\u00020\u0011H\u0016¢\u0006\u0002\u0010\u0018RT\u0010\u0005\u001aB\u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00008\u0000\u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00018\u0001 \u0007* \u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00008\u0000\u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00018\u0001\u0018\u00010\u00060\u0006X\u0082\u0004¢\u0006\b\n\u0000\u0012\u0004\b\b\u0010\u0004RT\u0010\t\u001aB\u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00008\u0000\u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00018\u0001 \u0007* \u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00008\u0000\u0012\f\u0012\n \u0007*\u0004\u0018\u00018\u00018\u0001\u0018\u00010\u00060\u0006X\u0082\u0004¢\u0006\b\n\u0000\u0012\u0004\b\n\u0010\u0004¨\u0006\u0019"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/ResourceMemoryCache;", "ResourceParams", "ResourceType", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "()V", "finalResults", "Lcom/google/common/cache/Cache;", "kotlin.jvm.PlatformType", "getFinalResults$annotations", "intermediateResults", "getIntermediateResults$annotations", "CompleteRequest", "", "params", "result", "consumers", "", "Lcom/lumiyaviewer/lumiya/res/ResourceConsumer;", "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/Set;)V", "IntermediateResult", "InvalidateCachedResult", "(Ljava/lang/Object;)V", "RequestResource", "consumer", "(Ljava/lang/Object;Lcom/lumiyaviewer/lumiya/res/ResourceConsumer;)V", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-public abstract class ResourceMemoryCache<ResourceParams, ResourceType> extends ResourceManager<ResourceParams, ResourceType> {
-    private final Cache<ResourceParams, ResourceType> finalResults = (Cache<ResourceParams, ResourceType>) CacheBuilder.newBuilder().weakValues().build();
-    private final Cache<ResourceParams, ResourceType> intermediateResults = (Cache<ResourceParams, ResourceType>) CacheBuilder.newBuilder().weakValues().build();
+/**
+ * BUILD 9.73: bounded strong result cache (cache-fix-spec).
+ * Was weakValues() for final + intermediate results: frustum /
+ * draw-distance / angular cull exit dropped the last strong
+ * reference, GC evicted, and re-entry paid geometry recompute
+ * + raw re-read + GL re-upload (diag2: PrimCache 10 hits /
+ * 1372 requests, 478 reloads in ~110 s). Now strong values
+ * under a per-subclass CachePolicy byte budget + entry cap
+ * (floored weigher), Guava segmented approximate LRU on
+ * request recency.
+ *
+ * Eviction drops only the cache's reference; nothing is
+ * disposed on eviction. GL handles / VBOs / VAOs / native
+ * image buffers keep their phantom-reference / finalize
+ * disposal, so a still-drawn (holder-referenced) resource
+ * can never be freed by eviction, and retention can never
+ * resurrect a freed one. No glDelete in any listener, ever.
+ *
+ * ResourceManager request/consumer maps stay weak and
+ * unchanged; the 9.32/9.33 stale-landing guards are
+ * unchanged. Kill switch: pref strong_cache_enabled
+ * selects the strong builder.
+ *
+ * BUILD 9.74: one transient body-exploding /
+ * flicker-invisible episode on 9.73, gone after a crash
+ * restart. That evidence demotes disk-cache poisoning
+ * (a poisoned file would survive the restart; mesh/jp2
+ * disk entries are immutable raw assets keyed by UUID,
+ * the derived ETC2 cache is versioned etc2v1, and 9.73
+ * changed no disk format) and keeps the in-memory
+ * mechanisms on top: avatar-cap eviction of the live
+ * avatar, foreground trim clearAll churn, stale-context
+ * handles, transitive-pinning pressure. 9.74 therefore
+ * keeps strong retention ON and gates those proven
+ * bugs individually (avatar recency touch, no clearAll
+ * on RUNNING_CRITICAL, previous-store clear on surface
+ * recreation, heap-scaled prim cap, disk self-heal on
+ * decode failure). The kill switch now also covers
+ * avatar/stub caches (DrawableStore) and trim (below),
+ * which 9.73 left ungated, so flipping it off is a true
+ * 9.71 weak-value revert if the episode ever recurs.
+ */
+public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
+        extends ResourceManager<ResourceParams, ResourceType> {
 
-    private static /* synthetic */ void getFinalResults$annotations() {
+    private static final Set<ResourceMemoryCache<?, ?>> REGISTRY =
+            Collections.synchronizedSet(Collections.newSetFromMap(
+                    new WeakHashMap<ResourceMemoryCache<?, ?>, Boolean>()));
+
+    private final CachePolicy<ResourceParams, ResourceType> policy;
+    private final Cache<ResourceParams, ResourceType> finalResults;
+    private final Cache<ResourceParams, ResourceType> intermediateResults;
+    private final AtomicLong evictSize = new AtomicLong();
+    private final AtomicLong evictExpired = new AtomicLong();
+
+    /* BUILD 9.73: bounded default for direct subclasses
+     * that do not declare a policy (rig seams); every
+     * production subclass passes its own CachePolicy. */
+    protected ResourceMemoryCache() {
+        this(CachePolicy.<ResourceParams, ResourceType>entries(
+                "default", 512));
     }
 
-    private static /* synthetic */ void getIntermediateResults$annotations() {
+    protected ResourceMemoryCache(
+            CachePolicy<ResourceParams, ResourceType> policy) {
+        this.policy = policy;
+        this.finalResults = buildCache(policy.finalMaxWeightBytes,
+                policy.finalWeightFloor(), 0L);
+        this.intermediateResults = buildCache(
+                policy.intermediateMaxWeightBytes,
+                policy.intermediateWeightFloor(),
+                policy.intermediateExpireAfterAccessSeconds);
+        REGISTRY.add(this);
+    }
+
+    private Cache<ResourceParams, ResourceType> buildCache(
+            long maxWeight, final long floor, long expireSeconds) {
+        if (!strongCacheEnabled()) {
+            CacheBuilder<Object, Object> weak =
+                    CacheBuilder.newBuilder().weakValues();
+            if (expireSeconds > 0) {
+                weak.expireAfterAccess(expireSeconds, TimeUnit.SECONDS);
+            }
+            return (Cache<ResourceParams, ResourceType>) weak.build();
+        }
+        final Weigher<ResourceParams, ResourceType> weigher = policy.weigher;
+        CacheBuilder<Object, Object> builder = CacheBuilder.newBuilder()
+                .maximumWeight(maxWeight)
+                .weigher(new Weigher<Object, Object>() {
+                    @Override
+                    public int weigh(Object key, Object value) {
+                        int real;
+                        try {
+                            real = weigher.weigh(
+                                    (ResourceParams) key,
+                                    (ResourceType) value);
+                        } catch (RuntimeException ignored) {
+                            /* A value the weigher cannot
+                             * measure (foreign placeholder)
+                             * charges the floor, never
+                             * crashes the put. */
+                            real = 0;
+                        }
+                        long w = Math.max(floor, (long) real);
+                        return w > Integer.MAX_VALUE
+                                ? Integer.MAX_VALUE : (int) w;
+                    }
+                })
+                .concurrencyLevel(1) /* exact weight bound:
+                 * segmented eviction would evict
+                 * below the floored entry cap */
+                .recordStats()
+                .removalListener(new RemovalListener<Object, Object>() {
+                    @Override
+                    public void onRemoval(
+                            RemovalNotification<Object, Object> n) {
+                        // Counters only: no GL, no re-entry, no I/O.
+                        if (n.getCause() == RemovalCause.SIZE) {
+                            evictSize.incrementAndGet();
+                        } else if (n.getCause() == RemovalCause.EXPIRED) {
+                            evictExpired.incrementAndGet();
+                        }
+                    }
+                });
+        if (expireSeconds > 0) {
+            builder.expireAfterAccess(expireSeconds, TimeUnit.SECONDS);
+        }
+        return (Cache<ResourceParams, ResourceType>) builder.build();
+    }
+
+    /** Kill switch: pref, default on (9.74 keeps strong
+     * retention; see class comment). Off = true 9.71
+     * weak-value behaviour across every cache. */
+    public static boolean strongCacheEnabled() {
+        try {
+            android.content.SharedPreferences prefs =
+                    com.lumiyaviewer.lumiya.LumiyaApp
+                            .getDefaultSharedPreferences();
+            return prefs == null
+                    || prefs.getBoolean("strong_cache_enabled", true);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public final String cacheName() {
+        return policy.name;
+    }
+
+    public final int cachedFinalCount() {
+        return (int) finalResults.size();
+    }
+
+    public final long evictSizeCount() {
+        return evictSize.get();
+    }
+
+    public final long evictExpiredCount() {
+        return evictExpired.get();
+    }
+
+    /** Recency touch without delivery (spec section 5):
+     * keeps hot-but-quiet entries (HUD/worn textures) MRU. */
+    public final void touch(ResourceParams params) {
+        if (params != null) {
+            finalResults.getIfPresent(params);
+        }
+    }
+
+    public final void cleanUpCaches() {
+        finalResults.cleanUp();
+        intermediateResults.cleanUp();
+    }
+
+    /** Drop all retained results. Holders keep drawing what
+     * they hold; everything reloads on next request. */
+    public final void clearAll() {
+        finalResults.invalidateAll();
+        intermediateResults.invalidateAll();
+        cleanUpCaches();
+    }
+
+    /**
+     * Memory-pressure trim (spec section 6). Levels are
+     * ComponentCallbacks2 values, passed as ints so this
+     * class stays Android-free apart from the kill switch.
+     * UI_HIDDEN(20)/RUNNING_MODERATE(5): intermediates +
+     * cheap finals. RUNNING_LOW(10): + cleanUp.
+     * COMPLETE(80): clear all.
+     *
+     * BUILD 9.74: no-op while strong cache is off (9.71
+     * had no trim; clearing weak caches mid-session only
+     * forces reload churn). RUNNING_CRITICAL(15) fires
+     * while foreground, so it no longer clearAll()s even
+     * in strong mode -- intermediates + cheap finals
+     * only; clearAll is reserved for COMPLETE(80).
+     */
+    public final void trim(int level) {
+        if (!strongCacheEnabled()) {
+            return;
+        }
+        if (level == 80) {
+            clearAll();
+            return;
+        }
+        if (level == 20 || level == 5 || level == 10
+                || level == 15 || level == 40 || level == 60) {
+            intermediateResults.invalidateAll();
+            if (policy.clearFinalOnUiHidden) {
+                finalResults.invalidateAll();
+            }
+            cleanUpCaches();
+        }
+    }
+
+    /** Trim every registered cache (LumiyaApp.onTrimMemory).
+     * Registry is weak: dead per-store caches are not
+     * retained by it. */
+    public static void trimAll(int level) {
+        java.util.List<ResourceMemoryCache<?, ?>> snapshot;
+        synchronized (REGISTRY) {
+            snapshot = new java.util.ArrayList<ResourceMemoryCache<?, ?>>(
+                    REGISTRY);
+        }
+        for (ResourceMemoryCache<?, ?> cache : snapshot) {
+            cache.trim(level);
+        }
+    }
+
+    @Override
+    protected void collectReferences() {
+        super.collectReferences();
+        cleanUpCaches();
     }
 
     @Override // com.lumiyaviewer.lumiya.res.ResourceManager
-    public void CompleteRequest(ResourceParams params, ResourceType result, Set<? extends ResourceConsumer> consumers) {
+    public void CompleteRequest(ResourceParams params, ResourceType result,
+            Set<? extends ResourceConsumer> consumers) {
         Intrinsics.checkNotNullParameter(consumers, "consumers");
+        // Put before delivery (unchanged): an entry heavier
+        // than the whole budget is delivered to consumers
+        // even though it is not retained.
         if (result != null) {
             this.finalResults.put(params, result);
         } else {
@@ -31,7 +264,8 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType> extends 
     }
 
     @Override // com.lumiyaviewer.lumiya.res.ResourceManager
-    public void IntermediateResult(ResourceParams params, ResourceType result, Set<? extends ResourceConsumer> consumers) {
+    public void IntermediateResult(ResourceParams params,
+            ResourceType result, Set<? extends ResourceConsumer> consumers) {
         Intrinsics.checkNotNullParameter(consumers, "consumers");
         if (result != null) {
             this.intermediateResults.put(params, result);
@@ -48,48 +282,32 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType> extends 
 
     /* BUILD 39 (release line): snapshot of the currently cached results
        (final + intermediate), for TextureRefresher's scene enumeration.
-       Weak values may vanish concurrently; callers must tolerate that. */
+       BUILD 9.73: with strong retention this enumerates the retained
+       vicinity set, not just the visible set; a manual refresh
+       refreshes retained prims too (bounded by the prim entry cap). */
     public final java.util.List<ResourceType> SnapshotCachedResults() {
-        java.util.LinkedHashSet<ResourceType> out = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<ResourceType> out =
+                new java.util.LinkedHashSet<>();
         out.addAll(this.finalResults.asMap().values());
         out.addAll(this.intermediateResults.asMap().values());
         return new java.util.ArrayList<>(out);
     }
 
     @Override // com.lumiyaviewer.lumiya.res.ResourceManager
-    public void RequestResource(ResourceParams params, ResourceConsumer consumer) {
+    public void RequestResource(ResourceParams params,
+            ResourceConsumer consumer) {
         Intrinsics.checkNotNullParameter(consumer, "consumer");
         Object finalResult = this.finalResults.getIfPresent(params);
         if (finalResult != null) {
-            /* BUILD 9.32 (LaraX layer hunt): cancel any
-             * earlier still-pending request for this
-             * consumer before the synchronous cache-hit
-             * delivery. Without it the consumer stayed
-             * registered on the pending request and its
-             * stale result landed afterwards, overwriting
-             * the cached one -- e.g. a worn layer drawable
-             * reverting to alpha 0 while current params
-             * say alpha 1, stuck until the next TE change. */
+            /* BUILD 9.32 stale-landing guard, unchanged. */
             CancelRequest(consumer);
             consumer.OnResourceReady(finalResult, false);
             return;
         }
-        /* BUILD 9.33: same stale-landing guard on the
-         * cache-miss arm. Detach the consumer from any
-         * earlier still-pending request before registering
-         * this one: otherwise the stale request completing
-         * first delivers its result AND its consumerMap
-         * invalidation detaches the consumer from this
-         * live request, so the current result is cached
-         * but never delivered -- the drawable stays at
-         * the stale params (e.g. alpha 0) until the next
-         * change. The consumerMap holds one request per
-         * consumer per cache by design, so this only
-         * makes the existing replacement synchronous. A
-         * re-request of equal params joins the in-flight
-         * request instead of restarting it. */
+        /* BUILD 9.33 stale-landing guard, unchanged. */
         CancelRequestUnlessParams(consumer, params);
-        Object intermediateResult = this.intermediateResults.getIfPresent(params);
+        Object intermediateResult =
+                this.intermediateResults.getIfPresent(params);
         if (intermediateResult != null) {
             consumer.OnResourceReady(intermediateResult, true);
         }

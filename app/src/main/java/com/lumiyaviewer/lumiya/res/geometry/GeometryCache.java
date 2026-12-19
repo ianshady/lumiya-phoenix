@@ -96,6 +96,13 @@ public final class GeometryCache extends ResourceMemoryCache<GeometryCache.Key, 
     private final MeshCache meshCache;
 
     public GeometryCache(MeshCache meshCache) {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.scaledBytes("GeometryCache", 64, 2048,
+                new com.google.common.cache.Weigher<Key, DrawableGeometry>() {
+                    @Override
+                    public int weigh(Key k, DrawableGeometry v) {
+                        return v == null ? 1 : v.retainedBytes();
+                    }
+                }));
         Intrinsics.checkNotNullParameter(meshCache, "meshCache");
         this.meshCache = meshCache;
     }

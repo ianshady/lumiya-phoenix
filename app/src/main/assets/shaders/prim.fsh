@@ -26,6 +26,12 @@ uniform float uAlphaCutoff;
 // Staged 0 in pass 2, so blended/HUD non-emissive faces are
 // byte-identical in behaviour; pass 3 emissive draws solid.
 uniform float uLegacyEmissive;
+// BUILD 9.71: TE fullbright (0/1, Settings toggle) and
+// TE glow x selector strength. e = max(legacy mask,
+// fullbright); glow adds unlit diffuse boost, masked
+// by texel.a on legacy EMISSIVE faces (markings only).
+uniform float uFullbright;
+uniform float uGlow;
 uniform float uNormalScale;
 uniform bool uUseMRTexture;
 uniform bool uUseNormalTexture;
@@ -136,9 +142,10 @@ void main() {
     if (uMatMode == 0) {
         lowp vec4 color = useTexture ? (vLightColor * texel) : vLightColor;
         if (uLegacyEmissive > 0.5) {
-            float e = texel.a;
+            float e = max(texel.a, uFullbright);
             gl_FragColor = vec4(mix(color.rgb,
-                vBaseColor.rgb * texel.rgb, e), 1.0);
+                vBaseColor.rgb * texel.rgb, e)
+                + vBaseColor.rgb * texel.rgb * uGlow * texel.a, 1.0);
             return;
         }
         // BUILD 9.30: a staged auto alpha-mask cutoff
@@ -146,8 +153,12 @@ void main() {
         // the classic branch exactly.
         if (color.a < max(0.1, uAlphaCutoff))
             discard;
-        else
-            gl_FragColor = color;
+        else {
+            float e = max(uFullbright, clamp(uGlow, 0.0, 1.0));
+            gl_FragColor = vec4(mix(color.rgb,
+                vBaseColor.rgb * texel.rgb, e)
+                + vBaseColor.rgb * texel.rgb * uGlow, color.a);
+        }
         return;
     }
     vec4 base = vBaseColor * texel;
@@ -266,7 +277,10 @@ void main() {
     } else {
         lit = lit + uEmissiveFactor;
     }
-    float e = uLegacyEmissive * texel.a;
-    gl_FragColor = vec4(mix(toneMapMaterial(lit), base.rgb, e),
+    float glowMask = uLegacyEmissive > 0.5 ? texel.a : 1.0;
+    float e = max(max(uLegacyEmissive * texel.a, uFullbright),
+                  clamp(uGlow * glowMask, 0.0, 1.0));
+    gl_FragColor = vec4(mix(toneMapMaterial(lit), base.rgb, e)
+                        + base.rgb * uGlow * glowMask,
                         uLegacyEmissive > 0.5 ? 1.0 : base.a);
 }

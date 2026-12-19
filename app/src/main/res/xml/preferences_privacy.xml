@@ -5,4 +5,8 @@
     <CheckBoxPreference android:title="@string/pref_privacy_alarm_sound" android:key="privacy_alarm_sound" android:summary="@string/pref_privacy_alarm_sound_summary" android:defaultValue="true" />
     <Preference android:title="@string/pref_privacy_alarm_add" android:key="privacy_alarm_add" android:summary="@string/pref_privacy_alarm_add_summary" />
     <Preference android:title="@string/pref_privacy_alarm_list" android:key="privacy_alarm_list_pref" android:summary="@string/pref_privacy_alarm_list_summary" />
+    <CheckBoxPreference android:title="@string/zzzzzz_pref_privacy_higher_enabled" android:key="privacy_higher_enabled" android:summary="@string/zzzzzz_pref_privacy_higher_enabled_summary" android:defaultValue="true" />
+    <Preference android:title="@string/zzzzzz_pref_privacy_higher_add" android:key="privacy_higher_add" android:summary="@string/zzzzzz_pref_privacy_higher_add_summary" />
+    <Preference android:title="@string/zzzzzz_pref_privacy_higher_list" android:key="privacy_higher_list_pref" android:summary="@string/zzzzzz_pref_privacy_higher_list_summary" />
+    <Preference android:title="@string/zzzzzz_pref_privacy_higher_favorite" android:key="privacy_higher_favorite_pref" android:summary="@string/zzzzzz_pref_privacy_higher_favorite_summary" />
 </PreferenceScreen>

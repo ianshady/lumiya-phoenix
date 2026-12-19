@@ -19,7 +19,7 @@ import kotlin.jvm.internal.Intrinsics;
 public final class GLTextureCache extends GLResourceCache<DrawableTextureParams, OpenJPEG, GLLoadedTexture> {
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public GLTextureCache(GLLoadQueue glLoadQueue) {
-        super(glLoadQueue);
+        super(glLoadQueue, glPolicy("GLTextureCache", 192, 1024, 16, true, false));
         Intrinsics.checkNotNullParameter(glLoadQueue, "glLoadQueue");
     }
 
@@ -54,7 +54,18 @@ public final class GLTextureCache extends GLResourceCache<DrawableTextureParams,
                 ? TextureCache.INSTANCE.getInstance().getEtc2CacheFile(
                         drawableTextureParams, openJPEG.width, openJPEG.height)
                 : null;
-        return new GLLoadedTexture(renderContext, openJPEG, etc2Candidate, etc2CacheFile);
+        // BUILD 9.75: ASTC selector. GLLoadedTexture tries
+        // ASTC 6x6 first when selected and the GPU exposes
+        // it, and falls back to the ETC2 chain above on any
+        // miss (no extension, error-gate rejection).
+        boolean astcSelected = etc2Candidate
+                && GlobalOptions.INSTANCE.getInstance().textureCompressionAstc;
+        File astcCacheFile = astcSelected
+                ? TextureCache.INSTANCE.getInstance().getAstcCacheFile(
+                        drawableTextureParams, openJPEG.width, openJPEG.height)
+                : null;
+        return new GLLoadedTexture(renderContext, openJPEG, etc2Candidate,
+                etc2CacheFile, astcSelected, astcCacheFile);
     }
 
     /* JADX INFO: Access modifiers changed from: protected */

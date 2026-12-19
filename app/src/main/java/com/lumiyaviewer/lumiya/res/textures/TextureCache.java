@@ -71,11 +71,60 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      * exempt at every tier; every other class (Prim face
      * textures above all -- the 9.29 HUD mipmap fence)
      * keeps the tier cap exactly as build 62 set it. */
+    /* BUILD 9.74 disk self-heal gate: is this file even
+     * plausibly JPEG 2000? J2C codestream starts
+     * FF 4F FF 51; JP2 starts with the 12-byte signature
+     * box. A decompress failure on a file failing this
+     * check is poison (error page, torn write) and the
+     * entry is deleted for re-fetch; a failure on a
+     * plausible file may be transient native OOM, so the
+     * good entry is kept. */
+    public static boolean isPlausibleJpeg2000(File file) {
+        byte[] head = new byte[12];
+        int read = 0;
+        try (java.io.FileInputStream in =
+                new java.io.FileInputStream(file)) {
+            while (read < head.length) {
+                int n = in.read(head, read, head.length - read);
+                if (n < 0) {
+                    break;
+                }
+                read += n;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        if (read >= 4
+                && (head[0] & 0xff) == 0xff
+                && (head[1] & 0xff) == 0x4f
+                && (head[2] & 0xff) == 0xff
+                && (head[3] & 0xff) == 0x51) {
+            return true;
+        }
+        return read >= 12
+                && head[0] == 0 && head[1] == 0
+                && head[2] == 0 && head[3] == 0x0c
+                && head[4] == 'j' && head[5] == 'P'
+                && head[6] == ' ' && head[7] == ' '
+                && (head[8] & 0xff) == 0x0d
+                && (head[9] & 0xff) == 0x0a
+                && (head[10] & 0xff) == 0x87
+                && (head[11] & 0xff) == 0x0a;
+    }
+
     public static int decodeCapFor(TextureClass textureClass, int tierCap) {
         return textureClass == TextureClass.Sculpt ? 0 : tierCap;
     }
 
     private TextureCache() {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.scaledTierBytes("TextureCache", 64, 512, 8,
+                new com.google.common.cache.Weigher<DrawableTextureParams, OpenJPEG>() {
+                    @Override
+                    public int weigh(DrawableTextureParams k, OpenJPEG v) {
+                        return v == null ? 1
+                                : Math.max(1, v.getLoadedSize());
+                    }
+                }));
         this.cacheDirLock = new Object();
         this.isLowMemory = new AtomicBoolean(false);
         this.textureCompressedCache = new TextureCompressedCache();
@@ -158,6 +207,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         }
 
         private final OpenJPEG decompress(File source, File rawFile, boolean highQuality) {
+            boolean rawExisted = rawFile.exists();
             try {
                 DrawableTextureParams params = getParams$app_debug();
                 if (rawFile.exists()) {
@@ -227,6 +277,23 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             } catch (IOException e) {
                 Debug.Log("Failed to decompress texture " + source.getAbsolutePath());
                 e.printStackTrace();
+                /* BUILD 9.74 disk self-heal: never leave a
+                 * poisoned entry preferred forever. Drop
+                 * any partial .tmpdec; drop a raw that
+                 * failed to read; drop the compressed
+                 * source only when it is not plausibly
+                 * JPEG 2000 (a plausible file failing may
+                 * be transient native OOM -- keep it). */
+                try {
+                    new File(rawFile.getAbsolutePath()
+                            + ".tmpdec").delete();
+                    if (rawExisted) {
+                        rawFile.delete();
+                    } else if (!isPlausibleJpeg2000(source)) {
+                        source.delete();
+                    }
+                } catch (Exception ignored) {
+                }
                 return null;
             }
         }
@@ -351,6 +418,15 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 completeRequest(new OpenJPEG(this.rawFile.getAbsoluteFile(), getParams$app_debug().getTextureClass(), OpenJPEG.ImageFormat.Raw, true));
             } catch (IOException e) {
                 Debug.Warning(e);
+                /* BUILD 9.74 disk self-heal: an undecodable
+                 * raw file would be preferred on every
+                 * future request; delete it so the texture
+                 * re-decompresses from the compressed cache
+                 * instead of failing permanently. */
+                try {
+                    this.rawFile.delete();
+                } catch (Exception ignored) {
+                }
                 completeRequest(null);
             }
             this.this$0.getMemoryAwareExecutor().completeRequest(this);
@@ -442,6 +518,47 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
         File dir = new File(getBaseDir(),
                 String.format("etc2v1/%02x", Arrays.copyOf(
+                        new Object[]{Integer.valueOf(bucket)}, 1)));
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        String prefix = uuid.toString() + "-";
+        for (File file : files) {
+            if (file.getName().startsWith(prefix)) {
+                try {
+                    file.delete();
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                }
+            }
+        }
+    }
+
+    /** BUILD 9.75: ASTC sidecar (astc6v1), same keying as
+     * the ETC2 sidecar; separate directory so switching the
+     * selector never serves the other format's chain. */
+    public final File getAstcCacheFile(DrawableTextureParams params, int width, int height) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        UUID uuid = params.getUuid();
+        int hash = uuid.hashCode();
+        int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
+        String str = String.format("astc6v1/%02x/%s-%dx%d.astc",
+                Arrays.copyOf(new Object[]{Integer.valueOf(bucket), uuid.toString(),
+                        Integer.valueOf(width), Integer.valueOf(height)}, 4));
+        Intrinsics.checkNotNullExpressionValue(str, "format(...)");
+        return new File(getBaseDir(), str);
+    }
+
+    /** BUILD 9.75: drop every ASTC sidecar entry for a
+     * texture (texture refresh parity with ETC2). */
+    public final void deleteAstcCacheFiles(DrawableTextureParams params) {
+        Intrinsics.checkNotNullParameter(params, "params");
+        UUID uuid = params.getUuid();
+        int hash = uuid.hashCode();
+        int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
+        File dir = new File(getBaseDir(),
+                String.format("astc6v1/%02x", Arrays.copyOf(
                         new Object[]{Integer.valueOf(bucket)}, 1)));
         File[] files = dir.listFiles();
         if (files == null) {

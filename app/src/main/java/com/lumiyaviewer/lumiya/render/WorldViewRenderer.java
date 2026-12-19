@@ -2036,6 +2036,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         if (rc != null) {
             rc.stopLoadQueue$app_debug();
             rc.clearFrameKeeps$app_debug();
+            /* BUILD 9.73: clear per-store strong caches
+             * before Flush (dead-context handle defence). */
+            rc.getDrawableStore().clearAllCaches();
             Debug.Printf("EGL: destroyContext: calling Flush().", new Object[0]);
             rc.getGlResourceManager().Flush();
             Debug.Printf("EGL: destroyContext: returned from Flush().", new Object[0]);
@@ -2201,6 +2204,20 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
 
     public final void onSurfaceCreated(GL10 gl10, EGLConfig eglConfig, boolean useExternalTextures) {
         Intrinsics.checkNotNullParameter(eglConfig, "eglConfig");
+        /* BUILD 9.74 (desk-b rank 4): if a previous render
+         * context is still installed, surface recreation
+         * did not pass through onRendererShutdown (which
+         * nulls it), so its store may still pin
+         * dead-context GL handles. Clear its caches before
+         * replacing it so no later hit can deliver them.
+         * Cache invalidation only -- deliberately no Flush
+         * of the old manager here: GLCleanup in the new
+         * context could delete recycled handle numbers.
+         * Normal flow (shutdown first) makes this a no-op. */
+        RenderContext previousRc = this.renderContext.get();
+        if (previousRc != null) {
+            previousRc.getDrawableStore().clearAllCaches();
+        }
         TextureMemoryTracker.setActiveRenderer(this);
         this.drawingEnabled.set(true);
         this.firstFrameCount.set(1);

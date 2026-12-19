@@ -423,6 +423,14 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         this.settledFailed.remove(key);
     }
 
+    /* BUILD 9.75: texture-cache clear drops all fetch
+       failure bookkeeping so cleared textures refetch. */
+    public final void clearAllFetchState() {
+        this.fetchCooldownUntil.clear();
+        this.fetchFailureStreak.clear();
+        this.settledFailed.clear();
+    }
+
     public final void setFetcher(SLTextureFetcher textureFetcher) {
         if (textureFetcher != null && textureFetcher != this.fetcher) {
             this.fetchCooldownUntil.clear();

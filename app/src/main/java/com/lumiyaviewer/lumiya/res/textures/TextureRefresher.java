@@ -91,6 +91,7 @@ public final class TextureRefresher {
             // re-fetched texture would be served the old
             // encoded chain at the same dimensions.
             textureCache.deleteEtc2CacheFiles(params);
+            textureCache.deleteAstcCacheFiles(params);
             if (compressedCache != null) {
                 compressedCache.clearFetchState(params.getUuid());
             }

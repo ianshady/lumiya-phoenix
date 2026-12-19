@@ -1,6 +1,6 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.70** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.76** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
@@ -262,7 +262,12 @@ parsed and dropped. Phoenix implements it:
   verification.
 - Legacy emissive-alpha markings (for example on some mesh bodies) render
   with the skin and stay bright in shadow, mixing toward unlit diffuse as
-  in Firestorm; there is no fullbright/halo bloom.
+  in Firestorm. A Fullbright toggle and Glow strength selector are in
+  Settings → 3D → Advanced (built and rig-verified; device verdict
+  pending); there is no halo bloom pass yet.
+- Spike-plane artifacts in some rooms: an index-count defect and an
+  alpha-shell depth-write divergence were fixed (9.71/9.73), but the
+  symptom's device verdict is still pending — not claimed fixed.
 
 ## Building
 
@@ -277,7 +282,24 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.70** is the current release. Since 9.68: Windlight/EEP gains
+**Build 9.76** is the current release. Since 9.70: saved-login hashes
+are encrypted under an Android Keystore key and excluded from cloud
+backup and device transfer, with migration deleting the old plaintext
+copies (9.71; backups made before this still hold the old value until
+they rotate — changing your Second Life password invalidates it);
+Fullbright toggle and Glow strength selector in Settings → 3D →
+Advanced, plus an index-count hardening (9.71); a bounded strong
+in-memory cache replacing weak-values-only, so returning to a place
+reloads less — device-checked: "Ok it feels better" (9.73–9.74);
+Privacy higher alert — listed friends no longer see you online, their
+IMs get the standard offline reply, and if one enters your sim you
+auto-teleport to a chosen favorite landmark (9.73); texture
+compression selector ETC2/ASTC, split texture/chat/inventory cache
+clears, and chat/IM backup to Downloads (9.75); Privacy settings are
+per account, and removing someone from the higher-alert list restores
+their show-online (9.76). Apart from the cache verdict above, these
+are built and rig-verified; device verdicts are still pending.
+Build 9.70 before it, since 9.68: Windlight/EEP gains
 the parcel environment layer, altitude tracks, the EEP day clock,
 transitions, sun/moon discs with custom sun/moon/cloud/bloom textures,
 and Environment editing — apply the current look to your parcel or
@@ -424,6 +446,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.70, 9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

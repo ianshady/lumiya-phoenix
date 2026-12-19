@@ -60,6 +60,13 @@ public final class PrimCache extends ResourceMemoryCache<PrimCache.Key, Drawable
 
 
     public PrimCache(GLTextureCache textureCache, GeometryCache geometryCache) {
+        /* BUILD 9.74: 1536 unscaled -> 768 x heap scale S
+         * (384/768/1152). Each retained prim pins its
+         * geometry + face GL textures past their leaf
+         * budgets; halving the base cap cuts that
+         * transitive pinning while keeping a large
+         * retained vicinity. */
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.scaledEntries("PrimCache", 768));
         Intrinsics.checkNotNullParameter(textureCache, "textureCache");
         Intrinsics.checkNotNullParameter(geometryCache, "geometryCache");
         this.textureCache = textureCache;

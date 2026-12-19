@@ -612,7 +612,9 @@ public final class SLTextureEntry {
 
         /* JADX INFO: Access modifiers changed from: private */
         public final float getGlow(ByteBuffer byteBuffer) {
-            return byteBuffer.get() / 255.0f;
+            /* BUILD 9.71: unsigned wire byte; signed read made
+         * glow > 0.5 negative (0xFF -> -1/255). */
+        return (byteBuffer.get() & 0xFF) / 255.0f;
         }
 
         /* JADX INFO: Access modifiers changed from: private */

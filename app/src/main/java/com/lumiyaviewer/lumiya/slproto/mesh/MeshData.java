@@ -859,6 +859,24 @@ public class MeshData {
         return null;
     }
 
+    /* BUILD 9.73: retained-byte estimate for the bounded
+     * strong MeshCache weigher (face vertex/texcoord/index
+     * buffers). Pure read of parsed counts. */
+    public final int retainedBytes() {
+        long bytes = 256L;
+        MeshFace[] faceList = this.faces;
+        if (faceList != null) {
+            for (MeshFace face : faceList) {
+                if (face != null) {
+                    bytes += (long) face.getNumVertices() * 32L
+                            + (long) face.getNumIndices() * 2L;
+                }
+            }
+        }
+        return bytes > Integer.MAX_VALUE
+                ? Integer.MAX_VALUE : (int) Math.max(1L, bytes);
+    }
+
     public final int getFaceCount() {
         MeshFace[] meshFaceArr = this.faces;
         if (meshFaceArr != null) {

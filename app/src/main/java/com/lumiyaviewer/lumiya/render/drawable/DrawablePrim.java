@@ -25,6 +25,7 @@ import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
+import com.lumiyaviewer.lumiya.slproto.textures.MutableSLTextureEntryFace;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
@@ -60,6 +61,10 @@ public final class DrawablePrim {
      * Multi-face glow rides FaceColorsIDs' second slot,
      * previously written 0 and never read. */
     private final float singleFaceGlow;
+    /* BUILD 9.71: TE fullbright bit per face (parsed
+     * since recovery, never consumed until now). */
+    private final boolean singleFaceFullbright;
+    private final boolean[] faceFullbright;
     private final float[] singleFaceMatrix;
     private final DrawableFaceTexture singleFaceTexture;
     private final DrawableGeometry volumeGeometry;
@@ -83,6 +88,8 @@ public final class DrawablePrim {
     private boolean cachedTexMatrixValid;
     private final float[] cachedTexMatrix = new float[16];
     private int cachedClassicAutoMask;
+    private boolean cachedClassicFullbright;
+    private float cachedClassicGlow;
 
     /* BUILD 7.1 (materials): one face's material record plus
      * the texture holders for its maps. Unit assignment in the
@@ -121,6 +128,8 @@ public final class DrawablePrim {
             this.isSingleFace = false;
             this.singleFaceColor = 0;
             this.singleFaceGlow = 0.0f;
+            this.singleFaceFullbright = false;
+            this.faceFullbright = new boolean[this.FaceCount];
             this.singleFaceTexture = null;
             this.singleFaceMatrix = null;
             this.FaceColorsIDs = new int[this.FaceCount * 2];
@@ -138,6 +147,8 @@ public final class DrawablePrim {
             if (textureEntryFace2 != null) {
                 this.singleFaceColor = textureEntryFace2.getRGBA(textureEntryFace);
                 this.singleFaceGlow = textureEntryFace2.getGlow(textureEntryFace);
+                this.singleFaceFullbright = (textureEntryFace2.getMaterial(textureEntryFace)
+                        & MutableSLTextureEntryFace.FULLBRIGHT_MASK) != 0;
                 UUID textureID = textureEntryFace2.getTextureID(textureEntryFace);
                 if (textureID != null) {
                     drawableFaceTexture = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID, primDrawParams.getBakes()));
@@ -149,8 +160,10 @@ public final class DrawablePrim {
             } else {
                 this.singleFaceColor = 0;
                 this.singleFaceGlow = 0.0f;
+                this.singleFaceFullbright = false;
                 this.singleFaceTexture = null;
             }
+            this.faceFullbright = null;
             this.FaceColorsIDs = null;
             this.FaceTextures = null;
             this.FaceUVMatrices = null;
@@ -162,6 +175,8 @@ public final class DrawablePrim {
         this.isSingleFace = false;
         this.singleFaceColor = 0;
         this.singleFaceGlow = 0.0f;
+        this.singleFaceFullbright = false;
+        this.faceFullbright = new boolean[this.FaceCount];
         this.singleFaceTexture = null;
         this.singleFaceMatrix = null;
         this.FaceColorsIDs = new int[this.FaceCount * 2];
@@ -176,6 +191,8 @@ public final class DrawablePrim {
             if (textureEntryFace3 != null) {
                 this.FaceColorsIDs[i] = textureEntryFace3.getRGBA(textureEntryFace);
                 this.FaceColorsIDs[i + 1] = Float.floatToIntBits(textureEntryFace3.getGlow(textureEntryFace));
+                this.faceFullbright[j] = (textureEntryFace3.getMaterial(textureEntryFace)
+                        & MutableSLTextureEntryFace.FULLBRIGHT_MASK) != 0;
                 UUID textureID2 = textureEntryFace3.getTextureID(textureEntryFace);
                 if (textureID2 != null) {
                     this.FaceTextures[j] = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID2, primDrawParams.getBakes()));
@@ -263,7 +280,7 @@ public final class DrawablePrim {
                 ((-16777216) & color) == 0, passMask, highlight);
     }
 
-    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask, boolean legacyEmissive) {
+    private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask, boolean legacyEmissive, boolean fullbright, float glow) {
         PrimProgram prog = renderContext.getCurPrimProgram();
         if (prog == null) {
             return;
@@ -287,6 +304,17 @@ public final class DrawablePrim {
          * previous face's emissive mask. prim_30.fsh has no
          * such uniform (location -1, inert: LaraX sheer). */
         GLES20.glUniform1f(prog.uLegacyEmissive, legacyEmissive ? 1.0f : 0.0f);
+        /* BUILD 9.71: fullbright + glow staged for EVERY
+         * face beside uLegacyEmissive, before any early
+         * return, so no face inherits a previous face's
+         * state. Highlight stages both 0. */
+        GLES20.glUniform1f(prog.uFullbright,
+                AlphaMaskPolicy.fullbrightStaged(renderContext.fullbrightEnabled,
+                        fullbright, draw != null && draw.material.pbr,
+                        highlight) ? 1.0f : 0.0f);
+        GLES20.glUniform1f(prog.uGlow,
+                AlphaMaskPolicy.glowStaged(glow,
+                        renderContext.glowStrength, highlight));
         if (draw == null || highlight || !renderContext.materialsEnabled) {
             /* BUILD 9.32: highlight stages the selection
              * outline rim (uMatMode 3, SelectionOutline)
@@ -408,7 +436,7 @@ public final class DrawablePrim {
     }
 
 
-    private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow) {
+    private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow, boolean fullbright) {
         int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20());
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
@@ -486,7 +514,7 @@ public final class DrawablePrim {
             this.firstFace = false;
         }
         if (renderContext.getHasGL20()) {
-            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()), i4, legacyEmissive(matDraw, i2, i4, z));
+            applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()), i4, legacyEmissive(matDraw, i2, i4, z), fullbright, glow);
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
             GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
@@ -577,7 +605,7 @@ public final class DrawablePrim {
      * [i, lastFace] (identical submission state, verified by
      * the caller) as one index-range draw; lastFace == i is
      * the historical single-face draw. */
-    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow, int lastFace) {
+    private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow, int lastFace, boolean fullbright) {
         int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, true);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
@@ -615,13 +643,20 @@ public final class DrawablePrim {
          * A material record always stages in full (its
          * classification cutoff and maps are per-face) and
          * invalidates the classic cache entry. */
+        /* BUILD 9.71: classic cache key also carries
+         * fullbright + glow, which classic staging now
+         * uploads; otherwise they would leak across faces. */
         if (this.uniformCacheEnabled && matDraw == null
-                && this.cachedClassicAutoMask == (autoMask ? 1 : 0)) {
+                && this.cachedClassicAutoMask == (autoMask ? 1 : 0)
+                && this.cachedClassicFullbright == fullbright
+                && this.cachedClassicGlow == glow) {
             // identical classic staging already in the program
         } else {
-            applyFaceMaterial(renderContext, matDraw, false, autoMask, i4, legacyEmissive(matDraw, i2, i4, false));
+            applyFaceMaterial(renderContext, matDraw, false, autoMask, i4, legacyEmissive(matDraw, i2, i4, false), fullbright, glow);
             this.cachedClassicAutoMask = matDraw == null
                     ? (autoMask ? 1 : 0) : -1;
+            this.cachedClassicFullbright = fullbright;
+            this.cachedClassicGlow = glow;
         }
         if (i == -1) {
             drawableGeometry.GLDrawAll20(renderContext);
@@ -666,6 +701,10 @@ public final class DrawablePrim {
         int colorA = colors[a * 2];
         int colorB = colors[b * 2];
         if (colorA != colorB || colors[a * 2 + 1] != colors[b * 2 + 1]) {
+            return false;
+        }
+        if (this.faceFullbright != null
+                && this.faceFullbright[a] != this.faceFullbright[b]) {
             return false;
         }
         DrawableFaceTexture texA = textures[a];
@@ -864,7 +903,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow);
+            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, this.singleFaceFullbright);
         }
         int drawFace = 0;
         int i3 = 0;
@@ -877,13 +916,33 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]));
+            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), this.faceFullbright != null && this.faceFullbright[i3]);
             i3++;
         }
         return drawFace;
     }
 
+    /* BUILD 9.73: pass-2 alpha-pool depth-write scope
+     * (AlphaMaskPolicy.alphaPoolDepthWrite). Non-rigged
+     * blended faces depth-test without writing, Firestorm
+     * parity; rigged pass 2 (LaraX sheer) and passes 1/3
+     * keep depth-write exactly as before. Restored in
+     * finally so no later pass inherits the mask. */
     public final int DrawFast20(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i) {
+        boolean depthOff = !AlphaMaskPolicy.alphaPoolDepthWrite(i, this.isRiggedMesh);
+        if (depthOff) {
+            GLES20.glDepthMask(false);
+        }
+        try {
+            return DrawFast20Inner(renderContext, z, primFlexibleInfo, i);
+        } finally {
+            if (depthOff) {
+                GLES20.glDepthMask(true);
+            }
+        }
+    }
+
+    private final int DrawFast20Inner(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i) {
         PrimProgram primOpaqueProgram;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         DrawableGeometry drawableGeometry = this.volumeGeometry;
@@ -949,7 +1008,7 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, -1);
+            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, -1, this.singleFaceFullbright);
         }
         int drawFaceFast = 0;
         int i3 = 0;
@@ -977,7 +1036,7 @@ public final class DrawablePrim {
                     lastFace++;
                 }
             }
-            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), lastFace);
+            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), lastFace, this.faceFullbright != null && this.faceFullbright[i3]);
             i3 = lastFace + 1;
         }
         return drawFaceFast;
@@ -1024,7 +1083,7 @@ public final class DrawablePrim {
                 float[] fArr = this.FaceUVMatrices;
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
-                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i, legacyEmissive(this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, i4, i, false));
+                applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i, legacyEmissive(this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, i4, i, false), this.faceFullbright != null && this.faceFullbright[j], Float.intBitsToFloat(iArr[j * 2 + 1]));
                 drawableGeometry.GLDrawRiggedFace30(renderContext, j);
             } else {
             }

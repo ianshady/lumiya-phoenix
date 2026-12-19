@@ -15,6 +15,19 @@ public final class DrawableTextCache extends ResourceMemoryCache<DrawableTextPar
 
 
     public DrawableTextCache(int fontSize) {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.fixedBytes("DrawableTextCache", 4, 512,
+                new com.google.common.cache.Weigher<DrawableTextParams, DrawableTextBitmap>() {
+                    @Override
+                    public int weigh(DrawableTextParams k,
+                            DrawableTextBitmap v) {
+                        if (v == null || v.getBitmap() == null) {
+                            return 1;
+                        }
+                        android.graphics.Bitmap b = v.getBitmap();
+                        return Math.max(1,
+                                b.getRowBytes() * b.getHeight());
+                    }
+                }, true));
         this.fontSize = fontSize;
     }
 

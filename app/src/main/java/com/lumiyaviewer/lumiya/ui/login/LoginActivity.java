@@ -115,11 +115,10 @@ public class LoginActivity extends ThemedActivity implements View.OnClickListene
         boolean isChecked = ((CheckBox) viewFindViewById3).isChecked();
         String str3 = "";
         if (Intrinsics.areEqual(text2, getString(R.string.saved_password))) {
-            String string = preferences.getString(KEY_PASSWORD, "");
-            if (string == null) {
-                string = "";
-            }
-            str3 = string;
+            /* BUILD 9.71: saved hash comes solely from the
+             * encrypted AccountList; the duplicate
+             * LoginActivity password pref is removed. */
+            str3 = "";
             usingSaved = true;
         } else {
             usingSaved = false;
@@ -171,9 +170,7 @@ public class LoginActivity extends ThemedActivity implements View.OnClickListene
         SharedPreferences.Editor edit = preferences.edit();
         edit.putString(KEY_LOGIN, saveUserName ? editable : "");
         edit.putBoolean(KEY_SAVE_PASSWORD, isChecked);
-        if (!usingSaved || !savePassword) {
-            edit.putString(KEY_PASSWORD, savePassword ? str : "");
-        }
+        edit.remove(KEY_PASSWORD);
         if (Intrinsics.areEqual(string3, "")) {
             String clientId2 = UUID.randomUUID().toString();
             Intrinsics.checkNotNullExpressionValue(clientId2, "toString(...)");
@@ -327,7 +324,24 @@ public class LoginActivity extends ThemedActivity implements View.OnClickListene
     private final void loadSavedLogin() {
         SharedPreferences preferences = getPreferences(0);
         if (getSaveUserName()) {
-            String string = preferences.getString(KEY_PASSWORD, "");
+            /* BUILD 9.71: saved indicator from encrypted
+             * AccountList lookup for the saved login+grid. */
+            String string = "";
+            try {
+                String savedLogin = preferences.getString(KEY_LOGIN, "");
+                String savedGrid = preferences.getString(KEY_SELECTED_GRID, "");
+                if (this.accountList != null && savedLogin != null
+                        && savedGrid != null && !savedGrid.isEmpty()) {
+                    AccountList.AccountInfo found = this.accountList
+                            .findAccount(savedLogin,
+                                    UUID.fromString(savedGrid));
+                    if (found != null) {
+                        string = found.getPasswordHash();
+                    }
+                }
+            } catch (Exception ignored) {
+                string = "";
+            }
             View viewFindViewById = findViewById(R.id.editUserName);
             Intrinsics.checkNotNull(viewFindViewById, "null cannot be cast to non-null type android.widget.EditText");
             ((EditText) viewFindViewById).setText(preferences.getString(KEY_LOGIN, ""));
@@ -570,7 +584,7 @@ public class LoginActivity extends ThemedActivity implements View.OnClickListene
                     SharedPreferences.Editor edit = getPreferences(0).edit();
                     edit.putString(KEY_LOGIN, accountInfo.getLoginName());
                     edit.putBoolean(KEY_SAVE_PASSWORD, true ^ Intrinsics.areEqual(passwordHash, ""));
-                    edit.putString(KEY_PASSWORD, passwordHash);
+                    edit.remove(KEY_PASSWORD);
                     if (accountInfo.getGridUUID() != null) {
                         edit.putString(KEY_SELECTED_GRID, String.valueOf(accountInfo.getGridUUID()));
                     }

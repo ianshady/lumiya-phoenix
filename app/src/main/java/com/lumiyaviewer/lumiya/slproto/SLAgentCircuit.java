@@ -65,6 +65,7 @@ import com.lumiyaviewer.lumiya.slproto.messages.EstateOwnerMessage;
 import com.lumiyaviewer.lumiya.slproto.messages.GenericMessage;
 import com.lumiyaviewer.lumiya.slproto.messages.GrantUserRights;
 import com.lumiyaviewer.lumiya.slproto.messages.ImprovedInstantMessage;
+import com.lumiyaviewer.lumiya.ui.settings.PrivacyAlarm;
 import com.lumiyaviewer.lumiya.slproto.messages.ImprovedTerseObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.KillObject;
 import com.lumiyaviewer.lumiya.slproto.messages.LargeGenericMessage;
@@ -734,7 +735,28 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                         isChatterActive = true;
                     }
                     HandleChatEvent(defaultChatter, sLChatTextEvent, true);
-                    if (this.userManager != null && !this.userManager.isChatterMuted(defaultChatter) && i != 20 && improvedInstantMessage.MessageBlock_Field.Offline == 0) {
+                    /* BUILD 9.73: Privacy higher alert --
+                     * a listed sender gets the standard
+                     * offline reply to every IM (dialog
+                     * 20, so it cannot loop), instead of
+                     * any generic autoresponse. */
+                    boolean higherReplied = false;
+                    if (defaultChatter instanceof ChatterID.ChatterIDUser) {
+                        UUID senderUUID = ((ChatterID.ChatterIDUser) defaultChatter).getUuid();
+                        byte[] msgBytes = improvedInstantMessage.MessageBlock_Field.Message;
+                        if (senderUUID != null && msgBytes != null
+                                && PrivacyAlarm.tryAcquireOfflineReply(
+                                        this.agentUUID,
+                                        senderUUID, i,
+                                        improvedInstantMessage.MessageBlock_Field.Offline,
+                                        msgBytes.length,
+                                        senderUUID.equals(this.agentUUID))) {
+                            SendInstantMessage(senderUUID,
+                                    PrivacyAlarm.OFFLINE_REPLY_TEXT, 20);
+                            higherReplied = true;
+                        }
+                    }
+                    if (!higherReplied && this.userManager != null && !this.userManager.isChatterMuted(defaultChatter) && i != 20 && improvedInstantMessage.MessageBlock_Field.Offline == 0) {
                         byte[] bArr2 = improvedInstantMessage.MessageBlock_Field.Message;
                         Intrinsics.checkNotNull(bArr2);
                         if (bArr2.length != 0 && !isChatterActive && (defaultChatter instanceof ChatterID.ChatterIDUser)) {
@@ -1435,6 +1457,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         this.modules.getAvatarAppearance().SendAgentWearablesRequest();
         SendRetrieveInstantMessages();
         this.modules.getAvatarControl().setEnableAgentUpdates(true);
+        /* BUILD 9.73: Privacy higher alert -- a listed
+         * friend must not see me online (GrantUserRights
+         * online+map off). Idempotent, so running it on
+         * login and every region change sends nothing
+         * once already off. BUILD 9.76: only this
+         * account's own list is enforced, and this first
+         * touch claims any pre-9.76 global privacy
+         * settings for this account. */
+        PrivacyAlarm.enforceHigherAlertRights(this,
+                this.userManager);
     }
 
     // BUILD 8.0-diag (web media, Phase 0): the base handler

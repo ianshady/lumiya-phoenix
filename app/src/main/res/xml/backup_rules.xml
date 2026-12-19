@@ -2,4 +2,5 @@
 <full-backup-content>
     <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="mfa_hashes.xml" />
+    <exclude domain="sharedpref" path="account_credentials.xml" />
 </full-backup-content>

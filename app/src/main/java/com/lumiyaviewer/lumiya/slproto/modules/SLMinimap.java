@@ -630,7 +630,8 @@ public class SLMinimap extends SLModule {
          * coarse update lists every other agent in this
          * region; hand the seen set to the alarm's
          * episode logic (once per arrival). */
-        PrivacyAlarm.onRegionAgents(seenAgentUUIDs);
+        PrivacyAlarm.onRegionAgents(seenAgentUUIDs,
+                getAgentCircuit());
     }
 
     @SLMessageHandler

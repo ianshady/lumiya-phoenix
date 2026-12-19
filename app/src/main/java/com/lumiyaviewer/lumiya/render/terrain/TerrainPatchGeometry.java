@@ -49,6 +49,12 @@ public final class TerrainPatchGeometry {
         INSTANCE.GLPrepare(renderContext);
     }
 
+    /* BUILD 9.73: retained bytes for TerrainGeometryCache. */
+    public final int retainedBytes() {
+        return VERTEX_SIZE_BYTES + WATER_VERTEX_SIZE_BYTES
+                + INDEX_SIZE_BYTES * 2 + 256;
+    }
+
     public TerrainPatchGeometry(TerrainPatchHeightMap heightMap) {
         Intrinsics.checkNotNullParameter(heightMap, "heightMap");
         DirectByteBuffer vertices = new DirectByteBuffer(VERTEX_SIZE_BYTES);

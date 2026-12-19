@@ -65,10 +65,22 @@ public final class LumiyaApp extends Application {
         INSTANCE.restartApp();
     }
 
+    /* BUILD 9.73: memory-pressure trim for the bounded
+     * strong caches (spec section 6). No System.gc(). */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        com.lumiyaviewer.lumiya.res.ResourceMemoryCache.trimAll(level);
+    }
+
     @Override // android.app.Application
     public void onCreate() {
         super.onCreate();
         mContext = this;
+        /* BUILD 9.71: migrate saved credentials to the
+         * encrypted store before anything reads them. */
+        com.lumiyaviewer.lumiya.ui.accounts
+                .AccountCredentialStore.migrate(this);
         GlobalOptions.INSTANCE.getInstance().initialize();
         /* BUILD 9.67: track the foreground activity so
          * the Privacy alarm popup can show wherever the

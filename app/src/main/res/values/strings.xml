@@ -681,6 +681,14 @@ Second Life® is a registered trademark or Linden Research, Inc."</string>
     <string name="pref_privacy_alarm_add_summary">Search by name, or pick from your friends</string>
     <string name="pref_privacy_alarm_list">Alarm list</string>
     <string name="pref_privacy_alarm_list_summary">Avatars who trigger the alarm; tap to remove</string>
+    <string name="zzzzzz_pref_privacy_higher_enabled">Higher alert</string>
+    <string name="zzzzzz_pref_privacy_higher_enabled_summary">Listed avatars cannot see you online, get an offline reply to IMs, and you auto-teleport away if they enter your sim/region</string>
+    <string name="zzzzzz_pref_privacy_higher_add">Add to higher alert</string>
+    <string name="zzzzzz_pref_privacy_higher_add_summary">Search by name, or pick from your friends</string>
+    <string name="zzzzzz_pref_privacy_higher_list">Higher alert list</string>
+    <string name="zzzzzz_pref_privacy_higher_list_summary">Avatars on higher alert; tap to remove</string>
+    <string name="zzzzzz_pref_privacy_higher_favorite">Escape favorite landmark</string>
+    <string name="zzzzzz_pref_privacy_higher_favorite_summary">Favorite landmark to auto-teleport to; tap to choose</string>
     <string name="prefs_category_notifications_group">Group message notifications</string>
     <string name="prefs_category_notifications_im">Private message notifications</string>
     <string name="prefs_category_notifications_local_chat">Local chat notifications</string>

@@ -338,4 +338,31 @@
         <item>115</item>
         <item>130</item>
     </string-array>
+    <!-- BUILD 9.71: glow strength selector (Advanced
+         rendering options; key gl_glow_strength).
+         zzzzzz_ names sort after zzzzz_ theme/chat arrays
+         so aapt2 appends fresh IDs. -->
+    <string-array name="zzzzzz_pref_gl_glow_strength">
+        <item>Off</item>
+        <item>Low</item>
+        <item>Default</item>
+        <item>High</item>
+    </string-array>
+    <string-array name="zzzzzz_pref_gl_glow_strength_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+    <!-- BUILD 9.75: texture compression selector.
+         zzzzzzz_ names sort after zzzzzz_ glow arrays
+         so aapt2 appends fresh IDs. -->
+    <string-array name="zzzzzzz_pref_gl_texture_compression">
+        <item>ETC2 (compatible)</item>
+        <item>ASTC (smaller, if supported)</item>
+    </string-array>
+    <string-array name="zzzzzzz_pref_gl_texture_compression_values">
+        <item>etc2</item>
+        <item>astc</item>
+    </string-array>
 </resources>

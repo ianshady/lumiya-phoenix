@@ -48,7 +48,6 @@ public final class AnimationCache extends ResourceMemoryCache<UUID, AnimationDat
     private final ImmutableSet<String> assetAnimations;
     private final AtomicReference<AssetResponseCacher> assetResponseCacher;
     private final ConcurrentHashMap<UUID, AssetLoadRequest> pendingAssetLoads;
-    private final Map<UUID, AnimationData> strongParsedResults;
 
     public /* synthetic */ AnimationCache(DefaultConstructorMarker defaultConstructorMarker) {
         this();
@@ -60,17 +59,11 @@ public final class AnimationCache extends ResourceMemoryCache<UUID, AnimationDat
     }
 
     private AnimationCache() {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.entries("AnimationCache", 128));
         this.assetResponseCacher = new AtomicReference<>(null);
         this.pendingAssetLoads = new ConcurrentHashMap<>();
-        Map<UUID, AnimationData> mapSynchronizedMap = Collections.synchronizedMap(new LinkedHashMap<UUID, AnimationData>() {
-            @Override // java.util.LinkedHashMap
-            protected boolean removeEldestEntry(Map.Entry<UUID, AnimationData> eldest) {
-                Intrinsics.checkNotNullParameter(eldest, "eldest");
-                return size() > 96;
-            }
-        });
-        Intrinsics.checkNotNullExpressionValue(mapSynchronizedMap, "synchronizedMap(...)");
-        this.strongParsedResults = mapSynchronizedMap;
+        /* BUILD 9.73: FIFO-96 strong map deleted; the
+         * bounded strong cache (128, LRU) supersedes it. */
         ImmutableSet.Builder builder = ImmutableSet.builder();
         AssetManager assetManager = LumiyaApp.INSTANCE.getAssetManager();
         if (assetManager != null) {
@@ -333,9 +326,6 @@ public final class AnimationCache extends ResourceMemoryCache<UUID, AnimationDat
     public void CompleteRequest(UUID params, AnimationData result, Set<? extends ResourceConsumer> consumers) {
         Intrinsics.checkNotNullParameter(params, "params");
         Intrinsics.checkNotNullParameter(consumers, "consumers");
-        if (result != null) {
-            this.strongParsedResults.put(params, result);
-        }
         super.CompleteRequest(params, result, consumers);
     }
 
@@ -356,11 +346,6 @@ public final class AnimationCache extends ResourceMemoryCache<UUID, AnimationDat
     public void RequestResource(UUID params, ResourceConsumer consumer) {
         Intrinsics.checkNotNullParameter(params, "params");
         Intrinsics.checkNotNullParameter(consumer, "consumer");
-        AnimationData strongHit = this.strongParsedResults.get(params);
-        if (strongHit != null) {
-            consumer.OnResourceReady(strongHit, false);
-            return;
-        }
         super.RequestResource(params, consumer);
         AssetLoadRequest assetLoadRequest = this.pendingAssetLoads.get(params);
         if (assetLoadRequest != null) {

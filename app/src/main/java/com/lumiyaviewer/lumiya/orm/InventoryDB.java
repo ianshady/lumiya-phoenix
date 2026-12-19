@@ -41,6 +41,14 @@ public final class InventoryDB {
         inventoryEntry.delete(this.db);
     }
 
+    /* BUILD 9.75: inventory cache clear. Entries is a
+       pure server cache; DBVersion is kept so the schema
+       stays valid and root refetches on next sign-in.
+       Call only on the inventory DB executor. */
+    public final int clearAllEntries() {
+        return this.db.delete("Entries", null, null);
+    }
+
     public final void endTransaction() {
         this.db.endTransaction();
     }

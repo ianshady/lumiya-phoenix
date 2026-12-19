@@ -43,6 +43,8 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     private volatile boolean everLoaded;
     private volatile GLLoadedTexture loadedTexture;
     private boolean textureRequested;
+    /* BUILD 9.73: last cache-recency touch (spec 5). */
+    private long lastTouchMs;
 
     /* BUILD 9.36: bounded verdict cache keyed by texture
      * UUID, written when a texture lands and read when a
@@ -106,6 +108,19 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         }
         GLLoadedTexture loadedTexture = this.loadedTexture;
         if (loadedTexture != null) {
+            /* BUILD 9.73: throttled recency touch so a
+             * HUD/worn/visible texture drawn every frame
+             * but requested once stays MRU in the bounded
+             * strong GL cache (at most one get per face
+             * per 10 s). */
+            GLTextureCache touchCache = this.glTextureCache;
+            if (touchCache != null) {
+                long now = System.currentTimeMillis();
+                if (now - this.lastTouchMs > 10000L) {
+                    this.lastTouchMs = now;
+                    touchCache.touch(this.drawableTextureParams);
+                }
+            }
             loadedTexture.GLDraw();
             return true;
         }

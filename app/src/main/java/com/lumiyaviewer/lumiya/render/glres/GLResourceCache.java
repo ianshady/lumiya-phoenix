@@ -25,9 +25,50 @@ public abstract class GLResourceCache<ResourceParams, RawType, ResourceType exte
 
     protected abstract void RequestRawResource(ResourceParams resourceParams, ResourceConsumer resourceConsumer);
 
-    public GLResourceCache(GLLoadQueue loadQueue) {
+    /* BUILD 9.73: bounded strong cache policy pass-through.
+     * Weigher for every GL cache: loadedSize x 4/3 (mip
+     * chain; ETC2 charged at uncompressed size, the safe
+     * direction). Generation stamp = load-queue identity
+     * the cache was built under; per-store caches are
+     * cleared on renderer shutdown before Flush, so a
+     * hit can never deliver a dead-context handle. */
+    protected static <P, T extends GLSizedResource>
+            com.lumiyaviewer.lumiya.res.CachePolicy<P, T> glPolicy(
+                    String name, long baseMiB, int entries,
+                    long intermediateMiB, boolean tierScaled,
+                    boolean clearFinalOnUiHidden) {
+        com.google.common.cache.Weigher<P, T> weigher =
+                new com.google.common.cache.Weigher<P, T>() {
+            @Override
+            public int weigh(P key, T value) {
+                long size = value == null ? 0L : value.getLoadedSize();
+                long w = size + size / 3;
+                return w > Integer.MAX_VALUE
+                        ? Integer.MAX_VALUE : (int) Math.max(1L, w);
+            }
+        };
+        if (tierScaled) {
+            return com.lumiyaviewer.lumiya.res.CachePolicy
+                    .scaledTierBytes(name, baseMiB, entries,
+                            intermediateMiB, weigher);
+        }
+        return com.lumiyaviewer.lumiya.res.CachePolicy
+                .fixedBytes(name, baseMiB, entries, weigher,
+                        clearFinalOnUiHidden);
+    }
+
+    private final Object generationStamp;
+
+    public final Object generationStamp() {
+        return this.generationStamp;
+    }
+
+    public GLResourceCache(GLLoadQueue loadQueue,
+            com.lumiyaviewer.lumiya.res.CachePolicy<ResourceParams, ResourceType> policy) {
+        super(policy);
         Intrinsics.checkNotNullParameter(loadQueue, "loadQueue");
         this.loadQueue = loadQueue;
+        this.generationStamp = loadQueue;
     }
 
     /* JADX INFO: compiled from: GLResourceCache.kt */

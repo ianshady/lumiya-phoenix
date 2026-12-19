@@ -1,6 +1,6 @@
 # Privacy Policy — Lumiya Phoenix
 
-**Effective date:** December 12, 2026
+**Effective date:** December 19, 2026
 **Developer:** ianshady (Lumiya Phoenix)
 **Contact:** https://github.com/ianshady/lumiya-phoenix/issues
 
@@ -23,8 +23,19 @@ The following stays on your device, in the app's private storage:
 - **Settings and preferences** (graphics, sound, media, and similar).
 - **Cached content** downloaded from the Second Life grid (textures,
   meshes, sounds, and similar assets) to make the world load faster.
-- **Saved login information**, only if you choose to save it, stored
-  locally on the device.
+- **Saved login information**, only if you choose to save it. The saved
+  login hash is encrypted with a key held in the Android Keystore and
+  is excluded from cloud backup and device-to-device transfer, so it
+  does not leave the device; on a new device you sign in again.
+  (Backups made by versions before 9.71 may still contain the older
+  unencrypted saved-login value until those backups rotate; changing
+  your Second Life password invalidates it.)
+- **Chat and IM history** stored locally for the chat screens. You can
+  export it yourself with the chat/IM backup option, which writes a
+  readable text file to your Downloads folder; the app does not upload
+  it anywhere. Clearing the chat/IM cache deletes the local history.
+- **Privacy settings** (proximity-alarm and higher-alert lists) are
+  stored per account on the device.
 
 You can remove all of this at any time by clearing the app's storage or
 uninstalling the app.

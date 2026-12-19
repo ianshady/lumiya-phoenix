@@ -61,6 +61,11 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     private final AtomicBoolean cacheDirUsed;
     public boolean cloudSyncEnabled;
     public boolean compressedTextures;
+    /* BUILD 9.75: texture compression selector (3D
+     * performance -> Textures, key gl_texture_compression;
+     * "etc2" default = 9.47 behaviour, "astc" = ASTC 6x6
+     * where the GPU exposes it, ETC2 fallback otherwise). */
+    public boolean textureCompressionAstc = false;
     public float forceDaylightHour;
     public boolean forceDaylightTime;
     /* BUILD 9.65 (Windlight/EEP): environment choice
@@ -81,6 +86,17 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * alongside textureSizeCap. SLObjectInfo's application gate
      * and the renderer's material stage read this field. */
     public boolean materialsEnabled = false;
+    /* BUILD 9.71: fullbright toggle (Settings -> 3D ->
+     * Advanced rendering options, key gl_fullbright,
+     * default ON = Firestorm parity: TE fullbright faces
+     * render unlit). OFF ignores the TE bit. */
+    public boolean fullbrightEnabled = true;
+    /* BUILD 9.71: glow strength selector (key
+     * gl_glow_strength; 0 Off / 1 Low / 2 Default /
+     * 3 High, Firestorm RenderGlowStrength scale).
+     * glowStrength is the mapped additive value. */
+    public int glowStrengthLevel = 2;
+    public float glowStrength = 0.325f;
     /* BUILD 9.45: dynamic angular LOD kill switch (3D
      * performance options, key gl_dynamic_lod, default ON).
      * SpatialTreeNode's tier decision and DrawableObject's
@@ -608,6 +624,14 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * unparseable or off-tier falls back to the 512 default. The
      * same snapping lives in RenderSettings.snapTextureSize for the
      * session-start CONTROL line. */
+    private static int parseIntOrDefault(String value, int fallback) {
+        try {
+            return Integer.parseInt(value == null ? "" : value);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
     private static int parseTextureSizeCap(String value) {
         int v;
         try {
@@ -655,6 +679,8 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.onlineNotificationsInChat = sharedPreferences.getBoolean("online_notifications_in_chat", false);
         this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
         this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);
+        this.textureCompressionAstc = "astc".equals(
+                sharedPreferences.getString("gl_texture_compression", "etc2"));
         this.textureSizeCap = parseTextureSizeCap(sharedPreferences.getString("gl_texture_size", "512"));
         // BUILD 7.1: the materials toggle (3D performance
         // options, key gl_materials, default OFF since build
@@ -663,6 +689,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         // material stage stays dark: rendering is builds
         // <= 7.0 exactly.
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
+        this.fullbrightEnabled = sharedPreferences.getBoolean("gl_fullbright", true);
+        this.glowStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapGlowStrength(
+                parseIntOrDefault(sharedPreferences.getString("gl_glow_strength", "2"), 2));
+        this.glowStrength = com.lumiyaviewer.lumiya.ui.render.RenderSettings.glowStrengthValue(this.glowStrengthLevel);
         // BUILD 9.45: dynamic LOD kill switch (see the
         // field). Default ON.
         this.dynamicLodEnabled = sharedPreferences.getBoolean("gl_dynamic_lod", true);

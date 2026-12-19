@@ -21,6 +21,10 @@ uniform vec3 uSpecColor;
 uniform float uSpecExponent;
 uniform float uEnvIntensity;
 uniform float uAlphaCutoff;
+// BUILD 9.71: fullbright + glow (legacy emissive mask
+// stays absent in pass 2; LaraX sheer fence unchanged).
+uniform float uFullbright;
+uniform float uGlow;
 uniform float uNormalScale;
 uniform bool uUseMRTexture;
 uniform bool uUseNormalTexture;
@@ -139,8 +143,12 @@ void main() {
         // outline cut above is unchanged.
         if (color.a < max(0.004, uAlphaCutoff))
             discard;
-        else
-            fragmentColor = color;
+        else {
+            float e = max(uFullbright, clamp(uGlow, 0.0, 1.0));
+            fragmentColor = vec4(mix(color.rgb,
+                vBaseColor.rgb * texel.rgb, e)
+                + vBaseColor.rgb * texel.rgb * uGlow, color.a);
+        }
         return;
     }
     vec4 base = vBaseColor * texel;
@@ -257,5 +265,7 @@ void main() {
     } else {
         lit = lit + uEmissiveFactor;
     }
-    fragmentColor = vec4(toneMapMaterial(lit), base.a);
+    float e = max(uFullbright, clamp(uGlow, 0.0, 1.0));
+    fragmentColor = vec4(mix(toneMapMaterial(lit), base.rgb, e)
+                        + base.rgb * uGlow, base.a);
 }

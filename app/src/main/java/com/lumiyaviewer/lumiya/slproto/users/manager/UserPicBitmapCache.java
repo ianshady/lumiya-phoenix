@@ -30,6 +30,14 @@ public class UserPicBitmapCache extends ResourceMemoryCache<UUID, Bitmap> {
 
 
     public UserPicBitmapCache(UserManager userManager) {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.fixedBytes("UserPicBitmapCache", 8, 256,
+                new com.google.common.cache.Weigher<UUID, Bitmap>() {
+                    @Override
+                    public int weigh(UUID k, Bitmap v) {
+                        return v == null ? 1 : Math.max(1,
+                                v.getRowBytes() * v.getHeight());
+                    }
+                }, true));
         Intrinsics.checkNotNullParameter(userManager, "userManager");
         this.userManager = userManager;
     }

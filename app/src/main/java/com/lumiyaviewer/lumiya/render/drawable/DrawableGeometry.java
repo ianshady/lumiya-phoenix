@@ -69,6 +69,17 @@ public final class DrawableGeometry implements GLCleanable {
     }
 
 
+    /* BUILD 9.73: retained-byte estimate for the bounded
+     * strong GeometryCache weigher (vertex + index +
+     * texcoord buffers + overhead). Read-only final fields. */
+    public final int retainedBytes() {
+        long bytes = (long) this.VertexSizeBytes
+                + this.IndexSizeBytes
+                + (long) this.VertexCount * 8L + 256L;
+        return bytes > Integer.MAX_VALUE
+                ? Integer.MAX_VALUE : (int) Math.max(1L, bytes);
+    }
+
     public final boolean getFacesCombined() {
         return this.facesCombined;
     }
@@ -212,7 +223,14 @@ public final class DrawableGeometry implements GLCleanable {
         int i3 = 0;
         for (PrimVolumeFace primVolumeFace : create.VolumeFaces) {
             i3 += primVolumeFace.NumVertices;
-            i2 += primVolumeFace.NumIndices + i2;
+            /* BUILD 9.71 (planes): true index total. The
+             * recovered line doubled per face (i2 += NumIndices
+             * + i2), inflating IndexCount/IndexSizeBytes; the
+             * unwritten buffer tail is uninitialized heap and
+             * GLDrawAll drew it as black spike planes on
+             * single-TE faces. Diag log: 152 prim geometries
+             * stored!=true, 130 with nonzero tails. */
+            i2 += primVolumeFace.NumIndices;
         }
         this.IndexCount = i2;
         this.VertexCount = i3;

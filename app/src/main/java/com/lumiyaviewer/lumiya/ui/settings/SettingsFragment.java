@@ -67,16 +67,27 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         @Override // android.os.AsyncTask
         public Void doInBackground(Void... voidArr) {
             Intrinsics.checkNotNullParameter(voidArr, "voidArr");
+            /* BUILD 9.75: texture scope only (tex2/textures/
+               bitmaps/baker under every cache base); chat,
+               inventory, mesh and database dirs untouched.
+               Cancel is honoured between directories. */
             ImmutableList<File> immutableList = this.cacheDirs;
             if (immutableList != null) {
-                UnmodifiableIterator<File> it = immutableList.iterator();
-                while (it.hasNext()) {
-                    File dir = it.next();
-                    Intrinsics.checkNotNull(dir);
-                    FileUtils.clearFolder(dir);
-                }
-                return null;
+                CacheClearer.clearTextureDisk(immutableList,
+                        new CacheClearer.CancelCheck() {
+                    @Override public boolean isCancelled() {
+                        return ClearCacheTask.this.isCancelled();
+                    }
+                });
             }
+            try {
+                com.lumiyaviewer.lumiya.res.textures.TextureCache
+                        .INSTANCE.getInstance().clearAll();
+                com.lumiyaviewer.lumiya.res.textures.TextureCache
+                        .INSTANCE.getInstance()
+                        .getTextureCompressedCache()
+                        .clearAllFetchState();
+            } catch (Exception ignored) {}
             return null;
         }
 
@@ -91,6 +102,8 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             if (progressDialog != null) {
                 progressDialog.dismiss();
             }
+            SettingsFragment.this.privacyToast(
+                    "Texture cache cleared");
             if (GlobalOptions.INSTANCE.getInstance().isCacheDirUsed()) {
                 SettingsFragment.this.askForRestart();
             }
@@ -196,30 +209,243 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         }
     }
 
-    private final void handleClearCachePreference() {
+    /* BUILD 9.75: split cache. Each row clears only its
+       own category; backup exports chat/IM read-only. */
+    private final void handleClearCachePreference(String key) {
+        final CacheClearer.Kind kind = CacheClearer.kindForKey(key);
+        if (kind == CacheClearer.Kind.BACKUP) {
+            confirmChatBackup();
+            return;
+        }
+        if (kind == CacheClearer.Kind.CHAT
+                || kind == CacheClearer.Kind.INVENTORY) {
+            if (currentUserManager() == null) {
+                privacyToast("Sign in first, then clear this cache");
+                return;
+            }
+        }
+        String message;
+        if (kind == CacheClearer.Kind.TEXTURE) {
+            message = "Clear texture cache only? Downloaded "
+                    + "and decoded textures (including ETC2/ASTC "
+                    + "copies) will be deleted and refetched as "
+                    + "needed. Chat, inventory and mesh caches "
+                    + "are not touched.";
+        } else if (kind == CacheClearer.Kind.CHAT) {
+            message = "Clear chat / IM history for the signed-in "
+                    + "account? Local chat, IMs, group and "
+                    + "conference history stored on this device "
+                    + "will be deleted. Conversations, friends, "
+                    + "mute list and settings stay. History not "
+                    + "yet synced to Google Drive will be lost. "
+                    + "Back up first if you want a copy.";
+        } else if (kind == CacheClearer.Kind.INVENTORY) {
+            message = "Clear inventory cache for the signed-in "
+                    + "account? Your inventory itself is safe on "
+                    + "the server; folders will refetch after "
+                    + "restart and sign-in.";
+        } else {
+            message = "Clear texture cache only? Chat and "
+                    + "inventory caches are not touched.";
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
-        builder.setMessage(R.string.clear_cache_dialog_message);
+        builder.setMessage(message);
         builder.setCancelable(true);
-        builder.setNegativeButton("No", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.settings.SettingsFragment$$ExternalSyntheticLambda3
-            @Override // android.content.DialogInterface.OnClickListener
-            public final void onClick(DialogInterface dialogInterface, int i) {
-                dialogInterface.cancel();
+        builder.setNegativeButton("No", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int i) {
+                d.cancel();
             }
         });
-        builder.setPositiveButton("Yes", new DialogInterface.OnClickListener() { // from class: com.lumiyaviewer.lumiya.ui.settings.SettingsFragment$$ExternalSyntheticLambda4
-            @Override // android.content.DialogInterface.OnClickListener
-            public final void onClick(DialogInterface dialogInterface, int i) {
-                SettingsFragment.handleClearCachePreference$lambda$4(SettingsFragment.this, dialogInterface, i);
+        builder.setPositiveButton("Yes", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int i) {
+                d.dismiss();
+                runCacheClear(kind);
             }
         });
         builder.create().show();
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public static final void handleClearCachePreference$lambda$4(SettingsFragment this$0, DialogInterface dialogInterface, int i) {
-        Intrinsics.checkNotNullParameter(this$0, "this$0");
-        dialogInterface.dismiss();
-        this$0.new ClearCacheTask().execute(new Void[0]);
+    private com.lumiyaviewer.lumiya.slproto.users.manager.UserManager
+            currentUserManager() {
+        if (getActivity() == null) return null;
+        return com.lumiyaviewer.lumiya.ui.common.ActivityUtils
+                .getUserManager(getActivity().getIntent());
+    }
+
+    private void runCacheClear(CacheClearer.Kind kind) {
+        if (kind == CacheClearer.Kind.CHAT) {
+            com.lumiyaviewer.lumiya.slproto.users.manager.UserManager um =
+                    currentUserManager();
+            if (um == null) {
+                privacyToast("Sign in first, then clear this cache");
+                return;
+            }
+            um.getChatterList().getActiveChattersManager()
+                    .clearAllChatHistory(new Runnable() {
+                @Override public void run() {
+                    postToast("Chat / IM cache cleared");
+                }
+            });
+        } else if (kind == CacheClearer.Kind.INVENTORY) {
+            final com.lumiyaviewer.lumiya.slproto.users.manager.UserManager um =
+                    currentUserManager();
+            if (um == null) {
+                privacyToast("Sign in first, then clear this cache");
+                return;
+            }
+            um.getInventoryManager().getExecutor().execute(new Runnable() {
+                @Override public void run() {
+                    boolean ok = true;
+                    try {
+                        um.getInventoryManager().getDatabase()
+                                .clearAllEntries();
+                    } catch (Exception e) {
+                        ok = false;
+                    }
+                    final boolean done = ok;
+                    new android.os.Handler(
+                            android.os.Looper.getMainLooper())
+                            .post(new Runnable() {
+                        @Override public void run() {
+                            privacyToast(done
+                                    ? "Inventory cache cleared"
+                                    : "Inventory cache clear failed");
+                            if (done) askForRestart();
+                        }
+                    });
+                }
+            });
+        } else {
+            new ClearCacheTask().execute(new Void[0]);
+        }
+    }
+
+    private void postToast(final String message) {
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .post(new Runnable() {
+            @Override public void run() { privacyToast(message); }
+        });
+    }
+
+    private void confirmChatBackup() {
+        if (currentUserManager() == null) {
+            privacyToast("Sign in first, then back up chat / IM");
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
+        builder.setMessage("Back up chat / IM conversations for "
+                + "the signed-in account? A readable text file "
+                + "with local chat, IMs, group and conference "
+                + "history will be written to Downloads/Lumiya. "
+                + "Nothing is uploaded or deleted.");
+        builder.setCancelable(true);
+        builder.setNegativeButton("No", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int i) {
+                d.cancel();
+            }
+        });
+        builder.setPositiveButton("Back up",
+                new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int i) {
+                d.dismiss();
+                runChatBackup();
+            }
+        });
+        builder.create().show();
+    }
+
+    private void runChatBackup() {
+        final com.lumiyaviewer.lumiya.slproto.users.manager.UserManager um =
+                currentUserManager();
+        final Context ctx = getContext();
+        if (um == null || ctx == null) {
+            privacyToast("Sign in first, then back up chat / IM");
+            return;
+        }
+        privacyToast("Backing up chat / IM...");
+        um.getDatabaseExecutor().execute(new Runnable() {
+            @Override public void run() {
+                String result;
+                try {
+                    java.util.List<com.lumiyaviewer.lumiya.dao.ChatMessage>
+                            messages = um.getChatMessageDao().loadAll();
+                    java.util.List<com.lumiyaviewer.lumiya.dao.Chatter>
+                            chatters = um.getChatterDao().loadAll();
+                    java.util.Map<java.util.UUID, String> names =
+                            new java.util.HashMap<java.util.UUID, String>();
+                    for (com.lumiyaviewer.lumiya.dao.UserName un
+                            : um.getDaoSession().getUserNameDao()
+                                    .loadAll()) {
+                        String n = un.getDisplayName();
+                        if (n == null || n.length() == 0) {
+                            n = un.getUserName();
+                        }
+                        if (un.getUuid() != null && n != null) {
+                            names.put(un.getUuid(), n);
+                        }
+                    }
+                    String account = names.get(um.getUserID());
+                    if (account == null) {
+                        account = String.valueOf(um.getUserID());
+                    }
+                    String text = CacheClearer.formatBackup(messages,
+                            chatters, names, account,
+                            new java.util.Date());
+                    String stamp = new java.text.SimpleDateFormat(
+                            "yyyyMMdd-HHmmss", java.util.Locale.US)
+                            .format(new java.util.Date());
+                    String fileName = "lumiya-chat-backup-"
+                            + CacheClearer.sanitizeFileName(account)
+                            + "-" + stamp + ".txt";
+                    result = writeBackupFile(ctx, fileName, text);
+                } catch (Exception e) {
+                    result = null;
+                }
+                postToast(result == null
+                        ? "Chat / IM backup failed"
+                        : "Chat / IM backup saved: " + result);
+            }
+        });
+    }
+
+    /* MediaStore Downloads on API 29+ (no permission);
+       app-specific external Downloads below that. */
+    private String writeBackupFile(Context ctx, String fileName,
+            String text) throws Exception {
+        byte[] bytes = text.getBytes("UTF-8");
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentValues values =
+                    new android.content.ContentValues();
+            values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME,
+                    fileName);
+            values.put(android.provider.MediaStore.Downloads.MIME_TYPE,
+                    "text/plain");
+            values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_DOWNLOADS
+                            + "/Lumiya");
+            values.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+            android.net.Uri uri = ctx.getContentResolver().insert(
+                    android.provider.MediaStore.Downloads
+                            .EXTERNAL_CONTENT_URI, values);
+            if (uri == null) return null;
+            java.io.OutputStream out =
+                    ctx.getContentResolver().openOutputStream(uri);
+            if (out == null) return null;
+            try { out.write(bytes); } finally { out.close(); }
+            values.clear();
+            values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+            ctx.getContentResolver().update(uri, values, null, null);
+            return "Downloads/Lumiya/" + fileName;
+        }
+        File dir = ctx.getExternalFilesDir(
+                android.os.Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) dir = ctx.getFilesDir();
+        File lumiya = new File(dir, "Lumiya");
+        if (!lumiya.isDirectory()) lumiya.mkdirs();
+        File file = new File(lumiya, fileName);
+        java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+        try { out.write(bytes); } finally { out.close(); }
+        return file.getAbsolutePath();
     }
 
     private final void handleRingtonePreference(RingtonePreference ringtonePreference) {
@@ -336,29 +562,120 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
     }
 
 
+    /* BUILD 9.76: Privacy settings belong to the
+     * signed-in account (agent UUID from the activity
+     * intent, the same identity search history uses).
+     * Signed out, the page is disabled rather than
+     * editing a shared/global copy. */
+    private java.util.UUID privacyAccountId() {
+        if (getActivity() == null) {
+            return null;
+        }
+        java.util.UUID account = com.lumiyaviewer.lumiya
+                .ui.common.ActivityUtils.getActiveAgentID(
+                        getActivity().getIntent());
+        return PrivacyAlarm.isValidAccount(account)
+                ? account : null;
+    }
+
+    private boolean requirePrivacyAccount() {
+        if (privacyAccountId() != null) {
+            return true;
+        }
+        privacyToast("Sign in first, then use privacy "
+                + "settings");
+        return false;
+    }
+
     /* BUILD 9.67: Privacy proximity alarm settings:
      * add by people search or from friends, tap a
      * listed avatar to remove them. The list itself
-     * persists in PrivacyAlarm preferences. */
+     * persists in PrivacyAlarm preferences, per
+     * account since 9.76. */
     private void wirePrivacyAlarmPreferences() {
-        /* First open: show the functional defaults
-         * (alarm + sound on) as checked. */
-        if (getContext() != null) {
-            android.content.SharedPreferences prefs =
-                    android.preference.PreferenceManager
-                            .getDefaultSharedPreferences(
-                                    getContext());
-            String[] toggles = {
-                    PrivacyAlarm.KEY_ENABLED,
-                    PrivacyAlarm.KEY_SOUND};
-            for (String key : toggles) {
-                Preference pref = findPreference(key);
-                if (pref instanceof androidx.preference
-                        .CheckBoxPreference
-                        && !prefs.contains(key)) {
-                    ((androidx.preference
-                            .CheckBoxPreference) pref)
-                            .setChecked(true);
+        final java.util.UUID account =
+                privacyAccountId();
+        /* Toggles: non-persistent checkboxes backed by
+         * the account-scoped keys. The XML keys stay as
+         * row ids only; nothing is written to the old
+         * global keys, so one account's toggles cannot
+         * carry over to another. */
+        String[] toggles = {
+                PrivacyAlarm.KEY_ENABLED,
+                PrivacyAlarm.KEY_SOUND,
+                PrivacyAlarm.KEY_HIGHER_ENABLED};
+        for (final String key : toggles) {
+            Preference pref = findPreference(key);
+            if (pref instanceof androidx.preference
+                    .CheckBoxPreference) {
+                androidx.preference.CheckBoxPreference
+                        check = (androidx.preference
+                                .CheckBoxPreference) pref;
+                check.setPersistent(false);
+                check.setEnabled(account != null);
+                check.setChecked(account == null
+                        || PrivacyAlarm.isToggle(
+                                getContext(), account,
+                                key));
+                check.setOnPreferenceChangeListener(
+                        new Preference
+                                .OnPreferenceChangeListener() {
+                    @Override public boolean
+                            onPreferenceChange(
+                                    Preference p,
+                                    Object newValue) {
+                        java.util.UUID current =
+                                privacyAccountId();
+                        if (current == null
+                                || !(newValue
+                                        instanceof Boolean)) {
+                            return false;
+                        }
+                        boolean value = ((Boolean)
+                                newValue).booleanValue();
+                        PrivacyAlarm.setToggle(
+                                getContext(), current,
+                                key, value);
+                        if (PrivacyAlarm
+                                .KEY_HIGHER_ENABLED
+                                .equals(key)) {
+                            /* On: hide listed friends
+                             * now. Off: give their
+                             * show-online back. */
+                            new android.os.Handler(
+                                    android.os.Looper
+                                            .getMainLooper())
+                                    .post(new Runnable() {
+                                @Override public void
+                                        run() {
+                                    if (value) {
+                                        enforceHigherRights();
+                                    } else {
+                                        restoreHigherRights();
+                                    }
+                                }
+                            });
+                        }
+                        return true;
+                    }
+                });
+            }
+        }
+        /* Signed out: the add/list/favorite rows are
+         * disabled with the reason in their summary. */
+        if (account == null) {
+            String[] rows = {"privacy_alarm_add",
+                    "privacy_alarm_list_pref",
+                    "privacy_higher_add",
+                    "privacy_higher_list_pref",
+                    "privacy_higher_favorite_pref"};
+            for (String row : rows) {
+                Preference pref = findPreference(row);
+                if (pref != null) {
+                    pref.setEnabled(false);
+                    pref.setSummary("Sign in first; "
+                            + "privacy settings are "
+                            + "per account");
                 }
             }
         }
@@ -369,7 +686,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                             .OnPreferenceClickListener() {
                 @Override public boolean
                         onPreferenceClick(Preference p) {
-                    showPrivacyAddChoices();
+                    showPrivacyAddChoices(false);
                     return true;
                 }
             });
@@ -382,21 +699,260 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                             .OnPreferenceClickListener() {
                 @Override public boolean
                         onPreferenceClick(Preference p) {
-                    showPrivacyAlarmList();
+                    showPrivacyAlarmList(false);
                     return true;
                 }
             });
         }
-        updatePrivacyListSummary();
+        updatePrivacyListSummary(false);
+        /* BUILD 9.73: Privacy higher alert -- same
+         * picker/list patterns, its own list, plus the
+         * escape favorite-landmark picker. */
+        Preference higherAdd = findPreference(
+                "privacy_higher_add");
+        if (higherAdd != null) {
+            higherAdd.setOnPreferenceClickListener(
+                    new Preference
+                            .OnPreferenceClickListener() {
+                @Override public boolean
+                        onPreferenceClick(Preference p) {
+                    showPrivacyAddChoices(true);
+                    return true;
+                }
+            });
+        }
+        Preference higherList = findPreference(
+                "privacy_higher_list_pref");
+        if (higherList != null) {
+            higherList.setOnPreferenceClickListener(
+                    new Preference
+                            .OnPreferenceClickListener() {
+                @Override public boolean
+                        onPreferenceClick(Preference p) {
+                    showPrivacyAlarmList(true);
+                    return true;
+                }
+            });
+        }
+        Preference favorite = findPreference(
+                "privacy_higher_favorite_pref");
+        if (favorite != null) {
+            favorite.setOnPreferenceClickListener(
+                    new Preference
+                            .OnPreferenceClickListener() {
+                @Override public boolean
+                        onPreferenceClick(Preference p) {
+                    showHigherFavoritePicker(false);
+                    return true;
+                }
+            });
+        }
+        updatePrivacyListSummary(true);
+        updateHigherFavoriteSummary();
     }
 
-    private void updatePrivacyListSummary() {
-        Preference list = findPreference(
-                "privacy_alarm_list_pref");
+    /* Turn show-online off for higher-listed friends
+     * right away (also enforced on login). */
+    private void enforceHigherRights() {
+        if (getContext() == null
+                || getActivity() == null) {
+            return;
+        }
+        com.lumiyaviewer.lumiya.slproto.users.manager
+                .UserManager userManager =
+                com.lumiyaviewer.lumiya.ui.common
+                        .ActivityUtils.getUserManager(
+                                getActivity().getIntent());
+        if (userManager == null
+                || userManager.getActiveAgentCircuit()
+                        == null) {
+            return;
+        }
+        PrivacyAlarm.enforceHigherAlertRights(
+                userManager.getActiveAgentCircuit(),
+                userManager);
+    }
+
+    /* BUILD 9.76: higher-alert master toggle off --
+     * listed friends get show-online back. */
+    private void restoreHigherRights() {
+        if (getContext() == null
+                || getActivity() == null) {
+            return;
+        }
+        com.lumiyaviewer.lumiya.slproto.users.manager
+                .UserManager userManager =
+                com.lumiyaviewer.lumiya.ui.common
+                        .ActivityUtils.getUserManager(
+                                getActivity().getIntent());
+        if (userManager == null
+                || userManager.getActiveAgentCircuit()
+                        == null) {
+            return;
+        }
+        PrivacyAlarm.restoreAllHigherOnline(
+                userManager.getActiveAgentCircuit(),
+                userManager);
+    }
+
+    private void updateHigherFavoriteSummary() {
+        Preference favorite = findPreference(
+                "privacy_higher_favorite_pref");
+        if (favorite == null || getContext() == null) {
+            return;
+        }
+        java.util.UUID account = privacyAccountId();
+        if (account == null) {
+            return;
+        }
+        PrivacyAlarm.Entry selected =
+                PrivacyAlarm.loadFavorite(getContext(),
+                        account);
+        favorite.setSummary(selected == null
+                ? "No favorite landmark selected; "
+                        + "tap to choose"
+                : selected.name
+                        + " (tap to change)");
+    }
+
+    /* Favorite-landmark picker: landmarks in the
+     * inventory Favorites folder, links resolved.
+     * Loaded off the UI thread; one delayed retry if
+     * the folder had not been fetched yet. */
+    private void showHigherFavoritePicker(
+            final boolean isRetry) {
+        if (getContext() == null
+                || getActivity() == null) {
+            return;
+        }
+        final com.lumiyaviewer.lumiya.slproto.users.manager
+                .UserManager userManager =
+                com.lumiyaviewer.lumiya.ui.common
+                        .ActivityUtils.getUserManager(
+                                getActivity().getIntent());
+        if (userManager == null
+                || userManager.getActiveAgentCircuit()
+                        == null) {
+            privacyToast("Sign in first, then choose "
+                    + "a favorite landmark");
+            return;
+        }
+        if (!isRetry) {
+            privacyToast("Loading favorite landmarks...");
+        }
+        Runnable load = new Runnable() {
+            @Override public void run() {
+                final java.util.List<PrivacyAlarm.Entry>
+                        landmarks = PrivacyAlarm
+                                .loadFavoriteLandmarks(
+                                        userManager);
+                android.os.Handler main =
+                        new android.os.Handler(
+                                android.os.Looper
+                                        .getMainLooper());
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        showHigherFavoritePickerLoaded(
+                                landmarks, isRetry);
+                    }
+                });
+            }
+        };
+        java.util.concurrent.Executor executor =
+                userManager.getDatabaseExecutor();
+        if (executor != null) {
+            executor.execute(load);
+        } else {
+            load.run();
+        }
+    }
+
+    private void showHigherFavoritePickerLoaded(
+            final java.util.List<PrivacyAlarm.Entry>
+                    landmarks, boolean isRetry) {
+        if (getContext() == null || !isAdded()) {
+            return;
+        }
+        if (landmarks == null || landmarks.isEmpty()) {
+            if (!isRetry) {
+                new android.os.Handler(
+                        android.os.Looper.getMainLooper())
+                        .postDelayed(new Runnable() {
+                    @Override public void run() {
+                        showHigherFavoritePicker(true);
+                    }
+                }, 3000L);
+                privacyToast("Loading favorites from "
+                        + "inventory...");
+            } else {
+                privacyToast("No favorite landmarks "
+                        + "found; add a landmark to "
+                        + "your Favorites folder first");
+            }
+            return;
+        }
+        final PrivacyAlarm.Entry selected =
+                PrivacyAlarm.loadFavorite(getContext(),
+                        privacyAccountId());
+        final boolean hasSelected = selected != null;
+        CharSequence[] names = new CharSequence[
+                landmarks.size()
+                        + (hasSelected ? 1 : 0)];
+        for (int i = 0; i < landmarks.size(); i++) {
+            names[i] = landmarks.get(i).name;
+        }
+        if (hasSelected) {
+            names[landmarks.size()] =
+                    "Clear selected favorite";
+        }
+        new AlertDialog.Builder(getContext())
+                .setTitle("Escape favorite landmark")
+                .setItems(names,
+                        new DialogInterface
+                                .OnClickListener() {
+                    @Override public void onClick(
+                            DialogInterface d, int which) {
+                        if (which >= landmarks.size()) {
+                            PrivacyAlarm.clearFavorite(
+                                    getContext(),
+                                    privacyAccountId());
+                            privacyToast("Favorite "
+                                    + "landmark cleared");
+                        } else {
+                            PrivacyAlarm.Entry entry =
+                                    landmarks.get(which);
+                            PrivacyAlarm.saveFavorite(
+                                    getContext(),
+                                    privacyAccountId(),
+                                    entry.id, entry.name);
+                            privacyToast(entry.name
+                                    + " selected as the "
+                                    + "escape favorite");
+                        }
+                        updateHigherFavoriteSummary();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void updatePrivacyListSummary(
+            boolean higher) {
+        Preference list = findPreference(higher
+                ? "privacy_higher_list_pref"
+                : "privacy_alarm_list_pref");
         if (list == null || getContext() == null) {
             return;
         }
-        int count = PrivacyAlarm.loadList(getContext())
+        java.util.UUID account = privacyAccountId();
+        if (account == null) {
+            return;
+        }
+        int count = (higher
+                ? PrivacyAlarm.loadHigherList(
+                        getContext(), account)
+                : PrivacyAlarm.loadList(getContext(),
+                        account))
                 .size();
         list.setSummary(count == 0
                 ? "No avatars listed yet"
@@ -415,22 +971,35 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
     }
 
     private void addPrivacyEntry(java.util.UUID id,
-            String name) {
-        if (getContext() == null) {
+            String name, boolean higher) {
+        if (getContext() == null
+                || !requirePrivacyAccount()) {
             return;
         }
-        if (PrivacyAlarm.addToList(getContext(), id,
-                name)) {
+        java.util.UUID account = privacyAccountId();
+        boolean added = higher
+                ? PrivacyAlarm.addToHigherList(
+                        getContext(), account, id, name)
+                : PrivacyAlarm.addToList(getContext(),
+                        account, id, name);
+        if (added) {
             privacyToast(name + " added to the "
-                    + "privacy alarm list");
+                    + (higher ? "higher alert list"
+                            : "privacy alarm list"));
+            if (higher) {
+                /* Friend? Show-online off right away. */
+                enforceHigherRights();
+            }
         } else {
             privacyToast(name + " is already listed");
         }
-        updatePrivacyListSummary();
+        updatePrivacyListSummary(higher);
     }
 
-    private void showPrivacyAddChoices() {
-        if (getContext() == null) {
+    private void showPrivacyAddChoices(
+            final boolean higher) {
+        if (getContext() == null
+                || !requirePrivacyAccount()) {
             return;
         }
         new AlertDialog.Builder(getContext())
@@ -443,9 +1012,9 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                     @Override public void onClick(
                             DialogInterface d, int which) {
                         if (which == 0) {
-                            showPrivacyNameSearch();
+                            showPrivacyNameSearch(higher);
                         } else {
-                            showPrivacyFriendPicker();
+                            showPrivacyFriendPicker(higher);
                         }
                     }
                 })
@@ -453,7 +1022,8 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                 .show();
     }
 
-    private void showPrivacyNameSearch() {
+    private void showPrivacyNameSearch(
+            final boolean higher) {
         if (getContext() == null
                 || getActivity() == null) {
             return;
@@ -488,7 +1058,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                                                     .Entry>
                                             results) {
                                 showPrivacySearchResults(
-                                        results);
+                                        results, higher);
                             }
                         });
                         if (!sent) {
@@ -503,7 +1073,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
 
     private void showPrivacySearchResults(
             final java.util.List<PrivacyAlarm.Entry>
-                    results) {
+                    results, final boolean higher) {
         if (getContext() == null) {
             return;
         }
@@ -526,7 +1096,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                         PrivacyAlarm.Entry entry =
                                 results.get(which);
                         addPrivacyEntry(entry.id,
-                                entry.name);
+                                entry.name, higher);
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -543,7 +1113,8 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
      * subscribed to the user-names pool (which triggers
      * resolution) and their row fills in live;
      * subscriptions are dropped when the dialog goes. */
-    private void showPrivacyFriendPicker() {
+    private void showPrivacyFriendPicker(
+            final boolean higher) {
         if (getContext() == null
                 || getActivity() == null
                 || privacyFriendPickerActive) {
@@ -574,7 +1145,8 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                 main.post(new Runnable() {
                     @Override public void run() {
                         showPrivacyFriendPickerLoaded(
-                                userManager, friends);
+                                userManager, friends,
+                                higher);
                     }
                 });
             }
@@ -588,11 +1160,20 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         }
     }
 
+    /* Alarm-list entry point (9.68 seam). */
+    private void showPrivacyFriendPickerLoaded(
+            com.lumiyaviewer.lumiya.slproto.users
+                    .manager.UserManager userManager,
+            java.util.List<PrivacyAlarm.Entry> friends) {
+        showPrivacyFriendPickerLoaded(userManager,
+                friends, false);
+    }
+
     private void showPrivacyFriendPickerLoaded(
             final com.lumiyaviewer.lumiya.slproto.users
                     .manager.UserManager userManager,
             final java.util.List<PrivacyAlarm.Entry>
-                    friends) {
+                    friends, final boolean higher) {
         if (getContext() == null || getActivity() == null
                 || !isAdded()) {
             privacyFriendPickerActive = false;
@@ -643,7 +1224,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                             return;
                         }
                         addPrivacyEntry(entry.id,
-                                entry.name);
+                                entry.name, higher);
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -714,12 +1295,19 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         return entry.online ? name + " (online)" : name;
     }
 
-    private void showPrivacyAlarmList() {
-        if (getContext() == null) {
+    private void showPrivacyAlarmList(
+            final boolean higher) {
+        if (getContext() == null
+                || !requirePrivacyAccount()) {
             return;
         }
+        final java.util.UUID account =
+                privacyAccountId();
         final java.util.List<PrivacyAlarm.Entry> entries =
-                PrivacyAlarm.loadList(getContext());
+                higher ? PrivacyAlarm.loadHigherList(
+                                getContext(), account)
+                        : PrivacyAlarm.loadList(
+                                getContext(), account);
         if (entries.isEmpty()) {
             privacyToast("No avatars listed yet");
             return;
@@ -730,7 +1318,10 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             names[i] = entries.get(i).name;
         }
         new AlertDialog.Builder(getContext())
-                .setTitle("Alarm list - tap to remove")
+                .setTitle(higher
+                        ? "Higher alert list - tap "
+                                + "to remove"
+                        : "Alarm list - tap to remove")
                 .setItems(names,
                         new DialogInterface
                                 .OnClickListener() {
@@ -743,20 +1334,68 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                                 .setMessage("Remove "
                                         + entry.name
                                         + " from the "
-                                        + "privacy alarm "
-                                        + "list?")
+                                        + (higher
+                                                ? "higher "
+                                                        + "alert "
+                                                : "privacy "
+                                                        + "alarm ")
+                                        + "list?"
+                                        + (higher
+                                                ? " If they "
+                                                        + "are your "
+                                                        + "friend, "
+                                                        + "their "
+                                                        + "show-online "
+                                                        + "will be "
+                                                        + "turned "
+                                                        + "back on."
+                                                : ""))
                                 .setPositiveButton("Remove",
                                         new DialogInterface
                                                 .OnClickListener() {
-                                    @Override public void
+                                    public void
                                             onClick(
                                             DialogInterface d2,
                                             int w2) {
-                                        PrivacyAlarm
-                                                .removeFromList(
-                                                        getContext(),
-                                                        entry.id);
-                                        updatePrivacyListSummary();
+                                        if (higher) {
+                                            com.lumiyaviewer
+                                                    .lumiya
+                                                    .slproto
+                                                    .users
+                                                    .manager
+                                                    .UserManager um =
+                                                    currentUserManager();
+                                            int result =
+                                                    PrivacyAlarm
+                                                    .removeFromHigherListAndRestore(
+                                                            getContext(),
+                                                            account,
+                                                            entry.id,
+                                                            um == null
+                                                                    ? null
+                                                                    : um.getActiveAgentCircuit(),
+                                                            um);
+                                            if (result == 2) {
+                                                privacyToast(
+                                                        entry.name
+                                                        + " removed; "
+                                                        + "show-online "
+                                                        + "restored");
+                                            } else if (result
+                                                    == 1) {
+                                                privacyToast(
+                                                        entry.name
+                                                        + " removed");
+                                            }
+                                        } else {
+                                            PrivacyAlarm
+                                                    .removeFromList(
+                                                            getContext(),
+                                                            account,
+                                                            entry.id);
+                                        }
+                                        updatePrivacyListSummary(
+                                                higher);
                                     }
                                 })
                                 .setNegativeButton(
@@ -808,7 +1447,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         if (!(preference instanceof ClearCachePreference)) {
             return super.onPreferenceTreeClick(preference);
         }
-        handleClearCachePreference();
+        handleClearCachePreference(preference.getKey());
         return true;
     }
 

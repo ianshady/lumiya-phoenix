@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.71: Android 12+ cloud backup / device
+     transfer rules. Credential and MFA stores are
+     Keystore-encrypted and must never leave the device
+     (keys do not transfer; restored blobs would be
+     undecryptable orphans). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="mfa_hashes.xml" />
+        <exclude domain="sharedpref" path="account_credentials.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="mfa_hashes.xml" />
+        <exclude domain="sharedpref" path="account_credentials.xml" />
+    </device-transfer>
+</data-extraction-rules>

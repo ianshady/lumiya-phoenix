@@ -9,14 +9,20 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
+import android.database.Cursor;
 import android.preference.PreferenceManager;
 import com.lumiyaviewer.lumiya.LumiyaApp;
+import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.dao.Friend;
+import com.lumiyaviewer.lumiya.orm.InventoryDB;
 import com.lumiyaviewer.lumiya.dao.UserName;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.messages.DirPeopleReply;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLInventory;
+import com.lumiyaviewer.lumiya.slproto.inventory.SLInventoryEntry;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
+import com.lumiyaviewer.lumiya.slproto.users.manager.FriendManager;
 import com.lumiyaviewer.lumiya.slproto.users.manager.UserManager;
 import com.lumiyaviewer.lumiya.ui.common.ActivityUtils;
 import com.lumiyaviewer.lumiya.ui.common.TeleportProgressDialog;
@@ -34,7 +40,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/* BUILD 9.67: Privacy proximity alarm.
+/* BUILD 9.76: every Privacy setting below is stored
+ * per account, keyed by the signed-in agent UUID (the
+ * same identity 9.63 search history uses): the stored
+ * key is "<base>_<agentUUID>". Before 9.76 the base
+ * keys were global in the default preferences, so the
+ * lists/toggles/favorite carried over to every other
+ * account signed in on the device. Legacy global
+ * values are claimed once -- copied to the first
+ * account that touches Privacy (sign-in enforcement,
+ * alarm/IM runtime, or opening the settings page) and
+ * then deleted -- never duplicated into every account.
+ * A null/zero account (signed out) reads and stores
+ * nothing.
+ *
+ * BUILD 9.67: Privacy proximity alarm.
  *
  * The user keeps a list of avatars (Settings -> Privacy,
  * added from friends or by people search, persisted in
@@ -58,6 +78,30 @@ public final class PrivacyAlarm {
             "privacy_alarm_sound";
     public static final String KEY_LIST =
             "privacy_alarm_list";
+    /* BUILD 9.73: Privacy higher alert. A second,
+     * stronger list: a listed friend has show-online
+     * (and, by Firestorm coupling, find-on-map) turned
+     * off, their IMs get the standard offline reply,
+     * and if they arrive in the same sim/region the
+     * avatar auto-teleports to the selected favorite
+     * landmark. */
+    public static final String KEY_HIGHER_ENABLED =
+            "privacy_higher_enabled";
+    public static final String KEY_HIGHER_LIST =
+            "privacy_higher_list";
+    public static final String KEY_HIGHER_FAVORITE_UUID =
+            "privacy_higher_favorite_uuid";
+    public static final String KEY_HIGHER_FAVORITE_NAME =
+            "privacy_higher_favorite_name";
+    /* Firestorm not_online_msg, verbatim. */
+    public static final String OFFLINE_REPLY_TEXT =
+            "User not online - message will be stored "
+            + "and delivered later.";
+    /* Reply to every IM, coalescing only sub-second
+     * bursts so a spammer cannot make the viewer flood
+     * IMs back (dialog 20 never re-triggers). */
+    static final long OFFLINE_REPLY_MIN_INTERVAL_MS =
+            1000L;
     static final long COOLDOWN_MS = 60000L;
     static final long MAX_SOUND_MS = 120000L;
 
@@ -85,16 +129,107 @@ public final class PrivacyAlarm {
     private PrivacyAlarm() {
     }
 
+    /* ---------- per-account storage (BUILD 9.76) -- */
+
+    private static final String[] ALL_KEYS = {
+            KEY_ENABLED, KEY_SOUND, KEY_LIST,
+            KEY_HIGHER_ENABLED, KEY_HIGHER_LIST,
+            KEY_HIGHER_FAVORITE_UUID,
+            KEY_HIGHER_FAVORITE_NAME};
+    private static final String[] TOGGLE_KEYS = {
+            KEY_ENABLED, KEY_SOUND, KEY_HIGHER_ENABLED};
+    private static final Object MIGRATION_LOCK =
+            new Object();
+
+    public static boolean isValidAccount(UUID account) {
+        return account != null
+                && !UUIDPool.ZeroUUID.equals(account);
+    }
+
+    /* Stored key for one account, or null when signed
+     * out (null/zero account stores nothing). */
+    public static String scopedKey(String baseKey,
+            UUID account) {
+        return isValidAccount(account)
+                ? baseKey + "_" + account.toString()
+                : null;
+    }
+
+    /* Claim the pre-9.76 global values for this
+     * account, once: copy each legacy key that exists
+     * to the account's scoped key (an existing scoped
+     * value wins), delete every legacy key, and commit
+     * atomically so no second account can inherit the
+     * same lists. Returns true if legacy keys were
+     * claimed. Safe to call on every access. */
+    public static boolean migrateLegacy(Context context,
+            UUID account) {
+        if (context == null || !isValidAccount(account)) {
+            return false;
+        }
+        synchronized (MIGRATION_LOCK) {
+            SharedPreferences prefs = PreferenceManager
+                    .getDefaultSharedPreferences(context);
+            boolean anyLegacy = false;
+            for (String key : ALL_KEYS) {
+                if (prefs.contains(key)) {
+                    anyLegacy = true;
+                    break;
+                }
+            }
+            if (!anyLegacy) {
+                return false;
+            }
+            SharedPreferences.Editor editor =
+                    prefs.edit();
+            for (String key : TOGGLE_KEYS) {
+                String scoped = scopedKey(key, account);
+                if (prefs.contains(key)
+                        && !prefs.contains(scoped)) {
+                    editor.putBoolean(scoped, prefs
+                            .getBoolean(key, true));
+                }
+            }
+            for (String key : ALL_KEYS) {
+                String scoped = scopedKey(key, account);
+                boolean isToggle = KEY_ENABLED.equals(key)
+                        || KEY_SOUND.equals(key)
+                        || KEY_HIGHER_ENABLED.equals(key);
+                if (!isToggle && prefs.contains(key)
+                        && !prefs.contains(scoped)) {
+                    editor.putString(scoped,
+                            prefs.getString(key, ""));
+                }
+                editor.remove(key);
+            }
+            return editor.commit();
+        }
+    }
+
     /* ---------- persisted list ---------- */
 
-    public static List<Entry> loadList(Context context) {
+    public static List<Entry> loadList(Context context,
+            UUID account) {
+        return loadList(context, account, KEY_LIST);
+    }
+
+    public static List<Entry> loadHigherList(
+            Context context, UUID account) {
+        return loadList(context, account,
+                KEY_HIGHER_LIST);
+    }
+
+    static List<Entry> loadList(Context context,
+            UUID account, String baseKey) {
         List<Entry> out = new ArrayList<Entry>();
-        if (context == null) {
+        String key = scopedKey(baseKey, account);
+        if (context == null || key == null) {
             return out;
         }
+        migrateLegacy(context, account);
         String raw = PreferenceManager
                 .getDefaultSharedPreferences(context)
-                .getString(KEY_LIST, "");
+                .getString(key, "");
         if (raw == null) {
             return out;
         }
@@ -115,7 +250,13 @@ public final class PrivacyAlarm {
     }
 
     private static void saveList(Context context,
+            UUID account, String baseKey,
             List<Entry> entries) {
+        String key = scopedKey(baseKey, account);
+        if (context == null || key == null) {
+            return;
+        }
+        migrateLegacy(context, account);
         StringBuilder sb = new StringBuilder();
         for (Entry e : entries) {
             if (sb.length() > 0) {
@@ -127,17 +268,33 @@ public final class PrivacyAlarm {
         }
         PreferenceManager
                 .getDefaultSharedPreferences(context)
-                .edit().putString(KEY_LIST, sb.toString())
+                .edit().putString(key, sb.toString())
                 .apply();
     }
 
-    /** Returns true if added (false if already listed). */
+    /** Returns true if added (false if already listed
+     * or signed out). */
     public static boolean addToList(Context context,
-            UUID id, String name) {
-        if (context == null || id == null) {
+            UUID account, UUID id, String name) {
+        return addToList(context, account, KEY_LIST,
+                id, name);
+    }
+
+    public static boolean addToHigherList(Context context,
+            UUID account, UUID id, String name) {
+        return addToList(context, account,
+                KEY_HIGHER_LIST, id, name);
+    }
+
+    private static boolean addToList(Context context,
+            UUID account, String key, UUID id,
+            String name) {
+        if (context == null || id == null
+                || !isValidAccount(account)) {
             return false;
         }
-        List<Entry> entries = loadList(context);
+        List<Entry> entries = loadList(context, account,
+                key);
         for (Entry e : entries) {
             if (e.id.equals(id)) {
                 return false;
@@ -146,16 +303,38 @@ public final class PrivacyAlarm {
         entries.add(new Entry(id,
                 name == null || name.trim().isEmpty()
                         ? id.toString() : name.trim()));
-        saveList(context, entries);
+        saveList(context, account, key, entries);
         return true;
     }
 
     public static boolean removeFromList(Context context,
-            UUID id) {
-        if (context == null || id == null) {
+            UUID account, UUID id) {
+        return removeFromList(context, account, KEY_LIST,
+                id);
+    }
+
+    public static boolean removeFromHigherList(
+            Context context, UUID account, UUID id) {
+        boolean removed = removeFromList(context,
+                account, KEY_HIGHER_LIST, id);
+        if (removed) {
+            synchronized (LOCK) {
+                higherState.present.remove(id);
+                higherState.lastAlarmedAt.remove(id);
+                lastOfflineReplyAt.remove(id);
+            }
+        }
+        return removed;
+    }
+
+    private static boolean removeFromList(Context context,
+            UUID account, String key, UUID id) {
+        if (context == null || id == null
+                || !isValidAccount(account)) {
             return false;
         }
-        List<Entry> entries = loadList(context);
+        List<Entry> entries = loadList(context, account,
+                key);
         boolean removed = false;
         for (int i = entries.size() - 1; i >= 0; i--) {
             if (entries.get(i).id.equals(id)) {
@@ -164,25 +343,83 @@ public final class PrivacyAlarm {
             }
         }
         if (removed) {
-            saveList(context, entries);
-            synchronized (LOCK) {
-                present.remove(id);
-                lastAlarmedAt.remove(id);
+            saveList(context, account, key, entries);
+            if (KEY_LIST.equals(key)) {
+                synchronized (LOCK) {
+                    alarmState.present.remove(id);
+                    alarmState.lastAlarmedAt.remove(id);
+                }
             }
         }
         return removed;
     }
 
-    public static boolean isEnabled(Context context) {
-        return context != null && PreferenceManager
+    /* One account's toggle (default on, as before);
+     * signed out reads false so nothing fires. */
+    public static boolean isToggle(Context context,
+            UUID account, String baseKey) {
+        String key = scopedKey(baseKey, account);
+        if (context == null || key == null) {
+            return false;
+        }
+        migrateLegacy(context, account);
+        return PreferenceManager
                 .getDefaultSharedPreferences(context)
-                .getBoolean(KEY_ENABLED, true);
+                .getBoolean(key, true);
     }
 
-    public static boolean isSoundEnabled(Context context) {
-        return context != null && PreferenceManager
+    public static void setToggle(Context context,
+            UUID account, String baseKey,
+            boolean value) {
+        String key = scopedKey(baseKey, account);
+        if (context == null || key == null) {
+            return;
+        }
+        boolean known = false;
+        for (String toggle : TOGGLE_KEYS) {
+            if (toggle.equals(baseKey)) {
+                known = true;
+                break;
+            }
+        }
+        if (!known) {
+            return;
+        }
+        migrateLegacy(context, account);
+        PreferenceManager
                 .getDefaultSharedPreferences(context)
-                .getBoolean(KEY_SOUND, true);
+                .edit().putBoolean(key, value).apply();
+    }
+
+    public static boolean isEnabled(Context context,
+            UUID account) {
+        return isToggle(context, account, KEY_ENABLED);
+    }
+
+    public static boolean isHigherEnabled(
+            Context context, UUID account) {
+        return isToggle(context, account,
+                KEY_HIGHER_ENABLED);
+    }
+
+    public static boolean isHigherListed(Context context,
+            UUID account, UUID id) {
+        if (context == null || id == null
+                || !isHigherEnabled(context, account)) {
+            return false;
+        }
+        for (Entry e : loadHigherList(context,
+                account)) {
+            if (e.id.equals(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isSoundEnabled(Context context,
+            UUID account) {
+        return isToggle(context, account, KEY_SOUND);
     }
 
     /* ---------- friend picker load (BUILD 9.68) ---------- */
@@ -273,10 +510,42 @@ public final class PrivacyAlarm {
     /* ---------- episode detection ---------- */
 
     private static final Object LOCK = new Object();
-    private static final Set<UUID> present =
-            new HashSet<UUID>();
-    private static final Map<UUID, Long> lastAlarmedAt =
-            new HashMap<UUID, Long>();
+
+    /* Per-list arrival-episode state (alarm and higher
+     * alert track presence independently, so being on
+     * both lists cannot consume the other's episode). */
+    static final class EpisodeState {
+        final Set<UUID> present = new HashSet<UUID>();
+        final Map<UUID, Long> lastAlarmedAt =
+                new HashMap<UUID, Long>();
+    }
+
+    private static final EpisodeState alarmState =
+            new EpisodeState();
+    private static final EpisodeState higherState =
+            new EpisodeState();
+    private static final Map<UUID, Long>
+            lastOfflineReplyAt = new HashMap<UUID, Long>();
+    /* BUILD 9.76: episode/reply state belongs to one
+     * account; a switch resets it so the previous
+     * account's presence cannot consume or trigger
+     * the next account's episodes. */
+    private static UUID stateAccount;
+
+    private static void ensureStateAccount(UUID account) {
+        synchronized (LOCK) {
+            if (account == null
+                    ? stateAccount != null
+                    : !account.equals(stateAccount)) {
+                alarmState.present.clear();
+                alarmState.lastAlarmedAt.clear();
+                higherState.present.clear();
+                higherState.lastAlarmedAt.clear();
+                lastOfflineReplyAt.clear();
+                stateAccount = account;
+            }
+        }
+    }
 
     /* Pure episode logic, seam-tested: given the listed
      * entries and the agents now in the region, returns
@@ -284,39 +553,58 @@ public final class PrivacyAlarm {
      * Updates present/cooldown state. */
     static List<Entry> arrivals(List<Entry> entries,
             Set<UUID> regionAgents, long nowMs) {
+        return arrivals(alarmState, entries, regionAgents,
+                nowMs);
+    }
+
+    public static List<Entry> higherArrivals(List<Entry> entries,
+            Set<UUID> regionAgents, long nowMs) {
+        return arrivals(higherState, entries, regionAgents,
+                nowMs);
+    }
+
+    private static List<Entry> arrivals(EpisodeState state,
+            List<Entry> entries, Set<UUID> regionAgents,
+            long nowMs) {
         List<Entry> out = new ArrayList<Entry>();
         synchronized (LOCK) {
             Set<UUID> listed = new HashSet<UUID>();
             for (Entry e : entries) {
                 listed.add(e.id);
                 if (regionAgents.contains(e.id)) {
-                    if (!present.contains(e.id)) {
-                        Long last = lastAlarmedAt.get(e.id);
+                    if (!state.present.contains(e.id)) {
+                        Long last = state.lastAlarmedAt
+                                .get(e.id);
                         if (last == null
                                 || nowMs - last
                                         >= COOLDOWN_MS) {
                             out.add(e);
-                            lastAlarmedAt.put(e.id, nowMs);
+                            state.lastAlarmedAt.put(e.id,
+                                    nowMs);
                         }
                     }
                 }
             }
             /* Re-arm only after leaving the region. */
-            present.retainAll(regionAgents);
-            present.retainAll(listed);
+            state.present.retainAll(regionAgents);
+            state.present.retainAll(listed);
             for (Entry e : entries) {
                 if (regionAgents.contains(e.id)) {
-                    present.add(e.id);
+                    state.present.add(e.id);
                 }
             }
         }
         return out;
     }
 
-    static void resetStateForTest() {
+    public static void resetStateForTest() {
         synchronized (LOCK) {
-            present.clear();
-            lastAlarmedAt.clear();
+            alarmState.present.clear();
+            alarmState.lastAlarmedAt.clear();
+            higherState.present.clear();
+            higherState.lastAlarmedAt.clear();
+            lastOfflineReplyAt.clear();
+            stateAccount = null;
         }
     }
 
@@ -324,38 +612,547 @@ public final class PrivacyAlarm {
      * with the other agents in the current region. */
     public static void onRegionAgents(
             Set<UUID> regionAgents) {
+        onRegionAgents(regionAgents, null);
+    }
+
+    public static void onRegionAgents(
+            Set<UUID> regionAgents,
+            SLAgentCircuit circuit) {
         Context context = LumiyaApp.getContext();
-        if (context == null || regionAgents == null) {
+        /* BUILD 9.76: only the signed-in account's own
+         * lists/toggles/favorite apply. */
+        UUID account = circuit == null ? null
+                : circuit.getAgentUUID();
+        if (context == null || regionAgents == null
+                || !isValidAccount(account)) {
             return;
         }
-        if (!isEnabled(context)) {
+        ensureStateAccount(account);
+        long now = System.currentTimeMillis();
+        List<String> alarmNames = new ArrayList<String>();
+        /* BUILD 9.73 higher alert first: an arrival with a
+         * selected favorite auto-teleports (and does not
+         * also raise the alarm popup for that avatar);
+         * without a favorite it falls back to the alarm. */
+        Set<UUID> teleportedFor = new HashSet<UUID>();
+        if (isHigherEnabled(context, account)) {
+            List<Entry> higher = loadHigherList(context,
+                    account);
+            if (!higher.isEmpty()) {
+                List<Entry> arrived = higherArrivals(
+                        higher, regionAgents, now);
+                Entry favorite = loadFavorite(context,
+                        account);
+                for (Entry e : arrived) {
+                    if (favorite != null
+                            && circuit != null
+                            && autoTeleport(circuit,
+                                    favorite)) {
+                        teleportedFor.add(e.id);
+                        Debug.Log("Privacy higher alert: "
+                                + e.name
+                                + " in this sim/region; "
+                                + "teleporting to favorite "
+                                + favorite.name);
+                    } else if (!alarmNames
+                            .contains(e.name)) {
+                        alarmNames.add(e.name);
+                    }
+                }
+            }
+        } else {
+            synchronized (LOCK) {
+                higherState.present.clear();
+            }
+        }
+        if (!isEnabled(context, account)) {
             /* Enabling while they are already here should
              * alarm on the next update, so do not mark
              * anyone present while disabled. */
             synchronized (LOCK) {
-                present.clear();
+                alarmState.present.clear();
             }
+        } else {
+            List<Entry> entries = loadList(context,
+                    account);
+            if (!entries.isEmpty()) {
+                List<Entry> arrived = arrivals(entries,
+                        regionAgents, now);
+                for (Entry e : arrived) {
+                    if (!teleportedFor.contains(e.id)
+                            && !alarmNames
+                                    .contains(e.name)) {
+                        alarmNames.add(e.name);
+                    }
+                }
+            }
+        }
+        if (!alarmNames.isEmpty()) {
+            raiseAlarm(alarmNames, account);
+        }
+    }
+
+    /* Auto-teleport to the selected favorite landmark.
+     * RLV landmark restriction is honoured inside
+     * TeleportToLandmarkAsset; the progress dialog is
+     * shown when a foreground activity exists. */
+    private static boolean autoTeleport(
+            final SLAgentCircuit circuit,
+            final Entry favorite) {
+        try {
+            SLModules modules = circuit.getModules();
+            if (modules != null && !modules
+                    .getRlvController()
+                    .canTeleportToLandmark()) {
+                return false;
+            }
+            circuit.TeleportToLandmarkAsset(favorite.id);
+            final Activity activity = foreground == null
+                    ? null : foreground.get();
+            if (activity != null
+                    && !activity.isFinishing()) {
+                final UserManager userManager =
+                        ActivityUtils.getUserManager(
+                                activity.getIntent());
+                if (userManager != null) {
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                new TeleportProgressDialog(
+                                        activity,
+                                        userManager,
+                                        R.string
+                                        .teleporting_progress_message)
+                                        .show();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
+                }
+            }
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /* ---------- higher alert: favorite landmark ------ */
+
+    /** Selected favorite (landmark asset UUID + name),
+     * or null when none is selected. */
+    public static Entry loadFavorite(Context context,
+            UUID account) {
+        String uuidKey = scopedKey(
+                KEY_HIGHER_FAVORITE_UUID, account);
+        if (context == null || uuidKey == null) {
+            return null;
+        }
+        migrateLegacy(context, account);
+        SharedPreferences prefs = PreferenceManager
+                .getDefaultSharedPreferences(context);
+        String raw = prefs.getString(uuidKey, "");
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        try {
+            UUID id = UUID.fromString(raw);
+            if (UUIDPool.ZeroUUID.equals(id)) {
+                return null;
+            }
+            String name = prefs.getString(scopedKey(
+                    KEY_HIGHER_FAVORITE_NAME, account),
+                    "");
+            return new Entry(id, name == null
+                    || name.trim().isEmpty()
+                    ? "Favorite landmark" : name.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    public static void saveFavorite(Context context,
+            UUID account, UUID landmarkAssetId,
+            String name) {
+        if (context == null || landmarkAssetId == null
+                || !isValidAccount(account)) {
             return;
         }
-        List<Entry> entries = loadList(context);
-        if (entries.isEmpty()) {
+        migrateLegacy(context, account);
+        PreferenceManager
+                .getDefaultSharedPreferences(context)
+                .edit()
+                .putString(scopedKey(
+                                KEY_HIGHER_FAVORITE_UUID,
+                                account),
+                        landmarkAssetId.toString())
+                .putString(scopedKey(
+                                KEY_HIGHER_FAVORITE_NAME,
+                                account),
+                        name == null ? "" : name.trim())
+                .apply();
+    }
+
+    public static void clearFavorite(Context context,
+            UUID account) {
+        if (context == null
+                || !isValidAccount(account)) {
             return;
         }
-        List<Entry> arrived = arrivals(entries,
-                regionAgents, System.currentTimeMillis());
-        if (!arrived.isEmpty()) {
-            List<String> names = new ArrayList<String>();
-            for (Entry e : arrived) {
-                names.add(e.name);
+        migrateLegacy(context, account);
+        PreferenceManager
+                .getDefaultSharedPreferences(context)
+                .edit()
+                .remove(scopedKey(
+                        KEY_HIGHER_FAVORITE_UUID,
+                        account))
+                .remove(scopedKey(
+                        KEY_HIGHER_FAVORITE_NAME,
+                        account))
+                .apply();
+    }
+
+    public static boolean isLandmarkEntry(int invType,
+            UUID assetId) {
+        return invType == SLInventoryEntry.IT_LANDMARK
+                && assetId != null
+                && !UUIDPool.ZeroUUID.equals(assetId);
+    }
+
+    /* Favorite landmarks from the inventory Favorites
+     * folder (FT_FAVORITE), links resolved to the real
+     * landmark item; Entry.id is the landmark ASSET
+     * uuid TeleportToLandmarkAsset expects (same id the
+     * inventory Teleport action passes). Call off the
+     * UI thread. Requests a folder refresh so a retry
+     * can pick up a not-yet-fetched Favorites folder. */
+    public static List<Entry> loadFavoriteLandmarks(
+            UserManager userManager) {
+        List<Entry> out = new ArrayList<Entry>();
+        if (userManager == null) {
+            return out;
+        }
+        SLAgentCircuit circuit = userManager
+                .getActiveAgentCircuit();
+        if (circuit == null || circuit.getModules() == null) {
+            return out;
+        }
+        SLInventory inventory = circuit.getModules()
+                .getInventory();
+        if (inventory == null) {
+            return out;
+        }
+        InventoryDB db;
+        try {
+            db = inventory.getDatabase();
+        } catch (Exception ignored) {
+            return out;
+        }
+        if (db == null) {
+            return out;
+        }
+        SLInventoryEntry root = inventory.rootFolder;
+        if (root == null && userManager
+                .getInventoryManager() != null
+                && userManager.getInventoryManager()
+                        .getRootFolder() != null) {
+            root = db.findEntry(userManager
+                    .getInventoryManager().getRootFolder());
+        }
+        if (root == null) {
+            return out;
+        }
+        SLInventoryEntry favorites = db.findSpecialFolder(
+                root.get_id(),
+                SLInventoryEntry.FT_FAVORITE);
+        if (favorites == null) {
+            return out;
+        }
+        if (userManager.getInventoryManager() != null
+                && favorites.uuid != null) {
+            userManager.getInventoryManager()
+                    .requestFolderUpdate(favorites.uuid);
+        }
+        Cursor cursor = SLInventoryEntry.INSTANCE.query(
+                db.getDb(), "parent_id = ?",
+                new String[] {String.valueOf(
+                        favorites.get_id())}, null);
+        if (cursor == null) {
+            return out;
+        }
+        Set<UUID> seen = new HashSet<UUID>();
+        try {
+            while (cursor.moveToNext()) {
+                SLInventoryEntry item =
+                        new SLInventoryEntry(cursor);
+                SLInventoryEntry resolved =
+                        db.resolveLink(item);
+                if (resolved == null) {
+                    continue;
+                }
+                if (!isLandmarkEntry(resolved.invType,
+                        resolved.assetUUID)
+                        || !seen.add(resolved.assetUUID)) {
+                    continue;
+                }
+                String name = item.name != null
+                        && !item.name.trim().isEmpty()
+                        ? item.name.trim()
+                        : (resolved.name == null
+                                ? "Landmark"
+                                : resolved.name.trim());
+                out.add(new Entry(resolved.assetUUID,
+                        name));
             }
-            raiseAlarm(names);
+        } finally {
+            cursor.close();
+        }
+        Collections.sort(out, new Comparator<Entry>() {
+            @Override public int compare(Entry a,
+                    Entry b) {
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return out;
+    }
+
+    /* ---------- higher alert: friend rights ---------- */
+
+    /* Complete GrantUserRights mask with show-online
+     * off; FriendManager.mergeFriendRights applies the
+     * Firestorm coupling (revoking online also revokes
+     * find-on-map) and preserves edit-my-objects and
+     * any unknown bits. */
+    public static int hideOnlineMask(int currentMask) {
+        return FriendManager.mergeFriendRights(
+                currentMask, Friend.GRANT_ONLINE_STATUS,
+                false);
+    }
+
+    public static boolean needsHideOnline(int currentMask) {
+        return (currentMask & (Friend.GRANT_ONLINE_STATUS
+                | Friend.GRANT_MAP_LOCATION)) != 0;
+    }
+
+    /* Complete GrantUserRights mask with show-online
+     * back on. Granting online does not grant
+     * find-on-map (the Firestorm coupling runs the
+     * other way: map implies online, revoking online
+     * revokes map), so map stays as it is; edit-mine
+     * and unknown bits are preserved. */
+    public static int restoreOnlineMask(int currentMask) {
+        return FriendManager.mergeFriendRights(
+                currentMask, Friend.GRANT_ONLINE_STATUS,
+                true);
+    }
+
+    /* Mask to send to restore show-online, or -1 when
+     * nothing should be sent: not a friend (no current
+     * mask) or online already granted. */
+    public static int restoreOnlineMaskIfNeeded(
+            Integer currentMask) {
+        if (currentMask == null
+                || (currentMask.intValue()
+                        & Friend.GRANT_ONLINE_STATUS)
+                        != 0) {
+            return -1;
+        }
+        return restoreOnlineMask(currentMask.intValue());
+    }
+
+    private static FriendManager friendManagerOf(
+            UserManager userManager) {
+        if (userManager == null
+                || userManager.getChatterList() == null) {
+            return null;
+        }
+        return userManager.getChatterList()
+                .getFriendManager();
+    }
+
+    /* The circuit's account must be the user manager's
+     * account, so one account's list can never be
+     * enforced (or restored) against another's
+     * friends. */
+    private static UUID circuitAccount(
+            SLAgentCircuit circuit,
+            UserManager userManager) {
+        if (circuit == null || userManager == null) {
+            return null;
+        }
+        UUID account = circuit.getAgentUUID();
+        if (!isValidAccount(account)
+                || (userManager.getUserID() != null
+                        && !account.equals(
+                                userManager.getUserID()))) {
+            return null;
+        }
+        return account;
+    }
+
+    /* BUILD 9.76: turn show-online back on for one
+     * friend (removal from the higher list, or the
+     * master toggle going off). Sends nothing for a
+     * non-friend or when online is already granted.
+     * Returns true if a GrantUserRights was sent. */
+    public static boolean restoreShowOnline(
+            SLAgentCircuit circuit,
+            UserManager userManager, UUID friendId) {
+        if (circuitAccount(circuit, userManager) == null
+                || friendId == null) {
+            return false;
+        }
+        FriendManager friends =
+                friendManagerOf(userManager);
+        if (friends == null) {
+            return false;
+        }
+        Friend friend = friends.getFriend(friendId);
+        int mask = restoreOnlineMaskIfNeeded(friend == null
+                ? null
+                : Integer.valueOf(
+                        friend.getRightsGiven()));
+        if (mask < 0) {
+            return false;
+        }
+        circuit.GrantFriendRights(friendId, mask);
+        return true;
+    }
+
+    /* Restore show-online for everyone on this
+     * account's higher list (master toggle turned
+     * off). Returns how many GrantUserRights were
+     * sent. */
+    public static int restoreAllHigherOnline(
+            SLAgentCircuit circuit,
+            UserManager userManager) {
+        Context context = LumiyaApp.getContext();
+        UUID account = circuitAccount(circuit,
+                userManager);
+        if (context == null || account == null) {
+            return 0;
+        }
+        int sent = 0;
+        for (Entry e : loadHigherList(context,
+                account)) {
+            if (restoreShowOnline(circuit, userManager,
+                    e.id)) {
+                sent++;
+            }
+        }
+        return sent;
+    }
+
+    /* Remove from this account's higher list and, if
+     * they are a friend, restore their show-online.
+     * Returns 0 = was not listed, 1 = removed (no
+     * rights send: non-friend, already online, or not
+     * signed in), 2 = removed and show-online
+     * restored. */
+    public static int removeFromHigherListAndRestore(
+            Context context, UUID account, UUID id,
+            SLAgentCircuit circuit,
+            UserManager userManager) {
+        if (!removeFromHigherList(context, account,
+                id)) {
+            return 0;
+        }
+        return restoreShowOnline(circuit, userManager,
+                id) ? 2 : 1;
+    }
+
+    /* Turn show-online off for every higher-listed
+     * friend whose mask still grants online/map.
+     * Idempotent: sends nothing when already off, so it
+     * is safe on login, on add, and on re-enable.
+     * Only the circuit account's own list is enforced.
+     * Returns how many GrantUserRights were sent. */
+    public static int enforceHigherAlertRights(
+            SLAgentCircuit circuit,
+            UserManager userManager) {
+        Context context = LumiyaApp.getContext();
+        UUID account = circuitAccount(circuit,
+                userManager);
+        if (context == null || account == null
+                || !isHigherEnabled(context, account)
+                || friendManagerOf(userManager) == null) {
+            return 0;
+        }
+        FriendManager friends =
+                friendManagerOf(userManager);
+        int sent = 0;
+        for (Entry e : loadHigherList(context,
+                account)) {
+            Friend friend = friends.getFriend(e.id);
+            if (friend == null) {
+                continue;
+            }
+            int current = friend.getRightsGiven();
+            if (needsHideOnline(current)) {
+                circuit.GrantFriendRights(e.id,
+                        hideOnlineMask(current));
+                sent++;
+            }
+        }
+        return sent;
+    }
+
+    /* ---------- higher alert: offline IM reply ------- */
+
+    /* Pure decision, seam-tested: reply to every plain
+     * IM (dialog 0) from a higher-listed sender, never
+     * to an autoresponse (dialog 20, loop), never for
+     * stored offline IMs, empty messages, or self, and
+     * coalesce sub-second bursts only. */
+    public static boolean shouldOfflineReply(boolean enabled,
+            boolean listed, int dialog, int offline,
+            int messageLength, boolean senderIsSelf,
+            long lastReplyMs, long nowMs) {
+        if (!enabled || !listed || senderIsSelf
+                || dialog != 0 || offline != 0
+                || messageLength <= 0) {
+            return false;
+        }
+        return lastReplyMs <= 0
+                || nowMs - lastReplyMs
+                        >= OFFLINE_REPLY_MIN_INTERVAL_MS;
+    }
+
+    /** True (and records the reply time) when this IM
+     * from sender should get the offline reply now. */
+    public static boolean tryAcquireOfflineReply(
+            UUID account, UUID sender, int dialog,
+            int offline, int messageLength,
+            boolean senderIsSelf) {
+        Context context = LumiyaApp.getContext();
+        if (context == null || sender == null
+                || !isValidAccount(account)) {
+            return false;
+        }
+        ensureStateAccount(account);
+        long now = System.currentTimeMillis();
+        synchronized (LOCK) {
+            Long last = lastOfflineReplyAt.get(sender);
+            if (!shouldOfflineReply(
+                    isHigherEnabled(context, account),
+                    isHigherListed(context, account,
+                            sender),
+                    dialog, offline, messageLength,
+                    senderIsSelf,
+                    last == null ? 0L : last.longValue(),
+                    now)) {
+                return false;
+            }
+            lastOfflineReplyAt.put(sender, now);
+            return true;
         }
     }
 
     public static void onDisconnect() {
         stopAlarmSound();
         synchronized (LOCK) {
-            present.clear();
+            alarmState.present.clear();
+            higherState.present.clear();
+            stateAccount = null;
         }
         synchronized (PENDING) {
             pendingNames.clear();
@@ -396,7 +1193,8 @@ public final class PrivacyAlarm {
         }
     }
 
-    private static void raiseAlarm(List<String> names) {
+    private static void raiseAlarm(List<String> names,
+            final UUID account) {
         synchronized (PENDING) {
             for (String name : names) {
                 if (!pendingNames.contains(name)) {
@@ -406,15 +1204,16 @@ public final class PrivacyAlarm {
         }
         handler.post(new Runnable() {
             @Override public void run() {
-                startAlarmSound();
+                startAlarmSound(account);
                 maybeShowPopup();
             }
         });
     }
 
-    static void startAlarmSound() {
+    static void startAlarmSound(UUID account) {
         Context context = LumiyaApp.getContext();
-        if (context == null || !isSoundEnabled(context)
+        if (context == null
+                || !isSoundEnabled(context, account)
                 || player != null) {
             return;
         }

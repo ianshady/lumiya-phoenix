@@ -101,13 +101,8 @@ public final class AccountList {
             return 0;
         }
 
-        public final void saveToPreferences(SharedPreferences.Editor editor, String prefix) {
-            Intrinsics.checkNotNullParameter(editor, "editor");
-            Intrinsics.checkNotNullParameter(prefix, "prefix");
-            editor.putString(prefix + "_login_name", this.loginName);
-            editor.putString(prefix + "_pwd_hash", this.passwordHash);
-            editor.putString(prefix + "_grid", String.valueOf(this.gridUUID));
-        }
+        /* BUILD 9.71: saveToPreferences (plaintext) removed;
+         * AccountCredentialStore is the only writer. */
 
         @Override // android.os.Parcelable
         public void writeToParcel(Parcel parcel, int flags) {
@@ -214,24 +209,66 @@ public final class AccountList {
 
     public final void loadAccounts() {
         this.accounts.clear();
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this.context.getApplicationContext());
-        int count = prefs.getInt("accounts_count", 0);
-        for (int i = 0; i < count; i++) {
-            List<AccountInfo> list = this.accounts;
-            Intrinsics.checkNotNull(prefs);
-            list.add(new AccountInfo(prefs, "account_" + i));
+        /* BUILD 9.71: credentials live in the encrypted
+         * AccountCredentialStore; migration is
+         * commit-then-delete and idempotent. */
+        AccountCredentialStore.migrate(this.context);
+        AccountCredentialStore store =
+                new AccountCredentialStore(this.context);
+        java.util.List<AccountCredentialStore.Entry> entries =
+                store.load();
+        if (entries == null) {
+            return; // unreadable blob preserved, not deleted
+        }
+        if (entries.isEmpty() && !store.hasBlob()) {
+            // Migration could not commit (e.g. Keystore
+            // unavailable): serve legacy plaintext read
+            // this session, retry migration next launch.
+            SharedPreferences prefs = PreferenceManager
+                    .getDefaultSharedPreferences(
+                            this.context.getApplicationContext());
+            int count = 0;
+            try {
+                count = prefs.getInt("accounts_count", 0);
+            } catch (ClassCastException ignored) {
+            }
+            for (int i = 0; i < count; i++) {
+                try {
+                    this.accounts.add(new AccountInfo(prefs,
+                            "account_" + i));
+                } catch (Exception ignored) {
+                    // corrupt legacy row: skip, never crash
+                }
+            }
+            return;
+        }
+        for (AccountCredentialStore.Entry e : entries) {
+            UUID grid = null;
+            try {
+                grid = e.grid.isEmpty() ? null
+                        : UUID.fromString(e.grid);
+            } catch (Exception ignored) {
+            }
+            this.accounts.add(new AccountInfo(e.login,
+                    e.pwdHash, grid));
         }
     }
 
-    public final void savePreferences() {
-        SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(this.context.getApplicationContext()).edit();
-        editor.putInt("accounts_count", this.accounts.size());
-        int size = this.accounts.size();
-        for (int i = 0; i < size; i++) {
-            AccountInfo accountInfo = this.accounts.get(i);
-            Intrinsics.checkNotNull(editor);
-            accountInfo.saveToPreferences(editor, "account_" + i);
+    public final boolean savePreferences() {
+        java.util.List<AccountCredentialStore.Entry> entries =
+                new ArrayList<>();
+        for (AccountInfo a : this.accounts) {
+            entries.add(new AccountCredentialStore.Entry(
+                    a.getLoginName(), a.getPasswordHash(),
+                    a.getGridUUID() == null ? ""
+                            : a.getGridUUID().toString()));
         }
-        editor.apply();
+        boolean ok = new AccountCredentialStore(this.context)
+                .save(entries);
+        if (!ok) {
+            com.lumiyaviewer.lumiya.Debug.Log(
+                    "Credentials: encrypted save failed");
+        }
+        return ok;
     }
 }

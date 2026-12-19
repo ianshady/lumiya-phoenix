@@ -11,4 +11,5 @@
     <com.lumiyaviewer.lumiya.ui.settings.GoogleDriveSyncPreference android:title="Save chat history to Google Drive" android:key="sync_to_gdrive" android:defaultValue="false" />
     <CheckBoxPreference android:title="Auto response" android:key="autoresponse" android:summary="Automatically reply to new IMs" android:defaultValue="false" />
     <EditTextPreference android:title="Auto response text" android:key="autoresponseText" android:summary="Message to send in response to new IMs" android:dependency="autoresponse" android:defaultValue="(Autoresponse) I have auto-response feature enabled. I will respond shortly." />
+    <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Backup chat / IM conversations" android:key="backup_chat" android:summary="Export signed-in account history to Downloads/Lumiya" />
 </PreferenceScreen>

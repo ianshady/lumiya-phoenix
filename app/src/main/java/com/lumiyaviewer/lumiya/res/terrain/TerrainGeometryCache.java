@@ -15,6 +15,17 @@ import kotlin.jvm.internal.Intrinsics;
 @Metadata(d1 = {"\u0000$\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0001:\u0001\nB\u0005¢\u0006\u0002\u0010\u0004J0\u0010\u0005\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00062\u0006\u0010\u0007\u001a\u00020\u00022\u0012\u0010\b\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\tH\u0014¨\u0006\u000b"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/terrain/TerrainGeometryCache;", "Lcom/lumiyaviewer/lumiya/res/ResourceMemoryCache;", "Lcom/lumiyaviewer/lumiya/slproto/terrain/TerrainPatchHeightMap;", "Lcom/lumiyaviewer/lumiya/render/terrain/TerrainPatchGeometry;", "()V", "CreateNewRequest", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "params", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "TerrainGeometryRequest", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public final class TerrainGeometryCache extends ResourceMemoryCache<TerrainPatchHeightMap, TerrainPatchGeometry> {
 
+    public TerrainGeometryCache() {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.fixedBytes("TerrainGeometryCache", 8, 64,
+                new com.google.common.cache.Weigher<TerrainPatchHeightMap, TerrainPatchGeometry>() {
+                    @Override
+                    public int weigh(TerrainPatchHeightMap k,
+                            TerrainPatchGeometry v) {
+                        return v == null ? 1 : v.retainedBytes();
+                    }
+                }, false));
+    }
+
     /* JADX INFO: compiled from: TerrainGeometryCache.kt */
     @Metadata(d1 = {"\u0000(\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0003\b\u0002\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00012\u00020\u0004B!\u0012\u0006\u0010\u0005\u001a\u00020\u0002\u0012\u0012\u0010\u0006\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0007¢\u0006\u0002\u0010\bJ\b\u0010\t\u001a\u00020\nH\u0016J\b\u0010\u000b\u001a\u00020\nH\u0016J\b\u0010\f\u001a\u00020\nH\u0016¨\u0006\r"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/terrain/TerrainGeometryCache$TerrainGeometryRequest;", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "Lcom/lumiyaviewer/lumiya/slproto/terrain/TerrainPatchHeightMap;", "Lcom/lumiyaviewer/lumiya/render/terrain/TerrainPatchGeometry;", "Ljava/lang/Runnable;", "heightMap", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "(Lcom/lumiyaviewer/lumiya/slproto/terrain/TerrainPatchHeightMap;Lcom/lumiyaviewer/lumiya/res/ResourceManager;)V", "cancelRequest", "", "execute", "run", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     private static final class TerrainGeometryRequest extends ResourceRequest<TerrainPatchHeightMap, TerrainPatchGeometry> implements Runnable {

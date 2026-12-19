@@ -207,6 +207,35 @@ public final class AlphaMaskPolicy {
     }
 
     /**
+     * BUILD 9.71: whether a face stages uFullbright = 1.
+     * TE fullbright bit, gated by the Settings toggle
+     * (gl_fullbright, default ON = Firestorm parity),
+     * never on PBR faces (Firestorm disables the
+     * fullbright checkbox for glTF) and never in the
+     * selection highlight.
+     */
+    public static boolean fullbrightStaged(boolean settingEnabled,
+            boolean faceFullbright, boolean pbr, boolean highlight) {
+        return settingEnabled && faceFullbright && !pbr && !highlight;
+    }
+
+    /**
+     * BUILD 9.71: uGlow staged for a face: TE glow scaled
+     * by the Settings glow-strength selector value
+     * (Firestorm RenderGlowStrength scale, default
+     * 0.325). Highlight stages 0. This is the in-surface
+     * emissive boost until the halo postprocess lands;
+     * the same setting will drive halo strength.
+     */
+    public static float glowStaged(float teGlow, float strength,
+            boolean highlight) {
+        if (highlight || teGlow <= 0.0f || strength <= 0.0f) {
+            return 0.0f;
+        }
+        return Math.min(teGlow, 1.0f) * strength;
+    }
+
+    /**
      * BUILD 9.31: the uAlphaCutoff to stage for a legacy /
      * shiny material face. materialCutoff is the record's
      * own staged value (legacy MASK cutoff, else -1 = no
@@ -237,6 +266,25 @@ public final class AlphaMaskPolicy {
      * texels solid; the ES1 transparent pass already
      * alpha-tests at 0.4, near Firestorm's 0.33.
      */
+    /**
+     * BUILD 9.73: whether a face in this pass writes depth.
+     * Firestorm LLDrawPoolAlpha::forwardRender writes depth
+     * only for the rigged alpha pass (and pre-water/impostor
+     * special cases Phoenix has no equivalent of); the
+     * regular non-rigged alpha pool depth-tests but does not
+     * depth-write. Phoenix pass 2 wrote depth for every
+     * blended face in reverse spatial order, so an authored
+     * alpha-shell triangle (black RGB, mip-washed alpha)
+     * submitted before the fixture's own alpha surface
+     * occluded that surface by depth and read as a solid
+     * black spike plane. Rigged faces keep depth-write
+     * (LaraX sheer-layer fence, 9.34); opaque pass 1 and
+     * HUD/highlight pass 3 are unchanged.
+     */
+    public static boolean alphaPoolDepthWrite(int passMask, boolean rigged) {
+        return passMask != 2 || rigged;
+    }
+
     public static boolean qualifies(boolean textureIsAlphaMask, boolean tintAlphaIsOne,
                                     float glow, boolean rigged, boolean materialDisqualifies,
                                     int passMask, boolean gl20) {

@@ -16,9 +16,14 @@ import kotlin.jvm.internal.Intrinsics;
 public final class GLTextTextureCache extends GLResourceCache<DrawableTextParams, DrawableTextBitmap, GLLoadedTextTexture> {
     private final DrawableTextCache drawableTextCache;
 
+    /* BUILD 9.73: for DrawableStore.clearAllCaches. */
+    public final DrawableTextCache drawableTextCache() {
+        return this.drawableTextCache;
+    }
+
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public GLTextTextureCache(GLLoadQueue glLoadQueue, DrawableTextCache drawableTextCache) {
-        super(glLoadQueue);
+        super(glLoadQueue, glPolicy("GLTextTextureCache", 8, 512, 0, false, true));
         Intrinsics.checkNotNullParameter(glLoadQueue, "glLoadQueue");
         Intrinsics.checkNotNullParameter(drawableTextCache, "drawableTextCache");
         this.drawableTextCache = drawableTextCache;

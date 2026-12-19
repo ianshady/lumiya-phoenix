@@ -11,6 +11,7 @@ import com.lumiyaviewer.lumiya.render.glres.textures.GLTextTextureCache;
 import com.lumiyaviewer.lumiya.render.glres.textures.GLTextureCache;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialObjectIndex;
+import com.lumiyaviewer.lumiya.res.ResourceMemoryCache;
 import com.lumiyaviewer.lumiya.res.geometry.GeometryCache;
 import com.lumiyaviewer.lumiya.res.geometry.PrimCache;
 import com.lumiyaviewer.lumiya.res.mesh.MeshCache;
@@ -42,7 +43,30 @@ public final class DrawableStore {
         Intrinsics.checkNotNullParameter(glLoadQueue, "glLoadQueue");
         this.hasGL20 = hasGL20;
         this.terrainGeometryCache = new TerrainGeometryCache();
-        LoadingCache loadingCacheBuild = CacheBuilder.newBuilder().weakKeys().weakValues().build(new CacheLoader<SLObjectAvatarInfo, DrawableAvatar>() { // from class: com.lumiyaviewer.lumiya.render.DrawableStore$drawableAvatarCache$1
+        /* BUILD 9.73: strong values + maximumSize (spec
+         * 3.2). Strong keys, not weakKeys: DrawableAvatar
+         * strongly references its SLObjectAvatarInfo key,
+         * so weakKeys+strongValues would retain departed
+         * avatars until size eviction anyway. Full =
+         * avatarCountLimit + 4 (tight: one avatar pins its
+         * linksets transitively), stub = 32. Eviction is
+         * the only exit; a new SLObjectAvatarInfo instance
+         * is a new entry (identity semantics unchanged).
+         * BUILD 9.74: gated on strong_cache_enabled so
+         * the kill switch is a true revert. The capped
+         * strong avatar cache
+         * could evict the live own avatar -- the draw-list
+         * entry holds it only weakly and never touched
+         * recency -- forcing skeleton/attachment rebuild
+         * mid-session. Off restores 9.71 weakKeys/
+         * weakValues exactly. */
+        CacheBuilder<Object, Object> avatarBuilder =
+                ResourceMemoryCache.strongCacheEnabled()
+                        ? CacheBuilder.newBuilder()
+                                .maximumSize(avatarCountLimit + 4L)
+                        : CacheBuilder.newBuilder()
+                                .weakKeys().weakValues();
+        LoadingCache loadingCacheBuild = avatarBuilder.build(new CacheLoader<SLObjectAvatarInfo, DrawableAvatar>() { // from class: com.lumiyaviewer.lumiya.render.DrawableStore$drawableAvatarCache$1
             @Override // com.google.common.cache.CacheLoader
             public DrawableAvatar load(SLObjectAvatarInfo objectAvatarInfo) {
                 Intrinsics.checkNotNullParameter(objectAvatarInfo, "objectAvatarInfo");
@@ -51,7 +75,12 @@ public final class DrawableStore {
         });
         Intrinsics.checkNotNullExpressionValue(loadingCacheBuild, "build(...)");
         this.drawableAvatarCache = loadingCacheBuild;
-        LoadingCache loadingCacheBuild2 = CacheBuilder.newBuilder().weakKeys().weakValues().build(new CacheLoader<SLObjectAvatarInfo, DrawableAvatarStub>() { // from class: com.lumiyaviewer.lumiya.render.DrawableStore$drawableAvatarStubCache$1
+        CacheBuilder<Object, Object> stubBuilder =
+                ResourceMemoryCache.strongCacheEnabled()
+                        ? CacheBuilder.newBuilder().maximumSize(32L)
+                        : CacheBuilder.newBuilder()
+                                .weakKeys().weakValues();
+        LoadingCache loadingCacheBuild2 = stubBuilder.build(new CacheLoader<SLObjectAvatarInfo, DrawableAvatarStub>() { // from class: com.lumiyaviewer.lumiya.render.DrawableStore$drawableAvatarStubCache$1
             @Override // com.google.common.cache.CacheLoader
             public DrawableAvatarStub load(SLObjectAvatarInfo objectAvatarInfo) {
                 Intrinsics.checkNotNullParameter(objectAvatarInfo, "objectAvatarInfo");
@@ -73,6 +102,30 @@ public final class DrawableStore {
         }
         this.glTerrainTextureCache = gLTerrainTextureCache;
         SpatialIndex.INSTANCE.getInstance().EnableObjectIndex(this.spatialObjectIndex, spatialIndexToken);
+    }
+
+    /* BUILD 9.73: drop every per-store retained result.
+     * Called on renderer shutdown BEFORE GL Flush (spec
+     * 4.2): with strong values a stray store reference
+     * would otherwise pin dead-context GL handles, and a
+     * later hit could deliver them. Clearing first drops
+     * cache refs so phantom refs can fire against the
+     * still-current context. Singleton TextureCache /
+     * AnimationCache are context-free and not cleared. */
+    public final void clearAllCaches() {
+        this.drawableAvatarCache.invalidateAll();
+        this.drawableAvatarStubCache.invalidateAll();
+        this.primCache.clearAll();
+        this.geometryCache.clearAll();
+        this.meshCache.clearAll();
+        this.glTextureCache.clearAll();
+        this.textTextureCache.clearAll();
+        this.textTextureCache.drawableTextCache().clearAll();
+        this.terrainGeometryCache.clearAll();
+        if (this.glTerrainTextureCache != null) {
+            this.glTerrainTextureCache.clearAll();
+            this.glTerrainTextureCache.terrainTextureCache().clearAll();
+        }
     }
 
     public final void setMeshCapURL(String meshCapURL) {

@@ -42,6 +42,11 @@ public final class RenderSettings {
      * opt-in. Pushed into the GL view from
      * WorldViewActivity.onResume beside render scale. */
     public final int frameCap;
+    /* BUILD 9.71: fullbright toggle + glow strength
+     * selector (Advanced rendering options). */
+    public final boolean fullbrightEnabled;
+    public final int glowStrengthLevel;
+    public final float glowStrength;
 
     @JvmStatic
     public static final int parseIntSetting(String str, int i) {
@@ -56,6 +61,9 @@ public final class RenderSettings {
         this.renderScale = snapRenderScale(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_render_scale", "75"), 75));
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
         this.frameCap = snapFrameCap(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_frame_cap", "30"), 30));
+        this.fullbrightEnabled = sharedPreferences.getBoolean("gl_fullbright", true);
+        this.glowStrengthLevel = snapGlowStrength(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_glow_strength", "2"), 2));
+        this.glowStrength = glowStrengthValue(this.glowStrengthLevel);
     }
 
     /* BUILD 62: snap a stored texture-size value to the control's
@@ -76,6 +84,23 @@ public final class RenderSettings {
     /* BUILD 9.22: snap a stored frame-cap value to the
      * control's steps (30 / 60 / 0 = display rate); anything
      * else falls back to the 30 default. */
+    /* BUILD 9.71: glow selector levels mirror the
+     * Firestorm graphics glow control (0..3, default 2);
+     * values are Firestorm RenderGlowStrength scale
+     * (default 0.325 additive). */
+    public static int snapGlowStrength(int v) {
+        return (v >= 0 && v <= 3) ? v : 2;
+    }
+
+    public static float glowStrengthValue(int level) {
+        switch (snapGlowStrength(level)) {
+            case 0: return 0.0f;
+            case 1: return 0.16f;
+            case 3: return 0.65f;
+            default: return 0.325f;
+        }
+    }
+
     public static int snapFrameCap(int v) {
         return (v == 30 || v == 60 || v == 0) ? v : 30;
     }

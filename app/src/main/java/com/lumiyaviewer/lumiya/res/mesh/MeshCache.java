@@ -33,6 +33,16 @@ import okhttp3.ResponseBody;
 @Metadata(d1 = {"\u0000@\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0002\b\u0004\n\u0002\u0010\u0000\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\u0018\u0000 \u00182\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0001:\u0002\u0018\u0019B\u0005¢\u0006\u0002\u0010\u0004J\u001a\u0010\f\u001a\u0004\u0018\u00010\u00032\u0006\u0010\r\u001a\u00020\u00022\u0006\u0010\u000e\u001a\u00020\u000fH\u0014J8\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00112\u0006\u0010\r\u001a\u00020\u00022\u0012\u0010\u0012\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00132\u0006\u0010\u000e\u001a\u00020\u000fH\u0014J\u0010\u0010\u0014\u001a\u00020\u000f2\u0006\u0010\r\u001a\u00020\u0002H\u0014J\u0010\u0010\u0015\u001a\u00020\u00162\b\u0010\u0017\u001a\u0004\u0018\u00010\u0006R\"\u0010\u0007\u001a\u0004\u0018\u00010\u00062\b\u0010\u0005\u001a\u0004\u0018\u00010\u0006@BX\u0086\u000e¢\u0006\b\n\u0000\u001a\u0004\b\b\u0010\tR\u000e\u0010\n\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u001a"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/mesh/MeshCache;", "Lcom/lumiyaviewer/lumiya/res/ResourceFileCache;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;", "()V", "<set-?>", "", "capURL", "getCapURL", "()Ljava/lang/String;", "capURLlock", "", "createResourceFromFile", "params", "file", "Ljava/io/File;", "createResourceGenRequest", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "getResourceFile", "setCapURL", "", "url", "Companion", "MeshDownloadRequest", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> {
 
+    public MeshCache() {
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.scaledBytes("MeshCache", 48, 512,
+                new com.google.common.cache.Weigher<Key, MeshData>() {
+                    @Override
+                    public int weigh(Key k, MeshData v) {
+                        return v == null ? 1 : v.retainedBytes();
+                    }
+                }));
+    }
+
     /* BUILD 9.45: wrapper cache key -- mesh asset UUID
      * plus the requested MeshRendering ordinal (dynamic
      * LOD tier under the user ceiling). The on-disk file
@@ -178,6 +188,11 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
                             ResponseBody responseBodyBody = response.body();
                             Intrinsics.checkNotNull(responseBodyBody);
                             long copied = ByteStreams.copy(responseBodyBody.byteStream(), output);
+                            /* BUILD 9.74: close (flush) BEFORE
+                             * rename -- renaming first left a
+                             * crash window where a truncated
+                             * .mesh was committed as canonical. */
+                            bufferedOutputStream.close();
                             File parentFile2 = this.outputFile.getParentFile();
                             if (parentFile2 != null) {
                                 parentFile2.mkdirs();
@@ -191,7 +206,17 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
                                 // UNIFIED10 (Fix 1): carry the mesh asset
                                 // UUID (this request's resource key) into
                                 // MeshData for override provenance.
-                                MeshData meshData = decodeForKey(getParams$app_debug(), this.outputFile);
+                                MeshData meshData;
+                                try {
+                                    meshData = decodeForKey(getParams$app_debug(), this.outputFile);
+                                } catch (IOException | RuntimeException decodeFailure) {
+                                    /* BUILD 9.74: freshly saved
+                                     * file does not decode --
+                                     * delete it rather than
+                                     * poisoning the disk cache. */
+                                    deletePoisonedMeshFile(this.outputFile);
+                                    throw decodeFailure;
+                                }
                                 completeRequest(meshData);
                                 return;
                             }
@@ -250,6 +275,24 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
         }
     }
 
+    /* BUILD 9.74 disk self-heal: a mesh file that fails
+     * to decode is poisoned (truncated/corrupt); delete
+     * it so the next request re-downloads instead of
+     * serving the same failure forever (ResourceFileCache
+     * prefers any existing file). The one non-poison
+     * decode failure is mesh rendering disabled, which
+     * must not purge the cache. */
+    static boolean deletePoisonedMeshFile(File file) {
+        try {
+            if (GlobalOptions.INSTANCE.getInstance().meshRendering
+                    == GlobalOptions.MeshRendering.disabled) {
+                return false;
+            }
+        } catch (Throwable ignored) {
+        }
+        return file != null && file.delete();
+    }
+
     /* JADX INFO: Access modifiers changed from: protected */
     @Override // com.lumiyaviewer.lumiya.res.ResourceFileCache
     public MeshData createResourceFromFile(MeshCache.Key params, File file) {
@@ -261,6 +304,10 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
             // BUILD 9.45: decode at the key's LOD ordinal.
             return decodeForKey(params, file);
         } catch (IOException e) {
+            deletePoisonedMeshFile(file);
+            return null;
+        } catch (RuntimeException e) {
+            deletePoisonedMeshFile(file);
             return null;
         }
     }

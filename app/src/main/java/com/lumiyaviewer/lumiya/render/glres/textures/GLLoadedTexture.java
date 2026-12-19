@@ -194,6 +194,40 @@ public class GLLoadedTexture extends GLResourceTexture {
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public GLLoadedTexture(RenderContext renderContext, OpenJPEG openJPEG,
                            boolean etc2Candidate, File etc2CacheFile) {
+        this(renderContext, openJPEG, etc2Candidate, etc2CacheFile,
+                false, null);
+    }
+
+    /* BUILD 9.75: ASTC selector. astcSelected tries ASTC 6x6
+     * first (extension + error gate); any miss falls back to
+     * the ETC2 chain, then to the uncompressed upload. */
+    private static volatile int cachedAstcSupport = -1;
+
+    static boolean astcSupported() {
+        int cached = cachedAstcSupport;
+        if (cached >= 0) return cached == 1;
+        boolean found = false;
+        try {
+            int[] count = new int[1];
+            GLES30.glGetIntegerv(33309, count, 0); // NUM_EXTENSIONS
+            for (int i = 0; i < count[0]; i++) {
+                String ext = GLES30.glGetStringi(7939, i);
+                if ("GL_KHR_texture_compression_astc_ldr".equals(ext)
+                        || "GL_OES_texture_compression_astc".equals(ext)) {
+                    found = true;
+                    break;
+                }
+            }
+        } catch (Throwable t) {
+            found = false;
+        }
+        cachedAstcSupport = found ? 1 : 0;
+        return found;
+    }
+
+    public GLLoadedTexture(RenderContext renderContext, OpenJPEG openJPEG,
+                           boolean etc2Candidate, File etc2CacheFile,
+                           boolean astcSelected, File astcCacheFile) {
         super(renderContext.getGlResourceManager(), openJPEG.getLoadedSize());
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(openJPEG, "openJPEG");
@@ -215,13 +249,25 @@ public class GLLoadedTexture extends GLResourceTexture {
         // contexts (no hasGL30) never reach the encoder or
         // the sidecar file.
         Etc2AlphaEncoder.Result etc2 = null;
+        int compressedFormat = Etc2AlphaEncoder.GL_COMPRESSED_RGBA8_ETC2_EAC;
         if (etc2Candidate && renderContext.getHasGL30()
                 && Etc2AlphaEncoder.eligible(this.width, this.height,
                         openJPEG.num_components, openJPEG.num_extra_components,
                         openJPEG.bytes_per_pixel, true, true, true)) {
-            etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile);
-            if (etc2 != null && !etc2.accepted) {
-                etc2 = null;
+            if (astcSelected && astcSupported()) {
+                etc2 = loadOrEncodeAstc(openJPEG, astcCacheFile);
+                if (etc2 != null && etc2.accepted) {
+                    compressedFormat =
+                            AstcEncoder.GL_COMPRESSED_RGBA_ASTC_6X6_KHR;
+                } else {
+                    etc2 = null;
+                }
+            }
+            if (etc2 == null) {
+                etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile);
+                if (etc2 != null && !etc2.accepted) {
+                    etc2 = null;
+                }
             }
         }
         boolean mips = etc2 != null
@@ -240,13 +286,13 @@ public class GLLoadedTexture extends GLResourceTexture {
             // is the 9.29 trilinear/anisotropy state.
             GLES30.glTexStorage2D(LegacyGlesBackend.GL_TEXTURE_2D,
                     etc2.levels.length,
-                    Etc2AlphaEncoder.GL_COMPRESSED_RGBA8_ETC2_EAC,
+                    compressedFormat,
                     this.width, this.height);
             for (int level = 0; level < etc2.levels.length; level++) {
                 GLES30.glCompressedTexSubImage2D(
                         LegacyGlesBackend.GL_TEXTURE_2D, level, 0, 0,
                         etc2.levelWidths[level], etc2.levelHeights[level],
-                        Etc2AlphaEncoder.GL_COMPRESSED_RGBA8_ETC2_EAC,
+                        compressedFormat,
                         etc2.levels[level].length,
                         ByteBuffer.wrap(etc2.levels[level]));
             }
@@ -280,6 +326,69 @@ public class GLLoadedTexture extends GLResourceTexture {
      * the pixels are unavailable, to the uncompressed
      * upload -- never to a failed texture.
      */
+    /* BUILD 9.75: sidecar-first ASTC chain, same contract
+     * as loadOrEncodeEtc2 below. */
+    private static Etc2AlphaEncoder.Result loadOrEncodeAstc(
+            OpenJPEG openJPEG, File cacheFile) {
+        if (cacheFile != null) {
+            try {
+                if (cacheFile.isFile() && cacheFile.length() > 0
+                        && cacheFile.length() <= 64 * 1024 * 1024) {
+                    byte[] data = new byte[(int) cacheFile.length()];
+                    FileInputStream in = new FileInputStream(cacheFile);
+                    try {
+                        int read = 0;
+                        while (read < data.length) {
+                            int n = in.read(data, read, data.length - read);
+                            if (n < 0) break;
+                            read += n;
+                        }
+                        if (read == data.length) {
+                            Etc2AlphaEncoder.Result cached =
+                                    AstcEncoder.deserialize(
+                                            data, openJPEG.width, openJPEG.height);
+                            if (cached != null) {
+                                return cached;
+                            }
+                        }
+                    } finally {
+                        in.close();
+                    }
+                }
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+        byte[] pixels = openJPEG.rgbaPixelsCopy();
+        if (pixels == null) {
+            return null;
+        }
+        Etc2AlphaEncoder.Result result = AstcEncoder.encodeMipChain(
+                pixels, openJPEG.width, openJPEG.height);
+        if (cacheFile != null) {
+            try {
+                File parent = cacheFile.getParentFile();
+                if (parent != null) {
+                    parent.mkdirs();
+                }
+                File tmp = new File(cacheFile.getAbsolutePath() + ".tmp");
+                FileOutputStream out = new FileOutputStream(tmp);
+                try {
+                    out.write(AstcEncoder.serialize(
+                            result, openJPEG.width, openJPEG.height));
+                } finally {
+                    out.close();
+                }
+                if (!tmp.renameTo(cacheFile)) {
+                    tmp.delete();
+                }
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+        return result;
+    }
+
     private static Etc2AlphaEncoder.Result loadOrEncodeEtc2(
             OpenJPEG openJPEG, File cacheFile) {
         if (cacheFile != null) {
