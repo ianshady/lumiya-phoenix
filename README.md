@@ -5,7 +5,7 @@ and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.70** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.76** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -18,10 +18,12 @@ handles.
 
 ## What Phoenix adds over stock Lumiya
 
-Everything in this list was verified by comparing this source against stock
-Lumiya 3.4.2 feature by feature. If it isn't listed here, Phoenix behaves like
-stock — that includes the full RLV implementation, inventory and outfits,
-profiles, and search, which are Lumiya's own.
+This list covers what Phoenix adds or substantially reworks compared with
+stock Lumiya 3.4.2. Where a feature's device verdict is still pending, that
+is said plainly; everything else here is either device-checked or simply
+described without a confirmation claim. Unlisted areas — the full RLV
+implementation, outfits, and the core inventory model among them — behave
+like stock.
 
 ### World rendering
 
@@ -42,6 +44,45 @@ profiles, and search, which are Lumiya's own.
 - **Texture size tiers and render scale** — 3D performance settings for texture
   size (256 / 512 / 1024, default 512) and render scale (100% / 85% / 75% /
   67% / 50%, default 75%), so the world view can be tuned to the phone.
+- **Windlight / EEP environments** — A Windlight entry in the main menu
+  opens region environment (EEP, the default), shared day cycle, fixed
+  times (Sunrise…Night), and 64 bundled Firestorm sky presets, in a compact
+  menu that stays open while you try presets. Parcel environment overrides
+  blend in and out as you cross parcel lines, altitude tracks are honoured
+  as you fly up, and the sky follows the EEP day clock, with sun/moon discs
+  and custom sun/moon/cloud/bloom textures where the environment provides
+  them (basic rendering draws procedural discs). Environment editing can
+  apply the current look to your parcel or region, reset it, and edit day
+  length/offset and altitude thresholds. Presets are device-checked
+  ("Windlight works great"); the parcel/altitude/editing layer is built and
+  rig-verified with its device verdict pending. A full sky/water/day-cycle
+  keyframe editor and an inventory settings picker are not yet built.
+- **Emissive markings, fullbright, and glow** — Legacy emissive-alpha faces
+  (for example the markings on some mesh bodies) render with the skin
+  instead of making the body invisible, and stay bright in shadow by mixing
+  toward unlit diffuse as in Firestorm. Settings → 3D → Advanced adds a
+  **Fullbright** toggle and a **Glow strength** selector
+  (Off/Low/Default/High) driving an in-surface emissive boost; there is no
+  halo bloom pass yet. The emissive-alpha fix is device-confirmed on the
+  Advanced tier; the remaining tiers and the fullbright/glow controls are
+  built and rig-verified, verdict pending.
+- **Attachment-point skinning** — Rigged meshes weighted to attachment
+  points (ears, brows, muzzle) at authored positions now render at those
+  positions instead of displaced (device-confirmed: "Holly is fixed").
+  Rigid attachments at those points still use the standard offsets.
+- **Texture compression** — Alpha textures are ETC2-compressed on the
+  Advanced path (a quarter of the GPU memory of uncompressed RGBA8), with
+  an error-bound gate so sharp detail such as HUD art falls back to
+  uncompressed. Settings → 3D performance → Textures adds an ETC2
+  (default) / ASTC selector where the device supports ASTC, with
+  ETC2/uncompressed fallback. ETC2 is device-checked; the ASTC selector is
+  built and rig-verified, verdict pending.
+- **Performance controls** — A frame-rate cap setting (30/60/display),
+  dynamic distance detail (LOD) with a switch restoring the exact
+  non-LOD path, per-object frustum and angular-size culling, merged
+  face-run submission, and an optional draggable FPS counter (off by
+  default, position remembered). No FPS numbers are claimed; readings from
+  busy places are welcome.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -62,6 +103,20 @@ profiles, and search, which are Lumiya's own.
   work there too but can take a while to become operational after login
   (see Known issues) — if you are on such a device, please test and
   report on the issue.
+
+### Appearance
+
+- **Seven selectable themes** (Settings → Appearance) — Graphite Grey,
+  Midnight, Legacy Blue soft, Warm Dark, Deep Teal, Soft Light, and Soft
+  Pink. All are low-glare with no pure white/black; the dark themes are
+  greys, not the old different blues. Gradient top bars and primary
+  buttons, rounded cards/buttons/fields/dialogs, and themed drawer,
+  run/talk toggles, and floating buttons throughout.
+- **Chat font size** — Small/Default/Large/XL in Settings → Chat, applied
+  to chat bubbles, timestamps, dialogs, input, panel tabs, and the
+  in-world overlay.
+- **GUI fade-out delay** — Settings → Appearance, from 5 seconds up to
+  10 minutes.
 
 ### Voice
 
@@ -127,6 +182,17 @@ parsed and dropped. Phoenix implements it:
   view: read and send nearby chat without leaving the 3D view. Stock only
   overlays transient chat text in-world; real chat lives on a separate screen.
   The chat shrinks above the on-screen keyboard instead of being covered by it.
+- **Floating chat window** — A Float/Dock toggle turns the chat window into
+  a movable floating window and back. It defaults to the top of the screen,
+  lifts clear of the keyboard when anchored to the bottom, and has a
+  background-transparency slider (the background goes sheer while text and
+  controls stay opaque). Position, Float/Dock state, and transparency
+  persist across sessions. Unread tabs flash the theme accent until
+  selected, closed group chats stay closed when new messages arrive
+  (stored with unread counts), an optional "Show online notifications in
+  chat" setting lives in Settings → Chat (default off), and IMing a
+  known-offline friend warns once. Built and rig-verified; device verdict
+  pending.
 - **Conference chat** — Add another person (or several) to a current chat:
   **Add person to chat…** from a 1:1 conversation, invite-more inside a
   conference, a Participants roster, Leave group chat, and New group chat to
@@ -204,6 +270,70 @@ parsed and dropped. Phoenix implements it:
   avatars deforming when their pose goes live; and mesh rigging interning
   is restored, so shared rigs resolve correctly.
 
+### Profiles, friends, and search
+
+- **Profile overhaul** — Hero headers sized to the image's aspect ratio,
+  profile/First Life/pick/group images tappable to full-screen with pinch
+  zoom (aspect kept, never stretched), larger type and tidier cards, picks
+  list thumbnails, and empty About/First Life/pick/charter cards hidden.
+  Long text (About, First Life, notes, picks, group charter) sits in a
+  scrollable box, fetched in full via the AgentProfile capability instead
+  of the truncating legacy profile reply. Profile edit pages have a Save
+  button at the bottom. Built and rig-verified; explicit device verdicts
+  for the overhaul builds are still pending.
+- **Friend permissions** — Friend profiles gain an "Allow this friend to:"
+  card with icon checkboxes — **Online / Map / Edit mine** — with Firestorm
+  coupling (granting Map grants Online; revoking Online revokes Map;
+  granting Edit asks for confirmation). Changes are sent to the server;
+  persistence across relogin is still awaiting device verification.
+- **Menu search** — People / Places / Groups / Events / Land / Classifieds
+  with themed result cards, progressive rendering with Load-more
+  pagination, maturity and online-only controls, event category/date
+  filters with Teleport and Remind me, group Join quick action (fee
+  confirmed first), one-tap place/land teleport with confirmation, and
+  per-account search history. Built and rig-verified; explicit device
+  verdicts for the search builds are still pending.
+- **Script permissions** — Object permission dialogs work: Allow/Deny are
+  no longer silently disabled by GUI idle fade, permission bits above 2048
+  (such as teleport, which club entrances request) are granted in full,
+  and Deny answers the script instead of sending nothing.
+
+### Privacy and security
+
+- **Proximity alarm** (Settings → Privacy) — List avatars (by search or
+  from friends); when one is in the same sim an alarm sounds with a popup
+  naming who is there, with **TP home**, **Stop alarm**, and **Sign out**
+  buttons, once per arrival. Device-checked as part of the 9.68 tests.
+- **Higher alert** (Settings → Privacy) — Listed friends no longer see
+  you online, their IMs receive the standard offline reply each time, and
+  if one enters your sim you are teleported to a favorite landmark you
+  select. Privacy settings are **per account** and no longer carry over
+  between accounts; removing someone from the list (or switching higher
+  alert off) restores their show-online. Sign in first as the account that
+  set up your lists so they migrate to it. Built and rig-verified; device
+  verdict pending.
+- **Encrypted saved logins** — The saved login hash (password-equivalent)
+  is stored encrypted under an Android Keystore key, excluded from cloud
+  backup and device-to-device transfer, and the old unencrypted copies are
+  deleted on first launch. Backups made before this may still hold the old
+  value until they rotate; changing your Second Life password once
+  invalidates it. Built and rig-verified; device verdict pending.
+
+### Cache and backup
+
+- **Bounded strong cache** — The in-memory cache was weak-values-only, so
+  leaving and re-entering a place rebuilt geometry, meshes, and textures.
+  It is now bounded with eviction/trim safeguards, so returning reloads
+  less. Device-checked: "Ok it feels better".
+- **Split cache clears** (Settings → Cache) — Texture, chat/IM, and
+  inventory caches clear individually instead of one clear deleting
+  everything.
+- **Chat/IM backup** — Writes your conversations to a readable text file
+  in Downloads/Lumiya. Back up before clearing chat/IM, since that clear
+  removes local history. The older single-conversation export remains
+  broken (see Known issues). Split clears and backup are built and
+  rig-verified; device verdict pending.
+
 ### Identity
 
 - Package `com.lumiyaviewer.lumiya.phoenix`, app name "Lumiya Phoenix",
@@ -224,7 +354,15 @@ parsed and dropped. Phoenix implements it:
 | Conference chat | Add people to a chat, roster, invite cards, picker with search | 1:1 and group IM only; invites dropped |
 | Chat links | SLURLs and profile web links are tappable | Plain text |
 | Touch | Single tap interacts at the tapped point; outline selection; deselect button | Touch-hold to interact |
-| Inventory | Composable filters, folder pruning, multi-select wear/add | Name search and basic filtering |
+| Inventory | Composable filters, folder pruning, multi-select wear/add/detach, state preserved | Name search and basic filtering |
+| Appearance | Seven low-glare themes, chat font size, GUI fade delay | Single legacy blue theme |
+| Windlight/EEP | Region/parcel environment, altitude tracks, day clock, 64 Firestorm presets, editing | Fixed sky |
+| Profiles | Hero headers, full-screen images, scrollable full-length text, pick thumbnails | Small images, truncated About |
+| Search | People/Places/Groups/Events/Land/Classifieds, filters, per-account history | Basic search |
+| Friend permissions | Online/Map/Edit mine checkboxes on friend profiles | None |
+| Privacy | Proximity alarm, higher alert, per-account settings | None |
+| Saved logins | Keystore-encrypted, excluded from backup/transfer | Unencrypted, backed up |
+| Cache | Bounded strong cache, split clears, chat/IM backup | Weak-values-only, one clear for everything |
 | Sitting | Ground sit | No ground sit |
 | Running | Run toggle (AlwaysRun) | No run control |
 | Animations | AnimSync manual resync button | No resync |
@@ -268,6 +406,11 @@ parsed and dropped. Phoenix implements it:
 - Spike-plane artifacts in some rooms: an index-count defect and an
   alpha-shell depth-write divergence were fixed (9.71/9.73), but the
   symptom's device verdict is still pending — not claimed fixed.
+- A rigid (non-rigged) worn accessory using emissive/none/mask alpha
+  modes can still be invisible-skinned on the GL tiers; basic rendering
+  covers it.
+- The single-conversation chat export is broken (scoped-storage path);
+  use the chat/IM backup in Settings → Cache instead.
 
 ## Building
 
@@ -399,7 +542,7 @@ rendering is unchanged, no cache clear is needed, and turning Compressed
 textures off disables it. Device-checked: "Everything worked as it
 should." No profiling was done and no FPS numbers are claimed. Build 9.46
 before it, since 9.45, reduces
-control-avatar (animesh/linkset) polling to once per frame per linkset
+control-avatar (linkset) polling to once per frame per linkset
 instead of per prim per pass, tidies the 3D settings and performance
 options pages into grouped sections, and adds an optional FPS counter:
 a small draggable box over the 3D view, toggled by "Show FPS counter"
