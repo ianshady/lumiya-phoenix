@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.68** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.70** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.62** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.70** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -247,13 +247,16 @@ parsed and dropped. Phoenix implements it:
 - The voice indicator has not yet been tested with other participants in
   the channel; reports welcome.
 - Avatar Center animesh vertical placement remains parked.
-- Windlight/EEP covers the region environment, shared day cycle, fixed
-  times, and 64 bundled Firestorm sky presets. Parcel environment,
-  altitude tracks, EEP editing, and sun/moon/cloud texture images are
-  not yet built.
-- The picks list has no thumbnails (the pick reply carries no snapshot
-  ID); pick detail images are full-screen tappable. Empty About cards
-  still render.
+- Windlight/EEP covers parcel and region environment, altitude tracks,
+  shared day cycle, fixed times, 64 bundled Firestorm sky presets,
+  sun/moon discs, and custom sun/moon/cloud/bloom textures on the GL
+  tiers (basic rendering draws procedural discs). Applying the current
+  look to a parcel/region and resetting it are supported; a full
+  sky/water/day-cycle keyframe editor and an inventory settings picker
+  are not yet built.
+- Rigged meshes weighted to attachment points (ears, mouth, nose) now
+  follow their authored positions; rigid attachments at those points
+  still use the standard offsets.
 - Friend permission changes (online/map/edit) are sent to the server from
   the friend profile; persistence across relogin is still awaiting device
   verification.
@@ -274,7 +277,18 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.68** is the current release. Since 9.62: long profile text
+**Build 9.70** is the current release. Since 9.68: Windlight/EEP gains
+the parcel environment layer, altitude tracks, the EEP day clock,
+transitions, sun/moon discs with custom sun/moon/cloud/bloom textures,
+and Environment editing — apply the current look to your parcel or
+region, reset it, and edit day length/offset and altitude thresholds;
+the picks list gains thumbnails and empty About/First Life/pick/charter
+cards hide (9.69, built and rig-verified; device verdict pending).
+Rigged attachment-point skinning is fixed: bodies like the Solarian
+feline whose ears, brows, and muzzle skin to attachment points at
+authored positions no longer render with ears displaced and brows low
+(9.70, device-confirmed: "Holly is fixed"). Build 9.68 before it,
+since 9.62: long profile text
 (About, First Life, notes, picks, group charter) now sits in a
 scrollable box with the full text fetched via the AgentProfile
 capability instead of the truncating legacy reply; search gains Land
@@ -410,6 +424,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

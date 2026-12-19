@@ -27,6 +27,7 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.InflaterInputStream;
@@ -66,6 +67,15 @@ public class MeshData {
     // only when true). Carried into the override accumulator by
     // ApplyJointTranslations.
     private boolean lockScaleIfJointPosition;
+    // BUILD 9.70 (Holly Solarian ears/brows): this mesh's
+    // attachment-point palette overrides (palette slot
+    // >= 159 -> float[4] {localX, localY, localZ,
+    // basisDivisor}), derived at parse time by
+    // deriveAttachmentOverrides from the inverse bind
+    // matrices (admitted alt-bind entries win). Null when
+    // the mesh derives none -- the standard-rig case, in
+    // which the LAD offsets stand bit-identically.
+    private Map<Integer, float[]> attachmentOverrides;
     private float pelvisOffset;
     private MeshRiggingData riggingData;
     private MeshWeightsBuffer weightsBuffer;
@@ -197,6 +207,11 @@ public class MeshData {
         // of this constructor).
         boolean lockScaleFlag = false;
         boolean altBindAdmitted = false;
+        // BUILD 9.70: the admitted alt-bind matrices, kept
+        // for the attachment-override derivation below
+        // (null unless the alt block passes the same
+        // admission gate as the bone overrides).
+        float[] altFloats = null;
         try {
             byte[] bytes = FilesKt.readBytes(file);
             ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
@@ -340,6 +355,9 @@ public class MeshData {
                         // C29 condition above, the > 0 half is recorded
                         // here for the pelvis-fixup fold.
                         altBindAdmitted = count3 > 0;
+                        if (altBindAdmitted) {
+                            altFloats = floats3;
+                        }
                         EnumMap<SLSkeletonBoneID, float[]> map = new EnumMap<>(SLSkeletonBoneID.class);
                         for (int i9 = 0; i9 < ints.length; i9++) {
                             int idx = ints[i9];
@@ -383,10 +401,20 @@ public class MeshData {
                 this.riggingData = null;
                 this.bindShapeMatrix = null;
                 this.jointTranslations = null;
+                this.attachmentOverrides = null;
             } else {
                 this.riggingData = MeshRiggingData.INSTANCE.create(ints, floats2, hasExtendedBonesFlag);
                 this.bindShapeMatrix = floats;
                 this.jointTranslations = enumMap != null ? Maps.immutableEnumMap(enumMap) : null;
+                // BUILD 9.70: derive attachment-point palette
+                // overrides from the IBMs (admitted alt-bind
+                // entries win). Mesh-level: a listed slot
+                // derives whether or not any vertex weights
+                // to it. Empty derivation stays null.
+                Map<Integer, float[]> derived =
+                        deriveAttachmentOverrides(ints, floats2, altFloats);
+                this.attachmentOverrides =
+                        derived.isEmpty() ? null : derived;
             }
             // BUILD 47 (F4 -- pelvis fixup gate, census-vs-build46-audit
             // .md): Firestorm calls addPelvisFixup only inside the
@@ -402,6 +430,189 @@ public class MeshData {
         } catch (LLSDException e) {
             throw new IOException(e.getMessage(), e);
         }
+    }
+
+    // BUILD 9.70 (Holly Solarian ears/brows): derive
+    // attachment-point palette overrides for one mesh.
+    //
+    // The fault (diag2 analysis, holly-brow-desk): some
+    // assets rig features to attachment points placed at
+    // the features themselves -- Holly's Mouth/Left Ear/
+    // Right Ear/Nose IBMs are identity-basis (diag 1.0)
+    // with authored positions centimetres from the
+    // avatar_lad.xml offsets (ears 10.8 cm, on top of the
+    // head). Phoenix had no attachment-point position
+    // override at all and dropped alt-bind entries for
+    // slots >= 159, so those slots always skinned from
+    // the LAD offsets and the features were displaced by
+    // exactly the authored-vs-LAD vector, in both tiers.
+    //
+    // Derivation, per listed slot >= VALUES.length (159)
+    // whose attachment point has a parent bone also
+    // listed in this mesh: both IBMs must be uniform-
+    // scale identity-rotation (equal positive diag,
+    // off-diagonals ~0) -- rotated/non-uniform IBMs are
+    // explicitly out of this gated fix and derive
+    // nothing. With diag d / parent diag pd:
+    //   authoredPos   = -ibmTrans / d
+    //   parentBindPos = -parentTrans / pd
+    //   bindScale     = 1 / pd
+    //   localOverride = (authoredPos - parentBindPos)
+    //                   / bindScale
+    //   basisDivisor  = bindScale * d
+    // so AvatarSkeleton's palette (translation parent
+    // global + R*(local*parentScale), basis norm
+    // parentScale/basisDivisor) makes palette*IBM
+    // identity at bind and rigid with the parent bone at
+    // any shape scale. Admitted only when the local
+    // position deviates from the LAD offset by > 0.01 m
+    // (standard Firestorm-bind rigs derive local == LAD
+    // and are untouched) and |local| < 0.35 m sanity
+    // bound. An admitted alt-bind entry for the slot
+    // (alt translation IS the authored local position,
+    // the same reading as bone overrides) wins over the
+    // IBM-derived value under the same threshold/bound,
+    // with basisDivisor 0 (palette basis norm 1, as
+    // today). A sub-threshold alt entry does not block
+    // the IBM derivation. First listed entry per slot
+    // wins within the mesh; cross-mesh winner selection
+    // is the fold's greatest-UUID rule.
+    public static Map<Integer, float[]> deriveAttachmentOverrides(
+            int[] jointIndices, float[] inverseBindMatrices,
+            float[] altInverseBindMatrices) {
+        Map<Integer, float[]> out = new HashMap<>();
+        if (jointIndices == null || inverseBindMatrices == null) {
+            return out;
+        }
+        int count = Math.min(jointIndices.length,
+                inverseBindMatrices.length / 16);
+        for (int i = 0; i < count; i++) {
+            int slot = jointIndices[i];
+            if (slot < SLSkeletonBoneID.VALUES.length
+                    || out.containsKey(Integer.valueOf(slot))) {
+                continue;
+            }
+            SLAttachmentPoint point = attachmentPointForSlot(slot);
+            if (point == null || point.getBone() == null) {
+                continue;
+            }
+            LLVector3 lad = point.getPosition();
+            // Alt-bind entry wins when admitted.
+            if (altInverseBindMatrices != null
+                    && altInverseBindMatrices.length >= (i + 1) * 16) {
+                float ax = altInverseBindMatrices[i * 16 + 12];
+                float ay = altInverseBindMatrices[i * 16 + 13];
+                float az = altInverseBindMatrices[i * 16 + 14];
+                if (isAdmissibleLocal(ax, ay, az, lad)) {
+                    out.put(Integer.valueOf(slot),
+                            new float[]{ax, ay, az, 0f});
+                    continue;
+                }
+            }
+            float diag = uniformScaleDiag(inverseBindMatrices, i * 16);
+            if (!(diag > 0f)) {
+                continue;
+            }
+            int parentIndex = -1;
+            int parentOrdinal = point.getBone().ordinal();
+            for (int j = 0; j < count; j++) {
+                if (jointIndices[j] == parentOrdinal) {
+                    parentIndex = j;
+                    break;
+                }
+            }
+            if (parentIndex < 0) {
+                continue;
+            }
+            float parentDiag = uniformScaleDiag(
+                    inverseBindMatrices, parentIndex * 16);
+            if (!(parentDiag > 0f)) {
+                continue;
+            }
+            float bindScale = 1f / parentDiag;
+            float localX = (-inverseBindMatrices[i * 16 + 12] / diag
+                    + inverseBindMatrices[parentIndex * 16 + 12]
+                            / parentDiag) / bindScale;
+            float localY = (-inverseBindMatrices[i * 16 + 13] / diag
+                    + inverseBindMatrices[parentIndex * 16 + 13]
+                            / parentDiag) / bindScale;
+            float localZ = (-inverseBindMatrices[i * 16 + 14] / diag
+                    + inverseBindMatrices[parentIndex * 16 + 14]
+                            / parentDiag) / bindScale;
+            if (!isAdmissibleLocal(localX, localY, localZ, lad)) {
+                continue;
+            }
+            out.put(Integer.valueOf(slot), new float[]{
+                    localX, localY, localZ, bindScale * diag});
+        }
+        return out;
+    }
+
+    // BUILD 9.70: admission gate shared by IBM-derived
+    // and alt-bind locals: finite, deviates from the LAD
+    // offset by > 0.01 m, and |local| < 0.35 m.
+    private static boolean isAdmissibleLocal(float x, float y, float z,
+            LLVector3 lad) {
+        if (!Float.isFinite(x) || !Float.isFinite(y)
+                || !Float.isFinite(z)) {
+            return false;
+        }
+        float dx = x - lad.getX();
+        float dy = y - lad.getY();
+        float dz = z - lad.getZ();
+        if ((dx * dx) + (dy * dy) + (dz * dz) <= 0.01f * 0.01f) {
+            return false;
+        }
+        return (x * x) + (y * y) + (z * z) < 0.35f * 0.35f;
+    }
+
+    // BUILD 9.70: the uniform diag of a uniform-scale
+    // identity-rotation IBM at the given offset, or -1
+    // when the basis is anything else (rotated,
+    // non-uniform, negative, non-finite, or a non-affine
+    // bottom row). Tolerances are float32-export sized:
+    // off-diagonals and diag spread within 1e-3.
+    private static float uniformScaleDiag(float[] m, int off) {
+        float d0 = m[off];
+        float d1 = m[off + 5];
+        float d2 = m[off + 10];
+        if (!Float.isFinite(d0) || !(d0 > 0f)
+                || Math.abs(d1 - d0) > 1e-3f
+                || Math.abs(d2 - d0) > 1e-3f) {
+            return -1f;
+        }
+        int[] offDiag = {1, 2, 4, 6, 8, 9};
+        for (int k : offDiag) {
+            if (!(Math.abs(m[off + k]) <= 1e-3f)) {
+                return -1f;
+            }
+        }
+        if (!(Math.abs(m[off + 3]) <= 1e-3f)
+                || !(Math.abs(m[off + 7]) <= 1e-3f)
+                || !(Math.abs(m[off + 11]) <= 1e-3f)
+                || !(Math.abs(m[off + 15] - 1f) <= 1e-3f)) {
+            return -1f;
+        }
+        return d0;
+    }
+
+    // BUILD 9.70: palette slot -> attachment point
+    // (slot = VALUES.length + nonHUDindex; HUD points
+    // have nonHUDindex -1 and never match a slot >= 159).
+    private static SLAttachmentPoint attachmentPointForSlot(int slot) {
+        int nonHUDindex = slot - SLSkeletonBoneID.VALUES.length;
+        for (SLAttachmentPoint point : SLAttachmentPoint.attachmentPoints) {
+            if (point != null && point.getNonHUDindex() == nonHUDindex) {
+                return point;
+            }
+        }
+        return null;
+    }
+
+    // BUILD 9.70: this mesh's derived attachment-point
+    // palette overrides, or null when it derives none.
+    public final Map<Integer, float[]> getAttachmentOverrides() {
+        return this.attachmentOverrides;
     }
 
     // BUILD 47 (F3): the authored default position of every bone,
@@ -510,7 +721,10 @@ public class MeshData {
         // jointTranslations (the F3-admitted set), under this mesh's
         // UUID, mirroring Firestorm's per-joint addAttachmentScale
         // Override inside the same admission loop.
-        meshJointTranslations.addMeshOverrides(this.meshId, this.jointTranslations, this.pelvisOffset, this.lockScaleIfJointPosition);
+        // BUILD 9.70: the mesh's attachment-point palette
+        // overrides ride the same fold membership and
+        // greatest-UUID provenance as its bone overrides.
+        meshJointTranslations.addMeshOverrides(this.meshId, this.jointTranslations, this.pelvisOffset, this.lockScaleIfJointPosition, this.attachmentOverrides);
     }
 
     // BUILD 47 (F1): the skin block's lock_scale_if_joint_position flag

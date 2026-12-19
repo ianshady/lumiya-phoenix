@@ -3,6 +3,7 @@ package com.lumiyaviewer.lumiya.slproto.mesh;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.TreeMap;
@@ -55,6 +56,24 @@ public class MeshJointTranslations {
 
     public final EnumMap<SLSkeletonBoneID, float[]> jointTranslations = new EnumMap<>(SLSkeletonBoneID.class);
     public float pelvisOffset;
+
+    // BUILD 9.70 (Holly Solarian ears/brows): resolved
+    // attachment-point palette overrides, keyed by palette
+    // slot (SLSkeletonBoneID.VALUES.length + nonHUDindex,
+    // always >= 159). Each value is float[4]
+    // {localX, localY, localZ, basisDivisor}: the authored
+    // attachment-joint position in parent-bone local space
+    // (derived from the mesh IBM by MeshData, or the
+    // admitted alt-bind local position), and the divisor
+    // AvatarSkeleton uses for the palette basis norm
+    // (parentScale / basisDivisor; basisDivisor <= 0 means
+    // basis norm 1, the alt-bind case). Provenance mirrors
+    // jointOverrides exactly: per slot, mesh UUID -> value,
+    // greatest UUID (MESH_UUID_ORDER) wins, removal falls
+    // back to the remaining meshes. Palette-only scope:
+    // the rigid attachment matrix never reads this map.
+    public final Map<Integer, float[]> attachmentOverrides = new HashMap<>();
+    private final Map<Integer, TreeMap<UUID, float[]>> attachmentOverrideProvenance = new HashMap<>();
 
     // Provenance: per joint, mesh UUID -> that mesh's override value.
     private final EnumMap<SLSkeletonBoneID, TreeMap<UUID, float[]>> jointOverrides = new EnumMap<>(SLSkeletonBoneID.class);
@@ -114,7 +133,41 @@ public class MeshJointTranslations {
      * per-mesh threshold-admitted entries).
      */
     public final void addMeshOverrides(UUID meshId, Map<SLSkeletonBoneID, float[]> translations, float meshPelvisOffset, boolean lockScaleIfJointPosition) {
+        addMeshOverrides(meshId, translations, meshPelvisOffset,
+                lockScaleIfJointPosition, null);
+    }
+
+    /**
+     * BUILD 9.70: as the 4-arg form, plus this mesh's
+     * attachment-point palette overrides (slot -> float[4],
+     * see attachmentOverrides). Registered under the same
+     * mesh UUID with the same greatest-UUID winner rule as
+     * the bone overrides, so the fold membership is
+     * identical: whichever meshes contribute bone overrides
+     * to a skeleton contribute their attachment overrides
+     * to the same skeleton (the control-avatar fold then
+     * strips them again -- see
+     * removeCollisionVolumeOverrides).
+     */
+    public final void addMeshOverrides(UUID meshId, Map<SLSkeletonBoneID, float[]> translations, float meshPelvisOffset, boolean lockScaleIfJointPosition, Map<Integer, float[]> meshAttachmentOverrides) {
         UUID key = meshId != null ? meshId : NULL_MESH_ID;
+        if (meshAttachmentOverrides != null) {
+            for (Map.Entry<Integer, float[]> entry : meshAttachmentOverrides.entrySet()) {
+                Integer slot = entry.getKey();
+                float[] value = entry.getValue();
+                if (slot == null || value == null || value.length < 4
+                        || slot.intValue() < SLSkeletonBoneID.VALUES.length) {
+                    continue;
+                }
+                TreeMap<UUID, float[]> perMesh = this.attachmentOverrideProvenance.get(slot);
+                if (perMesh == null) {
+                    perMesh = new TreeMap<>(MESH_UUID_ORDER);
+                    this.attachmentOverrideProvenance.put(slot, perMesh);
+                }
+                perMesh.put(key, value);
+                this.attachmentOverrides.put(slot, perMesh.lastEntry().getValue());
+            }
+        }
         if (translations != null) {
             for (Map.Entry<SLSkeletonBoneID, float[]> entry : translations.entrySet()) {
                 SLSkeletonBoneID joint = entry.getKey();
@@ -169,8 +222,23 @@ public class MeshJointTranslations {
      * addAttachmentOverridesForObject, llvovolume.cpp CAV
      * routing) -- there is no CV exclusion there. The wearer
      * fold never calls this, so the 9.14 deformer fix stands.
+     *
+     * BUILD 9.70: this strip ALSO clears every
+     * attachment-point palette override (resolved view and
+     * provenance). The control-avatar skeleton is an
+     * AvatarSkeleton and would otherwise apply them; a
+     * worn animated linkset weighted to attachment points
+     * is rare, and the CAV composition (build-68 pelvis
+     * placement included) was tuned and device-verified
+     * with attachment palette slots at their LAD offsets,
+     * so the CAV fold keeps exactly that state. Same
+     * deliberate-deviation family as the CV strip above;
+     * the wearer fold never calls this, so the 9.70
+     * attachment fix stands there.
      */
     public final void removeCollisionVolumeOverrides() {
+        this.attachmentOverrides.clear();
+        this.attachmentOverrideProvenance.clear();
         Iterator<SLSkeletonBoneID> it =
                 this.jointTranslations.keySet().iterator();
         while (it.hasNext()) {
@@ -206,6 +274,21 @@ public class MeshJointTranslations {
      */
     public final void removeMeshOverrides(UUID meshId) {
         UUID key = meshId != null ? meshId : NULL_MESH_ID;
+        // BUILD 9.70: attachment overrides fall back the
+        // same way as bone overrides.
+        Iterator<Map.Entry<Integer, TreeMap<UUID, float[]>>> ait = this.attachmentOverrideProvenance.entrySet().iterator();
+        while (ait.hasNext()) {
+            Map.Entry<Integer, TreeMap<UUID, float[]>> entry = ait.next();
+            TreeMap<UUID, float[]> perMesh = entry.getValue();
+            if (perMesh.remove(key) != null) {
+                if (perMesh.isEmpty()) {
+                    ait.remove();
+                    this.attachmentOverrides.remove(entry.getKey());
+                } else {
+                    this.attachmentOverrides.put(entry.getKey(), perMesh.lastEntry().getValue());
+                }
+            }
+        }
         Iterator<Map.Entry<SLSkeletonBoneID, TreeMap<UUID, float[]>>> it = this.jointOverrides.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<SLSkeletonBoneID, TreeMap<UUID, float[]>> entry = it.next();

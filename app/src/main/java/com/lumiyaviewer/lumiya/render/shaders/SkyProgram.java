@@ -15,6 +15,20 @@ public class SkyProgram extends ShaderProgram {
     public int skyColor;
     public int uMVPMatrix;
     public int vPosition;
+    /* BUILD 9.69: discs + bloom + custom textures.
+     * Locations may be -1 on a shader without them;
+     * glUniform on -1 is ignored. */
+    public int sunDir;
+    public int moonDir;
+    public int sunColor;
+    public int moonColor;
+    public int discRadius;
+    public int sunTexture;
+    public int moonTexture;
+    public int bloomTexture;
+    public int texFlags;
+    public int cloudTexture;
+    public int cloudParams;
 
     public SkyProgram() {
         super(Shader.SkyVertexShader, Shader.SkyNoCloudsFragmentShader);
@@ -89,6 +103,7 @@ public class SkyProgram extends ShaderProgram {
         float[] fArr19 = windlightPreset.haze_density;
         Intrinsics.checkNotNull(fArr19);
         GLES20.glUniform3f(i3, f13, f15, f16 * fArr19[0]);
+        applyBodies(renderContext);
     }
 
     @Override // com.lumiyaviewer.lumiya.render.shaders.ShaderProgram
@@ -98,6 +113,82 @@ public class SkyProgram extends ShaderProgram {
         this.skyColor = GLES20.glGetUniformLocation(this.handle, "skyColor");
         this.hazeHorizon = GLES20.glGetUniformLocation(this.handle, "hazeHorizon");
         this.hazeColor = GLES20.glGetUniformLocation(this.handle, "hazeColor");
+        this.sunDir = GLES20.glGetUniformLocation(this.handle, "sunDir");
+        this.moonDir = GLES20.glGetUniformLocation(this.handle, "moonDir");
+        this.sunColor = GLES20.glGetUniformLocation(this.handle, "sunColor");
+        this.moonColor = GLES20.glGetUniformLocation(this.handle, "moonColor");
+        this.discRadius = GLES20.glGetUniformLocation(this.handle, "discRadius");
+        this.sunTexture = GLES20.glGetUniformLocation(this.handle, "sunTexture");
+        this.moonTexture = GLES20.glGetUniformLocation(this.handle, "moonTexture");
+        this.bloomTexture = GLES20.glGetUniformLocation(this.handle, "bloomTexture");
+        this.texFlags = GLES20.glGetUniformLocation(this.handle, "texFlags");
+        this.cloudTexture = GLES20.glGetUniformLocation(this.handle, "cloudTexture");
+        this.cloudParams = GLES20.glGetUniformLocation(this.handle, "cloudParams");
+    }
+
+    /* BUILD 9.69: preset space (x east, y up,
+     * z -north) -> dome space (x east, y north,
+     * z up), normalized. */
+    public static float[] domeDir(float[] presetDir) {
+        float x = presetDir[0];
+        float y = -presetDir[2];
+        float z = presetDir[1];
+        float len = (float) Math.sqrt(x * x + y * y + z * z);
+        if (len < 0.0001f) {
+            return new float[]{0.0f, 0.0f, 1.0f};
+        }
+        return new float[]{x / len, y / len, z / len};
+    }
+
+    /* BUILD 9.69 disc/bloom uniforms. Texture-use
+     * flags start at 0; WindlightSky raises them
+     * after binding a loaded custom texture. */
+    public void applyBodies(RenderContext renderContext) {
+        WindlightPreset preset =
+                renderContext.getWindlightPreset();
+        float[] sun = domeDir(preset.lightnorm);
+        float[] moon = domeDir(preset.moonDir);
+        GLES20.glUniform3f(this.sunDir, sun[0], sun[1],
+                sun[2]);
+        GLES20.glUniform3f(this.moonDir, moon[0], moon[1],
+                moon[2]);
+        float sunFade = com.lumiyaviewer.lumiya.slproto
+                .windlight.EnvironmentManager.discFade(
+                        preset.lightnorm[1], false);
+        float moonFade = com.lumiyaviewer.lumiya.slproto
+                .windlight.EnvironmentManager.discFade(
+                        preset.moonDir[1], true);
+        GLES20.glUniform4f(this.sunColor,
+                Math.min(1.2f, preset.sunlight_color[0]
+                        * 1.6f + 0.25f),
+                Math.min(1.2f, preset.sunlight_color[1]
+                        * 1.6f + 0.22f),
+                Math.min(1.2f, preset.sunlight_color[2]
+                        * 1.6f + 0.18f),
+                sunFade);
+        float mb = Math.max(0.0f,
+                Math.min(1.5f, preset.moonBrightness));
+        GLES20.glUniform4f(this.moonColor, mb, mb, mb,
+                moonFade);
+        GLES20.glUniform2f(this.discRadius,
+                com.lumiyaviewer.lumiya.slproto.windlight
+                        .EnvironmentManager.discRadius(
+                                preset.sunScale),
+                com.lumiyaviewer.lumiya.slproto.windlight
+                        .EnvironmentManager.discRadius(
+                                preset.moonScale));
+        GLES20.glUniform1i(this.cloudTexture, 1);
+        GLES20.glUniform1i(this.sunTexture, 2);
+        GLES20.glUniform1i(this.moonTexture, 3);
+        GLES20.glUniform1i(this.bloomTexture, 4);
+        float bloomStrength = Math.max(0.0f, Math.min(
+                1.0f, preset.star_brightness * 0.1f));
+        GLES20.glUniform4f(this.texFlags, 0.0f, 0.0f,
+                0.0f, bloomStrength);
+        float cloudScale = preset.cloudScale > 0.001f
+                ? preset.cloudScale : 0.42f;
+        GLES20.glUniform4f(this.cloudParams, 0.0f,
+                cloudScale * 0.5f, 0.0f, 0.0f);
     }
 
     public boolean hasCloudsTexture() {

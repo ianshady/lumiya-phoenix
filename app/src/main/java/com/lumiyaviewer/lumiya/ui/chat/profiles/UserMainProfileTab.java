@@ -157,6 +157,13 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
         }
         binding.textProfilePrimaryName.setText(chatterNameRetriever.getResolvedName());
         binding.textProfileSecondaryName.setText(chatterNameRetriever.getResolvedSecondaryName());
+        binding.textProfileSecondaryName.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        !com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.isBlank(
+                                chatterNameRetriever
+                                        .getResolvedSecondaryName())));
     }
 
     protected void onCopyAgentKeyClicked(View view) {
@@ -304,8 +311,38 @@ public class UserMainProfileTab extends ChatterReloadableFragment implements Loa
             try {
                 AvatarPropertiesReply avatarPropertiesReply = this.avatarProperties.get();
                 binding.userPicView.setAssetID(avatarPropertiesReply.PropertiesData_Field.ImageID);
-                ProfileTextLinkifier.applyTo(binding.userProfileAboutText, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText), getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
-                binding.textProfileAge.setText(getAge(avatarPropertiesReply));
+                /* BUILD 9.69: empty About card hides
+                 * (self keeps it - Edit lives inside);
+                 * hero hides on known zero image. */
+                binding.userPicView.setVisibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.visibility(
+                                com.lumiyaviewer.lumiya.ui
+                                        .common.ProfileCards
+                                        .heroVisible(
+                                        avatarPropertiesReply
+                                                .PropertiesData_Field
+                                                .ImageID)));
+                String aboutText = SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.AboutText);
+                boolean selfProfile = getChatterID() instanceof ChatterID.ChatterIDUser
+                        && getUserManager() != null
+                        && ((ChatterID.ChatterIDUser) getChatterID()).getUuid().equals(getUserManager().getUserID());
+                binding.userProfileAboutCardView.setVisibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.visibility(
+                                com.lumiyaviewer.lumiya.ui
+                                        .common.ProfileCards
+                                        .aboutVisible(aboutText,
+                                                selfProfile)));
+                ProfileTextLinkifier.applyTo(binding.userProfileAboutText, aboutText, getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
+                String ageText = getAge(avatarPropertiesReply);
+                binding.textProfileAge.setText(ageText);
+                binding.textProfileAge.setVisibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.visibility(
+                                !com.lumiyaviewer.lumiya.ui
+                                        .common.ProfileCards
+                                        .isBlank(ageText)));
                 if (this.partnerNameRetriever != null) {
                     ChatterNameRetriever chatterNameRetriever = this.partnerNameRetriever;
                     Intrinsics.checkNotNull(chatterNameRetriever);

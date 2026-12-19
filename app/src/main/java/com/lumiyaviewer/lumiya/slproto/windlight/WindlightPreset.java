@@ -7,6 +7,7 @@ import com.lumiyaviewer.lumiya.slproto.llsd.LLSDException;
 import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.UUID;
 import kotlin.Metadata;
 import kotlin.jvm.internal.DefaultConstructorMarker;
 import kotlin.jvm.internal.Intrinsics;
@@ -40,6 +41,23 @@ public class WindlightPreset {
      * keeps its legacy colour. */
     public float[] waterFogColor = new float[4];
     public float waterFogDensity;
+    /* BUILD 9.69: heavenly bodies + custom sky
+     * textures (EEP). moonDir is preset space like
+     * lightnorm (x east, y up, z -north, w night flag);
+     * absent moon rotation = opposite the sun.
+     * Texture UUIDs null = procedural disc / bundled
+     * cubemap clouds / point stars. */
+    public float[] moonDir = new float[]{0.0f, -1.0f, 0.0f, 1.0f};
+    public float sunScale = 1.0f;
+    public float moonScale = 1.0f;
+    public float moonBrightness = 1.0f;
+    public float cloudScale;
+    public float[] cloudScrollRate = new float[2];
+    public float glow;
+    public UUID sunTexture;
+    public UUID moonTexture;
+    public UUID cloudTexture;
+    public UUID bloomTexture;
 
     public WindlightPreset() {
         this.ambient = new float[4];
@@ -134,6 +152,22 @@ public class WindlightPreset {
             gammaFloatArray(this.sunlight_color, WINDLIGHT_GAMMA, 1.25f);
             darkenUnderWater(this.ambientBelowWater, this.ambient);
             darkenUnderWater(this.sunlightBelowWater, this.sunlight_color);
+            /* BUILD 9.69: bundled presets have no custom
+             * textures; moon opposite the sun. */
+            this.sunTexture = null;
+            this.moonTexture = null;
+            this.cloudTexture = null;
+            this.bloomTexture = null;
+            this.sunScale = 1.0f;
+            this.moonScale = 1.0f;
+            this.moonBrightness = 1.0f;
+            this.cloudScale = 0.0f;
+            this.glow = 0.0f;
+            this.moonDir[0] = -this.lightnorm[0];
+            this.moonDir[1] = -this.lightnorm[1];
+            this.moonDir[2] = -this.lightnorm[2];
+            this.moonDir[3] = this.moonDir[1] < 0.0f
+                    ? 1.0f : 0.0f;
         } catch (LLSDException e) {
             Debug.Warning(e);
         } catch (IOException e2) {
@@ -151,6 +185,46 @@ public class WindlightPreset {
      * so region and shared environments render in the
      * same space. Water fog tints the underwater
      * ambient/sunlight and the water surface colour. */
+    /* BUILD 9.69: full frame incl. bodies/textures. */
+    public final void applyEnvironmentFrameFull(
+            float[] ambient, float[] sunlight,
+            float[] lightnorm, float[] blueDensity,
+            float[] blueHorizon, float[] hazeDensity,
+            float[] hazeHorizon, float[] cloudColor,
+            float[] cloudPos1, float[] cloudPos2,
+            float[] cloudShadow, float starBrightness,
+            float[] waterFog, float waterDensity,
+            float[] moonDirIn, float sunScaleIn,
+            float moonScaleIn, float moonBrightnessIn,
+            float cloudScaleIn, float[] cloudScrollIn,
+            float glowIn, UUID sunTex, UUID moonTex,
+            UUID cloudTex, UUID bloomTex) {
+        applyEnvironmentFrame(ambient, sunlight, lightnorm,
+                blueDensity, blueHorizon, hazeDensity,
+                hazeHorizon, cloudColor, cloudPos1,
+                cloudPos2, cloudShadow, starBrightness,
+                waterFog, waterDensity);
+        if (moonDirIn != null) {
+            System.arraycopy(moonDirIn, 0, this.moonDir, 0,
+                    Math.min(4, moonDirIn.length));
+        }
+        this.sunScale = sunScaleIn > 0.0f ? sunScaleIn : 1.0f;
+        this.moonScale = moonScaleIn > 0.0f ? moonScaleIn : 1.0f;
+        this.moonBrightness = moonBrightnessIn;
+        this.cloudScale = cloudScaleIn;
+        if (cloudScrollIn != null) {
+            this.cloudScrollRate[0] = cloudScrollIn[0];
+            this.cloudScrollRate[1] =
+                    cloudScrollIn.length > 1
+                            ? cloudScrollIn[1] : 0.0f;
+        }
+        this.glow = glowIn;
+        this.sunTexture = sunTex;
+        this.moonTexture = moonTex;
+        this.cloudTexture = cloudTex;
+        this.bloomTexture = bloomTex;
+    }
+
     public final void applyEnvironmentFrame(float[] ambient,
             float[] sunlight, float[] lightnorm,
             float[] blueDensity, float[] blueHorizon,
@@ -229,6 +303,111 @@ public class WindlightPreset {
         // BUILD 9.65: shared/preset day has no EEP water
         this.waterFogColor[3] = 0.0f;
         this.waterFogDensity = 0.0f;
+        /* BUILD 9.69: bodies lerp; textures are discrete
+         * (switch at the midpoint, Firestorm crossfade
+         * deferred). Water fog lerps too so parcel
+         * transitions do not pop it. */
+        INSTANCE.lerpFloatArray(this.moonDir,
+                windlightPreset.moonDir,
+                windlightPreset2.moonDir, f);
+        this.sunScale = windlightPreset.sunScale * (1.0f - f)
+                + windlightPreset2.sunScale * f;
+        this.moonScale = windlightPreset.moonScale * (1.0f - f)
+                + windlightPreset2.moonScale * f;
+        this.moonBrightness = windlightPreset.moonBrightness
+                * (1.0f - f)
+                + windlightPreset2.moonBrightness * f;
+        this.cloudScale = windlightPreset.cloudScale
+                * (1.0f - f)
+                + windlightPreset2.cloudScale * f;
+        this.glow = windlightPreset.glow * (1.0f - f)
+                + windlightPreset2.glow * f;
+        for (int i = 0; i < 2; i++) {
+            this.cloudScrollRate[i] =
+                    windlightPreset.cloudScrollRate[i]
+                            * (1.0f - f)
+                    + windlightPreset2.cloudScrollRate[i] * f;
+        }
+        INSTANCE.lerpFloatArray(this.waterFogColor,
+                windlightPreset.waterFogColor,
+                windlightPreset2.waterFogColor, f);
+        this.waterFogDensity = windlightPreset.waterFogDensity
+                * (1.0f - f)
+                + windlightPreset2.waterFogDensity * f;
+        WindlightPreset discrete = f < 0.5f
+                ? windlightPreset : windlightPreset2;
+        this.sunTexture = discrete.sunTexture;
+        this.moonTexture = discrete.moonTexture;
+        this.cloudTexture = discrete.cloudTexture;
+        this.bloomTexture = discrete.bloomTexture;
+    }
+
+    /* BUILD 9.69: deep copy (transition snapshot /
+     * current-look capture for EEP editing). */
+    public final void copyFrom(WindlightPreset other) {
+        if (other == null || other == this) {
+            return;
+        }
+        float[][] mine = {this.ambient,
+                this.ambientBelowWater, this.blue_density,
+                this.blue_horizon, this.cloud_color,
+                this.cloud_pos_density1,
+                this.cloud_pos_density2, this.cloud_shadow,
+                this.haze_density, this.haze_horizon,
+                this.lightnorm, this.sunlightBelowWater,
+                this.sunlight_color, this.waterFogColor,
+                this.moonDir};
+        float[][] theirs = {other.ambient,
+                other.ambientBelowWater, other.blue_density,
+                other.blue_horizon, other.cloud_color,
+                other.cloud_pos_density1,
+                other.cloud_pos_density2, other.cloud_shadow,
+                other.haze_density, other.haze_horizon,
+                other.lightnorm, other.sunlightBelowWater,
+                other.sunlight_color, other.waterFogColor,
+                other.moonDir};
+        for (int i = 0; i < mine.length; i++) {
+            System.arraycopy(theirs[i], 0, mine[i], 0,
+                    Math.min(mine[i].length,
+                            theirs[i].length));
+        }
+        this.star_brightness = other.star_brightness;
+        this.waterFogDensity = other.waterFogDensity;
+        this.sunScale = other.sunScale;
+        this.moonScale = other.moonScale;
+        this.moonBrightness = other.moonBrightness;
+        this.cloudScale = other.cloudScale;
+        this.cloudScrollRate[0] = other.cloudScrollRate[0];
+        this.cloudScrollRate[1] = other.cloudScrollRate[1];
+        this.glow = other.glow;
+        this.sunTexture = other.sunTexture;
+        this.moonTexture = other.moonTexture;
+        this.cloudTexture = other.cloudTexture;
+        this.bloomTexture = other.bloomTexture;
+    }
+
+    /* BUILD 9.69: inverse of applyEnvironmentFrame
+     * scaling, for writing the current look back into
+     * a cloned EEP day (editing). ambient/sunlight
+     * were divided by 3 then gamma 2.2 x1.25. */
+    public static float[] rawColor(float[] presetColor,
+            float divisor) {
+        float[] out = new float[4];
+        for (int i = 0; i < 4; i++) {
+            float v = presetColor[i] / 1.25f;
+            out[i] = (float) Math.pow(Math.max(v, 0.0f),
+                    WINDLIGHT_GAMMA) * divisor;
+        }
+        return out;
+    }
+
+    public static float[] rawScaled(float[] presetValues,
+            float multiplier) {
+        float[] out = new float[4];
+        for (int i = 0; i < 4; i++) {
+            out[i] = presetValues[i] * multiplier;
+        }
+        return out;
     }
 
     /* JADX INFO: compiled from: WindlightPreset.kt */

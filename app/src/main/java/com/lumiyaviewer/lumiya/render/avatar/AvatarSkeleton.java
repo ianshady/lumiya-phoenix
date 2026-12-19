@@ -44,6 +44,14 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
     private final AtomicBoolean forceAnimate;
     private final boolean hasExtendedBones;
     private final EnumMap<MeshIndex, float[]> partMorphParams;
+    // BUILD 9.70: the fold this skeleton was built from,
+    // kept for its resolved attachment-point palette
+    // overrides (slot >= 159). Read live in
+    // updateAttachmentMatrix, so a fold removal is
+    // reflected on the next pose update; the wearer fold
+    // is rebuilt (and this skeleton with it) on every
+    // shape-params update in any case.
+    private final MeshJointTranslations meshJointTranslations;
     private final float pelvisOffset;
     private final float pelvisToFoot;
 
@@ -59,6 +67,7 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
     public AvatarSkeleton(@Nonnull AvatarShapeParams avatarShapeParams, @Nonnull MeshJointTranslations meshJointTranslations, boolean hasExtendedBones) {
         Intrinsics.checkNotNullParameter(avatarShapeParams, "avatarShapeParams");
         Intrinsics.checkNotNullParameter(meshJointTranslations, "meshJointTranslations");
+        this.meshJointTranslations = meshJointTranslations;
         this.hasExtendedBones = hasExtendedBones;
         this.partMorphParams = new EnumMap<>(MeshIndex.class);
         this.attachmentPoints = new AttachmentPoint[56];
@@ -234,8 +243,50 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
         }
     }
 
+    // BUILD 9.70: the attachment-point PALETTE matrix for
+    // an overridden slot (see MeshData.
+    // deriveAttachmentOverrides). Translation is the
+    // parent bone global translated by the authored local
+    // position scaled per-axis by the parent scale --
+    // the rigid computation with the authored local in
+    // place of the LAD offset -- then the point rotation
+    // inverse, then a uniform basis scale f =
+    // parentScaleX / basisDivisor so the palette basis
+    // norm is parentScale/basisDivisor and palette*IBM
+    // is identity at bind / rigid with the parent at any
+    // shape. basisDivisor <= 0 (alt-bind override) means
+    // f = 1, basis norm 1 as today. A non-uniform parent
+    // scale also gates f to 1 (the derivation assumes a
+    // uniform bind scale; Holly's head is uniform) --
+    // the translation override still applies per-axis.
+    // Matrix.scaleM post-multiplies (m = m * S: basis
+    // columns scaled, translation column untouched), so
+    // the translation above survives the basis scale.
+    public static void buildAttachmentPaletteMatrix(
+            float[] boneGlobalMatrix, float scaleX, float scaleY,
+            float scaleZ, float[] rotationInverseMatrix,
+            float[] override, float[] out) {
+        float[] translated = new float[16];
+        Matrix.translateM(translated, 0, boneGlobalMatrix, 0,
+                override[0] * scaleX, override[1] * scaleY,
+                override[2] * scaleZ);
+        Matrix.multiplyMM(out, 0, translated, 0,
+                rotationInverseMatrix, 0);
+        float basisDivisor = override.length > 3 ? override[3] : 0f;
+        float f = 1f;
+        if (basisDivisor > 0f
+                && Math.abs(scaleY - scaleX) <= 1e-4f
+                && Math.abs(scaleZ - scaleX) <= 1e-4f) {
+            f = scaleX / basisDivisor;
+        }
+        if (f != 1f) {
+            Matrix.scaleM(out, 0, f, f, f);
+        }
+    }
+
     private final void updateAttachmentMatrix() {
         float[] floats = new float[16];
+        float[] palette = new float[16];
         for (int i = 0; i < 56; i++) {
             AttachmentPoint attachmentPoint = this.attachmentPoints[i];
             if (attachmentPoint != null) {
@@ -261,7 +312,33 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
                 Intrinsics.checkNotNull(sLAttachmentPoint);
                 int nonHUDindex = sLAttachmentPoint.getNonHUDindex();
                 if (nonHUDindex >= 0) {
-                    System.arraycopy(attachmentPoint.getMatrix(), 0, getJointWorldMatrix(), (SLSkeletonBoneID.VALUES.length + nonHUDindex) * 16, 16);
+                    int slot = SLSkeletonBoneID.VALUES.length + nonHUDindex;
+                    // BUILD 9.70, palette-only scope: the
+                    // rigid attachmentPoint matrix above is
+                    // computed exactly as before and is what
+                    // getAttachmentMatrix returns; only the
+                    // jointWorldMatrix palette slot takes
+                    // the authored-position override when
+                    // the fold carries one for this slot.
+                    // No override (the standard-rig case)
+                    // copies the rigid matrix, bit-identical
+                    // to 9.69.
+                    float[] override = bone != null
+                            ? this.meshJointTranslations.attachmentOverrides
+                                    .get(Integer.valueOf(slot))
+                            : null;
+                    if (override != null && override.length >= 4) {
+                        buildAttachmentPaletteMatrix(
+                                bone.getGlobalMatrix(),
+                                bone.getScaleX(), bone.getScaleY(),
+                                bone.getScaleZ(),
+                                attachmentPoint.getPoint().getRotation()
+                                        .getInverseMatrix(),
+                                override, palette);
+                        System.arraycopy(palette, 0, getJointWorldMatrix(), slot * 16, 16);
+                    } else {
+                        System.arraycopy(attachmentPoint.getMatrix(), 0, getJointWorldMatrix(), slot * 16, 16);
+                    }
                 }
             }
         }

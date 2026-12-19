@@ -126,7 +126,30 @@ public class UserFirstLifeProfileTab extends ChatterReloadableFragment implement
                     z2 = false;
                 }
                 binding.userPicView.setAssetID(avatarPropertiesReply.PropertiesData_Field.FLImageID);
-                ProfileTextLinkifier.applyTo(binding.userProfileAboutText, SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.FLAboutText), getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
+                /* BUILD 9.69: empty First Life card
+                 * hides (self keeps Edit); hero hides
+                 * on known zero image. */
+                binding.userPicView.setVisibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.visibility(
+                                com.lumiyaviewer.lumiya.ui
+                                        .common.ProfileCards
+                                        .heroVisible(
+                                        avatarPropertiesReply
+                                                .PropertiesData_Field
+                                                .FLImageID)));
+                String flAbout = SLMessage.INSTANCE.stringFromVariableUTF(avatarPropertiesReply.PropertiesData_Field.FLAboutText);
+                boolean selfFl = getChatterID() instanceof ChatterID.ChatterIDUser
+                        && getUserManager() != null
+                        && ((ChatterID.ChatterIDUser) getChatterID()).getUuid().equals(getUserManager().getUserID());
+                binding.userProfileAboutCardView.setVisibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.visibility(
+                                com.lumiyaviewer.lumiya.ui
+                                        .common.ProfileCards
+                                        .aboutVisible(flAbout,
+                                                selfFl)));
+                ProfileTextLinkifier.applyTo(binding.userProfileAboutText, flAbout, getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                 TextView textView = binding.textProfilePaymentInfo;
                 if (z) {
                     i = R.string.payment_info_used;

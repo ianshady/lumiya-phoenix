@@ -38,6 +38,9 @@ public final class ImageAssetView extends View {
     private LoadAssetImageTask loadTask;
     private final Paint textPaint;
     private boolean verticalFit;
+    /* BUILD 9.69: thumbnail rows suppress the
+     * placeholder text (crowds a 56dp box). */
+    private boolean showPlaceholderText = true;
 
     /* JADX WARN: 'this' call moved to the top of the method (can break code semantics) */
     public ImageAssetView(Context context) {
@@ -68,6 +71,10 @@ public final class ImageAssetView extends View {
     /* JADX INFO: compiled from: ImageAssetView.kt */
     @Metadata(d1 = {"\u0000D\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\u0002\n\u0000\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\u000b\n\u0002\b\u0002\n\u0002\u0010\u0011\n\u0002\b\u0004\b\u0082\u0004\u0018\u00002\u0016\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u0003\u0012\u0006\u0012\u0004\u0018\u00010\u00040\u00012\u00020\u0005B\u0005¢\u0006\u0002\u0010\u0006J\u001a\u0010\u000b\u001a\u00020\f2\b\u0010\r\u001a\u0004\u0018\u00010\u000e2\u0006\u0010\u000f\u001a\u00020\u0010H\u0016J#\u0010\u0011\u001a\u0004\u0018\u00010\u00042\u0012\u0010\u0012\u001a\n\u0012\u0006\b\u0001\u0012\u00020\u00020\u0013\"\u00020\u0002H\u0014¢\u0006\u0002\u0010\u0014J\u0012\u0010\u0015\u001a\u00020\f2\b\u0010\u0016\u001a\u0004\u0018\u00010\u0004H\u0014R\u0010\u0010\u0007\u001a\u0004\u0018\u00010\bX\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0017"}, d2 = {"Lcom/lumiyaviewer/lumiya/ui/common/ImageAssetView$LoadAssetImageTask;", "Landroid/os/AsyncTask;", "Ljava/util/UUID;", "Ljava/lang/Void;", "Landroid/graphics/Bitmap;", "Lcom/lumiyaviewer/lumiya/res/ResourceConsumer;", "(Lcom/lumiyaviewer/lumiya/ui/common/ImageAssetView;)V", "texture", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "textureReady", "Ljava/lang/Object;", "OnResourceReady", "", "obj", "", "z", "", "doInBackground", "uuidArr", "", "([Ljava/util/UUID;)Landroid/graphics/Bitmap;", "onPostExecute", "bitmap", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     private final class LoadAssetImageTask extends AsyncTask<UUID, Void, Bitmap> implements ResourceConsumer {
+        /* BUILD 9.69: identity guard - a task finishing
+         * as its row rebinds must not paint the old
+         * bitmap over the new binding. */
+        UUID requestedID;
         private volatile OpenJPEG texture;
         private final Object textureReady = new Object();
 
@@ -120,6 +127,12 @@ public final class ImageAssetView extends View {
         /* JADX INFO: Access modifiers changed from: protected */
         @Override // android.os.AsyncTask
         public void onPostExecute(Bitmap bitmap) {
+            if (ImageAssetView.this.loadTask != this
+                    || !Objects.equal(
+                            ImageAssetView.this.assetID,
+                            this.requestedID)) {
+                return;
+            }
             ImageAssetView.this.imageBitmap = bitmap;
             if (ImageAssetView.this.verticalFit) {
                 ImageAssetView.this.requestLayout();
@@ -167,9 +180,12 @@ public final class ImageAssetView extends View {
                     }
                 }
             }
-            String str2 = str;
-            this.textPaint.getTextBounds(str2, 0, str2.length(), this.bitmapSrcRect);
-            canvas.drawText(str2, width / 2.0f, (height / 2.0f) + (this.bitmapSrcRect.height() / 2.0f), this.textPaint);
+            if (showPlaceholderText(
+                    this.showPlaceholderText, width, height)) {
+                String str2 = str;
+                this.textPaint.getTextBounds(str2, 0, str2.length(), this.bitmapSrcRect);
+                canvas.drawText(str2, width / 2.0f, (height / 2.0f) + (this.bitmapSrcRect.height() / 2.0f), this.textPaint);
+            }
             return;
         }
         int width2 = imageBitmap.getWidth();
@@ -290,8 +306,14 @@ public final class ImageAssetView extends View {
         if (this.assetID != null) {
             Debug.Printf("requested to view asset ID %s", uuid);
             LoadAssetImageTask loadTask = new LoadAssetImageTask();
+            loadTask.requestedID = uuid;
             this.loadTask = loadTask;
-            loadTask.execute(uuid);
+            /* BUILD 9.69: thread pool, not the serial
+             * executor - picks-list rows load in
+             * parallel and one stuck texture no longer
+             * blocks every later ImageAssetView. */
+            loadTask.executeOnExecutor(
+                    AsyncTask.THREAD_POOL_EXECUTOR, uuid);
         }
         if (this.verticalFit) {
             /* Aspect height depends on the bitmap; drop the old
@@ -299,6 +321,19 @@ public final class ImageAssetView extends View {
             requestLayout();
         }
         invalidate();
+    }
+
+    public final void setShowPlaceholderText(
+            boolean show) {
+        this.showPlaceholderText = show;
+        invalidate();
+    }
+
+    /* BUILD 9.69 pure seam: placeholder text only
+     * when enabled and the box can hold it. */
+    public static boolean showPlaceholderText(
+            boolean enabled, int widthPx, int heightPx) {
+        return enabled && widthPx >= 240 && heightPx >= 120;
     }
 
     public final void setVerticalFit(boolean verticalFit) {

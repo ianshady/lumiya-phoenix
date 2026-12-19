@@ -534,9 +534,20 @@ public class GroupMainProfileTab extends ChatterReloadableFragment implements Lo
             }
             if (view != null) {
                 ((ImageAssetView) view.findViewById(R.id.group_pic_view)).setAssetID(this.groupProfile.get().GroupData_Field.InsigniaID);
+                /* BUILD 9.69: hero hides on known zero
+                 * insignia; charter test is trim-empty. */
+                view.findViewById(R.id.group_pic_view).setVisibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.visibility(
+                                com.lumiyaviewer.lumiya.ui
+                                        .common.ProfileCards
+                                        .heroVisible(
+                                        this.groupProfile.get()
+                                                .GroupData_Field
+                                                .InsigniaID)));
                 String stringFromVariableUTF = SLMessage.INSTANCE.stringFromVariableUTF(this.groupProfile.get().GroupData_Field.Charter);
                 int i = 0;
-                view.findViewById(R.id.group_profile_charter_card_view).setVisibility(Strings.isNullOrEmpty(stringFromVariableUTF) ? 8 : 0);
+                view.findViewById(R.id.group_profile_charter_card_view).setVisibility(com.lumiyaviewer.lumiya.ui.common.ProfileCards.textCardVisible(stringFromVariableUTF) ? 0 : 8);
                 ProfileTextLinkifier.applyTo((TextView) view.findViewById(R.id.group_profile_charter_text), stringFromVariableUTF, getChatterID() != null ? getChatterID().getAgentUUID() : null, getUserManager());
                 ((TextView) view.findViewById(R.id.text_profile_member_count)).setText(getString(R.string.group_member_count_format, Integer.valueOf(this.groupProfile.get().GroupData_Field.GroupMembershipCount)));
                 ((TextView) view.findViewById(R.id.text_profile_join_fee)).setText(this.groupProfile.get().GroupData_Field.MembershipFee == 0 ? getString(R.string.group_free_to_join) : getString(R.string.group_join_fee_format, Integer.valueOf(this.groupProfile.get().GroupData_Field.MembershipFee)));
@@ -591,6 +602,7 @@ public class GroupMainProfileTab extends ChatterReloadableFragment implements Lo
                     }
                 }
                 ((TextView) view.findViewById(R.id.group_membership_role)).setText(str);
+                view.findViewById(R.id.group_membership_role).setVisibility(com.lumiyaviewer.lumiya.ui.common.ProfileCards.isBlank(str) ? 8 : 0);
                 view.findViewById(R.id.membership_settings_card_view).setVisibility(0);
                 ((TextView) view.findViewById(R.id.land_contribution_text)).setText(avatarGroupEntry.Contribution != 0 ? getString(R.string.format_land_contribution, Integer.valueOf(avatarGroupEntry.Contribution)) : getString(R.string.no_land_contributed));
                 ((CheckBox) view.findViewById(R.id.show_in_profile_checkbox)).setChecked(avatarGroupEntry.ListInProfile);

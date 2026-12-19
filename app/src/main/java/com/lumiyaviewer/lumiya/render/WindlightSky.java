@@ -39,6 +39,46 @@ public final class WindlightSky {
     private MatrixStack skyMatrix;
     private final FloatBuffer starsCoords;
     private final ShortBuffer starsIndices;
+    /* BUILD 9.69: custom sky texture holders
+     * (cloud, sun, moon, bloom), Asset class so a
+     * parcel MediaID collision can never substitute
+     * video into the sky. Bound on units 1-4; the
+     * cubemap stays unit 0 and the active unit is
+     * restored to 0 (HUD fence). */
+    private final com.lumiyaviewer.lumiya.render.drawable
+            .DrawableFaceTexture[] skyTextures =
+            new com.lumiyaviewer.lumiya.render.drawable
+                    .DrawableFaceTexture[4];
+    private final java.util.UUID[] skyTextureIds =
+            new java.util.UUID[4];
+    private float cloudScrollX;
+    private float cloudScrollY;
+    private long cloudScrollMs;
+
+    private boolean bindSkyTexture(RenderContext rc,
+            int slot, java.util.UUID id, int unit) {
+        if (id == null) {
+            this.skyTextures[slot] = null;
+            this.skyTextureIds[slot] = null;
+            return false;
+        }
+        if (!id.equals(this.skyTextureIds[slot])
+                || this.skyTextures[slot] == null) {
+            this.skyTextureIds[slot] = id;
+            this.skyTextures[slot] = new com.lumiyaviewer
+                    .lumiya.render.drawable
+                    .DrawableFaceTexture(com.lumiyaviewer
+                            .lumiya.render.tex
+                            .DrawableTextureParams.INSTANCE
+                            .create(id, com.lumiyaviewer
+                                    .lumiya.render.tex
+                                    .TextureClass.Asset));
+        }
+        GLES20.glActiveTexture(33984 + unit);
+        boolean loaded = this.skyTextures[slot].GLDraw(rc);
+        GLES20.glActiveTexture(33984);
+        return loaded;
+    }
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -217,10 +257,57 @@ public final class WindlightSky {
         GLES20.glBindBuffer(34963, gLBuffer2.handle);
         SkyProgram skyProgram6 = renderContext.getSkyProgram();
         Intrinsics.checkNotNull(skyProgram6);
+        GLES20.glActiveTexture(33984);
         if (skyProgram6.hasCloudsTexture()) {
             GLResourceTexture gLResourceTexture = this.cloudsTexture;
             Intrinsics.checkNotNull(gLResourceTexture);
             GLES20.glBindTexture(34067, gLResourceTexture.handle);
+        }
+        /* BUILD 9.69: custom cloud/sun/moon/bloom.
+         * Unloaded or absent = procedural/bundled
+         * fallback in the shader, never black. */
+        {
+            com.lumiyaviewer.lumiya.slproto.windlight
+                    .WindlightPreset preset = renderContext
+                    .getWindlightPreset();
+            boolean useCloud = skyProgram6.hasCloudsTexture()
+                    && bindSkyTexture(renderContext, 0,
+                            preset.cloudTexture, 1);
+            boolean useSun = bindSkyTexture(renderContext,
+                    1, preset.sunTexture, 2);
+            boolean useMoon = bindSkyTexture(renderContext,
+                    2, preset.moonTexture, 3);
+            boolean useBloom = bindSkyTexture(renderContext,
+                    3, preset.bloomTexture, 4);
+            float bloomStrength = Math.max(0.0f,
+                    Math.min(1.0f,
+                            preset.star_brightness * 0.1f));
+            GLES20.glUniform4f(skyProgram6.texFlags,
+                    useSun ? 1.0f : 0.0f,
+                    useMoon ? 1.0f : 0.0f,
+                    useBloom ? 1.0f : 0.0f,
+                    bloomStrength);
+            long nowMs = System.currentTimeMillis();
+            if (this.cloudScrollMs != 0L) {
+                float dt = (nowMs - this.cloudScrollMs)
+                        / 1000.0f;
+                if (dt > 0.0f && dt < 1.0f) {
+                    /* Firestorm flips scroll for custom
+                     * cloud textures (SL-13084). */
+                    this.cloudScrollX -= preset
+                            .cloudScrollRate[0] * dt * 0.1f;
+                    this.cloudScrollY += preset
+                            .cloudScrollRate[1] * dt * 0.1f;
+                }
+            }
+            this.cloudScrollMs = nowMs;
+            float cloudScale = preset.cloudScale > 0.001f
+                    ? preset.cloudScale : 0.42f;
+            GLES20.glUniform4f(skyProgram6.cloudParams,
+                    useCloud ? 1.0f : 0.0f,
+                    cloudScale * 0.5f,
+                    this.cloudScrollX, this.cloudScrollY);
+            GLES20.glActiveTexture(33984);
         }
         GLES20.glDrawElements(4, icosahedronIndices.length, 5123, 0);
         if (!(renderContext.getWindlightPreset().star_brightness == 0.0f)) {

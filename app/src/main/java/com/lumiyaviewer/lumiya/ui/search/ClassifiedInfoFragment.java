@@ -223,6 +223,13 @@ public class ClassifiedInfoFragment extends FragmentWithTitle
             this.imageView.setVisibility(8);
         }
         this.metaView.setText(categoryName(info.Category));
+        this.metaView.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        !com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.isBlank(
+                                categoryName(
+                                        info.Category))));
         String sim = SLMessage.INSTANCE
                 .stringFromVariableOEM(info.SimName);
         String parcel = SLMessage.INSTANCE
@@ -233,15 +240,27 @@ public class ClassifiedInfoFragment extends FragmentWithTitle
                     : location + " · " + parcel.trim();
         }
         this.locationView.setText(location);
+        this.locationView.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        !com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.isBlank(
+                                        location)));
         this.priceView.setText(getString(
                 R.string.search_classified_price_format,
                 Integer.valueOf(info.PriceForListing)));
         String desc = SLMessage.INSTANCE
                 .stringFromVariableOEM(info.Desc);
-        if (Strings.isNullOrEmpty(desc)) {
-            desc = getString(R.string.asset_no_description);
-        }
-        this.descView.setText(desc.trim());
+        /* BUILD 9.69: empty description row hides
+         * instead of "(No description)". */
+        this.descView.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards
+                                .textCardVisible(desc)));
+        this.descView.setText(desc != null
+                ? desc.trim() : "");
         Linkify.addLinks(this.descView, Linkify.WEB_URLS);
         boolean hasPos = info.PosGlobal != null
                 && (info.PosGlobal.x != 0
@@ -256,8 +275,12 @@ public class ClassifiedInfoFragment extends FragmentWithTitle
         if (creatorId == null
                 || UUIDPool.ZeroUUID.equals(creatorId)
                 || this.creatorView == null) {
+            if (this.creatorView != null) {
+                this.creatorView.setVisibility(8);
+            }
             return;
         }
+        this.creatorView.setVisibility(0);
         UUID agentId =
                 ActivityUtils.getActiveAgentID(getArguments());
         if (agentId == null) {

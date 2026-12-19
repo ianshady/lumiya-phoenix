@@ -384,6 +384,18 @@ public class SLMinimap extends SLModule {
         return id;
     }
 
+    /* BUILD 9.69: agent parcel data for the parcel
+     * environment poll (owner / env version). */
+    public final ParcelData getAgentParcelData() {
+        if (this.myAvatarParcelDataIndex < 0
+                || this.myAvatarParcelDataIndex
+                        >= this.parcelIDs.length) {
+            return null;
+        }
+        return this.parcels.get(Integer.valueOf(
+                this.parcelIDs[this.myAvatarParcelDataIndex]));
+    }
+
     private final int getParcelDataIndex(ImmutableVector immutableVector) {
         int floorX = (int) Math.floor((((double) immutableVector.x) * 64.0d) / 256.0d);
         int floorY = (int) Math.floor((((double) immutableVector.y) * 64.0d) / 256.0d);

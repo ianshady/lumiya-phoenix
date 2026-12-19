@@ -37,6 +37,92 @@ public final class BasicSky {
     private final FloatBuffer positionBuffer;
     private final FloatBuffer colorBuffer;
     private final FloatBuffer starBuffer;
+    /* BUILD 9.69: procedural sun/moon disc fans
+     * (custom textures on the basic tier deferred:
+     * the texture cache bind path is GLES20). */
+    private final float[] discPositions = new float[26 * 3];
+    private final float[] discColors = new float[26 * 4];
+    private final FloatBuffer discPositionBuffer =
+            directBuffer(new float[26 * 3]);
+    private final FloatBuffer discColorBuffer =
+            directBuffer(new float[26 * 4]);
+
+    private void drawDisc(float[] presetDir, float scale,
+            float r, float g, float b, float fade) {
+        if (fade <= 0.0f) {
+            return;
+        }
+        float[] dir = com.lumiyaviewer.lumiya.render
+                .shaders.SkyProgram.domeDir(presetDir);
+        float height = presetDir[1];
+        float radius = com.lumiyaviewer.lumiya.slproto
+                .windlight.EnvironmentManager
+                .discRadius(scale);
+        float enlargeX = 1.0f + 0.3f
+                * Math.max(0.0f, 1.0f - height);
+        float enlargeY = 1.0f + 0.2f
+                * Math.max(0.0f, 1.0f - height);
+        float[] up = Math.abs(dir[2]) > 0.95f
+                ? new float[]{0, 1, 0}
+                : new float[]{0, 0, 1};
+        float[] tangent = new float[]{
+                up[1] * dir[2] - up[2] * dir[1],
+                up[2] * dir[0] - up[0] * dir[2],
+                up[0] * dir[1] - up[1] * dir[0]};
+        float tl = (float) Math.sqrt(tangent[0] * tangent[0]
+                + tangent[1] * tangent[1]
+                + tangent[2] * tangent[2]);
+        if (tl < 0.0001f) {
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            tangent[i] /= tl;
+        }
+        float[] bitangent = new float[]{
+                dir[1] * tangent[2] - dir[2] * tangent[1],
+                dir[2] * tangent[0] - dir[0] * tangent[2],
+                dir[0] * tangent[1] - dir[1] * tangent[0]};
+        /* centre + ring at 2.2r (halo edge, alpha 0);
+         * vertex alpha shapes core+halo. */
+        this.discPositions[0] = dir[0] * 0.8f;
+        this.discPositions[1] = dir[1] * 0.8f;
+        this.discPositions[2] = dir[2] * 0.8f;
+        this.discColors[0] = r;
+        this.discColors[1] = g;
+        this.discColors[2] = b;
+        this.discColors[3] = fade;
+        int ring = 24;
+        for (int i = 0; i <= ring; i++) {
+            double angle = i * 2.0 * Math.PI / ring;
+            float ca = (float) Math.cos(angle)
+                    * radius * 2.2f * enlargeX;
+            float sa = (float) Math.sin(angle)
+                    * radius * 2.2f * enlargeY;
+            int v = i + 1;
+            for (int c = 0; c < 3; c++) {
+                this.discPositions[v * 3 + c] = (dir[c]
+                        + tangent[c] * ca
+                        + bitangent[c] * sa) * 0.8f;
+            }
+            this.discColors[v * 4] = r;
+            this.discColors[v * 4 + 1] = g;
+            this.discColors[v * 4 + 2] = b;
+            this.discColors[v * 4 + 3] = 0.0f;
+        }
+        this.discPositionBuffer.position(0);
+        this.discPositionBuffer.put(this.discPositions)
+                .position(0);
+        this.discColorBuffer.position(0);
+        this.discColorBuffer.put(this.discColors)
+                .position(0);
+        GLES10.glEnableClientState(32884);
+        GLES10.glEnableClientState(32886);
+        GLES10.glVertexPointer(3, 5126, 0,
+                this.discPositionBuffer);
+        GLES10.glColorPointer(4, 5126, 0,
+                this.discColorBuffer);
+        GLES10.glDrawArrays(6, 0, ring + 2);
+    }
 
     public BasicSky() {
         ArrayList<float[]> tris = new ArrayList<>();
@@ -274,6 +360,28 @@ public final class BasicSky {
         GLES10.glColorPointer(4, 5126, 0, col);
         GLES10.glDrawArrays(4, 0, this.positions.length / 3);
         WindlightPreset p = rc.getWindlightPreset();
+        /* BUILD 9.69: sun/moon discs over the dome,
+         * under the stars; blend on for the fan only,
+         * restored to the dome's disabled state. */
+        GLES10.glEnable(3042);
+        GLES10.glBlendFunc(770, 771);
+        drawDisc(p.lightnorm, p.sunScale,
+                Math.min(1.0f, p.sunlight_color[0] * 1.6f
+                        + 0.25f),
+                Math.min(1.0f, p.sunlight_color[1] * 1.6f
+                        + 0.22f),
+                Math.min(1.0f, p.sunlight_color[2] * 1.6f
+                        + 0.18f),
+                com.lumiyaviewer.lumiya.slproto.windlight
+                        .EnvironmentManager.discFade(
+                                p.lightnorm[1], false));
+        float mb = Math.max(0.0f,
+                Math.min(1.0f, p.moonBrightness));
+        drawDisc(p.moonDir, p.moonScale, mb, mb, mb,
+                com.lumiyaviewer.lumiya.slproto.windlight
+                        .EnvironmentManager.discFade(
+                                p.moonDir[1], true));
+        GLES10.glDisable(3042);
         if (p.star_brightness != 0.0f) {
             float b = p.star_brightness;
             if (b > 1.0f) { b = 1.0f; }

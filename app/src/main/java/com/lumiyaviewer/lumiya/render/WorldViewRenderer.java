@@ -176,6 +176,16 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private final Object responsiveModeLock;
     private Handler screenshotHandler;
     private float[] simSunHour;
+    /* BUILD 9.69: environment transition state
+     * (preset-space blend over ~5s on layer/track/
+     * mode change; instant on first apply). */
+    private com.lumiyaviewer.lumiya.slproto.windlight
+            .WindlightPreset envScratch;
+    private com.lumiyaviewer.lumiya.slproto.windlight
+            .WindlightPreset envFrom;
+    private String envTransitionKey;
+    private long envTransitionStartMs;
+    private long envContextMs;
     private final Handler stateHandler;
     private final int[] systemFramebuffer;
     private long thisFrameTime;
@@ -1788,18 +1798,20 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             if (pi != null) {
                 rc.underWater = pi.terrainData.isUnderWater(rc.frameCamera.getZ());
                 rc.setWaterTime((this.thisFrameTime % ((long) DurationKt.NANOS_IN_MILLIS)) / 1000.0f);
-                if (rc.getHasGL20()) {
-                    /* BUILD 9.65 (Windlight/EEP): the
-                     * environment choice from the main
-                     * menu applies every frame (cheap
-                     * interpolation) so menu changes and
-                     * a late-arriving region day take
-                     * effect immediately. "region" = EEP
-                     * day via ExtEnvironment cap, shared
-                     * day until it lands / no cap; numeric
-                     * = fixed preset time; "shared" =
-                     * legacy cycle. Forced time-of-day
-                     * still sets the fraction. */
+                /* BUILD 9.69: environment applies on
+                 * every tier (basic ES1 included - CPU
+                 * math only; the GL20 gate froze the
+                 * basic sky at the noon default).
+                 * "region" = shared environment (parcel
+                 * override over region EEP, EEP clock,
+                 * altitude tracks), shared day until it
+                 * lands / no cap; numeric = fixed preset
+                 * time; "shared" = legacy cycle; preset:
+                 * = bundled Firestorm sky. Local choices
+                 * still override parcel (ENV_LOCAL).
+                 * Changes blend over ~5s in preset
+                 * space (Firestorm transition). */
+                {
                     float forced = this.forcedTime;
                     if (Float.isNaN(forced)) {
                         pi.getSunHour(this.simSunHour,
@@ -1807,46 +1819,115 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     } else {
                         this.simSunHour[0] = forced;
                     }
-                    float dayFraction = Float.isNaN(
+                    float sunHour = Float.isNaN(
                             this.simSunHour[0])
                             ? 0.5f : this.simSunHour[0];
                     String envMode = GlobalOptions.INSTANCE
                             .getInstance().environmentMode;
+                    if (this.envScratch == null) {
+                        this.envScratch = new com
+                                .lumiyaviewer.lumiya.slproto
+                                .windlight.WindlightPreset();
+                        this.envFrom = new com
+                                .lumiyaviewer.lumiya.slproto
+                                .windlight.WindlightPreset();
+                    }
+                    com.lumiyaviewer.lumiya.slproto.windlight
+                            .WindlightPreset target =
+                            this.envScratch;
                     boolean envApplied = false;
-                    if ("region".equals(envMode)) {
-                        SLAgentCircuit circuit = null;
+                    String envKey = String.valueOf(envMode);
+                    com.lumiyaviewer.lumiya.slproto.windlight
+                            .EnvironmentManager envMgr = com
+                            .lumiyaviewer.lumiya.slproto
+                            .windlight.EnvironmentManager
+                            .INSTANCE;
+                    SLAgentCircuit circuit = null;
+                    try {
+                        circuit = this.agentCircuit.get();
+                    } catch (Exception ignored) {
+                    }
+                    if (circuit != null) {
+                        /* Parcel poll: change-only inside
+                         * the manager, self-healing across
+                         * TP/region change. */
+                        int parcelId = -1;
+                        int envVersion = -1;
+                        java.util.UUID parcelOwner = null;
+                        boolean groupOwned = false;
+                        Boolean allowOverride = null;
+                        String parcelName = "";
                         try {
-                            circuit = this.agentCircuit.get();
+                            com.lumiyaviewer.lumiya.slproto
+                                    .modules.SLMinimap minimap =
+                                    circuit.getModules()
+                                            .getMinimap();
+                            parcelId = minimap
+                                    .getAgentParcelID();
+                            com.lumiyaviewer.lumiya.slproto
+                                    .users.ParcelData pd =
+                                    minimap.getAgentParcelData();
+                            if (pd != null) {
+                                envVersion = pd
+                                        .getParcelEnvironmentVersion();
+                                parcelOwner = pd.getOwnerID();
+                                groupOwned = pd
+                                        .getIsGroupOwnedField();
+                                allowOverride = pd
+                                        .getRegionAllowEnvironmentOverride();
+                                parcelName = pd.getName();
+                                if (parcelId < 0) {
+                                    parcelId = pd.getParcelID();
+                                }
+                            }
                         } catch (Exception ignored) {
                         }
-                        if (circuit != null) {
-                            com.lumiyaviewer.lumiya.slproto
-                                    .windlight
-                                    .EnvironmentManager.INSTANCE
-                                    .maybeFetch(circuit.getCaps()
-                                            .getCapability(
-                                            SLCaps.SLCapability
-                                                    .ExtEnvironment));
+                        long nowMs = System
+                                .currentTimeMillis();
+                        boolean refreshLook =
+                                nowMs - this.envContextMs
+                                        >= 1000L;
+                        if (refreshLook) {
+                            this.envContextMs = nowMs;
                         }
-                        envApplied = com.lumiyaviewer.lumiya
-                                .slproto.windlight
-                                .EnvironmentManager.INSTANCE
-                                .applyRegionDay(
-                                        rc.getWindlightPreset(),
-                                        dayFraction);
+                        envMgr.updateContext(
+                                circuit.getCaps()
+                                        .getCapability(
+                                        SLCaps.SLCapability
+                                                .ExtEnvironment),
+                                parcelId, envVersion,
+                                circuit.getIsEstateManager(),
+                                circuit.getCircuitInfo() != null
+                                        ? circuit
+                                                .getCircuitInfo()
+                                                .agentID
+                                        : null,
+                                parcelOwner, groupOwned,
+                                allowOverride, parcelName,
+                                refreshLook
+                                        ? rc.getWindlightPreset()
+                                        : null);
+                    }
+                    if ("region".equals(envMode)) {
+                        float altitude = rc.myAviPosition
+                                .getZ();
+                        envApplied = envMgr.applyShared(
+                                target, sunHour, forced,
+                                altitude,
+                                System.currentTimeMillis()
+                                        / 1000L);
+                        envKey += ":" + envMgr
+                                .getLastAppliedKey();
                     } else if (envMode != null
                             && envMode.startsWith("preset:")) {
-                        /* BUILD 9.66: named Firestorm
-                         * sky preset. */
                         envApplied = rc.windlightDay
-                                .applyNamedPreset(
-                                        rc.getWindlightPreset(),
+                                .applyNamedPreset(target,
                                         envMode.substring(7));
                     } else if (envMode != null
                             && !"shared".equals(envMode)) {
                         try {
                             rc.windlightDay.InterpolatePreset(
-                                    rc.getWindlightPreset(),
+                                    target,
                                     Float.parseFloat(envMode));
                             envApplied = true;
                         } catch (NumberFormatException e) {
@@ -1855,8 +1936,35 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     }
                     if (!envApplied) {
                         rc.windlightDay.InterpolatePreset(
-                                rc.getWindlightPreset(),
-                                dayFraction);
+                                target, sunHour);
+                        envKey += ":shared";
+                    }
+                    /* Transition blend. */
+                    com.lumiyaviewer.lumiya.slproto.windlight
+                            .WindlightPreset live =
+                            rc.getWindlightPreset();
+                    long nowMs = System.currentTimeMillis();
+                    if (this.envTransitionKey == null) {
+                        live.copyFrom(target);
+                        this.envTransitionKey = envKey;
+                        this.envTransitionStartMs = nowMs;
+                    } else {
+                        if (!envKey.equals(
+                                this.envTransitionKey)) {
+                            this.envFrom.copyFrom(live);
+                            this.envTransitionKey = envKey;
+                            this.envTransitionStartMs = nowMs;
+                        }
+                        float t = (nowMs
+                                - this.envTransitionStartMs)
+                                / 5000.0f;
+                        if (t >= 1.0f) {
+                            live.copyFrom(target);
+                        } else {
+                            live.setByInterpolation(
+                                    this.envFrom, target,
+                                    Math.max(0.0f, t));
+                        }
                     }
                 }
             }

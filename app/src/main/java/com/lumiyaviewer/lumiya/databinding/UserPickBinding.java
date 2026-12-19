@@ -17,6 +17,8 @@ import com.lumiyaviewer.lumiya.ui.common.ImageAssetView;
 public final class UserPickBinding implements ViewBinding {
     public final Button changePicButton;
     public final TextView pickDescription;
+    /* BUILD 9.69 hand-added (layout id added). */
+    public final CardView pickDescriptionCardView;
     private final NestedScrollView rootView;
     public final CardView userPickCardView;
     public final Button userPickDescEditButton;
@@ -27,10 +29,11 @@ public final class UserPickBinding implements ViewBinding {
     public final Button userPickSetLocationButton;
     public final Button userPickTeleportButton;
 
-    private UserPickBinding(NestedScrollView rootView, Button changePicButton, TextView pickDescription, CardView userPickCardView, Button userPickDescEditButton, LinearLayout userPickDetails, ImageAssetView userPickImageView, NestedScrollView userPickMain, LinearLayout userPickMinorDetails, Button userPickSetLocationButton, Button userPickTeleportButton) {
+    private UserPickBinding(NestedScrollView rootView, Button changePicButton, TextView pickDescription, CardView pickDescriptionCardView, CardView userPickCardView, Button userPickDescEditButton, LinearLayout userPickDetails, ImageAssetView userPickImageView, NestedScrollView userPickMain, LinearLayout userPickMinorDetails, Button userPickSetLocationButton, Button userPickTeleportButton) {
         this.rootView = rootView;
         this.changePicButton = changePicButton;
         this.pickDescription = pickDescription;
+        this.pickDescriptionCardView = pickDescriptionCardView;
         this.userPickCardView = userPickCardView;
         this.userPickDescEditButton = userPickDescEditButton;
         this.userPickDetails = userPickDetails;
@@ -64,7 +67,8 @@ public final class UserPickBinding implements ViewBinding {
         if (changePicButton != null) {
             id = R.id.pick_description;
             TextView pickDescription = (TextView) ViewBindings.findChildViewById(rootView, R.id.pick_description);
-            if (pickDescription != null) {
+            CardView pickDescriptionCardView = (CardView) ViewBindings.findChildViewById(rootView, R.id.pick_description_card_view);
+            if (pickDescription != null && pickDescriptionCardView != null) {
                 id = R.id.user_pick_card_view;
                 CardView userPickCardView = (CardView) ViewBindings.findChildViewById(rootView, R.id.user_pick_card_view);
                 if (userPickCardView != null) {
@@ -87,7 +91,7 @@ public final class UserPickBinding implements ViewBinding {
                                         id = R.id.user_pick_teleport_button;
                                         Button userPickTeleportButton = (Button) ViewBindings.findChildViewById(rootView, R.id.user_pick_teleport_button);
                                         if (userPickTeleportButton != null) {
-                                            return new UserPickBinding((NestedScrollView) rootView, changePicButton, pickDescription, userPickCardView, userPickDescEditButton, userPickDetails, userPickImageView, userPickMain, userPickMinorDetails, userPickSetLocationButton, userPickTeleportButton);
+                                            return new UserPickBinding((NestedScrollView) rootView, changePicButton, pickDescription, pickDescriptionCardView, userPickCardView, userPickDescEditButton, userPickDetails, userPickImageView, userPickMain, userPickMinorDetails, userPickSetLocationButton, userPickTeleportButton);
                                         }
                                     }
                                 }

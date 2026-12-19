@@ -15,7 +15,16 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckedTextView;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Toast;
 import com.lumiyaviewer.lumiya.GlobalOptions;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
+import com.lumiyaviewer.lumiya.slproto.windlight
+        .EnvironmentManager;
+import com.lumiyaviewer.lumiya.slproto.windlight
+        .WindlightPreset;
 
 /* BUILD 9.65: Windlight secondary menu, opened from
  * the main (drawer) menu. Choices persist as
@@ -24,7 +33,7 @@ import com.lumiyaviewer.lumiya.GlobalOptions;
  * cycle, or a fixed preset time of day. */
 public final class WindlightDialog {
     public static final String[] LABELS = {
-            "Region environment (EEP)",
+            "Parcel/Region environment (EEP)",
             "Shared day cycle",
             "Sunrise (6 AM)",
             "Morning (9 AM)",
@@ -302,6 +311,15 @@ public final class WindlightDialog {
                     }
                 })
                 .setNegativeButton("Close", null)
+                .setNeutralButton("Environment\u2026",
+                        new DialogInterface
+                                .OnClickListener() {
+                    @Override public void onClick(
+                            DialogInterface dialog,
+                            int which) {
+                        showEnvironmentPanel(activity);
+                    }
+                })
                 .create();
         dialog.show();
         /* BUILD 9.67: smaller window -- at most 320dp
@@ -324,5 +342,389 @@ public final class WindlightDialog {
             close.setMinHeight(dp(activity,
                     ROW_MIN_HEIGHT_DP));
         }
+    }
+
+    /* BUILD 9.69: EEP editing panel. Apply the
+     * current look to parcel/region (clone of the
+     * fetched raw day with sky keys replaced), reset
+     * with confirmation, day length/offset, altitude
+     * thresholds. Server enforces permissions; its
+     * message is toasted verbatim. Full sky/water/
+     * day-cycle keyframe editor and the inventory
+     * settings picker are deferred (9.70+). */
+    public static void showEnvironmentPanel(
+            final Activity activity) {
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        final EnvironmentManager mgr =
+                EnvironmentManager.INSTANCE;
+        EnvironmentManager.Day region = mgr.getRegionDay();
+        EnvironmentManager.Day parcel = mgr.getParcelDay();
+        final int parcelId = mgr.getCurrentParcelId();
+        boolean estate = mgr.isEstateManager();
+        boolean hasCap = mgr.getCapUrl() != null;
+        boolean ownParcel = parcelId >= 0
+                && mgr.getAgentId() != null
+                && mgr.getAgentId().equals(
+                        mgr.getParcelOwnerId())
+                && !mgr.isParcelGroupOwned();
+        boolean overrideBlocked = Boolean.FALSE.equals(
+                mgr.getRegionAllowOverride());
+
+        LinearLayout layout = new LinearLayout(activity);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(activity, 16), dp(activity, 8),
+                dp(activity, 16), dp(activity, 8));
+        TextView info = new TextView(activity);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                ROW_TEXT_SP);
+        StringBuilder text = new StringBuilder();
+        text.append("Parcel: ");
+        text.append(parcelId >= 0
+                ? (mgr.getParcelName().length() > 0
+                        ? mgr.getParcelName()
+                        : ("#" + parcelId))
+                : "unknown");
+        text.append(parcel != null
+                ? " (override: " + dayLabel(parcel) + ")"
+                : " (no override)");
+        text.append("\nRegion: ");
+        text.append(region != null ? dayLabel(region)
+                : "not loaded");
+        if (!hasCap) {
+            text.append("\nNo environment capability"
+                    + " (sign in, or this region does"
+                    + " not support EEP editing).");
+        }
+        if (overrideBlocked) {
+            text.append("\nThis region does not allow"
+                    + " parcel environment overrides.");
+        }
+        info.setText(text.toString());
+        layout.addView(info);
+
+        EnvironmentManager.Day source = parcel != null
+                ? parcel : region;
+        final boolean canApply = hasCap && source != null
+                && source.rawEnvironment != null;
+        Button applyParcel = panelButton(activity,
+                "Apply current Windlight to parcel");
+        applyParcel.setEnabled(canApply && parcelId >= 0
+                && !overrideBlocked);
+        applyParcel.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                confirmApply(activity, parcelId,
+                        ownParcel ? null
+                                : "You may not own this"
+                                        + " parcel; the"
+                                        + " server may"
+                                        + " refuse.");
+            }
+        });
+        layout.addView(applyParcel);
+
+        Button applyRegion = panelButton(activity,
+                estate ? "Apply current Windlight to region"
+                        : "Apply to region (estate"
+                                + " managers only)");
+        applyRegion.setEnabled(canApply && estate);
+        applyRegion.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                confirmApply(activity, -1, null);
+            }
+        });
+        layout.addView(applyRegion);
+
+        Button resetParcel = panelButton(activity,
+                "Reset parcel environment");
+        resetParcel.setEnabled(hasCap && parcelId >= 0);
+        resetParcel.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                confirmReset(activity, parcelId);
+            }
+        });
+        layout.addView(resetParcel);
+
+        Button resetRegion = panelButton(activity,
+                estate ? "Reset region environment"
+                        : "Reset region (estate"
+                                + " managers only)");
+        resetRegion.setEnabled(hasCap && estate);
+        resetRegion.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                confirmReset(activity, -1);
+            }
+        });
+        layout.addView(resetRegion);
+
+        /* Day length / offset (whole-day timing PUT
+         * to the parcel if present, else region). */
+        final EnvironmentManager.Day timingDay =
+                parcel != null ? parcel : region;
+        final int timingTarget = parcel != null
+                ? parcelId : -1;
+        TextView timingLabel = new TextView(activity);
+        timingLabel.setText("Day length (seconds) and"
+                + " offset (seconds) for "
+                + (timingTarget >= 0 ? "parcel" : "region")
+                + ":");
+        timingLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                ROW_TEXT_SP);
+        layout.addView(timingLabel);
+        final EditText lengthEdit = new EditText(activity);
+        lengthEdit.setInputType(2);
+        lengthEdit.setText(timingDay != null
+                && timingDay.dayLength > 0
+                ? String.valueOf(timingDay.dayLength)
+                : "14400");
+        layout.addView(lengthEdit);
+        final EditText offsetEdit = new EditText(activity);
+        offsetEdit.setInputType(2 | 4096);
+        offsetEdit.setText(timingDay != null
+                ? String.valueOf(timingDay.dayOffset)
+                : "0");
+        layout.addView(offsetEdit);
+        Button timingButton = panelButton(activity,
+                "Apply day length / offset");
+        timingButton.setEnabled(hasCap
+                && (timingTarget < 0 ? estate
+                        : parcelId >= 0));
+        timingButton.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int length = parseInt(
+                        lengthEdit.getText().toString(),
+                        -1);
+                int offset = parseInt(
+                        offsetEdit.getText().toString(),
+                        -1);
+                if (length <= 0) {
+                    toast(activity, "Day length must be"
+                            + " a positive number of"
+                            + " seconds");
+                    return;
+                }
+                performEdit(activity, timingTarget,
+                        EnvironmentManager.buildTimingBody(
+                                length,
+                                Math.max(0, offset), null),
+                        "Day timing updated");
+            }
+        });
+        layout.addView(timingButton);
+
+        /* Altitude thresholds (region, estate only). */
+        TextView altLabel = new TextView(activity);
+        altLabel.setText("Altitude track thresholds"
+                + " (metres, region):");
+        altLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                ROW_TEXT_SP);
+        layout.addView(altLabel);
+        float[] alts = region != null
+                ? region.trackAltitudes : null;
+        final EditText[] altEdits = new EditText[3];
+        for (int i = 0; i < 3; i++) {
+            altEdits[i] = new EditText(activity);
+            altEdits[i].setInputType(2);
+            altEdits[i].setText(alts != null
+                    ? String.valueOf(Math.round(alts[i]))
+                    : String.valueOf((i + 1) * 1000));
+            layout.addView(altEdits[i]);
+        }
+        Button altButton = panelButton(activity,
+                estate ? "Apply altitude thresholds"
+                        : "Altitude thresholds (estate"
+                                + " managers only)");
+        altButton.setEnabled(hasCap && estate);
+        altButton.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                float[] values = new float[3];
+                for (int i = 0; i < 3; i++) {
+                    values[i] = parseInt(altEdits[i]
+                            .getText().toString(), -1);
+                    if (values[i] < 0) {
+                        toast(activity, "Thresholds must"
+                                + " be non-negative"
+                                + " numbers");
+                        return;
+                    }
+                }
+                performEdit(activity, -1,
+                        EnvironmentManager.buildTimingBody(
+                                -1, -1, values),
+                        "Altitude thresholds updated");
+            }
+        });
+        layout.addView(altButton);
+        Button altReset = panelButton(activity,
+                "Reset thresholds to 1000/2000/3000");
+        altReset.setEnabled(hasCap && estate);
+        altReset.setOnClickListener(
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                performEdit(activity, -1,
+                        EnvironmentManager.buildTimingBody(
+                                -1, -1,
+                                new float[]{1000, 2000,
+                                        3000}),
+                        "Altitude thresholds reset");
+            }
+        });
+        layout.addView(altReset);
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(layout);
+        AlertDialog dialog = new AlertDialog.Builder(
+                activity)
+                .setTitle("Environment")
+                .setView(scroll)
+                .setNegativeButton("Close", null)
+                .create();
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            int screen = activity.getResources()
+                    .getDisplayMetrics().widthPixels;
+            window.setLayout(Math.min(dp(activity, 360),
+                    Math.round(screen * 0.92f)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private static String dayLabel(
+            EnvironmentManager.Day day) {
+        String name = day.name != null
+                && day.name.length() > 0 ? day.name
+                : "unnamed";
+        return name + ", day " + day.dayLength
+                + "s offset " + day.dayOffset + "s"
+                + (day.isDefault ? ", default" : "");
+    }
+
+    private static Button panelButton(Activity activity,
+            String text) {
+        Button button = new Button(activity);
+        button.setText(text);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP,
+                ROW_TEXT_SP);
+        button.setMinHeight(dp(activity, ROW_MIN_HEIGHT_DP));
+        button.setAllCaps(false);
+        return button;
+    }
+
+    private static int parseInt(String text, int fallback) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private static void toast(final Activity activity,
+            final String message) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                Toast.makeText(activity, message,
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private static void performEdit(
+            final Activity activity, int parcelId,
+            LLSDNode body, final String successMessage) {
+        EnvironmentManager.INSTANCE.performEdit(parcelId,
+                body,
+                new EnvironmentManager.EditCallback() {
+            @Override public void onResult(
+                    EnvironmentManager.EditResult result) {
+                toast(activity, result.success
+                        ? successMessage
+                        : "Environment edit refused: "
+                                + result.message);
+            }
+        });
+    }
+
+    private static void confirmApply(
+            final Activity activity,
+            final int parcelId, String warning) {
+        final EnvironmentManager mgr =
+                EnvironmentManager.INSTANCE;
+        EnvironmentManager.Day source =
+                mgr.getParcelDay() != null
+                        ? mgr.getParcelDay()
+                        : mgr.getRegionDay();
+        final WindlightPreset look = mgr.getCurrentLook();
+        final LLSDNode body = source != null
+                ? EnvironmentManager.buildApplyBody(source,
+                        look, source.dayLength,
+                        source.dayOffset)
+                : null;
+        if (body == null) {
+            toast(activity, "No fetched environment to"
+                    + " base the apply on yet; try again"
+                    + " in a few seconds");
+            return;
+        }
+        String target = parcelId >= 0
+                ? "parcel "
+                        + (mgr.getParcelName().length() > 0
+                                ? mgr.getParcelName()
+                                : "#" + parcelId)
+                : "the whole region";
+        String message = "Apply the current Windlight"
+                + " look to " + target + "? Everyone"
+                + " there will see it. Reset restores"
+                + " the default.";
+        if (warning != null) {
+            message += "\n" + warning;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("Apply environment")
+                .setMessage(message)
+                .setPositiveButton("Apply",
+                        new DialogInterface
+                                .OnClickListener() {
+                    @Override public void onClick(
+                            DialogInterface dialog,
+                            int which) {
+                        performEdit(activity, parcelId,
+                                body,
+                                "Environment applied");
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    private static void confirmReset(
+            final Activity activity,
+            final int parcelId) {
+        String target = parcelId >= 0 ? "this parcel"
+                : "the whole region";
+        new AlertDialog.Builder(activity)
+                .setTitle("Reset environment")
+                .setMessage("Reset " + target
+                        + " environment to the default?")
+                .setPositiveButton("Reset",
+                        new DialogInterface
+                                .OnClickListener() {
+                    @Override public void onClick(
+                            DialogInterface dialog,
+                            int which) {
+                        performEdit(activity, parcelId,
+                                null,
+                                "Environment reset");
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create().show();
     }
 }

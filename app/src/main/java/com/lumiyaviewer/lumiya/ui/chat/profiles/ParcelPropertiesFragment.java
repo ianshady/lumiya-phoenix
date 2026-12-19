@@ -458,6 +458,15 @@ public class ParcelPropertiesFragment extends FragmentWithTitle {
         ParcelData parcelData4 = this.parcelData;
         Intrinsics.checkNotNull(parcelData4);
         imageAssetView.setAssetID(parcelData4.getSnapshotUUID());
+        /* BUILD 9.69: hero hides on known zero
+         * snapshot. */
+        imageAssetView.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.heroVisible(
+                                parcelData4
+                                        .getSnapshotUUID())));
         TextView textView = b.parcelName;
         ParcelData parcelData5 = this.parcelData;
         Intrinsics.checkNotNull(parcelData5);
@@ -477,10 +486,21 @@ public class ParcelPropertiesFragment extends FragmentWithTitle {
             description = parcelData8.getDescription();
         }
         ProfileTextLinkifier.applyTo(textView3, description, this.userManager != null ? this.userManager.getUserID() : null, this.userManager);
+        /* BUILD 9.69: empty description card hides
+         * instead of "(No description)"; media card
+         * test is trim-empty. */
+        b.parcelDescriptionCardView.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards
+                                .textCardVisible(
+                                this.parcelData
+                                        .getDescription())));
         CardView cardView = b.parcelMediaCardView;
         ParcelData parcelData9 = this.parcelData;
         Intrinsics.checkNotNull(parcelData9);
-        cardView.setVisibility(Strings.isNullOrEmpty(parcelData9.getMediaURL()) ? 8 : 0);
+        cardView.setVisibility(com.lumiyaviewer.lumiya.ui.common.ProfileCards.isBlank(parcelData9.getMediaURL()) ? 8 : 0);
         TextView textView4 = b.parcelMediaUrl;
         ParcelData parcelData10 = this.parcelData;
         Intrinsics.checkNotNull(parcelData10);

@@ -138,7 +138,27 @@ public class UserPickFragment extends FragmentWithTitle {
             return;
         }
         UserManager pickUserManager = ActivityUtils.getUserManager(getArguments());
-        ProfileTextLinkifier.applyTo(b.pickDescription, SLMessage.INSTANCE.stringFromVariableUTF(pickInfoReply.Data_Field.Desc), pickUserManager != null ? pickUserManager.getUserID() : null, pickUserManager);
+        String pickDesc = SLMessage.INSTANCE.stringFromVariableUTF(pickInfoReply.Data_Field.Desc);
+        ProfileTextLinkifier.applyTo(b.pickDescription, pickDesc, pickUserManager != null ? pickUserManager.getUserID() : null, pickUserManager);
+        /* BUILD 9.69: empty description card hides
+         * (Edit button is outside the card); hero
+         * hides on known zero snapshot. */
+        if (b.pickDescriptionCardView != null) {
+            b.pickDescriptionCardView.setVisibility(
+                    com.lumiyaviewer.lumiya.ui.common
+                            .ProfileCards.visibility(
+                            com.lumiyaviewer.lumiya.ui.common
+                                    .ProfileCards
+                                    .textCardVisible(
+                                            pickDesc)));
+        }
+        b.userPickImageView.setVisibility(
+                com.lumiyaviewer.lumiya.ui.common
+                        .ProfileCards.visibility(
+                        com.lumiyaviewer.lumiya.ui.common
+                                .ProfileCards.heroVisible(
+                                pickInfoReply.Data_Field
+                                        .SnapshotID)));
         b.userPickImageView.setAssetID(pickInfoReply.Data_Field.SnapshotID);
     }
 

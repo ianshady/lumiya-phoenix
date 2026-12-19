@@ -50,6 +50,92 @@ public class LLSDXMLRequest {
         return perform(str, lsdNode, false);
     }
 
+    /* BUILD 9.69: EEP editing needs DELETE and the
+     * failure body ({success, message}) preserved
+     * instead of thrown away as "Unexpected code N". */
+    public static final class Result {
+        public int code;
+        public LLSDNode node;
+    }
+
+    public Result performWithResult(String str,
+            LLSDNode lsdNode, String method)
+            throws IOException {
+        Result result = new Result();
+        Request.Builder builder = new Request.Builder()
+                .url(str);
+        RequestBody body = lsdNode != null
+                ? RequestBody.Companion.create(
+                        lsdNode.serializeToXML(),
+                        MEDIA_TYPE_LLSD_XML)
+                : null;
+        if ("PUT".equals(method)) {
+            builder.put(body != null ? body
+                    : RequestBody.Companion.create(
+                            "", MEDIA_TYPE_LLSD_XML));
+        } else if ("DELETE".equals(method)) {
+            if (body != null) {
+                builder.delete(body);
+            } else {
+                builder.delete();
+            }
+        } else if (body != null) {
+            builder.post(body);
+        }
+        builder.header(HttpHeaders.ACCEPT,
+                "application/llsd+binary;q=0.5,"
+                + "application/llsd+xml;q=0.1");
+        Call newCall = SLHTTPSConnection.INSTANCE
+                .getOkHttpClient().newCall(builder.build());
+        this.callRef.set(newCall);
+        try {
+            Response execute = newCall.execute();
+            try {
+                result.code = execute.code();
+                ResponseBody responseBody = execute.body();
+                if (responseBody != null) {
+                    String contentType = execute.header(
+                            HttpHeaders.CONTENT_TYPE,
+                            EnvironmentCompat.MEDIA_UNKNOWN);
+                    try {
+                        result.node = LLSDNode.INSTANCE
+                                .fromAny(responseBody
+                                        .byteStream(),
+                                        contentType != null
+                                                ? contentType
+                                                : EnvironmentCompat
+                                                        .MEDIA_UNKNOWN);
+                    } catch (Exception e) {
+                        result.node = null;
+                    }
+                }
+                execute.close();
+                this.callRef.set(null);
+                return result;
+            } catch (Throwable th) {
+                execute.close();
+                throw th;
+            }
+        } catch (Throwable th2) {
+            this.callRef.set(null);
+            if (th2 instanceof IOException) {
+                throw (IOException) th2;
+            }
+            throw new IOException(th2);
+        }
+    }
+
+    public LLSDNode PerformDeleteRequest(String str)
+            throws IOException, LLSDXMLException {
+        Result result = performWithResult(str, null,
+                "DELETE");
+        if (result.code < 200 || result.code >= 300) {
+            throw new IOException(
+                    "Unexpected code " + result.code);
+        }
+        return result.node;
+    }
+
     private LLSDNode perform(String str, LLSDNode lsdNode, boolean put) throws IOException, LLSDXMLException {
         String str2 = EnvironmentCompat.MEDIA_UNKNOWN;
         Intrinsics.checkNotNullParameter(str, "str");

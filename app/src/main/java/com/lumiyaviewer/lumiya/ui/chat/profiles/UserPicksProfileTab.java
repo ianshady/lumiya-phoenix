@@ -22,7 +22,10 @@ import com.lumiyaviewer.lumiya.react.SubscriptionData;
 import com.lumiyaviewer.lumiya.react.UIThreadExecutor;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.SLMessage;
+import com.lumiyaviewer.lumiya.react.Subscription;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarPicksReply;
+import com.lumiyaviewer.lumiya.slproto.messages.PickInfoReply;
+import com.lumiyaviewer.lumiya.ui.common.ImageAssetView;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
 import com.lumiyaviewer.lumiya.slproto.modules.SLUserProfiles;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3d;
@@ -37,6 +40,10 @@ import com.lumiyaviewer.lumiya.ui.common.DetailsActivity;
 import com.lumiyaviewer.lumiya.ui.common.LoadingLayout;
 import com.lumiyaviewer.lumiya.ui.common.loadmon.LoadableMonitor;
 import com.lumiyaviewer.lumiya.utils.UUIDPool;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -54,6 +61,108 @@ public class UserPicksProfileTab extends ChatterReloadableFragment implements Lo
     private static final class PicksAdapter extends BaseAdapter {
         private final LayoutInflater inflater;
         private AvatarPicksReply picksReply;
+        /* BUILD 9.69: per-pick info subscriptions for
+         * thumbnails. The list reply carries no
+         * SnapshotID; pickinforequest per pick is the
+         * only route (Firestorm does the same). The
+         * pool caches persistently and rate-limits to
+         * 3 in flight, so subscribing all picks up
+         * front is safe; texture fetch happens only
+         * on row bind. */
+        private UserManager userManager;
+        private UUID ownerUUID;
+        private final Map<AvatarPickKey,
+                SubscriptionData<AvatarPickKey,
+                        PickInfoReply>> pickInfos =
+                new HashMap<>();
+        private final Map<UUID, UUID> snapshots =
+                new HashMap<>();
+
+        public final void setOwner(UserManager um,
+                UUID owner) {
+            if (um != this.userManager
+                    || (owner == null
+                            ? this.ownerUUID != null
+                            : !owner.equals(
+                                    this.ownerUUID))) {
+                unsubscribeAll();
+                this.snapshots.clear();
+            }
+            this.userManager = um;
+            this.ownerUUID = owner;
+            syncSubscriptions();
+        }
+
+        public final void unsubscribeAll() {
+            for (SubscriptionData<AvatarPickKey,
+                    PickInfoReply> sub
+                    : this.pickInfos.values()) {
+                sub.unsubscribe();
+            }
+            this.pickInfos.clear();
+        }
+
+        public final void revalidateAll() {
+            if (this.userManager == null) {
+                return;
+            }
+            for (AvatarPickKey key
+                    : this.pickInfos.keySet()) {
+                this.userManager.getAvatarPickInfos()
+                        .requestUpdate(key);
+            }
+        }
+
+        private void syncSubscriptions() {
+            if (this.userManager == null
+                    || this.ownerUUID == null
+                    || this.picksReply == null) {
+                return;
+            }
+            Set<AvatarPickKey> wanted = new HashSet<>();
+            for (AvatarPicksReply.Data data
+                    : this.picksReply.Data_Fields) {
+                if (data.PickID != null) {
+                    wanted.add(new AvatarPickKey(
+                            this.ownerUUID, data.PickID));
+                }
+            }
+            /* Deleted picks: unsubscribe. */
+            Set<AvatarPickKey> stale =
+                    new HashSet<>(this.pickInfos.keySet());
+            stale.removeAll(wanted);
+            for (AvatarPickKey key : stale) {
+                this.pickInfos.remove(key).unsubscribe();
+                this.snapshots.remove(key.pickID);
+            }
+            for (final AvatarPickKey key : wanted) {
+                if (this.pickInfos.containsKey(key)) {
+                    continue;
+                }
+                SubscriptionData<AvatarPickKey,
+                        PickInfoReply> sub =
+                        new SubscriptionData<>(
+                                UIThreadExecutor.INSTANCE
+                                        .getInstance(),
+                                new Subscription.OnData<
+                                        PickInfoReply>() {
+                    @Override public void onData(
+                            PickInfoReply reply) {
+                        if (reply != null
+                                && reply.Data_Field != null) {
+                            snapshots.put(key.pickID,
+                                    reply.Data_Field
+                                            .SnapshotID);
+                            notifyDataSetChanged();
+                        }
+                    }
+                });
+                this.pickInfos.put(key, sub);
+                sub.subscribe(this.userManager
+                        .getAvatarPickInfos().getPool(),
+                        key);
+            }
+        }
 
         public PicksAdapter(Context context) {
             Intrinsics.checkNotNullParameter(context, "context");
@@ -101,6 +210,24 @@ public class UserPicksProfileTab extends ChatterReloadableFragment implements Lo
                 Intrinsics.checkNotNull(viewFindViewById, "null cannot be cast to non-null type android.widget.TextView");
                 ((TextView) viewFindViewById).setText(SLMessage.INSTANCE.stringFromVariableUTF(item.PickName));
             }
+            /* BUILD 9.69 recycling discipline: bind the
+             * thumbnail every call, unconditionally.
+             * Unknown/zero snapshot = setAssetID(null),
+             * which cancels the previous row's load, so
+             * a recycled row can never show the
+             * previous pick's image. */
+            View thumbView = convertView.findViewById(
+                    com.lumiyaviewer.lumiya.phoenix.R.id
+                            .pick_thumbnail);
+            if (thumbView instanceof ImageAssetView) {
+                ImageAssetView thumb =
+                        (ImageAssetView) thumbView;
+                thumb.setShowPlaceholderText(false);
+                UUID snapshot = item != null
+                        ? this.snapshots.get(item.PickID)
+                        : null;
+                thumb.setAssetID(snapshot);
+            }
             return convertView;
         }
 
@@ -111,6 +238,7 @@ public class UserPicksProfileTab extends ChatterReloadableFragment implements Lo
 
         public final void setData(AvatarPicksReply avatarPicksReply) {
             this.picksReply = avatarPicksReply;
+            syncSubscriptions();
             notifyDataSetChanged();
         }
     }
@@ -219,6 +347,17 @@ public class UserPicksProfileTab extends ChatterReloadableFragment implements Lo
         ((LoadingLayout) inflate.findViewById(com.lumiyaviewer.lumiya.phoenix.R.id.loading_layout)).setSwipeRefreshLayout((SwipeRefreshLayout) inflate.findViewById(com.lumiyaviewer.lumiya.phoenix.R.id.swipe_refresh_layout));
         this.loadableMonitor.setLoadingLayout((LoadingLayout) inflate.findViewById(com.lumiyaviewer.lumiya.phoenix.R.id.loading_layout), getString(com.lumiyaviewer.lumiya.phoenix.R.string.no_user_selected), getString(com.lumiyaviewer.lumiya.phoenix.R.string.user_picks_fail));
         this.loadableMonitor.setSwipeRefreshLayout((SwipeRefreshLayout) inflate.findViewById(com.lumiyaviewer.lumiya.phoenix.R.id.swipe_refresh_layout));
+        /* BUILD 9.69: refresh also revalidates pick
+         * thumbnails (desk scope fix). */
+        ((SwipeRefreshLayout) inflate.findViewById(com.lumiyaviewer.lumiya.phoenix.R.id.swipe_refresh_layout))
+                .setOnRefreshListener(
+                        new SwipeRefreshLayout
+                                .OnRefreshListener() {
+                    @Override public void onRefresh() {
+                        loadableMonitor.onRefresh();
+                        revalidatePickThumbnails();
+                    }
+                });
         return inflate;
     }
 
@@ -251,11 +390,37 @@ public class UserPicksProfileTab extends ChatterReloadableFragment implements Lo
         }
     }
 
+    @Override // androidx.fragment.app.Fragment
+    public void onDestroyView() {
+        if (this.picksAdapter != null) {
+            this.picksAdapter.unsubscribeAll();
+        }
+        super.onDestroyView();
+    }
+
+    /* BUILD 9.69: swipe-refresh also revalidates
+     * each listed pick (cached thumb stays up). */
+    public final void revalidatePickThumbnails() {
+        if (this.picksAdapter != null) {
+            this.picksAdapter.revalidateAll();
+        }
+    }
+
     @Override // com.lumiyaviewer.lumiya.ui.common.ChatterFragment
     protected void onShowUser(ChatterID chatterID) {
         UserManager um;
         boolean z = false;
         this.loadableMonitor.unsubscribeAll();
+        if (this.picksAdapter != null
+                && chatterID instanceof ChatterID.ChatterIDUser) {
+            this.picksAdapter.setOwner(
+                    ((ChatterID.ChatterIDUser) chatterID)
+                            .getUserManager(),
+                    ((ChatterID.ChatterIDUser) chatterID)
+                            .getUuid());
+        } else if (this.picksAdapter != null) {
+            this.picksAdapter.setOwner(null, null);
+        }
         if ((chatterID instanceof ChatterID.ChatterIDUser) && (um = ((ChatterID.ChatterIDUser) chatterID).getUserManager()) != null) {
             z = Intrinsics.areEqual(um.getUserID(), ((ChatterID.ChatterIDUser) chatterID).getUuid());
             this.avatarPicks.subscribe(um.getAvatarPicks().getPool(), ((ChatterID.ChatterIDUser) chatterID).getUuid());

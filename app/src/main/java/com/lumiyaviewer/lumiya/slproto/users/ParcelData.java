@@ -36,6 +36,12 @@ public class ParcelData implements Serializable {
     private final int parcelMediaWidth;
     private final int parcelMediaHeight;
     private final boolean parcelMediaLoop;
+    /* BUILD 9.69: EEP parcel fields, parsed
+     * defensively (exact EQ key names unverified):
+     * flat keys or a ParcelEnvironmentBlock map.
+     * -1 / null = unknown. */
+    private final int parcelEnvironmentVersion;
+    private final Boolean regionAllowEnvironmentOverride;
 
     public ParcelData(LLSDNode lLSDNode) throws LLSDException {
         boolean zAsBoolean;
@@ -67,6 +73,10 @@ public class ParcelData implements Serializable {
         this.parcelMediaWidth = lLSDNode.keyExists("MediaWidth") ? lLSDNode.byKey("MediaWidth").asInt() : 0;
         this.parcelMediaHeight = lLSDNode.keyExists("MediaHeight") ? lLSDNode.byKey("MediaHeight").asInt() : 0;
         this.parcelMediaLoop = llsdFlag(lLSDNode, "MediaLoop", false);
+        this.parcelEnvironmentVersion = envInt(lLSDNode,
+                "ParcelEnvironmentVersion");
+        this.regionAllowEnvironmentOverride = envBool(
+                lLSDNode, "RegionAllowEnvironmentOverride");
         byte[] bArrAsBinary = lLSDNode.byKey("Bitmap").asBinary();
         for (int i = 0; i < bArrAsBinary.length && i < 512; i++) {
             int i2 = bArrAsBinary[i];
@@ -77,6 +87,62 @@ public class ParcelData implements Serializable {
                 i2 >>= 1;
             }
         }
+    }
+
+    private static LLSDNode envNode(LLSDNode node,
+            String key) {
+        try {
+            if (node.keyExists(key)) {
+                return node.byKey(key);
+            }
+            if (node.keyExists("ParcelEnvironmentBlock")) {
+                LLSDNode block = node.byKey(
+                        "ParcelEnvironmentBlock");
+                if (block != null && block.keyExists(key)) {
+                    return block.byKey(key);
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return null;
+    }
+
+    private static int envInt(LLSDNode node, String key) {
+        LLSDNode value = envNode(node, key);
+        if (value == null) {
+            return -1;
+        }
+        try {
+            return value.asInt();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static Boolean envBool(LLSDNode node,
+            String key) {
+        LLSDNode value = envNode(node, key);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Boolean.valueOf(value.asBoolean());
+        } catch (Exception e) {
+            try {
+                return Boolean.valueOf(value.asInt() != 0);
+            } catch (Exception e2) {
+                return null;
+            }
+        }
+    }
+
+    public final int getParcelEnvironmentVersion() {
+        return this.parcelEnvironmentVersion;
+    }
+
+    public final Boolean getRegionAllowEnvironmentOverride() {
+        return this.regionAllowEnvironmentOverride;
     }
 
     /** The parcel media flags arrive as LLSD booleans on
