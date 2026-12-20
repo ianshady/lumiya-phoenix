@@ -96,7 +96,11 @@ public abstract class GLResourceCache<ResourceParams, RawType, ResourceType exte
                 isLoadedFinal = this.loadedFinal;
                 Unit unit = Unit.INSTANCE;
             }
-            if (isLoadedFinal) {
+            if (isLoadedFinal || resourcetype == null) {
+                // BUILD 9.77: a null load is a failure, never
+                // an intermediate: delivering (null, true)
+                // left holders with textureRequested stuck
+                // true and no final ever coming.
                 completeRequest(resourcetype);
             } else {
                 intermediateResult(resourcetype);
@@ -127,7 +131,27 @@ public abstract class GLResourceCache<ResourceParams, RawType, ResourceType exte
                 z = this.finalResult;
                 Unit unit = Unit.INSTANCE;
             }
-            ResourceType resourcetype = (ResourceType) this.this$0.LoadResource(getParams$app_debug(), raw, renderContext);
+            ResourceType resourcetype;
+            try {
+                resourcetype = (ResourceType) this.this$0.LoadResource(getParams$app_debug(), raw, renderContext);
+            } catch (Throwable t) {
+                // BUILD 9.77: one bad texture (encode OOM,
+                // native decode throw) must not kill the
+                // sole GL load thread -- before this, the
+                // throw escaped EGLLoadThread.run (only
+                // InterruptedException was caught) and every
+                // later texture simply never loaded. The
+                // request completes as the ordinary failure;
+                // holders re-request.
+                com.lumiyaviewer.lumiya.Debug.Warning(t);
+                resourcetype = null;
+                synchronized (this) {
+                    this.loadedResource = null;
+                    this.loadedFinal = true;
+                }
+                glLoadHandler.GLResourceLoaded(this);
+                return 0;
+            }
             int loadedSize = resourcetype != null ? resourcetype.getLoadedSize() : 0;
             synchronized (this) {
                 this.loadedResource = resourcetype;

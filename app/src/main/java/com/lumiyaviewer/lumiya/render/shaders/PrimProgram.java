@@ -32,6 +32,9 @@ public class PrimProgram extends BasicPrimProgram {
     public int uSpecExponent;
     public int uEnvIntensity;
     public int uAlphaCutoff;
+    /* BUILD 9.79: staged blended discard floor (prim.fsh
+     * only; -1 in the opaque pair and prim_30, inert). */
+    public int uAlphaFloor;
     public int uLegacyEmissive;
     public int uFullbright;
     public int uGlow;
@@ -71,6 +74,7 @@ public class PrimProgram extends BasicPrimProgram {
         this.uSpecExponent = GLES20.glGetUniformLocation(this.handle, "uSpecExponent");
         this.uEnvIntensity = GLES20.glGetUniformLocation(this.handle, "uEnvIntensity");
         this.uAlphaCutoff = GLES20.glGetUniformLocation(this.handle, "uAlphaCutoff");
+        this.uAlphaFloor = GLES20.glGetUniformLocation(this.handle, "uAlphaFloor");
         this.uLegacyEmissive = GLES20.glGetUniformLocation(this.handle, "uLegacyEmissive");
         this.uFullbright = GLES20.glGetUniformLocation(this.handle, "uFullbright");
         this.uGlow = GLES20.glGetUniformLocation(this.handle, "uGlow");

@@ -220,19 +220,22 @@ public final class AlphaMaskPolicy {
     }
 
     /**
-     * BUILD 9.71: uGlow staged for a face: TE glow scaled
-     * by the Settings glow-strength selector value
-     * (Firestorm RenderGlowStrength scale, default
-     * 0.325). Highlight stages 0. This is the in-surface
-     * emissive boost until the halo postprocess lands;
-     * the same setting will drive halo strength.
+     * BUILD 9.71, rescaled 9.77: uGlow staged for a face:
+     * TE glow scaled by the selector's in-surface gain
+     * (RenderSettings.glowSurfaceGain: Off 0 / Low 0.5 /
+     * Default 1.0 / High 2.0), capped at 2.0 so the
+     * shaders' additive term cannot exceed 2x diffuse
+     * (the mix term already clamps to 1). Highlight
+     * stages 0. This is the in-surface emissive boost
+     * until the halo postprocess lands; the same
+     * selector will drive halo strength there.
      */
-    public static float glowStaged(float teGlow, float strength,
+    public static float glowStaged(float teGlow, float gain,
             boolean highlight) {
-        if (highlight || teGlow <= 0.0f || strength <= 0.0f) {
+        if (highlight || teGlow <= 0.0f || gain <= 0.0f) {
             return 0.0f;
         }
-        return Math.min(teGlow, 1.0f) * strength;
+        return Math.min(Math.min(teGlow, 1.0f) * gain, 2.0f);
     }
 
     /**
@@ -283,6 +286,97 @@ public final class AlphaMaskPolicy {
      */
     public static boolean alphaPoolDepthWrite(int passMask, boolean rigged) {
         return passMask != 2 || rigged;
+    }
+
+    /**
+     * BUILD 9.79: whether a texture may take the ASTC 6x6
+     * encode. The single-partition/single-weight-plane
+     * encoder couples alpha to RGB (transparency desk D:
+     * accepted makeup/lace chains with alpha-err>40 on
+     * 1.5-2.3% of texels, 4.35% of visible makeup texels
+     * pushed below the 0.33 cutoff). 9.77 excluded only
+     * histogram-mask textures, leaving precisely the
+     * sheer makeup/lace class exposed. ASTC now requires
+     * alpha that cannot be damaged: no alpha layer at
+     * all, or an alpha channel that is 255 at every texel
+     * (alphaOpaque -- endpoints stay at that alpha, the
+     * axis has no alpha variance). Every other texture
+     * falls to ETC2 EAC, whose dedicated alpha block the
+     * desk measured exact-to-small on the same synthetics.
+     */
+    public static boolean astcEligible(boolean hasAlphaLayer,
+                                       boolean alphaOpaque) {
+        return !hasAlphaLayer || alphaOpaque;
+    }
+
+    /** Firestorm alpha-pool MINIMUM_ALPHA discard floor. */
+    public static final float BLENDED_FLOOR = 0.004f;
+    /** Historical Phoenix blended discard floor. */
+    public static final float CLASSIC_FLOOR = 0.1f;
+
+    /**
+     * BUILD 9.79: the prim.fsh discard floor to stage for
+     * a face (uAlphaFloor). Blended pass 2 gets Firestorm
+     * parity 0.004 (lldrawpoolalpha MINIMUM_ALPHA; the
+     * GL30 rigged prim_30 shader has always had it, every
+     * other blended path discarded sheer/tattoo texels
+     * below 0.1). Pass 3 (HUD attachments, non-rigged
+     * worn, highlight) and pass 1 keep 0.1 exactly -- the
+     * 9.29 HUD fence; the system avatar never stages the
+     * uniform and the shader sentinel defaults it to 0.1.
+     */
+    public static float blendedAlphaFloor(int passMask,
+                                          boolean highlight) {
+        return passMask == 2 && !highlight
+                ? BLENDED_FLOOR : CLASSIC_FLOOR;
+    }
+
+    /**
+     * BUILD 9.79: basic ES1 alpha-test reference for a
+     * blended face, or -1 to leave the staged state
+     * untouched. Pass 2 (world blended pool) lowers the
+     * historical GREATER 0.4 test to the 0.004 parity
+     * floor; the caller restores GREATER 0.4 exactly
+     * after the face. Pass 3 keeps 0.4 (HUD fence --
+     * basic rigged/non-rigged worn share pass 3 and keep
+     * the 0.4 sheer loss, documented residual), highlight
+     * keeps 0.4 (selection shape), and opaque-classified
+     * material faces keep the 9.53 state handling, which
+     * takes precedence over this lowering.
+     */
+    public static float es1BlendedAlphaTestRef(int passMask,
+            boolean highlight, boolean es1OpaqueClass) {
+        return passMask == 2 && !highlight && !es1OpaqueClass
+                ? BLENDED_FLOOR : -1.0f;
+    }
+
+    /**
+     * BUILD 9.79: whether a face draws with backface
+     * culling off -- glTF doubleSided, parsed since the
+     * materials work (FaceMaterial.doubleSided) but never
+     * consumed by the renderer, so double-sided
+     * hair/clothing backfaces were culled on every tier
+     * (Firestorm disables cull for them, lldrawpoolalpha).
+     * Legacy/shiny records never carry it (false by
+     * construction); the pbr term keeps that explicit.
+     * The caller saves/restores the exact cull state.
+     */
+    public static boolean doubleSidedCullOff(boolean hasMaterial,
+            boolean pbr, boolean doubleSided) {
+        return hasMaterial && pbr && doubleSided;
+    }
+
+    /**
+     * BUILD 9.79: rigged blended pass 2 runs at LEQUAL
+     * (Firestorm ambient depth func; the 9.37 LaraX sheer
+     * scope for ordinary worn rigged). Control-avatar
+     * (animesh/linkset) pass 2 never got the scope, so a
+     * coplanar sheer CAV layer depth-rejected against
+     * its own pass-1 surface under LESS. Passes 1/3 and
+     * basic ES1 are unchanged.
+     */
+    public static boolean riggedPass2Lequal(int passMask) {
+        return passMask == 2;
     }
 
     public static boolean qualifies(boolean textureIsAlphaMask, boolean tintAlphaIsOne,

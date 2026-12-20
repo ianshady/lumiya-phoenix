@@ -743,7 +743,18 @@ public final class OpenJPEG implements GLTexture {
     }
 
     public final boolean hasAlphaLayer() {
-        return this.bytes_per_pixel != ETC1_BYTES_PER_PIXEL && (this.num_components >= 4 || this.num_components == 1);
+        /* BUILD 9.79: 2-component (luminance+alpha) has an
+         * alpha layer -- Firestorm pools 2-component
+         * textures as alpha (getPoolTypeFromTE). Before
+         * this a 2-component SHEER texture (histogram not
+         * mask-qualified) classified opaque and its alpha
+         * was ignored in pass 1, drawing transparent-texel
+         * RGB solid. The verdict offsets were already
+         * correct for 2-component (alpha at +1, stride 2
+         * in alphaVerdict()); only this component test
+         * excluded it. ETC1 never encodes 2-component, so
+         * the ETC1 guard is unchanged. */
+        return this.bytes_per_pixel != ETC1_BYTES_PER_PIXEL && (this.num_components >= 4 || this.num_components == 1 || this.num_components == 2);
     }
 
     public final void putPixelRow(int row, int[] ints, int count) {

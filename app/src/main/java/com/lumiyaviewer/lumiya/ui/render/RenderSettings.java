@@ -47,6 +47,20 @@ public final class RenderSettings {
     public final boolean fullbrightEnabled;
     public final int glowStrengthLevel;
     public final float glowStrength;
+    public final float glowSurfaceGain;
+    /* BUILD 9.77: avatar physics toggle + strength selector
+     * (Settings -> 3D root, keys avatar_physics /
+     * avatar_physics_strength; NOT advanced-dependent --
+     * physics is CPU/palette work and runs on every tier).
+     * Toggle default ON (Firestorm AvatarPhysics default);
+     * strength 0 Off / 1 Low / 2 Default / 3 High scales
+     * MaxEffect by 0 / 0.5 / 1 / 1.5. The live path reads
+     * GlobalOptions (reloaded on pref change, so the toggle
+     * applies immediately in the 3D view); this snapshot
+     * mirrors it like fullbright/glow. */
+    public final boolean avatarPhysicsEnabled;
+    public final int avatarPhysicsStrengthLevel;
+    public final float avatarPhysicsStrength;
 
     @JvmStatic
     public static final int parseIntSetting(String str, int i) {
@@ -64,6 +78,10 @@ public final class RenderSettings {
         this.fullbrightEnabled = sharedPreferences.getBoolean("gl_fullbright", true);
         this.glowStrengthLevel = snapGlowStrength(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_glow_strength", "2"), 2));
         this.glowStrength = glowStrengthValue(this.glowStrengthLevel);
+        this.glowSurfaceGain = glowSurfaceGain(this.glowStrengthLevel);
+        this.avatarPhysicsEnabled = sharedPreferences.getBoolean("avatar_physics", true);
+        this.avatarPhysicsStrengthLevel = snapPhysicsStrength(INSTANCE.parseIntSetting(sharedPreferences.getString("avatar_physics_strength", "2"), 2));
+        this.avatarPhysicsStrength = physicsStrengthValue(this.avatarPhysicsStrengthLevel);
     }
 
     /* BUILD 62: snap a stored texture-size value to the control's
@@ -98,6 +116,42 @@ public final class RenderSettings {
             case 1: return 0.16f;
             case 3: return 0.65f;
             default: return 0.325f;
+        }
+    }
+
+    /* BUILD 9.77 glow fix: in-surface gain for the same
+     * selector. 9.71 staged uGlow = TE glow x
+     * glowStrengthValue, but 0.325 is Firestorm's per-blur-
+     * pass halo strength, applied there to an unscaled
+     * glow source (alpha = texel.a x glow); multiplying
+     * the TE value by it in-surface staged a typical
+     * glow 0.2 face at 0.065 -- invisible, per her verdict
+     * (fullbright works, glow doesn't). Until the halo
+     * pass lands, the selector drives this surface gain:
+     * Off 0 / Low 0.5 / Default 1.0 (TE value at full
+     * strength) / High 2.0. glowStrengthValue above is
+     * retained unchanged for the future halo blur. */
+    public static float glowSurfaceGain(int level) {
+        switch (snapGlowStrength(level)) {
+            case 0: return 0.0f;
+            case 1: return 0.5f;
+            case 3: return 2.0f;
+            default: return 1.0f;
+        }
+    }
+
+    /* BUILD 9.77: physics strength selector levels
+     * (0..3, default 2); values scale MaxEffect. */
+    public static int snapPhysicsStrength(int v) {
+        return (v >= 0 && v <= 3) ? v : 2;
+    }
+
+    public static float physicsStrengthValue(int level) {
+        switch (snapPhysicsStrength(level)) {
+            case 0: return 0.0f;
+            case 1: return 0.5f;
+            case 3: return 1.5f;
+            default: return 1.0f;
         }
     }
 

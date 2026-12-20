@@ -87,6 +87,136 @@ public final class Etc2AlphaEncoder {
     public static final double MAX_BAD_TEXEL_FRACTION = 0.01;
     public static final double BAD_TEXEL_ERROR = 40.0;
 
+    /**
+     * BUILD 9.79: alpha-specific gate terms (transparency
+     * desk D). The visible-error gate above dilutes alpha
+     * error /4 and averages over the whole texture, so a
+     * mostly-transparent makeup texture could lose its
+     * strokes under both bounds; mip levels were ungated.
+     * AlphaGate is evaluated on levels 0, 1 and 2 (the
+     * levels minified views actually sample) and must
+     * pass on every gated level. Thresholds are calibrated
+     * on the desk synthetics: ETC2 makeup/lace measured
+     * alpha MAE 0.19-0.25 base / <=0.71 mip2, alpha-err>40
+     * <=0.006%, cutoff crossing <=0.39%; ASTC-style damage
+     * on the same images measured alpha MAE 1.6-3.0,
+     * alpha-err>40 1.5-2.3%, crossing 0.56-1.24% -- the
+     * bounds below pass the former with headroom and
+     * reject the latter on several terms at once
+     * (conditional visible-MAE: ETC2 makeup measures
+     * 2.5 base / 5.5 mip2 against ASTC-class ~17-30;
+     * conditional crossing: ETC2 <=2.4% against the
+     * ASTC multihue 4.35% visible-below-0.33). A
+     * rejection falls back to the uncompressed upload,
+     * never to a damaged chain. Cutoffs are the staged
+     * discard floors classification uses: 0.1 (26/255)
+     * and the 0.33 auto-mask cutoff (84/255).
+     */
+    public static final double MAX_ALPHA_MAE = 1.0;
+    /* Mip alpha is a box-averaged gradient: EAC paint
+     * quantization error grows relative to feature scale
+     * (9.47 foliage synthetic: alpha MAE 0 base / 0.36
+     * mip1 / 1.59 mip2 at 256 base). The MAE bound scales
+     * by level; ASTC-class mip damage measured 3.9-9.7,
+     * still rejected. Every other term is level-flat. */
+    public static final double MAX_ALPHA_MAE_MIP1 = 1.5;
+    public static final double MAX_ALPHA_MAE_MIP2 = 2.0;
+    public static final double MAX_ALPHA_ERR40_FRACTION = 0.002;
+    public static final double MAX_ALPHA_CROSS_FRACTION = 0.005;
+    public static final double MAX_VISIBLE_ALPHA_MAE = 8.0;
+    public static final double MAX_INVISIBLE_ALPHA_MAE = 1.0;
+    public static final double MAX_CONDITIONAL_ERR40_FRACTION = 0.01;
+    public static final double MAX_CONDITIONAL_CROSS_FRACTION = 0.03;
+    /** Highest mip level the alpha gate evaluates. */
+    public static final int ALPHA_GATE_MAX_LEVEL = 2;
+
+    /**
+     * BUILD 9.79: per-level alpha error accumulator for
+     * the gate above. Visible = source alpha >= 26 (the
+     * 0.1 discard floor); conditional terms keep a
+     * small-area catastrophe (makeup strokes are ~10% of
+     * texels) from diluting under the global bounds.
+     */
+    public static final class AlphaGate {
+        private final int level;
+        private long n;
+        private long errSum;
+        private long err40;
+        private long cross26;
+        private long cross84;
+        private long visN, visErrSum, visErr40, visCrossDown26;
+        private long invN, invErrSum, invErr40, invCrossUp26;
+        private long above84N, crossDown84;
+        private long below84N, crossUp84;
+
+        public AlphaGate() {
+            this(0);
+        }
+
+        public AlphaGate(int level) {
+            this.level = level;
+        }
+
+        public void add(int srcAlpha, int decodedAlpha) {
+            int err = Math.abs(srcAlpha - decodedAlpha);
+            n++;
+            errSum += err;
+            if (err > 40) err40++;
+            if ((srcAlpha >= 26) != (decodedAlpha >= 26)) cross26++;
+            if ((srcAlpha >= 84) != (decodedAlpha >= 84)) cross84++;
+            if (srcAlpha >= 26) {
+                visN++;
+                visErrSum += err;
+                if (err > 40) visErr40++;
+                if (decodedAlpha < 26) visCrossDown26++;
+            } else {
+                invN++;
+                invErrSum += err;
+                if (err > 40) invErr40++;
+                if (decodedAlpha >= 26) invCrossUp26++;
+            }
+            if (srcAlpha >= 84) {
+                above84N++;
+                if (decodedAlpha < 84) crossDown84++;
+            } else {
+                below84N++;
+                if (decodedAlpha >= 84) crossUp84++;
+            }
+        }
+
+        private static boolean fracOk(long num, long den,
+                                      double max) {
+            return den == 0 || (double) num / den <= max;
+        }
+
+        public boolean passes() {
+            if (n == 0) return true;
+            double maxMae = level <= 0 ? MAX_ALPHA_MAE
+                    : level == 1 ? MAX_ALPHA_MAE_MIP1
+                    : MAX_ALPHA_MAE_MIP2;
+            return (double) errSum / n <= maxMae
+                    && fracOk(err40, n, MAX_ALPHA_ERR40_FRACTION)
+                    && fracOk(cross26, n, MAX_ALPHA_CROSS_FRACTION)
+                    && fracOk(cross84, n, MAX_ALPHA_CROSS_FRACTION)
+                    && (visN == 0 || (double) visErrSum / visN
+                            <= MAX_VISIBLE_ALPHA_MAE)
+                    && (invN == 0 || (double) invErrSum / invN
+                            <= MAX_INVISIBLE_ALPHA_MAE)
+                    && fracOk(visErr40, visN,
+                            MAX_CONDITIONAL_ERR40_FRACTION)
+                    && fracOk(invErr40, invN,
+                            MAX_CONDITIONAL_ERR40_FRACTION)
+                    && fracOk(visCrossDown26, visN,
+                            MAX_CONDITIONAL_CROSS_FRACTION)
+                    && fracOk(invCrossUp26, invN,
+                            MAX_CONDITIONAL_CROSS_FRACTION)
+                    && fracOk(crossDown84, above84N,
+                            MAX_CONDITIONAL_CROSS_FRACTION)
+                    && fracOk(crossUp84, below84N,
+                            MAX_CONDITIONAL_CROSS_FRACTION);
+        }
+    }
+
     private static final int[][] EAC_TABLES = {
         {-3, -6, -9, -15, 2, 5, 8, 14},
         {-3, -7, -10, -13, 2, 6, 9, 12},
@@ -122,17 +252,32 @@ public final class Etc2AlphaEncoder {
         public final int[] levelHeights;
         public final double meanAbsError;
         public final double badTexelFraction;
+        /* BUILD 9.79: alpha-specific gate verdict over
+         * levels 0..2 (AlphaGate). True where the gate
+         * does not apply (ASTC opaque-only path, sidecar
+         * deserialize -- the etc2v2/astc6v2 directory bump
+         * is what keeps pre-gate chains from being served). */
+        public final boolean alphaGatePassed;
         public final boolean accepted;
 
         Result(byte[][] levels, int[] levelWidths, int[] levelHeights,
                double meanAbsError, double badTexelFraction) {
+            this(levels, levelWidths, levelHeights,
+                    meanAbsError, badTexelFraction, true);
+        }
+
+        Result(byte[][] levels, int[] levelWidths, int[] levelHeights,
+               double meanAbsError, double badTexelFraction,
+               boolean alphaGatePassed) {
             this.levels = levels;
             this.levelWidths = levelWidths;
             this.levelHeights = levelHeights;
             this.meanAbsError = meanAbsError;
             this.badTexelFraction = badTexelFraction;
+            this.alphaGatePassed = alphaGatePassed;
             this.accepted = meanAbsError <= MAX_MEAN_ABS_ERROR
-                    && badTexelFraction <= MAX_BAD_TEXEL_FRACTION;
+                    && badTexelFraction <= MAX_BAD_TEXEL_FRACTION
+                    && alphaGatePassed;
         }
     }
 
@@ -175,11 +320,21 @@ public final class Etc2AlphaEncoder {
         byte[] level = rgba;
         int w = width, h = height;
         double meanAbsError = 0, badFraction = 0;
+        boolean alphaGatePassed = true;
         for (int l = 0; l < levels; l++) {
             widths[l] = w;
             heights[l] = h;
             double[] err = new double[2];
-            out[l] = encodeLevel(level, w, h, l == 0 ? err : null);
+            /* BUILD 9.79: alpha gate on levels 0..2, not
+             * just the base -- minified views sample mip1/
+             * mip2, whose alpha the old gate never saw. */
+            AlphaGate gate = l <= ALPHA_GATE_MAX_LEVEL
+                    ? new AlphaGate(l) : null;
+            out[l] = encodeLevel(level, w, h,
+                    l == 0 ? err : null, gate);
+            if (gate != null && !gate.passes()) {
+                alphaGatePassed = false;
+            }
             if (l == 0) {
                 meanAbsError = err[0];
                 badFraction = err[1];
@@ -191,7 +346,8 @@ public final class Etc2AlphaEncoder {
                 h = nh;
             }
         }
-        return new Result(out, widths, heights, meanAbsError, badFraction);
+        return new Result(out, widths, heights, meanAbsError,
+                badFraction, alphaGatePassed);
     }
 
     /**
@@ -241,7 +397,8 @@ public final class Etc2AlphaEncoder {
         return out;
     }
 
-    private static byte[] encodeLevel(byte[] rgba, int w, int h, double[] errOut) {
+    private static byte[] encodeLevel(byte[] rgba, int w, int h,
+                                      double[] errOut, AlphaGate gate) {
         byte[] out = new byte[encodedSize(w, h)];
         int blocksX = (w + 3) / 4, blocksY = (h + 3) / 4;
         int[] px = new int[16 * 4];
@@ -266,19 +423,24 @@ public final class Etc2AlphaEncoder {
                 encodeAlphaBlock(px, out, off, alphaPaint);
                 int[] rgbPaint = new int[16 * 3];
                 encodeRgbBlock(px, out, off + 8, rgbPaint);
-                if (errOut != null) {
+                if (errOut != null || gate != null) {
                     for (int y = 0; y < 4; y++) {
                         for (int x = 0; x < 4; x++) {
                             if (bx * 4 + x >= w || by * 4 + y >= h) continue;
                             int i = x * 4 + y;
-                            double wgt = 0.03 + 0.97 * px[i * 4 + 3] / 255.0;
-                            double e = Math.abs(px[i * 4 + 3] - alphaPaint[i]);
-                            for (int k = 0; k < 3; k++) {
-                                e += wgt * Math.abs(px[i * 4 + k] - rgbPaint[i * 3 + k]);
+                            if (gate != null) {
+                                gate.add(px[i * 4 + 3], alphaPaint[i]);
                             }
-                            e /= 4.0;
-                            errSum += e;
-                            if (e > BAD_TEXEL_ERROR) bad++;
+                            if (errOut != null) {
+                                double wgt = 0.03 + 0.97 * px[i * 4 + 3] / 255.0;
+                                double e = Math.abs(px[i * 4 + 3] - alphaPaint[i]);
+                                for (int k = 0; k < 3; k++) {
+                                    e += wgt * Math.abs(px[i * 4 + k] - rgbPaint[i * 3 + k]);
+                                }
+                                e /= 4.0;
+                                errSum += e;
+                                if (e > BAD_TEXEL_ERROR) bad++;
+                            }
                         }
                     }
                 }
@@ -636,10 +798,14 @@ public final class Etc2AlphaEncoder {
         out[off + 7] = (byte) lsb;
     }
 
-    // ---- sidecar cache serialization (etc2v1) ----
+    // ---- sidecar cache serialization (etc2v2) ----
 
     private static final int SIDECAR_MAGIC = 0x45324131; // "E2A1"
-    private static final int SIDECAR_VERSION = 1;
+    /* BUILD 9.79: version 2 -- the alpha gate changed;
+     * a v1 chain must never be served under the new gate
+     * (the etc2v2 directory bump is the primary lever,
+     * this rejects a copied/misplaced v1 file too). */
+    private static final int SIDECAR_VERSION = 2;
     private static final int SIDECAR_HEADER = 16;
 
     /**

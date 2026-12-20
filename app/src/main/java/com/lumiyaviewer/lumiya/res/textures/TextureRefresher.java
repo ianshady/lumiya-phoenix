@@ -38,10 +38,13 @@ import java.util.Set;
    here), name-tag/text textures, and particle textures. Avatar impostor
    stubs hold no body textures and contribute nothing.
    Safety: all touched structures are the pipeline's own concurrent
-   caches; a fetch already in flight at press time is not cancelled at
-   the compressed layer and may land with its in-flight copy (the same
-   race the desktop viewer has) — pressing again once loads settle
-   covers it. If a re-fetch fails, the face's normal retry behaviour
+   caches. BUILD 9.77: a load already in flight at press time (the
+   ETC2/ASTC encode makes that window seconds long) can no longer
+   resurrect the old texture: face holders cancel first, each
+   texture's refresh epoch bumps before any delete, pre-refresh
+   completions deliver the ordinary failure instead of the old
+   result (ResourceRequest epoch guard), and an in-flight encode
+   does not rewrite the deleted sidecar (GLLoadedTexture guard). If a re-fetch fails, the face's normal retry behaviour
    re-covers it (a failed load clears the face's requested flag, so the
    next frame re-requests); no face is left permanently textureless by
    the refresh itself. Returns the number of distinct textures
@@ -82,6 +85,41 @@ public final class TextureRefresher {
         //    in-memory cache layers, so a re-request reaches the network.
         TextureCache textureCache = TextureCache.getInstance();
         TextureCompressedCache compressedCache = textureCache.getTextureCompressedCache();
+        // BUILD 9.77: bump each texture's refresh epoch
+        // before deleting anything. Since the ETC2/ASTC
+        // layer an in-flight GL load runs for seconds (CPU
+        // encode); deleting first let that completion
+        // re-put the old GL texture and rewrite the sidecar
+        // after the delete, so refresh silently did
+        // nothing. The epoch guards (ResourceRequest,
+        // GLLoadedTexture sidecar write) drop pre-refresh
+        // completions.
+        // BUILD 9.78: invalidate FIRST, clean holders
+        // after. 9.77 cleaned holders before invalidating
+        // the caches, so a render frame in the delete
+        // window re-requested and was served the old
+        // texture straight back from cache, after which
+        // the holder never re-requested -- refresh
+        // intermittently did nothing, scene-size
+        // dependent. Now: bump + invalidate both cache
+        // layers, then clean holders, then delete disk
+        // state; a second bump + invalidate + holder
+        // cleanup after the deletes catches anything
+        // re-requested against not-yet-deleted disk state
+        // during the delete window. Epoch-stamped holders
+        // (DrawableFaceTexture.dropStaleLoadedTexture)
+        // drop any pre-refresh landing the enumeration
+        // missed, on their next draw.
+        for (DrawableTextureParams params : paramsSet) {
+            TextureCache.bumpRefreshEpoch(params.getUuid());
+            textureCache.InvalidateCachedResult(params);
+            store.glTextureCache.InvalidateCachedResult(params);
+        }
+        for (DrawableFaceTexture face : faces) {
+            if (face != null) {
+                face.GLCleanup();
+            }
+        }
         for (DrawableTextureParams params : paramsSet) {
             deleteQuietly(textureCache.getResourceFile(params, true));
             deleteQuietly(textureCache.getResourceFile(params, false));
@@ -95,17 +133,20 @@ public final class TextureRefresher {
             if (compressedCache != null) {
                 compressedCache.clearFetchState(params.getUuid());
             }
+        }
+        // BUILD 9.78 second pass (see above).
+        for (DrawableTextureParams params : paramsSet) {
+            TextureCache.bumpRefreshEpoch(params.getUuid());
             textureCache.InvalidateCachedResult(params);
             store.glTextureCache.InvalidateCachedResult(params);
         }
-        // 4. Reset the face holders last: in-flight GL requests are
-        //    cancelled down the whole chain and loaded textures dropped,
-        //    so the next drawn frame re-requests against cleared state.
         for (DrawableFaceTexture face : faces) {
             if (face != null) {
                 face.GLCleanup();
             }
         }
+        // 4. Face holders were reset last (above); the next
+        //    drawn frame re-requests against cleared state.
         Debug.Printf("TextureRefresh: refreshed %d textures across %d faces",
                 Integer.valueOf(paramsSet.size()), Integer.valueOf(faces.size()));
         return paramsSet.size();

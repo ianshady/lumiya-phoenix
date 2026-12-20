@@ -153,10 +153,31 @@ public final class RenderContext {
      * every face, whatever material records the params carry. */
     public boolean materialsEnabled;
     /* BUILD 9.71: sampled at context creation like
-     * materialsEnabled; Settings changes apply on next
-     * 3D-view entry. */
+     * materialsEnabled. BUILD 9.77 glow fix: refreshed
+     * live per frame (refreshLiveGlowSettings, called
+     * from WorldViewRenderer.onPrepareFrame) like avatar
+     * physics, so selector/toggle changes apply on
+     * return to the 3D view without a context rebuild.
+     * glowGain is the in-surface gain
+     * (RenderSettings.glowSurfaceGain), not Firestorm's
+     * 0.325 halo blur strength -- see RenderSettings. */
     public boolean fullbrightEnabled = true;
+    public float glowGain = 1.0f;
+    /* BUILD 9.77 halo: Firestorm RenderGlowStrength
+     * (selector Off/Low/Default/High = 0/0.16/0.325/
+     * 0.65), refreshed live beside glowGain; GlowPass
+     * composites at 2x this. glowSourcePass is set only
+     * while GlowPass redraws glow faces into its source
+     * FBO (DrawablePrim stages uMatMode 4 then). */
     public float glowStrength = 0.325f;
+    public boolean glowSourcePass;
+
+    public final void refreshLiveGlowSettings() {
+        GlobalOptions options = GlobalOptions.INSTANCE.getInstance();
+        this.fullbrightEnabled = options.fullbrightEnabled;
+        this.glowGain = options.glowSurfaceGain;
+        this.glowStrength = options.glowStrength;
+    }
     private final WaterProgram waterProgram;
     private float waterTime;
     public final WindlightDay windlightDay;
@@ -212,8 +233,7 @@ public final class RenderContext {
         this.useVBO = gl31 || this.gpuCapabilities.getSupportsEs3() || (reportsEs11 && supportsVbo);
         this.useFXAA = gl31 ? GlobalOptions.INSTANCE.getInstance().useFXAA : false;
         this.materialsEnabled = GlobalOptions.INSTANCE.getInstance().materialsEnabled;
-        this.fullbrightEnabled = GlobalOptions.INSTANCE.getInstance().fullbrightEnabled;
-        this.glowStrength = GlobalOptions.INSTANCE.getInstance().glowStrength;
+        this.refreshLiveGlowSettings();
         if (gl31) {
             GPUDetection gpuDetection = new GPUDetection(this.glRenderer);
             Debug.AlwaysPrintf("Detected GPU family '%s', version '%s', numeric version %d", gpuDetection.detectedFamily.or(EnvironmentCompat.MEDIA_UNKNOWN), gpuDetection.detectedVersion.or(EnvironmentCompat.MEDIA_UNKNOWN), Integer.valueOf(gpuDetection.detectedNumericVersion));

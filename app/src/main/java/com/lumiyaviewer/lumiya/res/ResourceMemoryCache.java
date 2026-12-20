@@ -66,6 +66,13 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
     private final Cache<ResourceParams, ResourceType> finalResults;
     private final Cache<ResourceParams, ResourceType> intermediateResults;
     private final AtomicLong evictSize = new AtomicLong();
+    /* BUILD 9.77: per-params invalidation epochs (see
+     * ResourceRequest.completeRequest). Bounded: past
+     * the cap the map clears, which only re-opens the
+     * pre-9.77 race for loads older than the clear. */
+    private final java.util.concurrent.ConcurrentHashMap<ResourceParams, Long>
+            invalidationEpochs = new java.util.concurrent.ConcurrentHashMap<>();
+    private final AtomicLong epochCounter = new AtomicLong();
     private final AtomicLong evictExpired = new AtomicLong();
 
     /* BUILD 9.73: bounded default for direct subclasses
@@ -276,8 +283,19 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
     }
 
     public final void InvalidateCachedResult(ResourceParams params) {
+        if (this.invalidationEpochs.size() > 4096) {
+            this.invalidationEpochs.clear();
+        }
+        this.invalidationEpochs.put(params,
+                this.epochCounter.incrementAndGet());
         this.finalResults.invalidate(params);
         this.intermediateResults.invalidate(params);
+    }
+
+    @Override
+    protected long epochFor(ResourceParams params) {
+        Long epoch = this.invalidationEpochs.get(params);
+        return epoch != null ? epoch.longValue() : 0L;
     }
 
     /* BUILD 39 (release line): snapshot of the currently cached results

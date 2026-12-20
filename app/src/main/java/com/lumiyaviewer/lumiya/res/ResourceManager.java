@@ -171,6 +171,9 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
             this.consumerMap.put(consumer, unchecked);
             unchecked.addConsumer(consumer);
             willStart = unchecked.willStart();
+            if (willStart) {
+                unchecked.epochStamp = epochFor(params);
+            }
             if (this.cleanupFuture == null) {
                 this.cleanupFuture = ResourceCleanupExecutor.INSTANCE.getInstance().scheduleAtFixedRate(this.cleanup, 1L, 1L, TimeUnit.SECONDS);
             }
@@ -179,6 +182,18 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         if (willStart) {
             unchecked.execute();
         }
+    }
+
+    /* BUILD 9.77: invalidation epoch hooks. Plain
+     * managers never invalidate, so every request is
+     * current; ResourceMemoryCache overrides with its
+     * per-params epoch map. */
+    protected long epochFor(ResourceParams params) {
+        return 0L;
+    }
+
+    final boolean epochCurrent(ResourceRequest<ResourceParams, ResourceType> request) {
+        return request.epochStamp == epochFor(request.getParams$app_debug());
     }
 
     protected void collectReferences() {

@@ -386,8 +386,9 @@ public final class DrawableAttachments {
                 // (pass & 1) gate. Worn linkset prims take
                 // drawPrim 1/2 after the ordinary passes,
                 // rigid Draw(3) fallback excluded from
-                // pass 2 and no LEQUAL around CAV pass 2
-                // -- the GL30 asymmetry, mirrored exactly.
+                // pass 2. BUILD 9.79: CAV pass 2 scopes
+                // LEQUAL inside drawPrim itself (both
+                // tiers), parity with ordinary worn.
                 // HUD pass 3 and non-rigged pass 3 below
                 // are untouched (9.29 fence).
                 int drawFlags20 = 0;

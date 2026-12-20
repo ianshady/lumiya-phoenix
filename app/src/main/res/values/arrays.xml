@@ -365,4 +365,20 @@
         <item>etc2</item>
         <item>astc</item>
     </string-array>
+    <!-- BUILD 9.77: avatar physics strength selector
+         (Settings -&gt; 3D root; key avatar_physics_strength).
+         zzzzzzzz_ names sort after zzzzzzz_ texture arrays
+         so aapt2 appends fresh IDs. -->
+    <string-array name="zzzzzzzz_pref_avatar_physics_strength">
+        <item>Off</item>
+        <item>Low</item>
+        <item>Default</item>
+        <item>High</item>
+    </string-array>
+    <string-array name="zzzzzzzz_pref_avatar_physics_strength_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
 </resources>

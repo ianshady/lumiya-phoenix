@@ -16,6 +16,12 @@ public abstract class ResourceRequest<ResourceParams, ResourceType> {
     private final ResourceManager<ResourceParams, ResourceType> manager;
     private final ResourceParams params;
     private boolean started;
+    /* BUILD 9.77: invalidation epoch captured when the
+     * request starts (ResourceManager.epochFor). A
+     * texture refresh bumps the epoch; a completion
+     * from before the bump must neither re-put the old
+     * result nor deliver it (see completeRequest). */
+    public long epochStamp;
 
     public abstract void execute();
 
@@ -47,6 +53,21 @@ public abstract class ResourceRequest<ResourceParams, ResourceType> {
 
     public void completeRequest(ResourceType result) {
         this.isCompleted = true;
+        if (!this.manager.epochCurrent(this)) {
+            /* BUILD 9.77: this load started before a
+             * refresh invalidated the params. Since the
+             * ETC2/ASTC layer, GLLoad can run for seconds
+             * (CPU encode), so the old completion routinely
+             * landed AFTER the refresh deleted the sidecars
+             * and invalidated both caches -- re-putting the
+             * old GL texture/decoded image and delivering
+             * it to faces that had just re-requested, which
+             * made refresh a no-op. Deliver the ordinary
+             * failure instead: holders clear their requested
+             * flag and re-request fresh next frame. */
+            this.manager.CompleteRequest(this.params, null, this.consumers);
+            return;
+        }
         this.manager.CompleteRequest(this.params, result, this.consumers);
     }
 
@@ -55,6 +76,12 @@ public abstract class ResourceRequest<ResourceParams, ResourceType> {
     }
 
     public final void intermediateResult(ResourceType result) {
+        if (!this.manager.epochCurrent(this)) {
+            /* BUILD 9.77: pre-refresh intermediate must not
+             * re-put or deliver (see completeRequest); the
+             * final completion delivers the failure. */
+            return;
+        }
         this.manager.IntermediateResult(this.params, result, this.consumers);
     }
 

@@ -45,6 +45,36 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     private final TextureCompressedCache textureCompressedCache;
     private File textureTempDir;
 
+    /* BUILD 9.77: per-texture refresh epochs. A manual
+     * refresh bumps the epoch before deleting the
+     * ETC2/ASTC sidecars; an encode already in flight
+     * (seconds, CPU) captures the epoch at load start
+     * and must not rewrite the sidecar from pre-refresh
+     * pixels after the delete. Bounded like the
+     * ResourceMemoryCache epoch map. */
+    private static final java.util.concurrent.ConcurrentHashMap<java.util.UUID, Long>
+            REFRESH_EPOCHS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicLong
+            REFRESH_EPOCH_COUNTER = new java.util.concurrent.atomic.AtomicLong();
+
+    public static void bumpRefreshEpoch(java.util.UUID uuid) {
+        if (uuid == null) {
+            return;
+        }
+        if (REFRESH_EPOCHS.size() > 4096) {
+            REFRESH_EPOCHS.clear();
+        }
+        REFRESH_EPOCHS.put(uuid, REFRESH_EPOCH_COUNTER.incrementAndGet());
+    }
+
+    public static long refreshEpoch(java.util.UUID uuid) {
+        if (uuid == null) {
+            return 0L;
+        }
+        Long epoch = REFRESH_EPOCHS.get(uuid);
+        return epoch != null ? epoch.longValue() : 0L;
+    }
+
     public /* synthetic */ TextureCache(DefaultConstructorMarker defaultConstructorMarker) {
         this();
     }
@@ -485,7 +515,9 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     /**
      * BUILD 9.47: ETC2 sidecar cache file for a Prim alpha
      * texture at one decoded size. Versioned directory
-     * (etc2v1): bumping it is the cache-version lever if
+     * (etc2v2 since 9.79's alpha gate; etc2v1 chains were
+     * gated without alpha terms): bumping it is the
+     * cache-version lever if
      * the encoder or its error gate changes, so an old
      * artifact is never served. The raw cache is untouched
      * and remains decodable by every path (basic ES1
@@ -498,7 +530,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         UUID uuid = params.getUuid();
         int hash = uuid.hashCode();
         int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
-        String str = String.format("etc2v1/%02x/%s-%dx%d.etc2",
+        String str = String.format("etc2v2/%02x/%s-%dx%d.etc2",
                 Arrays.copyOf(new Object[]{Integer.valueOf(bucket), uuid.toString(),
                         Integer.valueOf(width), Integer.valueOf(height)}, 4));
         Intrinsics.checkNotNullExpressionValue(str, "format(...)");
@@ -516,26 +548,33 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         UUID uuid = params.getUuid();
         int hash = uuid.hashCode();
         int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
-        File dir = new File(getBaseDir(),
-                String.format("etc2v1/%02x", Arrays.copyOf(
-                        new Object[]{Integer.valueOf(bucket)}, 1)));
-        File[] files = dir.listFiles();
-        if (files == null) {
-            return;
-        }
         String prefix = uuid.toString() + "-";
-        for (File file : files) {
-            if (file.getName().startsWith(prefix)) {
-                try {
-                    file.delete();
-                } catch (Exception e) {
-                    Debug.Warning(e);
+        /* BUILD 9.79: delete both generations -- a refresh
+         * must not leave a pre-gate etc2v1 chain behind
+         * for any reader that still knows the old path. */
+        for (String version : new String[]{"etc2v1", "etc2v2"}) {
+            File dir = new File(getBaseDir(),
+                    String.format(version + "/%02x", Arrays.copyOf(
+                            new Object[]{Integer.valueOf(bucket)}, 1)));
+            File[] files = dir.listFiles();
+            if (files == null) {
+                continue;
+            }
+            for (File file : files) {
+                if (file.getName().startsWith(prefix)) {
+                    try {
+                        file.delete();
+                    } catch (Exception e) {
+                        Debug.Warning(e);
+                    }
                 }
             }
         }
     }
 
-    /** BUILD 9.75: ASTC sidecar (astc6v1), same keying as
+    /** BUILD 9.75: ASTC sidecar (astc6v2 since 9.79
+     * narrowed ASTC to alphaOpaque/no-alpha-layer; astc6v1
+     * chains may encode sheer alpha), same keying as
      * the ETC2 sidecar; separate directory so switching the
      * selector never serves the other format's chain. */
     public final File getAstcCacheFile(DrawableTextureParams params, int width, int height) {
@@ -543,7 +582,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         UUID uuid = params.getUuid();
         int hash = uuid.hashCode();
         int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
-        String str = String.format("astc6v1/%02x/%s-%dx%d.astc",
+        String str = String.format("astc6v2/%02x/%s-%dx%d.astc",
                 Arrays.copyOf(new Object[]{Integer.valueOf(bucket), uuid.toString(),
                         Integer.valueOf(width), Integer.valueOf(height)}, 4));
         Intrinsics.checkNotNullExpressionValue(str, "format(...)");
@@ -557,20 +596,23 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         UUID uuid = params.getUuid();
         int hash = uuid.hashCode();
         int bucket = ((((hash >> 8) ^ hash) ^ (hash >> 16)) ^ (hash >> 24)) & 255;
-        File dir = new File(getBaseDir(),
-                String.format("astc6v1/%02x", Arrays.copyOf(
-                        new Object[]{Integer.valueOf(bucket)}, 1)));
-        File[] files = dir.listFiles();
-        if (files == null) {
-            return;
-        }
         String prefix = uuid.toString() + "-";
-        for (File file : files) {
-            if (file.getName().startsWith(prefix)) {
-                try {
-                    file.delete();
-                } catch (Exception e) {
-                    Debug.Warning(e);
+        /* BUILD 9.79: both generations, as ETC2 above. */
+        for (String version : new String[]{"astc6v1", "astc6v2"}) {
+            File dir = new File(getBaseDir(),
+                    String.format(version + "/%02x", Arrays.copyOf(
+                            new Object[]{Integer.valueOf(bucket)}, 1)));
+            File[] files = dir.listFiles();
+            if (files == null) {
+                continue;
+            }
+            for (File file : files) {
+                if (file.getName().startsWith(prefix)) {
+                    try {
+                        file.delete();
+                    } catch (Exception e) {
+                        Debug.Warning(e);
+                    }
                 }
             }
         }

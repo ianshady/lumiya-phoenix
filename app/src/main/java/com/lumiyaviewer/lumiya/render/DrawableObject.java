@@ -124,6 +124,12 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
     }
 
+    /* BUILD 9.77 halo early-out (see GlowPass). */
+    public final boolean hasGlowFace() {
+        DrawablePrim prim = this.drawablePrim;
+        return prim != null && !this.isInvisible && prim.hasGlowFace();
+    }
+
     public final int Draw(RenderContext renderContext, int i) {
         int DrawFast20;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");

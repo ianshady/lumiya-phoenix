@@ -22,6 +22,16 @@ uniform vec3 uSpecColor;
 uniform float uSpecExponent;
 uniform float uEnvIntensity;
 uniform float uAlphaCutoff;
+// BUILD 9.79: staged blended discard floor. Pass 2
+// stages Firestorm's MINIMUM_ALPHA 0.004; pass 3 (HUD,
+// non-rigged worn, highlight) stages the historical
+// 0.1 exactly. Unstaged programs (system avatar via
+// AvatarProgram, which never stages material uniforms)
+// read the GL default 0.0, and the sentinel below maps
+// that to 0.1 -- the system body keeps its exact
+// pre-9.79 discard. prim_30.fsh (GL30 rigged, LaraX
+// fence) is untouched and already floors at 0.004.
+uniform float uAlphaFloor;
 // BUILD 9.63: legacy EMISSIVE pass-3 arm (see prim_opaque.fsh).
 // Staged 0 in pass 2, so blended/HUD non-emissive faces are
 // byte-identical in behaviour; pass 3 emissive draws solid.
@@ -127,6 +137,12 @@ void main() {
     // BUILD 9.32: selection outline (Fresnel rim, see
     // SelectionOutline). Texel alpha cut preserved from
     // 9.27 so alpha-cut shells outline their shape.
+    // BUILD 9.77: glow halo source never draws the
+    // alpha pool (Firestorm parity); GlowPass traverses
+    // pass 1 only, this discard is the belt to that
+    // brace. Discard floor below unchanged (9.29/9.37).
+    if (uMatMode == 4)
+        discard;
     if (uMatMode == 3) {
         if (useTexture && texel.a < 0.1)
             discard;
@@ -149,9 +165,11 @@ void main() {
             return;
         }
         // BUILD 9.30: a staged auto alpha-mask cutoff
-        // (0.33) raises the classic 0.1 discard; -1 keeps
-        // the classic branch exactly.
-        if (color.a < max(0.1, uAlphaCutoff))
+        // (0.33) raises the classic discard; -1 keeps the
+        // floor branch. BUILD 9.79: the floor itself is
+        // staged (uAlphaFloor, sentinel 0 -> 0.1).
+        if (color.a < max(uAlphaFloor > 0.0 ? uAlphaFloor : 0.1,
+                uAlphaCutoff))
             discard;
         else {
             float e = max(uFullbright, clamp(uGlow, 0.0, 1.0));
@@ -163,12 +181,12 @@ void main() {
     }
     vec4 base = vBaseColor * texel;
     if (uLegacyEmissive < 0.5) {
-        if (uAlphaCutoff >= 0.0) {
-            if (base.a < uAlphaCutoff)
-                discard;
-        } else if (base.a < 0.1) {
+        // BUILD 9.79: material arm floors like the classic
+        // arm (staged uAlphaFloor, sentinel 0 -> 0.1); a
+        // staged MASK cutoff still raises it via max().
+        if (base.a < max(uAlphaFloor > 0.0 ? uAlphaFloor : 0.1,
+                uAlphaCutoff))
             discard;
-        }
     }
     vec3 N = normalize(vWorldNormal);
     // BUILD 9.50: back faces shade with flipped normal

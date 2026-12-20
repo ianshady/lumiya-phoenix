@@ -6,6 +6,7 @@ import android.opengl.Matrix;
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.Multimap;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.DrawableObject;
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.RenderContext;
@@ -26,6 +27,7 @@ import com.lumiyaviewer.lumiya.res.executors.PrimComputeExecutor;
 import com.lumiyaviewer.lumiya.slproto.avatar.AvatarTextureFaceIndex;
 import com.lumiyaviewer.lumiya.slproto.avatar.BakesOnMesh;
 import com.lumiyaviewer.lumiya.slproto.avatar.MeshIndex;
+import com.lumiyaviewer.lumiya.slproto.avatar.AvatarPhysics;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLBaseAvatar;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLPolyMesh;
@@ -112,6 +114,23 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private final AtomicBoolean resetSkeletonPending;
     private final AtomicReference<AvatarSkeleton> updatedSkeleton;
     private boolean wasOffscreen;
+    /* BUILD 9.77: avatar physics integrator, owned here so
+     * it survives skeleton swaps and never exists for
+     * control avatars / animated linksets. physicsWorld is
+     * the avatar world matrix captured in
+     * RunAnimationsThrottled (RunAnimations has no
+     * RenderContext); physicsWake marks world-transform
+     * movement a settled remote avatar must step for;
+     * physicsDiscontinuity (offscreen re-entry, seat/parent
+     * change, skeleton swap) resets the integrator. */
+    private final AvatarPhysics physics = new AvatarPhysics();
+    private final float[] physicsWorld = new float[16];
+    private boolean physicsWorldValid;
+    private int physicsParentID;
+    private boolean physicsWake;
+    private boolean physicsDiscontinuity;
+    private long physicsLastMs;
+    private float physicsLastStrength = -1f;
 
     /* JADX INFO: compiled from: DrawableAvatar.kt */
     @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
@@ -418,6 +437,34 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         }
     }
 
+    /* BUILD 9.77 halo: worn linksets redrawn into the
+     * glow-source FBO. Skeleton/joint buffer already
+     * uploaded by this frame's drawParts, so
+     * skeletonChanged is false; body parts never glow
+     * (no TE glow on system body). HUD attachments are
+     * a separate list and never enter (Firestorm
+     * parity). */
+    public final boolean hasGlowAttachments() {
+        boolean[] found = new boolean[1];
+        this.drawableAttachmentList.forEachObject(obj -> {
+            if (obj.hasGlowFace()) {
+                found[0] = true;
+            }
+        });
+        return found[0];
+    }
+
+    public final void drawGlowAttachments(RenderContext renderContext) {
+        AvatarSkeleton avatarSkeleton = this.skeleton;
+        if (avatarSkeleton == null) {
+            return;
+        }
+        renderContext.setCurPrimProgram(null);
+        if (this.drawableAttachmentList.Draw(renderContext, avatarSkeleton, false)) {
+            this.drawableAttachmentList = new DrawableAttachments(this.drawableAttachmentList);
+        }
+    }
+
     private final void glPrepare(RenderContext renderContext, float[] jointMatrix) {
         if (!renderContext.getHasGL20()) {
             GLES11.glMatrixMode(LegacyGlesBackend.GL_TEXTURE);
@@ -437,15 +484,96 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
 
     private final boolean animate(AvatarSkeleton avatarSkeleton) {
         boolean needForce = avatarSkeleton.needForceAnimate();
+        /* BUILD 9.77: physics-active term. A remote avatar
+         * whose animations are static must keep composing
+         * (and uploading its palette) while physics is
+         * unsettled or its world transform moved, or the
+         * bounce freezes mid-travel. Throttle/offscreen
+         * rules in RunAnimationsThrottled still apply. */
+        GlobalOptions options = GlobalOptions.getInstance();
+        boolean physicsActive = options.avatarPhysicsEnabled
+                && options.avatarPhysicsStrength > 0f
+                && (this.physics.isUnsettled() || this.physicsWake
+                        || (this.physics.hasNonZeroOffsets()
+                                && this.physicsDiscontinuity));
         AvatarAnimationList animList = this.runningAnimations;
         if (animList == null) {
-            return false;
+            return physicsActive;
         }
         boolean timingsChanged = animList.needAnimate(System.currentTimeMillis());
-        if (!timingsChanged && !needForce && !this.avatarObject.getIsMyAvatarField()) {
+        if (!timingsChanged && !needForce && !physicsActive
+                && !this.avatarObject.getIsMyAvatarField()) {
             return false;
         }
         this.animationSkeletonData.animate(avatarSkeleton, animList);
+        return true;
+    }
+
+    /* BUILD 9.77: write the integrator's collision-volume
+     * offsets onto the current skeleton's CV bones. */
+    private void applyPhysicsOffsets(AvatarSkeleton skel) {
+        SLSkeletonBone leftPec =
+                skel.getBones().get(SLSkeletonBoneID.LEFT_PEC);
+        SLSkeletonBone rightPec =
+                skel.getBones().get(SLSkeletonBoneID.RIGHT_PEC);
+        SLSkeletonBone belly =
+                skel.getBones().get(SLSkeletonBoneID.BELLY);
+        SLSkeletonBone butt =
+                skel.getBones().get(SLSkeletonBoneID.BUTT);
+        if (leftPec != null) {
+            leftPec.setPhysicsOffset(
+                    this.physics.offsetX(AvatarPhysics.CV_LEFT_PEC),
+                    this.physics.offsetY(AvatarPhysics.CV_LEFT_PEC),
+                    this.physics.offsetZ(AvatarPhysics.CV_LEFT_PEC));
+        }
+        if (rightPec != null) {
+            rightPec.setPhysicsOffset(
+                    this.physics.offsetX(AvatarPhysics.CV_RIGHT_PEC),
+                    this.physics.offsetY(AvatarPhysics.CV_RIGHT_PEC),
+                    this.physics.offsetZ(AvatarPhysics.CV_RIGHT_PEC));
+        }
+        if (belly != null) {
+            belly.setPhysicsOffset(
+                    this.physics.offsetX(AvatarPhysics.CV_BELLY),
+                    this.physics.offsetY(AvatarPhysics.CV_BELLY),
+                    this.physics.offsetZ(AvatarPhysics.CV_BELLY));
+        }
+        if (butt != null) {
+            butt.setPhysicsOffset(
+                    this.physics.offsetX(AvatarPhysics.CV_BUTT),
+                    this.physics.offsetY(AvatarPhysics.CV_BUTT),
+                    this.physics.offsetZ(AvatarPhysics.CV_BUTT));
+        }
+    }
+
+    /* BUILD 9.77: joint world position + rotation basis for
+     * physics, from the drawn composition avatarWorld x
+     * pelvisTranslate x boneGlobal. posOut[3], rotOut[9]
+     * column-major basis. False if unavailable. */
+    private boolean physicsJointWorld(AvatarSkeleton skel,
+            SLSkeletonBoneID boneID, float[] posOut, float[] rotOut) {
+        if (!this.physicsWorldValid) {
+            return false;
+        }
+        SLSkeletonBone bone = skel.getBones().get(boneID);
+        if (bone == null) {
+            return false;
+        }
+        float[] g = bone.getGlobalMatrix();
+        float[] w = this.physicsWorld;
+        float lx = this.pelvisTranslateX + g[12];
+        float ly = this.pelvisTranslateY + g[13];
+        float lz = this.pelvisTranslateZ + g[14];
+        posOut[0] = w[0] * lx + w[4] * ly + w[8] * lz + w[12];
+        posOut[1] = w[1] * lx + w[5] * ly + w[9] * lz + w[13];
+        posOut[2] = w[2] * lx + w[6] * ly + w[10] * lz + w[14];
+        for (int c = 0; c < 3; c++) {
+            for (int r = 0; r < 3; r++) {
+                rotOut[c * 3 + r] = w[r] * g[c * 4]
+                        + w[4 + r] * g[c * 4 + 1]
+                        + w[8 + r] * g[c * 4 + 2];
+            }
+        }
         return true;
     }
 
@@ -808,6 +936,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         boolean isSelf = this.avatarObject.getIsMyAvatarField();
         if (isOffscreen && !isSelf) {
             this.wasOffscreen = true;
+            /* BUILD 9.77: re-entry is a physics discontinuity. */
+            this.physicsDiscontinuity = true;
             return;
         }
         AvatarSkeleton skel = this.skeleton;
@@ -818,6 +948,31 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             }
         }
         float[] worldMatrix = getWorldMatrix(renderContext);
+        /* BUILD 9.77: capture the avatar world transform for
+         * physics joint velocity; seat/parent change is a
+         * discontinuity, world movement wakes a settled
+         * remote avatar. Captured even when the throttle
+         * below defers RunAnimations -- dt is measured
+         * there, joint displacement inside the integrator. */
+        if (worldMatrix != null) {
+            int parentID = this.avatarObject.getParentID();
+            if (this.physicsWorldValid
+                    && parentID != this.physicsParentID) {
+                this.physicsDiscontinuity = true;
+            }
+            this.physicsParentID = parentID;
+            if (this.physicsWorldValid) {
+                for (int i = 0; i < 16; i++) {
+                    if (Math.abs(worldMatrix[i]
+                            - this.physicsWorld[i]) > 0.0001f) {
+                        this.physicsWake = true;
+                        break;
+                    }
+                }
+            }
+            System.arraycopy(worldMatrix, 0, this.physicsWorld, 0, 16);
+            this.physicsWorldValid = true;
+        }
         float wx = worldMatrix != null ? worldMatrix[12] : 0.0f;
         float wy = worldMatrix != null ? worldMatrix[13] : 0.0f;
         float wz = worldMatrix != null ? worldMatrix[14] : 0.0f;
@@ -845,6 +1000,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         AvatarSkeleton updated = this.updatedSkeleton.getAndSet(null);
         if (updated != null) {
             this.skeleton = updated;
+            /* BUILD 9.77: skeleton swap resets physics. */
+            this.physicsDiscontinuity = true;
         }
         AvatarSkeleton skel = this.skeleton;
         if (skel == null) {
@@ -866,8 +1023,72 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         if (visualState.getResyncValidationPending()) {
             visualState.validatePlayingAgainstSignaled();
         }
-        if (animate(skel)) {
+        /* BUILD 9.77: avatar physics. Toggle off / strength
+         * Off settles to exact zero offsets (one compose if
+         * they were non-zero). Otherwise, when the animate
+         * gate opens, compose once to refresh reference-joint
+         * globals with the current animation (CV offsets do
+         * not move mChest/mPelvis), step the integrator from
+         * joint world positions, then compose again with the
+         * new CV offsets so the palette upload carries them. */
+        GlobalOptions options = GlobalOptions.getInstance();
+        boolean physicsOn = options.avatarPhysicsEnabled
+                && options.avatarPhysicsStrength > 0f;
+        if (options.avatarPhysicsStrength
+                != this.physicsLastStrength) {
+            /* Strength changed (e.g. in Settings): wake so a
+             * settled remote avatar recomputes its offsets
+             * at the new scale instead of freezing stale. */
+            this.physicsLastStrength = options.avatarPhysicsStrength;
+            this.physicsWake = true;
+        }
+        long physicsNowMs = System.currentTimeMillis();
+        float physicsDt = this.physicsLastMs == 0L ? 0f
+                : (physicsNowMs - this.physicsLastMs) / 1000f;
+        this.physicsLastMs = physicsNowMs;
+        if (!physicsOn) {
+            boolean wasNonZero = this.physics.hasNonZeroOffsets();
+            this.physics.reset();
+            this.physicsWake = false;
+            this.physicsDiscontinuity = false;
+            applyPhysicsOffsets(skel);
+            if (animate(skel) || wasNonZero) {
+                skel.UpdateGlobalPositions(this.animationSkeletonData);
+                this.jointMatrixUpdated = true;
+            }
+            return;
+        }
+        boolean physicsWasNonZero = false;
+        if (this.physicsDiscontinuity) {
+            physicsWasNonZero = this.physics.hasNonZeroOffsets();
+            this.physics.reset();
+            this.physicsDiscontinuity = false;
+            applyPhysicsOffsets(skel);
+        }
+        if (animate(skel) || physicsWasNonZero) {
+            computePelvisTranslate(skel);
             skel.UpdateGlobalPositions(this.animationSkeletonData);
+            float[] chestPos = new float[3];
+            float[] chestRot = new float[9];
+            float[] pelvisPos = new float[3];
+            float[] pelvisRot = new float[9];
+            if (physicsJointWorld(skel, SLSkeletonBoneID.mChest,
+                        chestPos, chestRot)
+                    && physicsJointWorld(skel, SLSkeletonBoneID.mPelvis,
+                        pelvisPos, pelvisRot)) {
+                /* Own avatar: worn WT_PHYSICS values via the
+                 * side channel. Remote: null = LAD defaults +
+                 * synthesized MaxEffect (see AvatarPhysics). */
+                float[] wearable = this.avatarObject
+                        .getIsMyAvatarField()
+                        ? AvatarPhysics.ownWearableParams() : null;
+                this.physics.update(physicsDt, chestPos, chestRot,
+                        pelvisPos, pelvisRot,
+                        options.avatarPhysicsStrength, wearable);
+                applyPhysicsOffsets(skel);
+                skel.UpdateGlobalPositions(this.animationSkeletonData);
+            }
+            this.physicsWake = false;
             this.jointMatrixUpdated = true;
         }
     }

@@ -97,6 +97,19 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * glowStrength is the mapped additive value. */
     public int glowStrengthLevel = 2;
     public float glowStrength = 0.325f;
+    /* BUILD 9.77 glow fix: in-surface gain mapped from
+     * the same selector (RenderSettings.glowSurfaceGain);
+     * read live per frame by RenderContext. */
+    public float glowSurfaceGain = 1.0f;
+    /* BUILD 9.77: avatar physics toggle + strength
+     * (Settings -> 3D root, keys avatar_physics default ON
+     * / avatar_physics_strength 0..3 default 2). Read live
+     * by DrawableAvatar per frame; updateFromPreferences
+     * reloads on any pref change, so toggling applies
+     * immediately (off = exact zero offsets, settled). */
+    public boolean avatarPhysicsEnabled = true;
+    public int avatarPhysicsStrengthLevel = 2;
+    public float avatarPhysicsStrength = 1.0f;
     /* BUILD 9.45: dynamic angular LOD kill switch (3D
      * performance options, key gl_dynamic_lod, default ON).
      * SpatialTreeNode's tier decision and DrawableObject's
@@ -693,6 +706,11 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.glowStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapGlowStrength(
                 parseIntOrDefault(sharedPreferences.getString("gl_glow_strength", "2"), 2));
         this.glowStrength = com.lumiyaviewer.lumiya.ui.render.RenderSettings.glowStrengthValue(this.glowStrengthLevel);
+        this.glowSurfaceGain = com.lumiyaviewer.lumiya.ui.render.RenderSettings.glowSurfaceGain(this.glowStrengthLevel);
+        this.avatarPhysicsEnabled = sharedPreferences.getBoolean("avatar_physics", true);
+        this.avatarPhysicsStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapPhysicsStrength(
+                parseIntOrDefault(sharedPreferences.getString("avatar_physics_strength", "2"), 2));
+        this.avatarPhysicsStrength = com.lumiyaviewer.lumiya.ui.render.RenderSettings.physicsStrengthValue(this.avatarPhysicsStrengthLevel);
         // BUILD 9.45: dynamic LOD kill switch (see the
         // field). Default ON.
         this.dynamicLodEnabled = sharedPreferences.getBoolean("gl_dynamic_lod", true);

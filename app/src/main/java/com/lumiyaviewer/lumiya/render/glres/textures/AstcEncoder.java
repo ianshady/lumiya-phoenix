@@ -715,10 +715,13 @@ public final class AstcEncoder {
         return out;
     }
 
-    // ---- sidecar cache serialization (astc6v1) ----
+    // ---- sidecar cache serialization (astc6v2) ----
 
     private static final int SIDECAR_MAGIC = 0x41535431; // "AST1"
-    private static final int SIDECAR_VERSION = 1;
+    /* BUILD 9.79: version 2 -- ASTC scope narrowed to
+     * alphaOpaque/no-alpha-layer; v1 chains (encoded
+     * from sheer alpha) must never be served. */
+    private static final int SIDECAR_VERSION = 2;
     private static final int SIDECAR_HEADER = 16;
 
     public static byte[] serialize(Etc2AlphaEncoder.Result result,

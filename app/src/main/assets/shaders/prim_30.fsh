@@ -115,6 +115,12 @@ void main() {
     // BUILD 9.32: selection outline (Fresnel rim, see
     // SelectionOutline). Texel alpha cut preserved from
     // 9.27 so alpha-cut shells outline their shape.
+    // BUILD 9.77: glow halo source never draws the
+    // alpha pool (Firestorm parity); GlowPass traverses
+    // pass 1 only, this discard is the belt to that
+    // brace. Discard floor below unchanged (9.29/9.37).
+    if (uMatMode == 4)
+        discard;
     if (uMatMode == 3) {
         if (useTexture && texel.a < 0.1)
             discard;

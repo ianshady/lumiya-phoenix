@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.76** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.79** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.76** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.79** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -61,22 +61,33 @@ like stock.
   (for example the markings on some mesh bodies) render with the skin
   instead of making the body invisible, and stay bright in shadow by mixing
   toward unlit diffuse as in Firestorm. Settings → 3D → Advanced adds a
-  **Fullbright** toggle and a **Glow strength** selector
-  (Off/Low/Default/High) driving an in-surface emissive boost; there is no
-  halo bloom pass yet. The emissive-alpha fix is device-confirmed on the
-  Advanced tier; the remaining tiers and the fullbright/glow controls are
-  built and rig-verified, verdict pending.
+  **Fullbright** toggle (device-confirmed: "Fulbright works") and a
+  **Glow strength** selector (Off/Low/Default/High) driving an in-surface
+  emissive boost plus a halo bloom pass on the Advanced/GL20+ tiers
+  (basic rendering keeps the in-surface term only). The emissive-alpha
+  fix is device-confirmed on the Advanced tier; the remaining tiers and
+  the glow halo are built and rig-verified, verdict pending.
 - **Attachment-point skinning** — Rigged meshes weighted to attachment
   points (ears, brows, muzzle) at authored positions now render at those
   positions instead of displaced (device-confirmed: "Holly is fixed").
   Rigid attachments at those points still use the standard offsets.
+- **Avatar physics** — Settings → 3D adds an **Avatar physics** toggle
+  (default on) and a **Physics strength** selector (Off/Low/Default/High),
+  live without relog. Six Firestorm motions drive the pec/belly/butt
+  collision volumes, so rigged mesh weighted to them lags and settles;
+  the system body and rigid pec attachments do not move. A worn physics
+  wearable governs where set, otherwise a synthesized default amount
+  applies. Built and rig-verified; device verdict pending.
 - **Texture compression** — Alpha textures are ETC2-compressed on the
   Advanced path (a quarter of the GPU memory of uncompressed RGBA8), with
   an error-bound gate so sharp detail such as HUD art falls back to
   uncompressed. Settings → 3D performance → Textures adds an ETC2
   (default) / ASTC selector where the device supports ASTC, with
-  ETC2/uncompressed fallback. ETC2 is device-checked; the ASTC selector is
-  built and rig-verified, verdict pending.
+  ETC2/uncompressed fallback. ASTC is restricted to alpha-opaque textures
+  (its alpha coupling eroded makeup/lace transparency); non-opaque alpha
+  takes ETC2 under a tightened alpha error gate. ETC2 is device-checked;
+  the ASTC selector and the transparency changes are built and
+  rig-verified, verdict pending.
 - **Performance controls** — A frame-rate cap setting (30/60/display),
   dynamic distance detail (LOD) with a switch restoring the exact
   non-LOD path, per-object frustum and angular-size culling, merged
@@ -360,6 +371,7 @@ parsed and dropped. Phoenix implements it:
 | Profiles | Hero headers, full-screen images, scrollable full-length text, pick thumbnails | Small images, truncated About |
 | Search | People/Places/Groups/Events/Land/Classifieds, filters, per-account history | Basic search |
 | Friend permissions | Online/Map/Edit mine checkboxes on friend profiles | None |
+| Avatar physics | Toggle + strength selector driving collision volumes | None |
 | Privacy | Proximity alarm, higher alert, per-account settings | None |
 | Saved logins | Keystore-encrypted, excluded from backup/transfer | Unencrypted, backed up |
 | Cache | Bounded strong cache, split clears, chat/IM backup | Weak-values-only, one clear for everything |
@@ -400,12 +412,18 @@ parsed and dropped. Phoenix implements it:
   verification.
 - Legacy emissive-alpha markings (for example on some mesh bodies) render
   with the skin and stay bright in shadow, mixing toward unlit diffuse as
-  in Firestorm. A Fullbright toggle and Glow strength selector are in
-  Settings → 3D → Advanced (built and rig-verified; device verdict
-  pending); there is no halo bloom pass yet.
-- Spike-plane artifacts in some rooms: an index-count defect and an
-  alpha-shell depth-write divergence were fixed (9.71/9.73), but the
-  symptom's device verdict is still pending — not claimed fixed.
+  in Firestorm. A Fullbright toggle (device-confirmed) and Glow strength
+  selector with halo bloom (Advanced/GL20+; basic is in-surface only)
+  are in Settings → 3D → Advanced; the halo's device verdict is pending.
+  Transparency handling was audited against Firestorm in 9.79 (ASTC
+  alpha erosion, ETC2 alpha gate, discard floors, double-sided faces);
+  its device verdict is pending, and low-quality texture decode with HQ
+  textures off remains a suspect for large makeup/clothing patches.
+- Spike-plane / wedge artifacts on some objects (toilet, shower, disc):
+  an index-count defect and an alpha-shell depth-write divergence were
+  fixed (9.71/9.73), but the wedge symptom persists and its carrier
+  (sculpt seam vs prim alpha shell) is not yet convicted — not claimed
+  fixed. The edit-floater type of an affected prim would separate them.
 - A rigid (non-rigged) worn accessory using emissive/none/mask alpha
   modes can still be invisible-skinned on the GL tiers; basic rendering
   covers it.
@@ -425,7 +443,20 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.76** is the current release. Since 9.70: saved-login hashes
+**Build 9.79** is the current release. Since 9.76: avatar physics with
+a toggle and strength selector in Settings → 3D (9.77); glow gains a
+halo bloom pass on Advanced/GL20+ — fullbright is device-confirmed
+("Fulbright works"), the halo verdict is pending (9.77); texture
+refresh no longer resurrects pre-refresh textures from in-flight loads
+or a delete-window race — device-checked working and fast on 9.77,
+the race hardening in 9.78 is rig-verified; texture loading survives a
+single failing load instead of stopping for the session (9.77); and a
+deep transparency audit restricts ASTC to alpha-opaque textures,
+tightens the ETC2 alpha gate, aligns blended discard floors, honours
+glTF double-sided faces, and scopes control-avatar pass-2 depth
+(9.79). Physics, glow halo, and transparency are built and
+rig-verified; device verdicts are still pending. Build 9.76 before
+it, since 9.70: saved-login hashes
 are encrypted under an Android Keystore key and excluded from cloud
 backup and device transfer, with migration deleting the old plaintext
 copies (9.71; backups made before this still hold the old value until
@@ -589,6 +620,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.70, 9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.76, 9.70, 9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

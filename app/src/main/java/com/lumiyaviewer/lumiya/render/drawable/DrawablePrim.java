@@ -271,6 +271,20 @@ public final class DrawablePrim {
      * which the classic shader branch reproduces verbatim. */
     /* BUILD 9.63: tint alpha 1 is the inverted-alpha top
      * byte being zero (vColor alpha = (255-top)/255). */
+    /* BUILD 9.79: glTF doubleSided face draws with cull
+     * off (AlphaMaskPolicy.doubleSidedCullOff). Callers
+     * save the exact cull state via glIsEnabled(2884)
+     * and restore it after the face -- never blindly
+     * re-enable: the glow source pass and sky draw with
+     * cull already off, and a double-sided face there
+     * must leave it off. Non-double-sided faces (the
+     * overwhelming majority) issue no GL state calls. */
+    private static boolean cullOffFace(FaceMaterialDraw draw) {
+        return AlphaMaskPolicy.doubleSidedCullOff(draw != null,
+                draw != null && draw.material.pbr,
+                draw != null && draw.material.doubleSided);
+    }
+
     private static boolean legacyEmissive(FaceMaterialDraw draw, int color,
             int passMask, boolean highlight) {
         return AlphaMaskPolicy.legacyEmissiveEligible(draw != null,
@@ -278,6 +292,27 @@ public final class DrawablePrim {
                 draw != null && draw.material.fromLegacy,
                 draw != null ? draw.material.alphaMode : 0,
                 ((-16777216) & color) == 0, passMask, highlight);
+    }
+
+    /* BUILD 9.77 halo early-out: any face with TE
+     * glow > 0. Read from the same storage the draw
+     * stages from (singleFaceGlow / FaceColorsIDs
+     * second slot), so the scan can never disagree
+     * with the source pass. */
+    public final boolean hasGlowFace() {
+        if (this.isSingleFace) {
+            return this.singleFaceGlow > 0.0f;
+        }
+        int[] colors = this.FaceColorsIDs;
+        if (colors == null) {
+            return false;
+        }
+        for (int i = 1; i < colors.length; i += 2) {
+            if (Float.intBitsToFloat(colors[i]) > 0.0f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask, boolean legacyEmissive, boolean fullbright, float glow) {
@@ -304,6 +339,36 @@ public final class DrawablePrim {
          * previous face's emissive mask. prim_30.fsh has no
          * such uniform (location -1, inert: LaraX sheer). */
         GLES20.glUniform1f(prog.uLegacyEmissive, legacyEmissive ? 1.0f : 0.0f);
+        /* BUILD 9.79: blended discard floor staged for
+         * EVERY face beside uLegacyEmissive, before any
+         * early return -- pass 2 gets Firestorm's 0.004,
+         * pass 3/HUD/highlight keep 0.1 exactly
+         * (AlphaMaskPolicy.blendedAlphaFloor). prim_30 and
+         * the opaque pair have no such uniform (location
+         * -1, inert: LaraX/Holly fences). The DrawFaceFast20
+         * classic cache may skip this staging on a repeat
+         * face, but the floor depends only on the pass and
+         * the cache is reset per DrawFast20 (single pass),
+         * so a skipped repeat inherits the same floor. */
+        GLES20.glUniform1f(prog.uAlphaFloor,
+                AlphaMaskPolicy.blendedAlphaFloor(passMask, highlight));
+        if (renderContext.glowSourcePass) {
+            /* BUILD 9.77 halo source: raw TE glow (the
+             * selector scales the composite, not the
+             * source -- Firestorm parity), fullbright off,
+             * uMatMode 4 emits diffuse x texel.a x glow in
+             * the opaque fragments and discards in the
+             * alpha-pool fragments. Mask cutoff staged as
+             * the classic arm; no material maps bind. */
+            GLES20.glUniform1f(prog.uFullbright, 0.0f);
+            GLES20.glUniform1f(prog.uGlow,
+                    highlight ? 0.0f : Math.min(Math.max(glow, 0.0f), 1.0f));
+            GLES20.glUniform1i(prog.uMatMode, 4);
+            GLES20.glUniform1f(prog.uAlphaCutoff,
+                    autoMask ? AlphaMaskPolicy.CUTOFF
+                            : classificationCutoff(draw, passMask));
+            return;
+        }
         /* BUILD 9.71: fullbright + glow staged for EVERY
          * face beside uLegacyEmissive, before any early
          * return, so no face inherits a previous face's
@@ -314,7 +379,7 @@ public final class DrawablePrim {
                         highlight) ? 1.0f : 0.0f);
         GLES20.glUniform1f(prog.uGlow,
                 AlphaMaskPolicy.glowStaged(glow,
-                        renderContext.glowStrength, highlight));
+                        renderContext.glowGain, highlight));
         if (draw == null || highlight || !renderContext.materialsEnabled) {
             /* BUILD 9.32: highlight stages the selection
              * outline rim (uMatMode 3, SelectionOutline)
@@ -518,10 +583,22 @@ public final class DrawablePrim {
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
             GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
-            if (i == -1) {
-                drawableGeometry.GLDrawAll20(renderContext);
-            } else {
-                drawableGeometry.GLDrawFace20(renderContext, i);
+            boolean cullOff20 = cullOffFace(matDraw);
+            boolean cullWasOn20 = cullOff20
+                    && GLES20.glIsEnabled(2884);
+            if (cullWasOn20) {
+                GLES20.glDisable(2884);
+            }
+            try {
+                if (i == -1) {
+                    drawableGeometry.GLDrawAll20(renderContext);
+                } else {
+                    drawableGeometry.GLDrawFace20(renderContext, i);
+                }
+            } finally {
+                if (cullWasOn20) {
+                    GLES20.glEnable(2884);
+                }
             }
         } else {
             // BUILD 9.53 (basic ES1 parity for 9.52): an
@@ -557,6 +634,19 @@ public final class DrawablePrim {
                             matDraw.material.alphaMode) == 0;
             float es1MaskCutoff = es1OpaqueClass
                     ? classificationCutoff(matDraw, 1) : -1.0f;
+            /* BUILD 9.79: basic blended pass 2 lowers the
+             * alpha test from GREATER 0.4 to the 0.004
+             * parity floor for this face only, restored to
+             * GREATER 0.4 exactly after (the invariant every
+             * ES1 caller stages: WorldViewRenderer sets
+             * 516/0.4, the 9.53 arm restores it). Pass 3
+             * (HUD, non-rigged/basic-rigged worn) and the
+             * highlight keep 0.4 -- es1BlendedAlphaTestRef
+             * returns -1 there, and for opaque-class faces,
+             * whose 9.53 handling above takes precedence.
+             * If the test is somehow off, it stays off. */
+            float es1BlendRef = AlphaMaskPolicy.es1BlendedAlphaTestRef(
+                    i4, z, es1OpaqueClass);
             boolean blendWasOn = false;
             boolean testWasOn = false;
             if (es1OpaqueClass) {
@@ -573,6 +663,17 @@ public final class DrawablePrim {
                 } else if (testWasOn) {
                     GLES10.glDisable(3008);
                 }
+            } else if (es1BlendRef >= 0.0f) {
+                testWasOn = GLES11.glIsEnabled(3008);
+                if (testWasOn) {
+                    GLES10.glAlphaFunc(516, es1BlendRef);
+                }
+            }
+            boolean cullOff10 = cullOffFace(matDraw);
+            boolean cullWasOn10 = cullOff10
+                    && GLES11.glIsEnabled(2884);
+            if (cullWasOn10) {
+                GLES10.glDisable(2884);
             }
             GLES11.glMatrixMode(LegacyGlesBackend.GL_TEXTURE);
             GLES11.glPushMatrix();
@@ -585,6 +686,9 @@ public final class DrawablePrim {
             }
             GLES11.glPopMatrix();
             GLES11.glMatrixMode(LegacyGlesBackend.GL_MODELVIEW);
+            if (cullWasOn10) {
+                GLES10.glEnable(2884);
+            }
             if (es1OpaqueClass) {
                 if (es1MaskCutoff >= 0.0f) {
                     if (testWasOn) {
@@ -596,6 +700,8 @@ public final class DrawablePrim {
                 if (blendWasOn) {
                     GLES10.glEnable(3042);
                 }
+            } else if (es1BlendRef >= 0.0f && testWasOn) {
+                GLES10.glAlphaFunc(516, 0.4f);
             }
         }
         return faceRenderMask;
@@ -658,12 +764,28 @@ public final class DrawablePrim {
             this.cachedClassicFullbright = fullbright;
             this.cachedClassicGlow = glow;
         }
-        if (i == -1) {
-            drawableGeometry.GLDrawAll20(renderContext);
-        } else if (lastFace > i) {
-            drawableGeometry.GLDrawFaceRange20(renderContext, i, lastFace);
-        } else {
-            drawableGeometry.GLDrawFace20(renderContext, i);
+        /* BUILD 9.79: double-sided cull-off. A merged face
+         * run never carries a material record
+         * (sameFaceSubmissionState), so a run head is never
+         * double-sided; the state wrap is per submission. */
+        boolean cullOffFast = cullOffFace(matDraw);
+        boolean cullWasOnFast = cullOffFast
+                && GLES20.glIsEnabled(2884);
+        if (cullWasOnFast) {
+            GLES20.glDisable(2884);
+        }
+        try {
+            if (i == -1) {
+                drawableGeometry.GLDrawAll20(renderContext);
+            } else if (lastFace > i) {
+                drawableGeometry.GLDrawFaceRange20(renderContext, i, lastFace);
+            } else {
+                drawableGeometry.GLDrawFace20(renderContext, i);
+            }
+        } finally {
+            if (cullWasOnFast) {
+                GLES20.glEnable(2884);
+            }
         }
         return faceRenderMask;
     }
@@ -1084,7 +1206,21 @@ public final class DrawablePrim {
                 Intrinsics.checkNotNull(fArr);
                 GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
                 applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i, legacyEmissive(this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, i4, i, false), this.faceFullbright != null && this.faceFullbright[j], Float.intBitsToFloat(iArr[j * 2 + 1]));
-                drawableGeometry.GLDrawRiggedFace30(renderContext, j);
+                boolean cullOff30 = cullOffFace(
+                        this.faceMaterialDraws != null
+                                ? this.faceMaterialDraws[j] : null);
+                boolean cullWasOn30 = cullOff30
+                        && GLES20.glIsEnabled(2884);
+                if (cullWasOn30) {
+                    GLES20.glDisable(2884);
+                }
+                try {
+                    drawableGeometry.GLDrawRiggedFace30(renderContext, j);
+                } finally {
+                    if (cullWasOn30) {
+                        GLES20.glEnable(2884);
+                    }
+                }
             } else {
             }
         }

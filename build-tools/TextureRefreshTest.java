@@ -144,6 +144,13 @@ public class TextureRefreshTest {
         touch(tc.getResourceFile(p, false));
         touch(tc.getTextureCompressedFile(p));
         touch(tc.getTextureCompressedFileOld(p));
+        // BUILD 9.77: ETC2/ASTC sidecars at two sizes + tmp.
+        touch(tc.getEtc2CacheFile(p, 512, 512));
+        touch(tc.getEtc2CacheFile(p, 256, 128));
+        touch(new File(tc.getEtc2CacheFile(p, 512, 512).getAbsolutePath() + ".tmp"));
+        touch(tc.getAstcCacheFile(p, 512, 512));
+        touch(tc.getAstcCacheFile(p, 256, 128));
+        touch(new File(tc.getAstcCacheFile(p, 512, 512).getAbsolutePath() + ".tmp"));
     }
 
     static void assertTextureFilesGone(TextureCache tc, DrawableTextureParams p, String label) {
@@ -151,6 +158,10 @@ public class TextureRefreshTest {
         assertFalse(label + " raw lq must be deleted", tc.getResourceFile(p, false).exists());
         assertFalse(label + " jp2 must be deleted", tc.getTextureCompressedFile(p).exists());
         assertFalse(label + " jp2 (old path) must be deleted", tc.getTextureCompressedFileOld(p).exists());
+        assertFalse(label + " etc2 sidecar must be deleted", tc.getEtc2CacheFile(p, 512, 512).exists());
+        assertFalse(label + " etc2 sidecar (256) must be deleted", tc.getEtc2CacheFile(p, 256, 128).exists());
+        assertFalse(label + " astc sidecar must be deleted", tc.getAstcCacheFile(p, 512, 512).exists());
+        assertFalse(label + " astc sidecar (256) must be deleted", tc.getAstcCacheFile(p, 256, 128).exists());
     }
 
     static void assertTextureFilesPresent(TextureCache tc, DrawableTextureParams p, String label) {
@@ -158,6 +169,8 @@ public class TextureRefreshTest {
         assertTrue(label + " raw lq must survive", tc.getResourceFile(p, false).exists());
         assertTrue(label + " jp2 must survive", tc.getTextureCompressedFile(p).exists());
         assertTrue(label + " jp2 (old path) must survive", tc.getTextureCompressedFileOld(p).exists());
+        assertTrue(label + " etc2 sidecar must survive", tc.getEtc2CacheFile(p, 512, 512).exists());
+        assertTrue(label + " astc sidecar must survive", tc.getAstcCacheFile(p, 512, 512).exists());
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -290,6 +303,116 @@ public class TextureRefreshTest {
 
         // A second press selects the same set and does not throw.
         assertEquals(4, TextureRefresher.refreshSceneTextures(store));
+    }
+
+    /* BUILD 9.77: in-flight resurrection. A load that
+     * started before the refresh invalidated its params
+     * (the ETC2/ASTC encode makes that window seconds)
+     * must not re-put the old result or deliver it; the
+     * holder gets the ordinary failure and re-requests.
+     * A load started after the invalidation completes
+     * normally. */
+    static class EpochCache extends ResourceMemoryCache<String, String> {
+        final java.util.List<com.lumiyaviewer.lumiya.res.ResourceRequest<String, String>>
+                requests = new java.util.ArrayList<>();
+        @Override
+        protected com.lumiyaviewer.lumiya.res.ResourceRequest<String, String>
+                CreateNewRequest(String params,
+                        com.lumiyaviewer.lumiya.res.ResourceManager<String, String> manager) {
+            com.lumiyaviewer.lumiya.res.ResourceRequest<String, String> req =
+                    new com.lumiyaviewer.lumiya.res.ResourceRequest<String, String>(
+                            params, manager) {
+                        @Override public void execute() { }
+                    };
+            requests.add(req);
+            return req;
+        }
+    }
+
+    @Test
+    public void preRefreshCompletionCannotResurrect() {
+        EpochCache cache = new EpochCache();
+        Object[] delivered = new Object[2];
+        com.lumiyaviewer.lumiya.res.ResourceConsumer consumer =
+                (resource, success) -> {
+                    delivered[0] = resource;
+                    delivered[1] = success;
+                };
+        cache.RequestResource("tex", consumer);
+        assertEquals(1, cache.requests.size());
+        // Refresh invalidates while the load is in flight.
+        cache.InvalidateCachedResult("tex");
+        cache.requests.get(0).completeRequest("old-pixels");
+        assertNull("stale result must not deliver", delivered[0]);
+        assertEquals("stale completion delivers failure",
+                Boolean.FALSE, delivered[1]);
+        // And it must not be cached: a new request starts a
+        // fresh load instead of hitting the old result.
+        delivered[0] = "unset";
+        cache.RequestResource("tex", consumer);
+        assertEquals(2, cache.requests.size());
+        cache.requests.get(1).completeRequest("new-pixels");
+        assertEquals("new-pixels", delivered[0]);
+        // Now cached: next request is served immediately.
+        delivered[0] = "unset";
+        cache.RequestResource("tex", consumer);
+        assertEquals(2, cache.requests.size());
+        assertEquals("new-pixels", delivered[0]);
+        // Sidecar epoch API: bump changes the epoch.
+        long before = TextureCache.refreshEpoch(TEX_X);
+        TextureCache.bumpRefreshEpoch(TEX_X);
+        assertTrue(TextureCache.refreshEpoch(TEX_X) != before);
+    }
+
+    /* BUILD 9.78: holder-side refresh race. 9.77 cleaned
+     * face holders BEFORE invalidating the caches, so a
+     * render frame in the delete window re-requested and
+     * was served the old texture straight back from cache;
+     * the holder then never re-requested and refresh did
+     * nothing for that face (intermittent, scene-size
+     * dependent). Holders are now epoch-stamped with the
+     * refresh epoch at request time and drop a landed
+     * texture whose stamp predates the latest refresh on
+     * the next draw, whatever order the frame raced in.
+     * A texture requested after the refresh is kept. */
+    @Test
+    public void staleEpochHolderDropsPreRefreshTexture() throws Exception {
+        UUID tex = UUID.fromString("77777777-7777-7777-7777-777777777777");
+        DrawableTextureParams p = DrawableTextureParams.create(tex, TextureClass.Prim);
+        DrawableFaceTexture holder = new DrawableFaceTexture(p);
+        Object texObj = unsafe().allocateInstance(
+                com.lumiyaviewer.lumiya.render.glres.textures.GLLoadedTexture.class);
+
+        // Request issued at the current epoch, texture lands.
+        Field reqEpoch = DrawableFaceTexture.class.getDeclaredField("requestedEpoch");
+        reqEpoch.setAccessible(true);
+        reqEpoch.setLong(holder, TextureCache.refreshEpoch(tex));
+        holder.OnResourceReady(texObj, true);
+        assertSame(texObj, getField(holder, DrawableFaceTexture.class, "loadedTexture"));
+        assertFalse("current-epoch texture must be kept",
+                holder.dropStaleLoadedTexture());
+
+        // Refresh bumps the epoch: the landed texture is now
+        // pre-refresh and must drop, holder re-requestable.
+        setField(holder, DrawableFaceTexture.class, "textureRequested", true);
+        TextureCache.bumpRefreshEpoch(tex);
+        assertTrue("pre-refresh texture must drop",
+                holder.dropStaleLoadedTexture());
+        assertNull(getField(holder, DrawableFaceTexture.class, "loadedTexture"));
+        Field reqField = DrawableFaceTexture.class.getDeclaredField("textureRequested");
+        reqField.setAccessible(true);
+        assertFalse("holder must be re-requestable after the drop",
+                reqField.getBoolean(holder));
+        assertFalse("nothing left to drop", holder.dropStaleLoadedTexture());
+
+        // A request issued after the refresh stamps the new
+        // epoch; its landing is kept even though it arrives
+        // after the bump.
+        reqEpoch.setLong(holder, TextureCache.refreshEpoch(tex));
+        holder.OnResourceReady(texObj, true);
+        assertFalse("post-refresh landing must be kept",
+                holder.dropStaleLoadedTexture());
+        assertSame(texObj, getField(holder, DrawableFaceTexture.class, "loadedTexture"));
     }
 
     @Test

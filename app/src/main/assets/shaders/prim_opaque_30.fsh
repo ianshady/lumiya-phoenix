@@ -121,6 +121,18 @@ void main() {
     // BUILD 9.32: selection outline (Fresnel rim, see
     // SelectionOutline). Texel alpha cut preserved from
     // 9.27 so alpha-cut shells outline their shape.
+    // BUILD 9.77: glow halo source (uMatMode 4, staged
+    // only by GlowPass). Firestorm glow pass: diffuse x
+    // texel.a x TE glow, additive into the source FBO.
+    // texel.a is the mask for legacy EMISSIVE markings
+    // and the diffuse alpha otherwise (Firestorm
+    // getEmissive shape); untextured texel.a is 1.
+    if (uMatMode == 4) {
+        if (uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff)
+            discard;
+        fragmentColor = vec4(vBaseColor.rgb * texel.rgb * uGlow * texel.a, 1.0);
+        return;
+    }
     if (uMatMode == 3) {
         if (useTexture && texel.a < 0.1)
             discard;

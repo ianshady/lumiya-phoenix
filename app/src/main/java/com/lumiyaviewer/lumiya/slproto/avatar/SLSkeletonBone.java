@@ -31,6 +31,17 @@ public class SLSkeletonBone {
     private final float[] globalMatrix;
     private final LLVector3 offset;
     private SLSkeletonBone parent;
+    /* BUILD 9.77: avatar-physics collision-volume offset,
+     * written per frame by DrawableAvatar's integrator for
+     * LEFT_PEC/RIGHT_PEC/BELLY/BUTT only. Default exact
+     * zero, so control avatars / animated linksets (which
+     * never get an integrator) and physics-off compose
+     * exactly as before. Independent of the shape offset:
+     * positionOverrideActive must not zero it, or fitted
+     * bodies carrying CV overrides would lose physics. */
+    private float physicsOffsetX;
+    private float physicsOffsetY;
+    private float physicsOffsetZ;
     private boolean positionOverrideActive;
     private final LLVector3 scale;
     private final float[] tempMatrix;
@@ -124,6 +135,24 @@ public class SLSkeletonBone {
 
     public final float getPositionZ() {
         return this.usePosition.getZ() + (this.positionOverrideActive ? 0.0f : this.offset.getZ());
+    }
+
+    public final void setPhysicsOffset(float x, float y, float z) {
+        this.physicsOffsetX = x;
+        this.physicsOffsetY = y;
+        this.physicsOffsetZ = z;
+    }
+
+    public final float getPhysicsOffsetX() {
+        return this.physicsOffsetX;
+    }
+
+    public final float getPhysicsOffsetY() {
+        return this.physicsOffsetY;
+    }
+
+    public final float getPhysicsOffsetZ() {
+        return this.physicsOffsetZ;
     }
 
     public final float getScaleX() {
@@ -327,7 +356,7 @@ public class SLSkeletonBone {
         SLSkeletonBone parent = this.parent;
         if (parent == null) {
             Matrix.setIdentityM(this.tempMatrix, 0);
-            Matrix.translateM(this.tempMatrix, 0, this.usePosition.getX() + offsetX + f3, this.usePosition.getY() + offsetY + f2, this.usePosition.getZ() + f + offsetZ);
+            Matrix.translateM(this.tempMatrix, 0, this.usePosition.getX() + offsetX + f3 + this.physicsOffsetX, this.usePosition.getY() + offsetY + f2 + this.physicsOffsetY, this.usePosition.getZ() + f + offsetZ + this.physicsOffsetZ);
         } else {
             // Shape x animation composition fix (D1 + D6, convicted by
             // ShapeAnimCompositionHarnessTest, 2026-12-04: ear fixture
@@ -369,7 +398,11 @@ public class SLSkeletonBone {
             float shapeX = offsetX * shapeScale;
             float shapeY = offsetY * shapeScale;
             float shapeZ = offsetZ * shapeScale;
-            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, (this.usePosition.getX() + shapeX + f3) * parent.scale.getX(), (this.usePosition.getY() + shapeY + f2) * parent.scale.getY(), (this.usePosition.getZ() + shapeZ + f) * parent.scale.getZ());
+            // BUILD 9.77: physics offset composes inside the
+            // parent-scale multiply like every other local
+            // term, and is not gated by positionOverrideActive
+            // or the animation claim (CVs have no claim).
+            Matrix.translateM(this.tempMatrix, 0, parent.globalMatrix, 0, (this.usePosition.getX() + shapeX + f3 + this.physicsOffsetX) * parent.scale.getX(), (this.usePosition.getY() + shapeY + f2 + this.physicsOffsetY) * parent.scale.getY(), (this.usePosition.getZ() + shapeZ + f + this.physicsOffsetZ) * parent.scale.getZ());
         }
         if (animatedIndex < 0) {
             System.arraycopy(this.tempMatrix, 0, this.globalMatrix, 0, 16);

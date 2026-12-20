@@ -46,7 +46,9 @@ public enum Shader {
     RawVertexShader(35633, "raw.vsh"),
     RawFragmentShader(35632, "raw.fsh"),
     FXAAVertexShader(35633, "fxaa.vsh"),
-    FXAAFragmentShader(35632, "fxaa.fsh");
+    FXAAFragmentShader(35632, "fxaa.fsh"),
+    GlowVertexShader(35633, "glow.vsh"),
+    GlowFragmentShader(35632, "glow.fsh");
 
     private final String fileName;
     private int handle;

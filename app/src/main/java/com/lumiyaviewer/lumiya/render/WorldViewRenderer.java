@@ -165,6 +165,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private SLVoice voiceModule;
     private float voiceIndicatorDtSeconds = 0.033f;
     private final ParticleRenderer particleRenderer;
+    /* BUILD 9.77: TE-glow halo bloom (see GlowPass). */
+    private final GlowPass glowPass = new GlowPass();
     private SLParticleSim particleSim;
     private Handler pickHandler;
     private final Object pickLock;
@@ -1041,6 +1043,18 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 if (sLParticleSim != null) {
                                     this.particleRenderer.draw(renderContext, sLParticleSim);
                                 }
+                                /* BUILD 9.77: glow halo after particles,
+                                 * before screenshot/nametags/HUD, so
+                                 * screenshots include it and overlays
+                                 * are not haloed. Advanced + selector
+                                 * gated inside GlowPass; fail-safe. */
+                                this.glowPass.run(renderContext, drawList,
+                                        renderContext.getUseFXAA() && this.framebuffers != null
+                                                ? this.framebuffers[0] : 0,
+                                        renderContext.getUseFXAA() && this.renderbuffers != null
+                                                ? this.renderbuffers[0] : 0,
+                                        renderContext.viewportRect[2],
+                                        renderContext.viewportRect[3]);
                                 /* BUILD 9.22: occlusion pass removed. PrepareOcclusionQueries
                                  * disabled the depth test for the whole query draw, so an
                                  * ANY_SAMPLES_PASSED box could never fail against scene
@@ -1744,6 +1758,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             }
             TextureMemoryTracker.releaseFrameMemory();
             rc.clearFrameKeeps$app_debug();
+            /* BUILD 9.77 glow fix: fullbright/glow sample
+             * live per frame like physics. */
+            rc.refreshLiveGlowSettings();
             rc.getGlResourceManager().Cleanup();
             rc.frameCount++;
             /* BUILD 9.22: occlusion queries removed (see the

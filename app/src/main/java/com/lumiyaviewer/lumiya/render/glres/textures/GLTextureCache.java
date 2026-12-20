@@ -65,7 +65,9 @@ public final class GLTextureCache extends GLResourceCache<DrawableTextureParams,
                         drawableTextureParams, openJPEG.width, openJPEG.height)
                 : null;
         return new GLLoadedTexture(renderContext, openJPEG, etc2Candidate,
-                etc2CacheFile, astcSelected, astcCacheFile);
+                etc2CacheFile, astcSelected, astcCacheFile,
+                drawableTextureParams.getUuid(),
+                TextureCache.refreshEpoch(drawableTextureParams.getUuid()));
     }
 
     /* JADX INFO: Access modifiers changed from: protected */

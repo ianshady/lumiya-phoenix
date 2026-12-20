@@ -27,6 +27,7 @@ import com.lumiyaviewer.lumiya.slproto.SLParcelInfo;
 import com.lumiyaviewer.lumiya.slproto.assets.SLWearable;
 import com.lumiyaviewer.lumiya.slproto.assets.SLWearableData;
 import com.lumiyaviewer.lumiya.slproto.assets.SLWearableType;
+import com.lumiyaviewer.lumiya.slproto.avatar.AvatarPhysics;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAvatarParams;
 import com.lumiyaviewer.lumiya.slproto.baker.BakeProcess;
 import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
@@ -919,6 +920,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             ImmutableTable<SLWearableType, UUID, SLWearable> immutableTableCopyOf = ImmutableTable.copyOf(create);
             Intrinsics.checkNotNullExpressionValue(immutableTableCopyOf, "copyOf(...)");
             this.wornWearables = immutableTableCopyOf;
+            publishOwnPhysicsParams();
             UserManager userManager = this.userManager;
             Intrinsics.checkNotNull(userManager);
             userManager.getWornWearablesPool().setData(SubscriptionSingleKey.Value, this.wornWearables);
@@ -1488,6 +1490,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             ImmutableTable<SLWearableType, UUID, SLWearable> immutableTableCopyOf = ImmutableTable.copyOf(create3);
             Intrinsics.checkNotNullExpressionValue(immutableTableCopyOf, "copyOf(...)");
             this.wornWearables = immutableTableCopyOf;
+            publishOwnPhysicsParams();
             UserManager userManager = this.userManager;
             Intrinsics.checkNotNull(userManager);
             userManager.getWornWearablesPool().setData(SubscriptionSingleKey.Value, this.wornWearables);
@@ -1595,6 +1598,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             ImmutableTable<SLWearableType, UUID, SLWearable> immutableTableCopyOf = ImmutableTable.copyOf(create);
             Intrinsics.checkNotNullExpressionValue(immutableTableCopyOf, "copyOf(...)");
             this.wornWearables = immutableTableCopyOf;
+            publishOwnPhysicsParams();
             UserManager userManager = this.userManager;
             Intrinsics.checkNotNull(userManager);
             userManager.getWornWearablesPool().setData(SubscriptionSingleKey.Value, this.wornWearables);
@@ -1646,6 +1650,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         ImmutableTable<SLWearableType, UUID, SLWearable> immutableTableCopyOf = ImmutableTable.copyOf(create);
         Intrinsics.checkNotNullExpressionValue(immutableTableCopyOf, "copyOf(...)");
         this.wornWearables = immutableTableCopyOf;
+        publishOwnPhysicsParams();
         UserManager userManager = this.userManager;
         Intrinsics.checkNotNull(userManager);
         userManager.getWornWearablesPool().setData(SubscriptionSingleKey.Value, this.wornWearables);
@@ -1763,6 +1768,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             ImmutableTable<SLWearableType, UUID, SLWearable> immutableTableCopyOf = ImmutableTable.copyOf(create);
             Intrinsics.checkNotNullExpressionValue(immutableTableCopyOf, "copyOf(...)");
             this.wornWearables = immutableTableCopyOf;
+            publishOwnPhysicsParams();
             UserManager userManager = this.userManager;
             Intrinsics.checkNotNull(userManager);
             userManager.getWornWearablesPool().setData(SubscriptionSingleKey.Value, this.wornWearables);
@@ -2020,6 +2026,50 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
     @Override // com.lumiyaviewer.lumiya.slproto.assets.SLWearable.OnWearableStatusChangeListener
     public void onWearableStatusChanged(SLWearable wearable) {
         Intrinsics.checkNotNullParameter(wearable, "wearable");
+        /* BUILD 9.77: a physics wearable's data may have
+         * just downloaded; republish its params. */
+        publishOwnPhysicsParams();
         updateIfWearablesReady();
+    }
+
+    /* BUILD 9.77: own avatar physics side channel. The
+     * worn WT_PHYSICS wearable's params (ids 10000-10032)
+     * have appearanceIndex -1 and are dropped from the 218
+     * appearance array; publish them to AvatarPhysics for
+     * the own-avatar integrator instead. Null when no
+     * physics wearable is worn/loaded (defaults +
+     * synthesized MaxEffect then apply). */
+    private void publishOwnPhysicsParams() {
+        try {
+            float[] values = null;
+            ImmutableMap<UUID, SLWearable> row =
+                    this.wornWearables.row(SLWearableType.WT_PHYSICS);
+            if (row != null) {
+                for (SLWearable wearable : row.values()) {
+                    if (wearable == null || !wearable.getIsValid()) {
+                        continue;
+                    }
+                    SLWearableData data = wearable.getWearableData();
+                    if (data == null || data.params == null) {
+                        continue;
+                    }
+                    if (values == null) {
+                        values = new float[33];
+                        java.util.Arrays.fill(values, Float.NaN);
+                    }
+                    for (SLWearableData.WearableParam param
+                            : data.params) {
+                        if (param.paramIndex >= 10000
+                                && param.paramIndex <= 10032) {
+                            values[param.paramIndex - 10000] =
+                                    param.paramValue;
+                        }
+                    }
+                }
+            }
+            AvatarPhysics.setOwnWearableParams(values);
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
     }
 }

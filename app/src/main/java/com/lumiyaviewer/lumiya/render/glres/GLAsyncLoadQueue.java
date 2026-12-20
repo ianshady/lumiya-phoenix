@@ -150,6 +150,12 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
                             }
                         }
                     } catch (InterruptedException e) {
+                    } catch (Throwable t) {
+                        // BUILD 9.77: the load thread must
+                        // survive any single load failure;
+                        // a dead thread means no texture
+                        // ever loads again this session.
+                        com.lumiyaviewer.lumiya.Debug.Warning(t);
                     }
                 }
                 this.this$0.loadedQueue.clear();

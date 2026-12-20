@@ -8,6 +8,7 @@ import com.lumiyaviewer.lumiya.render.glres.textures.GLTextureCache;
 import com.lumiyaviewer.lumiya.render.tex.DrawableTextureParams;
 import com.lumiyaviewer.lumiya.render.tex.TextureClass;
 import com.lumiyaviewer.lumiya.res.ResourceConsumer;
+import com.lumiyaviewer.lumiya.res.textures.TextureCache;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import kotlin.Metadata;
@@ -42,6 +43,17 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
      * is what licenses suppressing the placeholder. */
     private volatile boolean everLoaded;
     private volatile GLLoadedTexture loadedTexture;
+    /* BUILD 9.78: refresh-epoch stamps. requestedEpoch is
+     * captured when GLDraw issues the request;
+     * loadedRefreshEpoch copies it when a texture lands.
+     * A manual texture refresh bumps the per-texture epoch
+     * (TextureCache.bumpRefreshEpoch); a landed texture
+     * whose stamp no longer matches was requested before
+     * that refresh and is dropped on the next draw
+     * (dropStaleLoadedTexture), however the refresh raced
+     * the render frame. */
+    private volatile long requestedEpoch;
+    private volatile long loadedRefreshEpoch;
     private boolean textureRequested;
     /* BUILD 9.73: last cache-recency touch (spec 5). */
     private long lastTouchMs;
@@ -106,6 +118,11 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                         renderContext, this.drawableTextureParams.getUuid())) {
             return true;
         }
+        /* BUILD 9.78: a texture landed from a pre-refresh
+         * request (the 9.77 holder-cleanup/cache-invalidate
+         * race served the old texture straight back) drops
+         * here and re-requests below in the same frame. */
+        dropStaleLoadedTexture();
         GLLoadedTexture loadedTexture = this.loadedTexture;
         if (loadedTexture != null) {
             /* BUILD 9.73: throttled recency touch so a
@@ -128,6 +145,12 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
             return false;
         }
         this.textureRequested = true;
+        /* BUILD 9.78: stamp the request with the current
+         * refresh epoch before issuing it; a synchronous
+         * cache-hit delivery inside RequestResource then
+         * already carries this stamp. */
+        this.requestedEpoch = TextureCache.refreshEpoch(
+                this.drawableTextureParams.getUuid());
         this.glTextureCache = renderContext.getDrawableStore().glTextureCache;
         renderContext.getGlResourceManager().addCleanable(this);
         GLTextureCache gLTextureCache = this.glTextureCache;
@@ -140,6 +163,10 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     public void OnResourceReady(Object resource, boolean success) {
         if (resource instanceof GLLoadedTexture) {
             this.loadedTexture = (GLLoadedTexture) resource;
+            /* BUILD 9.78: the landing inherits the epoch of
+             * the request that produced it, not the epoch at
+             * delivery time. */
+            this.loadedRefreshEpoch = this.requestedEpoch;
             this.hasAlphaLayer = ((GLLoadedTexture) resource).getHasAlphaLayer();
             this.alphaMask = ((GLLoadedTexture) resource).isAlphaMask();
             this.alphaOpaque = ((GLLoadedTexture) resource).isAlphaOpaque();
@@ -157,11 +184,34 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         } else if (resource == null) {
             this.loadedTexture = null;
             /* BUILD 9.36: verdicts retained on null delivery
-             * too (sticky); only a landing overwrites them. */
-            if (!success) {
-                this.textureRequested = false;
-            }
+             * too (sticky); only a landing overwrites them.
+             * BUILD 9.77: requested clears on ANY null
+             * delivery, not only failure: an intermediate
+             * null whose final never lands left the face
+             * textureless forever, while clearing is safe
+             * because the re-request coalesces onto a
+             * still-pending final for the same params
+             * (CancelRequestUnlessParams, 9.33). */
+            this.textureRequested = false;
         }
+    }
+
+    /* BUILD 9.78: drop a landed texture that was
+     * requested before the latest manual refresh of its
+     * UUID. Returns true when a stale texture was
+     * dropped; the holder is then re-requestable
+     * (GLCleanup semantics: sticky alpha verdicts kept).
+     * Current-epoch and unloaded holders are untouched. */
+    public final boolean dropStaleLoadedTexture() {
+        if (this.loadedTexture == null) {
+            return false;
+        }
+        if (this.loadedRefreshEpoch == TextureCache.refreshEpoch(
+                this.drawableTextureParams.getUuid())) {
+            return false;
+        }
+        GLCleanup();
+        return true;
     }
 
     /* JADX INFO: renamed from: hasAlphaLayer, reason: from getter */

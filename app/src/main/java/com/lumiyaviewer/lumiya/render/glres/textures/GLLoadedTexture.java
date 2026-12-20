@@ -228,6 +228,21 @@ public class GLLoadedTexture extends GLResourceTexture {
     public GLLoadedTexture(RenderContext renderContext, OpenJPEG openJPEG,
                            boolean etc2Candidate, File etc2CacheFile,
                            boolean astcSelected, File astcCacheFile) {
+        this(renderContext, openJPEG, etc2Candidate, etc2CacheFile,
+                astcSelected, astcCacheFile, null, 0L);
+    }
+
+    /* BUILD 9.77: sidecar writes are epoch-guarded: if a
+     * texture refresh bumped this UUID's epoch while the
+     * encode ran, the encoded chain is still uploaded
+     * (the epoch guard in ResourceRequest drops the
+     * delivery) but the sidecar file the refresh just
+     * deleted is not rewritten from old pixels. */
+    public GLLoadedTexture(RenderContext renderContext, OpenJPEG openJPEG,
+                           boolean etc2Candidate, File etc2CacheFile,
+                           boolean astcSelected, File astcCacheFile,
+                           final java.util.UUID sidecarUuid,
+                           final long sidecarEpoch) {
         super(renderContext.getGlResourceManager(), openJPEG.getLoadedSize());
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(openJPEG, "openJPEG");
@@ -254,8 +269,23 @@ public class GLLoadedTexture extends GLResourceTexture {
                 && Etc2AlphaEncoder.eligible(this.width, this.height,
                         openJPEG.num_components, openJPEG.num_extra_components,
                         openJPEG.bytes_per_pixel, true, true, true)) {
-            if (astcSelected && astcSupported()) {
-                etc2 = loadOrEncodeAstc(openJPEG, astcCacheFile);
+            // BUILD 9.79: ASTC 6x6 only where alpha cannot
+            // be damaged -- no alpha layer, or alpha 255
+            // at every texel (alphaOpaque). 9.77 excluded
+            // only alpha-mask textures; the transparency
+            // desk measured the sheer makeup/lace class
+            // (not mask-qualified) taking accepted ASTC
+            // chains with visible alpha erosion/ghosting,
+            // because this encoder's single weight plane
+            // couples alpha to RGB. Non-opaque alpha falls
+            // to ETC2 EAC below (dedicated alpha block,
+            // desk-measured small on the same synthetics,
+            // now behind the alpha-specific gate).
+            if (astcSelected && astcSupported()
+                    && AlphaMaskPolicy.astcEligible(this.hasAlphaLayer, this.alphaOpaque)) {
+                etc2 = loadOrEncodeAstc(openJPEG, astcCacheFile,
+                        () -> com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                .refreshEpoch(sidecarUuid) == sidecarEpoch);
                 if (etc2 != null && etc2.accepted) {
                     compressedFormat =
                             AstcEncoder.GL_COMPRESSED_RGBA_ASTC_6X6_KHR;
@@ -264,7 +294,9 @@ public class GLLoadedTexture extends GLResourceTexture {
                 }
             }
             if (etc2 == null) {
-                etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile);
+                etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile,
+                        () -> com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                .refreshEpoch(sidecarUuid) == sidecarEpoch);
                 if (etc2 != null && !etc2.accepted) {
                     etc2 = null;
                 }
@@ -329,7 +361,8 @@ public class GLLoadedTexture extends GLResourceTexture {
     /* BUILD 9.75: sidecar-first ASTC chain, same contract
      * as loadOrEncodeEtc2 below. */
     private static Etc2AlphaEncoder.Result loadOrEncodeAstc(
-            OpenJPEG openJPEG, File cacheFile) {
+            OpenJPEG openJPEG, File cacheFile,
+            java.util.function.BooleanSupplier mayWriteSidecar) {
         if (cacheFile != null) {
             try {
                 if (cacheFile.isFile() && cacheFile.length() > 0
@@ -365,7 +398,7 @@ public class GLLoadedTexture extends GLResourceTexture {
         }
         Etc2AlphaEncoder.Result result = AstcEncoder.encodeMipChain(
                 pixels, openJPEG.width, openJPEG.height);
-        if (cacheFile != null) {
+        if (cacheFile != null && mayWriteSidecar.getAsBoolean()) {
             try {
                 File parent = cacheFile.getParentFile();
                 if (parent != null) {
@@ -390,7 +423,8 @@ public class GLLoadedTexture extends GLResourceTexture {
     }
 
     private static Etc2AlphaEncoder.Result loadOrEncodeEtc2(
-            OpenJPEG openJPEG, File cacheFile) {
+            OpenJPEG openJPEG, File cacheFile,
+            java.util.function.BooleanSupplier mayWriteSidecar) {
         if (cacheFile != null) {
             try {
                 if (cacheFile.isFile() && cacheFile.length() > 0
@@ -426,7 +460,7 @@ public class GLLoadedTexture extends GLResourceTexture {
         }
         Etc2AlphaEncoder.Result result = Etc2AlphaEncoder.encodeMipChain(
                 pixels, openJPEG.width, openJPEG.height);
-        if (cacheFile != null) {
+        if (cacheFile != null && mayWriteSidecar.getAsBoolean()) {
             try {
                 File parent = cacheFile.getParentFile();
                 if (parent != null) {

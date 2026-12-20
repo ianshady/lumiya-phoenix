@@ -1582,7 +1582,30 @@ public final class ControlAvatar {
                 // BUILD 68: as pass 1 -- the setup for this pass
                 // likewise snapshotted the pre-push stack top.
                 applyComposedModelToProgram$app_debug(renderContext);
-                int flags = drawable.DrawRigged30(renderContext, 2);
+                // BUILD 9.79: CAV rigged pass 2 at LEQUAL,
+                // parity with ordinary worn rigged pass 2
+                // (9.37 LaraX scope in DrawableAttachments;
+                // Firestorm runs the whole frame LEQUAL).
+                // A coplanar sheer CAV layer previously
+                // depth-rejected against its own pass-1
+                // surface under the inherited LESS. Scoped
+                // here so worn and world CAV both get it;
+                // LESS restored exactly, depth-write stays
+                // on (rigged alpha parity).
+                boolean lequal30 = com.lumiyaviewer.lumiya.render
+                        .glres.textures.AlphaMaskPolicy
+                        .riggedPass2Lequal(pass);
+                if (lequal30) {
+                    android.opengl.GLES30.glDepthFunc(515);
+                }
+                int flags;
+                try {
+                    flags = drawable.DrawRigged30(renderContext, 2);
+                } finally {
+                    if (lequal30) {
+                        android.opengl.GLES30.glDepthFunc(513);
+                    }
+                }
                 renderContext.glObjWorldPopMatrix();
                 renderContext.clearRiggedMeshProgram();
                 return flags;
@@ -1594,16 +1617,27 @@ public final class ControlAvatar {
         // callers can schedule the blended pass 2 and
         // EMISSIVE/NONE/MASK faces draw in opaque pass 1
         // instead of vanishing through the blended
-        // program's discard in a combined pass 3. No
-        // depth-func scoping here: GL30 drawPrim sets
-        // none either (only ordinary rigged pass 2 scopes
-        // LEQUAL, in DrawableAttachments) -- asymmetry
-        // mirrored exactly. Passes other than 1/2 draw
-        // nothing and return 0, as GL30.
+        // program's discard in a combined pass 3. Passes
+        // other than 1/2 draw nothing and return 0, as GL30.
+        // BUILD 9.79: pass 2 scopes LEQUAL exactly as the
+        // GL30 arm above (CAV parity with worn rigged).
         if (renderContext.getHasGL20()) {
             if (pass == 1 || pass == 2) {
                 renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
-                int flags20 = drawable.DrawRigged(renderContext, skel, pass);
+                boolean lequal20 = com.lumiyaviewer.lumiya.render
+                        .glres.textures.AlphaMaskPolicy
+                        .riggedPass2Lequal(pass);
+                if (lequal20) {
+                    android.opengl.GLES20.glDepthFunc(515);
+                }
+                int flags20;
+                try {
+                    flags20 = drawable.DrawRigged(renderContext, skel, pass);
+                } finally {
+                    if (lequal20) {
+                        android.opengl.GLES20.glDepthFunc(513);
+                    }
+                }
                 renderContext.glObjWorldPopMatrix();
                 return flags20;
             }
