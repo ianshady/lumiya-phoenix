@@ -131,6 +131,12 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private boolean physicsDiscontinuity;
     private long physicsLastMs;
     private float physicsLastStrength = -1f;
+    /* BUILD 9.81: physics scratch, reused per tick. */
+    private final float[] physicsChestPos = new float[3];
+    private final float[] physicsChestRot = new float[9];
+    private final float[] physicsPelvisPos = new float[3];
+    private final float[] physicsPelvisRot = new float[9];
+    private final float[] physicsOffsetsBefore = new float[12];
 
     /* JADX INFO: compiled from: DrawableAvatar.kt */
     @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
@@ -1068,10 +1074,21 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         if (animate(skel) || physicsWasNonZero) {
             computePelvisTranslate(skel);
             skel.UpdateGlobalPositions(this.animationSkeletonData);
-            float[] chestPos = new float[3];
-            float[] chestRot = new float[9];
-            float[] pelvisPos = new float[3];
-            float[] pelvisRot = new float[9];
+            float[] chestPos = this.physicsChestPos;
+            float[] chestRot = this.physicsChestRot;
+            float[] pelvisPos = this.physicsPelvisPos;
+            float[] pelvisRot = this.physicsPelvisRot;
+            /* BUILD 9.81: snapshot CV offsets; if the
+             * step leaves them unchanged (settled), the
+             * second full skeleton compose (~580-740
+             * native matrix calls/avatar) is skipped --
+             * the palette already carries these offsets. */
+            float[] offsetsBefore = this.physicsOffsetsBefore;
+            for (int cv = 0; cv < 4; cv++) {
+                offsetsBefore[cv * 3] = this.physics.offsetX(cv);
+                offsetsBefore[cv * 3 + 1] = this.physics.offsetY(cv);
+                offsetsBefore[cv * 3 + 2] = this.physics.offsetZ(cv);
+            }
             if (physicsJointWorld(skel, SLSkeletonBoneID.mChest,
                         chestPos, chestRot)
                     && physicsJointWorld(skel, SLSkeletonBoneID.mPelvis,
@@ -1085,8 +1102,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 this.physics.update(physicsDt, chestPos, chestRot,
                         pelvisPos, pelvisRot,
                         options.avatarPhysicsStrength, wearable);
-                applyPhysicsOffsets(skel);
-                skel.UpdateGlobalPositions(this.animationSkeletonData);
+                boolean offsetsChanged = false;
+                for (int cv = 0; cv < 4 && !offsetsChanged; cv++) {
+                    offsetsChanged =
+                        offsetsBefore[cv * 3] != this.physics.offsetX(cv)
+                        || offsetsBefore[cv * 3 + 1] != this.physics.offsetY(cv)
+                        || offsetsBefore[cv * 3 + 2] != this.physics.offsetZ(cv);
+                }
+                if (offsetsChanged) {
+                    applyPhysicsOffsets(skel);
+                    skel.UpdateGlobalPositions(this.animationSkeletonData);
+                }
             }
             this.physicsWake = false;
             this.jointMatrixUpdated = true;

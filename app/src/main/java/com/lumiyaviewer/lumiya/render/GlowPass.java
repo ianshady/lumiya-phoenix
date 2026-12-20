@@ -60,9 +60,15 @@ public final class GlowPass {
     /* Pure sizing seam: blur target capped at 512 wide,
      * aspect preserved, never below 1. */
     public static int[] blurSize(int width, int height) {
-        int w = Math.min(width, 512);
-        int h = Math.max(1, Math.round(height * (w / (float) width)));
-        return new int[]{Math.max(1, w), h};
+        /* BUILD 9.81: cap the LONG axis at 512. The old
+         * width-only cap made portrait blur 512x1109
+         * (0.57 Mpx, ~4.7x landscape) at 50% scale, so
+         * lowering resolution barely cut glow cost. */
+        float scale = Math.min(1.0f,
+                512.0f / Math.max(width, height));
+        int w = Math.max(1, Math.round(width * scale));
+        int h = Math.max(1, Math.round(height * scale));
+        return new int[]{w, h};
     }
 
     /* Pure gain seam: selector strength -> composite. */

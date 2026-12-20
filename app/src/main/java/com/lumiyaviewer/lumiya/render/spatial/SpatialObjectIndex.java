@@ -5,6 +5,7 @@ import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
 import com.lumiyaviewer.lumiya.res.collections.WeakQueue;
 import com.lumiyaviewer.lumiya.res.executors.PrimComputeExecutor;
+import com.lumiyaviewer.lumiya.res.executors.WeakExecutor;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainPatchInfo;
@@ -45,6 +46,19 @@ public final class SpatialObjectIndex {
     private final Set<DrawListObjectEntry> objectsToUpdate;
     private final ObjectsUpdateTask objectsUpdateTask;
     private final SpatialTree spatialTree;
+    /* BUILD 9.81: dedicated spatial thread. Draw-list /
+     * object / terrain tree tasks used to run on the
+     * single PrimCompute thread, which responsive mode
+     * PAUSES while interacting/flinging -- so rotating
+     * the camera could not rebuild the frustum draw
+     * list until the finger lifted, then everything
+     * popped in at once (cached or not), behind queued
+     * geometry work, with the draw-list task marked
+     * LowPriority. Tree tasks stay serialized with
+     * each other on this thread; geometry compute
+     * remains pausable on PrimCompute. */
+    private final WeakExecutor spatialExecutor =
+            new WeakExecutor("SpatialIndex", 1);
     private final DrawListTerrainEntry[][] terrain;
     private final Map<Integer, TerrainData> terrainDirty;
     private final Object terrainLock;
@@ -154,7 +168,7 @@ public final class SpatialObjectIndex {
 
     /* JADX INFO: compiled from: SpatialObjectIndex.kt */
     @Metadata(d1 = {"\u0000\u0016\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0000\b\u0082\u0004\u0018\u00002\u00020\u00012\u00020\u0002B\u0005¢\u0006\u0002\u0010\u0003J\b\u0010\u0004\u001a\u00020\u0005H\u0016¨\u0006\u0006"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex$DrawListUpdateTask;", "Ljava/lang/Runnable;", "Lcom/lumiyaviewer/lumiya/res/collections/WeakQueue$LowPriority;", "(Lcom/lumiyaviewer/lumiya/render/spatial/SpatialObjectIndex;)V", "run", "", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-    private final class DrawListUpdateTask implements Runnable, WeakQueue.LowPriority {
+    private final class DrawListUpdateTask implements Runnable, WeakQueue.HighPriority { /* BUILD 9.81: was LowPriority */
         public DrawListUpdateTask() {
         }
 
@@ -240,7 +254,7 @@ public final class SpatialObjectIndex {
             Unit unit = Unit.INSTANCE;
         }
         if (remove && this.initialUpdateCompleted && !this.indexDisabled) {
-            PrimComputeExecutor.INSTANCE.getInstance().execute(this.objectsUpdateTask);
+            this.spatialExecutor.execute(this.objectsUpdateTask);
         }
     }
 
@@ -249,8 +263,8 @@ public final class SpatialObjectIndex {
         if (this.indexDisabled) {
             return;
         }
-        PrimComputeExecutor.INSTANCE.getInstance().execute(this.objectsUpdateTask);
-        PrimComputeExecutor.INSTANCE.getInstance().execute(this.terrainUpdate);
+        this.spatialExecutor.execute(this.objectsUpdateTask);
+        this.spatialExecutor.execute(this.terrainUpdate);
         this.drawListUpdateRequested.set(true);
     }
 
@@ -319,7 +333,7 @@ public final class SpatialObjectIndex {
         if (!this.drawListUpdateRequested.getAndSet(false)) {
             return false;
         }
-        PrimComputeExecutor.INSTANCE.getInstance().execute(this.drawListUpdateTask);
+        this.spatialExecutor.execute(this.drawListUpdateTask);
         return true;
     }
 
@@ -331,7 +345,7 @@ public final class SpatialObjectIndex {
             Unit unit = Unit.INSTANCE;
         }
         if (add && this.initialUpdateCompleted && !this.indexDisabled) {
-            PrimComputeExecutor.INSTANCE.getInstance().execute(this.objectsUpdateTask);
+            this.spatialExecutor.execute(this.objectsUpdateTask);
         }
     }
 
@@ -342,7 +356,7 @@ public final class SpatialObjectIndex {
             Unit unit = Unit.INSTANCE;
         }
         if (this.initialUpdateCompleted && !this.indexDisabled) {
-            PrimComputeExecutor.INSTANCE.getInstance().execute(this.terrainUpdate);
+            this.spatialExecutor.execute(this.terrainUpdate);
         }
     }
 }

@@ -29,6 +29,13 @@ public abstract class GLLoadQueue {
 
     public abstract void RunLoadQueue(RenderContext renderContext);
 
+    /* BUILD 9.81: budgeted variant; sync queue keeps
+     * its own budget via the default delegation. */
+    public void RunLoadQueue(RenderContext renderContext,
+            int maxDone, long maxNs) {
+        RunLoadQueue(renderContext);
+    }
+
     public void StopLoadQueue() {
         this.loadQueue.clear();
     }

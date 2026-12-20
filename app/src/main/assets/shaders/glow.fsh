@@ -12,6 +12,13 @@ uniform float uGain;
 varying vec2 vUv;
 
 void main() {
+    // BUILD 9.81: step 0 (extract/composite) is one
+    // tap; the 5 identical taps were pure waste.
+    if (uTexelStep.x == 0.0 && uTexelStep.y == 0.0) {
+        gl_FragColor = vec4(
+            texture2D(sTexture, vUv).rgb * uGain, 1.0);
+        return;
+    }
     vec3 c = texture2D(sTexture, vUv).rgb * 0.227027;
     c += texture2D(sTexture, vUv + uTexelStep * 1.384615).rgb * 0.316216;
     c += texture2D(sTexture, vUv - uTexelStep * 1.384615).rgb * 0.316216;

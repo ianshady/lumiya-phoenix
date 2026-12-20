@@ -227,6 +227,13 @@ public final class DrawableAttachments {
             UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
             while (partition.hasNext()) {
                 DrawableObject obj = partition.next();
+                /* BUILD 9.81: glow-source redraw only
+                 * needs glow attachments; one worn glow
+                 * face used to redraw the whole outfit. */
+                if (renderContext.glowSourcePass
+                        && !obj.hasGlowFace()) {
+                    continue;
+                }
                 ControlAvatar partitionCav = controlAvatarFor(obj);
                 // BUILD 51 (the wrong-skeleton fallback fix;
                 // f1-regression-audit.md): a CAV-classified prim
@@ -302,7 +309,7 @@ public final class DrawableAttachments {
                     for (DrawableObject obj : ordinary) {
                         drawFlags |= obj.DrawRigged30(renderContext, 1);
                     }
-                    if ((drawFlags & 2) != 0) {
+                    if ((drawFlags & 2) != 0 && !renderContext.glowSourcePass) {
                         renderContext.setupRiggedMeshProgram(false);
                         // BUILD 9.37 (LaraX sheer onion layer,
                         // round-8 audits): Firestorm runs the
@@ -357,7 +364,7 @@ public final class DrawableAttachments {
                             cavDrawnCavs.add(cav);
                         }
                     }
-                    if ((cavFlags & 2) != 0) {
+                    if ((cavFlags & 2) != 0 && !renderContext.glowSourcePass) {
                         for (int ci = 0; ci < cavDrawn.size(); ci++) {
                             cavDrawnCavs.get(ci).drawPrim(renderContext, cavDrawn.get(ci), 2);
                         }
@@ -395,7 +402,7 @@ public final class DrawableAttachments {
                 for (DrawableObject obj20 : ordinary) {
                     drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);
                 }
-                if ((drawFlags20 & 2) != 0) {
+                if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass) {
                     GLES20.glDepthFunc(515);
                     for (DrawableObject obj20b : ordinary) {
                         obj20b.DrawRigged(renderContext, avatarSkeleton, 2);
@@ -418,7 +425,7 @@ public final class DrawableAttachments {
                             cavDrawnCavs20.add(cav20);
                         }
                     }
-                    if ((cavFlags20 & 2) != 0) {
+                    if ((cavFlags20 & 2) != 0 && !renderContext.glowSourcePass) {
                         for (int ci20 = 0; ci20 < cavDrawn20.size(); ci20++) {
                             cavDrawnCavs20.get(ci20).drawPrim(renderContext, cavDrawn20.get(ci20), 2);
                         }
@@ -473,7 +480,8 @@ public final class DrawableAttachments {
                     DrawableObject drawableObject = it5.next();
                     if (drawableObject.isRiggedMesh()) {
                         hasNewRigged = true;
-                    } else {
+                    } else if (!renderContext.glowSourcePass
+                            || drawableObject.hasGlowFace()) {
                         drawableObject.Draw(renderContext, 3);
                     }
                 }

@@ -81,7 +81,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private static final int EXT_TEXTURE_MATRIX_INVERSE = 48;
     private static final int EXT_TEXTURE_MATRIX_RESULT = 32;
     private static final int MIN_DRAW_LIST_UPDATE_FRAMES = 4;
-    private static final long MIN_DRAW_LIST_UPDATE_INTERVAL = 100;
+    private static final long MIN_DRAW_LIST_UPDATE_INTERVAL = 33 /* BUILD 9.81: was 100; rotation pop-in */;
     public static final int MSG_SCREENSHOT = 5;
     public static final int MSG_SET_PICKED_OBJECT = 1;
     public static final int MSG_SET_TOUCHED_OBJECT = 2;
@@ -96,6 +96,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
      * the holder's surface size); the renderer only records the
      * percent it was told. */
     private int renderScalePercent = 100;
+    /* BUILD 9.81: monotonic frame-pacing deadline. */
+    private long frameDeadlineNs;
     /* BUILD 9.22: frame cap in fps (30 default / 60 / 0 =
      * display rate), pushed from WorldViewActivity.onResume
      * via WorldSurfaceView. Volatile: written on the UI
@@ -1715,7 +1717,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         }
         if ((this.previousFrameTime > this.lastDrawListUpdateTime + MIN_DRAW_LIST_UPDATE_INTERVAL || this.drawListUpdateFrameCount <= 0) && rc.getDrawableStore().spatialObjectIndex.updateDrawListIfNeeded()) {
             this.lastDrawListUpdateTime = this.previousFrameTime;
-            this.drawListUpdateFrameCount = 4;
+            this.drawListUpdateFrameCount = 2; /* BUILD 9.81: was 4 */
         }
         if (this.drawListUpdateFrameCount > 0) {
             this.drawListUpdateFrameCount--;
@@ -1731,19 +1733,26 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         this.headTransformCompat = headTransform;
         this.renderThreadExecutor.runQueuedTasks();
         if (this.drawingEnabled.get() && (rc = this.renderContext.get()) != null) {
-            long currentTimeMillis = System.currentTimeMillis();
-            long elapsed = currentTimeMillis - this.previousFrameTime;
-            /* BUILD 9.22: pace to the frame-cap setting
-             * (default 30 = the historical 33 ms exactly;
-             * 60 paces to 16 ms with vsync settling the
-             * rate at swap; display imposes no limiter). */
-            long frameSleep = RenderSettings.frameSleepMs(elapsed, this.frameCapFps);
-            if (frameSleep > 0) {
+            /* BUILD 9.81: monotonic deadline pacing (see
+             * RenderSettings.frameDeadlineNs). Stamp AFTER
+             * the sleep so FPS measures presented cadence;
+             * at cap 30 the counter will read a true ~30
+             * instead of the old alternating ~40. */
+            long nowNs = System.nanoTime();
+            long deadlineNs = RenderSettings.frameDeadlineNs(
+                    this.frameDeadlineNs, nowNs, this.frameCapFps);
+            long sleepNs = RenderSettings.frameSleepNs(
+                    deadlineNs, nowNs);
+            if (sleepNs > 0L) {
                 try {
-                    Thread.sleep(frameSleep);
+                    Thread.sleep(sleepNs / 1000000L,
+                            (int) (sleepNs % 1000000L));
                 } catch (InterruptedException e) {
                 }
             }
+            this.frameDeadlineNs = deadlineNs;
+            long currentTimeMillis = System.currentTimeMillis();
+            long elapsed = currentTimeMillis - this.previousFrameTime;
             this.previousFrameTime = currentTimeMillis;
             this.voiceIndicatorDtSeconds = elapsed <= 0 || elapsed > 1000 ? 0.033f : Math.min(elapsed, 250L) / 1000.0f;
             this.thisFrameTime = currentTimeMillis - this.firstFrameTime;
@@ -1808,9 +1817,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 Intrinsics.checkNotNull(frustrumInfo4);
                 spatialObjectIndex.setViewport(frustrumInfo4, planes);
             }
-            if (!this.isResponsiveMode) {
-                rc.runLoadQueue$app_debug();
-            }
+            rc.runLoadQueue$app_debug(this.isResponsiveMode);
             SLParcelInfo pi = this.parcelInfo;
             if (pi != null) {
                 rc.underWater = pi.terrainData.isUnderWater(rc.frameCamera.getZ());

@@ -44,6 +44,55 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ControlAvatars {
     private static final ConcurrentHashMap<UUID, ControlAvatar> REGISTRY = new ConcurrentHashMap<>();
 
+    /* BUILD 9.80: stale-prune sweep threshold. The registry
+     * had no production clear and entries for roots that
+     * died / unflagged without ever being re-queried were
+     * retained (with their skeletons) for the process
+     * lifetime -- monotonic growth with distinct animated
+     * linksets seen in a crowd. The sweep is STALE-ONLY:
+     * a live, still-flagged linkset is never evicted, so
+     * pelvis placement, never-build and CAV fold semantics
+     * are untouched; a crowd of genuinely live linksets
+     * may exceed the threshold, by design. */
+    public static final int REGISTRY_SWEEP_THRESHOLD = 64;
+
+    /** BUILD 9.80 seam: an entry is prunable only when the
+     * control avatar is dead, its root died, or the root's
+     * animated flag cleared -- the same three conditions
+     * forObject already treats as teardown. */
+    public static boolean isStaleEntry(boolean cavDead,
+            boolean rootDead, boolean rootAnimated) {
+        return cavDead || rootDead || !rootAnimated;
+    }
+
+    /** BUILD 9.80 seam: sweep only once the registry is
+     * large enough that stale retention matters. */
+    public static boolean shouldSweepRegistry(int size) {
+        return size >= REGISTRY_SWEEP_THRESHOLD;
+    }
+
+    /** BUILD 9.80: remove every stale entry (see
+     * isStaleEntry), marking each removed control avatar
+     * dead exactly as the lazy forObject teardown does.
+     * Live flagged entries are left untouched. Returns
+     * the number pruned. */
+    public static int pruneStale() {
+        int pruned = 0;
+        for (java.util.Map.Entry<UUID, ControlAvatar> e
+                : REGISTRY.entrySet()) {
+            ControlAvatar cav = e.getValue();
+            SLObjectInfo root = cav.getRootObject();
+            if (isStaleEntry(cav.isDead(),
+                    root == null || root.getIsDead(),
+                    root != null && root.isAnimatedObject())
+                    && REGISTRY.remove(e.getKey(), cav)) {
+                cav.markDead();
+                pruned++;
+            }
+        }
+        return pruned;
+    }
+
     private ControlAvatars() {
     }
 
@@ -129,6 +178,11 @@ public final class ControlAvatars {
             cav = null;
         }
         if (cav == null) {
+            // BUILD 9.80: opportunistic stale-only sweep so
+            // departed linksets do not accumulate all session.
+            if (shouldSweepRegistry(REGISTRY.size())) {
+                pruneStale();
+            }
             ControlAvatar created = new ControlAvatar(root);
             ControlAvatar raced = REGISTRY.putIfAbsent(key, created);
             cav = raced != null ? raced : created;

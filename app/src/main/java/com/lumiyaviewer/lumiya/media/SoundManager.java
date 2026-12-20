@@ -9,7 +9,9 @@ import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.LumiyaApp;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -46,6 +48,155 @@ public final class SoundManager {
     private static final ConcurrentHashMap<Integer, List<PendingPlay>> pendingPlays = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap.KeySetView<UUID, Boolean> failedAssets = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<UUID, AttachedState> attachedStreams = new ConcurrentHashMap<>();
+
+    /* BUILD 9.80: bounded SoundPool retention. Before,
+     * every distinct sound ever loaded stayed decoded in
+     * the native SoundPool for the process lifetime (no
+     * unload/cap anywhere; stopAll cleared only attached
+     * streams + pending plays) -- monotonic native-memory
+     * growth in a sound-rich crowd. Now an access-order
+     * LRU capped at MAX_LOADED_SOUNDS unloads the eldest
+     * eligible sound. Eligible means: load finished
+     * (ready), not attached, not a playing unattached
+     * loop, no pending plays, and not played within
+     * EVICT_GRACE_MS (SoundPool has no stream-completion
+     * callback, so recency is the playing proxy for
+     * one-shots; attached/ambient loops are tracked
+     * exactly and never evicted). A burst of >cap distinct
+     * sounds inside the grace window may exceed the cap
+     * until the next load/play eviction pass. Evicted
+     * sounds simply reload from the on-disk cache on
+     * next play. */
+    public static final int MAX_LOADED_SOUNDS = 64;
+    public static final int MAX_FAILED_ASSETS = 128;
+    public static final int MAX_PENDING_PER_SOUND = 4;
+    private static final long EVICT_GRACE_MS = 10000L;
+    /* Access-order LRU: asset -> last play/load ms.
+     * Guarded by lock. */
+    private static final LinkedHashMap<UUID, Long> soundLru =
+        new LinkedHashMap<>(128, 0.75f, true);
+    /* Unattached looping sounds currently playing (pinned
+     * until stopAll/stopClass can no longer reach them --
+     * they have no attached object to stop by, exactly as
+     * before; pinning only prevents unloading under them). */
+    private static final ConcurrentHashMap.KeySetView<UUID, Boolean>
+        playingLoops = ConcurrentHashMap.newKeySet();
+    private static final ArrayDeque<UUID> failedOrder =
+        new ArrayDeque<>();
+
+    /** BUILD 9.80 seam: eldest-first eviction victims to
+     * bring the LRU to cap, skipping pinned assets and
+     * assets used within the grace window. Pure. */
+    public static List<UUID> soundEvictionVictims(
+            LinkedHashMap<UUID, Long> lru, Set<UUID> pinned,
+            int cap, long nowMs) {
+        ArrayList<UUID> victims = new ArrayList<>();
+        int excess = lru.size() - cap;
+        if (excess <= 0) {
+            return victims;
+        }
+        for (Map.Entry<UUID, Long> e : lru.entrySet()) {
+            if (victims.size() >= excess) {
+                break;
+            }
+            if (pinned != null && pinned.contains(e.getKey())) {
+                continue;
+            }
+            if (nowMs - e.getValue().longValue()
+                    < EVICT_GRACE_MS) {
+                continue;
+            }
+            victims.add(e.getKey());
+        }
+        return victims;
+    }
+
+    /** BUILD 9.80 seam: pending-play admission for one
+     * sound. -1 = append, -2 = drop the incoming play,
+     * >=0 = evict that queued index then append (an
+     * incoming attached/ambient play displaces the oldest
+     * queued one-shot rather than being lost). */
+    public static int pendingAdmission(int pendingSize,
+            boolean incomingAttached,
+            int firstNonAttachedIndex) {
+        if (pendingSize < MAX_PENDING_PER_SOUND) {
+            return -1;
+        }
+        if (incomingAttached && firstNonAttachedIndex >= 0) {
+            return firstNonAttachedIndex;
+        }
+        return -2;
+    }
+
+    /** BUILD 9.80: record a failed asset, forgetting the
+     * eldest failures beyond MAX_FAILED_ASSETS so the set
+     * cannot grow per distinct bad asset all session
+     * (a forgotten failure may be retried later). */
+    public static void addFailedAsset(UUID assetID) {
+        synchronized (lock) {
+            if (!failedAssets.add(assetID)) {
+                return;
+            }
+            failedOrder.addLast(assetID);
+            while (failedOrder.size() > MAX_FAILED_ASSETS) {
+                failedAssets.remove(failedOrder.pollFirst());
+            }
+        }
+    }
+
+    private static void touchSound(UUID assetID) {
+        synchronized (lock) {
+            soundLru.put(assetID,
+                Long.valueOf(System.currentTimeMillis()));
+        }
+    }
+
+    /* BUILD 9.80: unload eldest eligible sounds beyond
+     * the cap. Pinned = attached, playing unattached
+     * loop, still loading (not ready), or pending plays. */
+    private static void evictExcessSounds() {
+        SoundPool pool = soundPool;
+        if (pool == null) {
+            return;
+        }
+        synchronized (lock) {
+            if (loadedSounds.size() <= MAX_LOADED_SOUNDS) {
+                return;
+            }
+            HashSet<UUID> pinned = new HashSet<>();
+            for (AttachedState state : attachedStreams.values()) {
+                pinned.add(state.getSoundID());
+            }
+            pinned.addAll(playingLoops);
+            for (Map.Entry<UUID, Integer> e
+                    : loadedSounds.entrySet()) {
+                Integer sid = e.getValue();
+                if (!readySounds.contains(sid)
+                        || pendingPlays.containsKey(sid)) {
+                    pinned.add(e.getKey());
+                }
+            }
+            // LRU entries for assets no longer loaded are
+            // dropped so the LRU itself stays bounded.
+            soundLru.keySet().retainAll(loadedSounds.keySet());
+            for (UUID victim : soundEvictionVictims(soundLru,
+                    pinned, MAX_LOADED_SOUNDS,
+                    System.currentTimeMillis())) {
+                Integer sid = loadedSounds.remove(victim);
+                soundLru.remove(victim);
+                if (sid == null) {
+                    continue;
+                }
+                readySounds.remove(sid);
+                soundIdToAsset.remove(sid, victim);
+                pendingPlays.remove(sid);
+                try {
+                    pool.unload(sid.intValue());
+                } catch (Throwable th) {
+                }
+            }
+        }
+    }
 
     /* JADX INFO: compiled from: SoundManager.kt */
     @Metadata(d1 = {"\u0000\f\n\u0002\u0018\u0002\n\u0002\u0010\u0010\n\u0002\b\u0005\b\u0086\u0081\u0002\u0018\u00002\b\u0012\u0004\u0012\u00020\u00000\u0001B\u0007\b\u0002¢\u0006\u0002\u0010\u0002j\u0002\b\u0003j\u0002\b\u0004j\u0002\b\u0005¨\u0006\u0006"}, d2 = {"Lcom/lumiyaviewer/lumiya/media/SoundManager$SoundClass;", "", "(Ljava/lang/String;I)V", "SOUNDS", "AMBIENT", "INTERFACE", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
@@ -340,13 +491,24 @@ public final class SoundManager {
         List<PendingPlay> listRemove = pendingPlays.remove(Integer.valueOf(soundId));
         if (status != 0) {
             if (assetID != null) {
-                failedAssets.add(assetID);
+                // BUILD 9.80: capped failed set; drop every
+                // registry entry for the failed sound (the
+                // soundIdToAsset entry used to leak).
+                addFailedAsset(assetID);
                 loadedSounds.remove(assetID, Integer.valueOf(soundId));
+                soundIdToAsset.remove(Integer.valueOf(soundId), assetID);
+                readySounds.remove(Integer.valueOf(soundId));
+                synchronized (lock) {
+                    soundLru.remove(assetID);
+                }
                 return;
             }
             return;
         }
         readySounds.add(Integer.valueOf(soundId));
+        if (assetID != null) {
+            touchSound(assetID);
+        }
         if (listRemove != null) {
             long now = System.currentTimeMillis();
             for (PendingPlay play : listRemove) {
@@ -357,6 +519,9 @@ public final class SoundManager {
                 }
             }
         }
+        // BUILD 9.80: a newly-ready sound may make older
+        // sounds evictable beyond the cap.
+        evictExcessSounds();
     }
 
     private final int startStream(int soundId, PendingPlay play) {
@@ -374,6 +539,15 @@ public final class SoundManager {
                     play.getRawGain() * channelVolume(play.getSoundClass()),
                     0.0f, 1.0f);
             int streamId = pool.play(soundId, volume, volume, 1, play.getLoop() ? -1 : 0, 1.0f);
+            if (streamId != 0) {
+                // BUILD 9.80: recency for LRU eviction; an
+                // unattached loop is pinned while playing.
+                touchSound(play.getSoundID());
+                if (play.getLoop()
+                        && play.getAttachedObjectID() == null) {
+                    playingLoops.add(play.getSoundID());
+                }
+            }
             if (streamId != 0 && play.getAttachedObjectID() != null) {
                 // BUILD 9.23: one attached stream per object --
                 // stop any previous stream before replacing it,
@@ -457,14 +631,43 @@ public final class SoundManager {
         cacheFile(soundID, data);
     }
 
+    /* BUILD 9.80: queue a pending play under the
+     * per-sound cap (see pendingAdmission). Caller holds
+     * lock. Returns false when the play was dropped. */
+    private static boolean queuePending(int soundId,
+            PendingPlay play) {
+        List<PendingPlay> list = pendingPlays.computeIfAbsent(
+            Integer.valueOf(soundId),
+            k -> new ArrayList<>());
+        int firstNonAttached = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).getAttachedObjectID() == null) {
+                firstNonAttached = i;
+                break;
+            }
+        }
+        int admission = pendingAdmission(list.size(),
+            play.getAttachedObjectID() != null,
+            firstNonAttached);
+        if (admission == -2) {
+            return false;
+        }
+        if (admission >= 0) {
+            list.remove(admission);
+        }
+        list.add(play);
+        return true;
+    }
+
     public final boolean playAsset(UUID soundID, byte[] data, float gain, boolean loop, UUID attachedObjectID, SoundClass soundClass, float distMeters) {
-        File file;
-        SoundPool pool;
-        List<PendingPlay> listPutIfAbsent;
-        List<PendingPlay> listPutIfAbsent2;
         Intrinsics.checkNotNullParameter(soundID, "soundID");
         Intrinsics.checkNotNullParameter(soundClass, "soundClass");
-        if (!isClassEnabled(soundClass) || failedAssets.contains(soundID) || (file = cacheFile(soundID, data)) == null || (pool = pool()) == null) {
+        if (!isClassEnabled(soundClass) || failedAssets.contains(soundID)) {
+            return false;
+        }
+        File file = cacheFile(soundID, data);
+        SoundPool pool = pool();
+        if (file == null || pool == null) {
             return false;
         }
         float volume = RangesKt.coerceIn(channelVolume(soundClass) * gain, 0.0f, 1.0f);
@@ -483,14 +686,12 @@ public final class SoundManager {
                     }
                     loadedSounds.put(soundID, Integer.valueOf(soundId));
                     soundIdToAsset.put(Integer.valueOf(soundId), soundID);
-                    ConcurrentMap<Integer, List<PendingPlay>> $this$getOrPut$iv = pendingPlays;
-                    Integer numValueOf = Integer.valueOf(soundId);
-                    List<PendingPlay> arrayList = $this$getOrPut$iv.get(numValueOf);
-                    if (arrayList == null && (listPutIfAbsent = $this$getOrPut$iv.putIfAbsent(numValueOf, (arrayList = new ArrayList()))) != null) {
-                        arrayList = listPutIfAbsent;
-                    }
-                    arrayList.add(play);
-                    return true;
+                    soundLru.put(soundID, Long.valueOf(
+                        System.currentTimeMillis()));
+                    boolean queued = queuePending(soundId, play);
+                    // BUILD 9.80: bound total decoded sounds.
+                    evictExcessSounds();
+                    return queued;
                 } catch (Throwable th) {
                     return false;
                 }
@@ -498,13 +699,7 @@ public final class SoundManager {
             if (readySounds.contains(existing)) {
                 return INSTANCE.startStream(existing.intValue(), play) != 0;
             }
-            ConcurrentMap<Integer, List<PendingPlay>> $this$getOrPut$iv2 = pendingPlays;
-            List<PendingPlay> arrayList2 = $this$getOrPut$iv2.get(existing);
-            if (arrayList2 == null && (listPutIfAbsent2 = $this$getOrPut$iv2.putIfAbsent(existing, (arrayList2 = new ArrayList()))) != null) {
-                arrayList2 = listPutIfAbsent2;
-            }
-            arrayList2.add(play);
-            return true;
+            return queuePending(existing.intValue(), play);
         }
     }
 

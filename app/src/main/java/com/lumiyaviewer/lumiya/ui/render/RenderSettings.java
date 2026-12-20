@@ -180,6 +180,29 @@ public final class RenderSettings {
         return elapsedMs < interval ? interval - elapsedMs : 0L;
     }
 
+    /* BUILD 9.81: monotonic deadline pacing. The old
+     * code slept to the cap then stamped the PRE-sleep
+     * time, so at cap 30 presented intervals alternated
+     * ~33/16.7 ms (~40 FPS displayed, uneven cadence)
+     * and sagged through the 30s under load -- the
+     * reported 25-40 bracket. Deadline = previous
+     * deadline + interval; if we are already past it
+     * (heavy frame / hitch), rebase to now instead of
+     * bursting to catch up. Cap 0 = no limiter. */
+    public static long frameDeadlineNs(long prevDeadlineNs,
+            long nowNs, int cap) {
+        long interval = frameIntervalMs(cap) * 1000000L;
+        if (interval <= 0L) {
+            return nowNs;
+        }
+        long next = prevDeadlineNs + interval;
+        return next > nowNs ? next : nowNs;
+    }
+
+    public static long frameSleepNs(long deadlineNs, long nowNs) {
+        return deadlineNs > nowNs ? deadlineNs - nowNs : 0L;
+    }
+
     /* BUILD 62: one axis of the fixed surface size for a view
      * size at a render-scale percent (rounded, at least 1) — the
      * arithmetic WorldSurfaceView fixes the surface with. It

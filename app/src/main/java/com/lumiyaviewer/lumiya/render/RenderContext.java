@@ -653,6 +653,17 @@ public final class RenderContext {
         this.loadQueue.RunLoadQueue(this);
     }
 
+    /* BUILD 9.81: completions land during rotation too,
+     * smaller budget while responsive (was: skipped
+     * entirely until finger-up, then metered out). */
+    public final void runLoadQueue$app_debug(boolean responsive) {
+        if (responsive) {
+            this.loadQueue.RunLoadQueue(this, 16, 2000000L);
+        } else {
+            this.loadQueue.RunLoadQueue(this, 48, 4000000L);
+        }
+    }
+
     public final void stopLoadQueue$app_debug() {
         this.loadQueue.StopLoadQueue();
     }

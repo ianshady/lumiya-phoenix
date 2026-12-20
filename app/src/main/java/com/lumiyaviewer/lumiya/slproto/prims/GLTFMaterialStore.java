@@ -12,7 +12,9 @@ import com.lumiyaviewer.lumiya.slproto.users.manager.assets.AssetKey;
 import java.io.ByteArrayInputStream;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,6 +42,60 @@ public final class GLTFMaterialStore {
     private static final ConcurrentHashMap<Integer, ConcurrentHashMap<Integer, GLTFMaterial>> pendingOverrides = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, UUID> localToUUID = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Set<WeakReference<MaterialListener>>> listeners = new ConcurrentHashMap<>();
+    /* BUILD 9.80: failed-material cap (FIFO). The resolved
+     * map is deliberately NOT capped: resolved materials
+     * are needed by live faces, are small, and evicting one
+     * would force a refetch/reparse; the proven unbounded
+     * term was listener refs (below), not resolved entries.
+     * Failed entries are only a negative cache, so the
+     * eldest may be forgotten and retried later. */
+    public static final int MAX_FAILED_MATERIALS = 512;
+    private static final ArrayDeque<UUID> failedOrder =
+        new ArrayDeque<>();
+
+    /** BUILD 9.80: record a failed material, forgetting
+     * the eldest failures beyond MAX_FAILED_MATERIALS. */
+    public static void addFailedMaterial(UUID assetID) {
+        synchronized (failedOrder) {
+            if (!failed.add(assetID)) {
+                return;
+            }
+            failedOrder.addLast(assetID);
+            while (failedOrder.size() > MAX_FAILED_MATERIALS) {
+                failed.remove(failedOrder.pollFirst());
+            }
+        }
+    }
+
+    /** BUILD 9.80 seam: add a listener ref only if that
+     * exact listener is not already registered, pruning
+     * dead refs in the same pass. Before, every
+     * registration appended a fresh WeakReference with no
+     * dedup, and refs for already-resolved materials were
+     * never pruned (no future notify), so the sets grew
+     * per object/attachment registration all session.
+     * Returns true if the listener was newly added. */
+    public static boolean addListenerDedup(
+            Set<WeakReference<MaterialListener>> set,
+            MaterialListener listener) {
+        boolean present = false;
+        Iterator<WeakReference<MaterialListener>> it =
+            set.iterator();
+        while (it.hasNext()) {
+            MaterialListener existing = it.next().get();
+            if (existing == null) {
+                it.remove();
+            } else if (existing == listener) {
+                present = true;
+            }
+        }
+        if (present) {
+            return false;
+        }
+        set.add(new WeakReference<>(listener));
+        return true;
+    }
+
     private static final ExecutorService parseExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() { // from class: com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore$$ExternalSyntheticLambda0
         @Override // java.util.concurrent.ThreadFactory
         public final Thread newThread(Runnable runnable) {
@@ -80,22 +136,19 @@ public final class GLTFMaterialStore {
         }
         for (UUID id : materialIDs) {
             if (!Intrinsics.areEqual(id, GLTFMaterial.INSTANCE.getOVERRIDE_NULL_UUID())) {
-                ConcurrentHashMap<UUID, Set<WeakReference<MaterialListener>>> concurrentHashMap = listeners;
-                final Function1<UUID, Set<WeakReference<MaterialListener>>> gLTFMaterialStore$registerObject$set$1 = new Function1<UUID, Set<WeakReference<MaterialListener>>>() { // from class: com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore$registerObject$set$1
-                    @Override // kotlin.jvm.functions.Function1
-                    public final Set<WeakReference<GLTFMaterialStore.MaterialListener>> invoke(UUID it) {
-                        Intrinsics.checkNotNullParameter(it, "it");
-                        return ConcurrentHashMap.newKeySet();
-                    }
-                };
-                Set<WeakReference<MaterialListener>> setComputeIfAbsent = concurrentHashMap.computeIfAbsent(id, new Function() { // from class: com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore$$ExternalSyntheticLambda1
-                    @Override // java.util.function.Function
-                    public final Object apply(Object obj) {
-                        return GLTFMaterialStore.registerObject$lambda$2(gLTFMaterialStore$registerObject$set$1, obj);
-                    }
-                });
-                Intrinsics.checkNotNullExpressionValue(setComputeIfAbsent, "computeIfAbsent(...)");
-                setComputeIfAbsent.add(new WeakReference<>(listener));
+                // BUILD 9.80: an already-resolved material
+                // never notifies again (overrides notify via
+                // listenerFor directly), so registering a
+                // listener for it only accumulates a ref no
+                // future notify will prune. Unresolved/failed
+                // materials keep deduped registration (a
+                // forgotten failure may refetch and notify).
+                if (!resolved.containsKey(id)) {
+                    Set<WeakReference<MaterialListener>> setComputeIfAbsent =
+                        listeners.computeIfAbsent(id,
+                            k -> ConcurrentHashMap.newKeySet());
+                    addListenerDedup(setComputeIfAbsent, listener);
+                }
                 ensureFetch(id);
             }
         }
@@ -192,7 +245,7 @@ public final class GLTFMaterialStore {
                     Intrinsics.checkNotNullParameter(error, "error");
                     GLTFMaterialStore.inFlight.remove(assetID);
                     Debug.Printf("GLTF: material asset %s fetch error: %s", assetID, error.toString());
-                    GLTFMaterialStore.failed.add(assetID);
+                    GLTFMaterialStore.addFailedMaterial(assetID);
                     GLTFMaterialStore.INSTANCE.notifyListeners(assetID);
                 }
             });
@@ -231,7 +284,7 @@ public final class GLTFMaterialStore {
                 }
             }
             Debug.Printf("GLTF: material asset %s failed (status %d)", this.$assetID, Integer.valueOf(data.getStatus()));
-            GLTFMaterialStore.failed.add(this.$assetID);
+            GLTFMaterialStore.addFailedMaterial(this.$assetID);
             GLTFMaterialStore.INSTANCE.notifyListeners(this.$assetID);
         }
 
@@ -287,7 +340,7 @@ public final class GLTFMaterialStore {
         GLTFMaterial material = GLTFMaterial.INSTANCE.fromAssetJSON(extractGLTFJson(bytes));
         if (material == null) {
             Debug.Printf("GLTF: material asset %s did not parse as glTF JSON", assetID);
-            failed.add(assetID);
+            addFailedMaterial(assetID);
         } else {
             Debug.Printf("GLTF: material %s resolved: baseColorTex=%s alphaMode=%d doubleSided=%s", assetID, material.getBaseColorTexture(), Integer.valueOf(material.getAlphaMode()), Boolean.valueOf(material.getDoubleSided()));
             resolved.put(assetID, material);
@@ -315,5 +368,10 @@ public final class GLTFMaterialStore {
             }
         }
         set.removeAll(dead);
+        // BUILD 9.80: do not retain empty listener sets per
+        // material for the process lifetime.
+        if (set.isEmpty()) {
+            listeners.remove(assetID, set);
+        }
     }
 }

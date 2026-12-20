@@ -18,7 +18,10 @@ import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -46,7 +49,47 @@ public final class ParticleRenderer {
     private int attribColor = -1;
     private int uniformMVP = -1;
     private int uniformTex = -1;
-    private final HashMap<UUID, TextureSlot> slots = new HashMap<>();
+    /* BUILD 9.80: bounded LRU of particle texture slots.
+     * Before, every distinct particle texture UUID kept a
+     * strong GLLoadedTexture here until a context reset,
+     * pinning GL textures outside the bounded GL texture
+     * cache for the whole session. Access-order LRU capped
+     * at MAX_TEXTURE_SLOTS; slots used by the current draw
+     * are protected, so a single frame with more distinct
+     * textures than the cap may exceed it until the next
+     * frame. Eviction only drops this strong reference --
+     * no glDelete here: the texture remains owned by the
+     * bounded GL cache, and once that also drops it the
+     * phantom-reference GLFree path (GLResourceTexture /
+     * GLResourceManager.Cleanup on the render thread)
+     * deletes it, exactly as for every other GL texture. */
+    public static final int MAX_TEXTURE_SLOTS = 64;
+    private final LinkedHashMap<UUID, TextureSlot> slots =
+        new LinkedHashMap<>(128, 0.75f, true);
+    private final HashSet<UUID> slotsUsedThisDraw = new HashSet<>();
+
+    /** BUILD 9.80 seam: eldest-first victims needed to
+     * bring slots to cap, skipping protected (frame-used)
+     * ids. Pure; does not mutate the map. */
+    public static List<UUID> slotEvictionVictims(
+            LinkedHashMap<UUID, ?> slots,
+            Set<UUID> protectedIds, int cap) {
+        ArrayList<UUID> victims = new ArrayList<>();
+        int excess = slots.size() - cap;
+        if (excess <= 0) {
+            return victims;
+        }
+        for (UUID id : slots.keySet()) {
+            if (victims.size() >= excess) {
+                break;
+            }
+            if (protectedIds == null
+                    || !protectedIds.contains(id)) {
+                victims.add(id);
+            }
+        }
+        return victims;
+    }
     private final float[] vertexData = new float[294912];
 
     /* JADX INFO: compiled from: ParticleRenderer.kt */
@@ -168,6 +211,7 @@ public final class ParticleRenderer {
         this.indexBufferId = 0;
         this.defaultSprite = null;
         this.slots.clear();
+        this.slotsUsedThisDraw.clear();
         this.vertexBuffer = ByteBuffer.allocateDirect(this.vertexData.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         ByteBuffer indexBytes = ByteBuffer.allocateDirect(98304).order(ByteOrder.nativeOrder());
         ShortBuffer ib = indexBytes.asShortBuffer();
@@ -266,10 +310,18 @@ public final class ParticleRenderer {
     }
 
     private final TextureSlot slotFor(RenderContext rc, UUID textureID) {
+        // BUILD 9.80: access-order get touches the LRU;
+        // record frame use, then evict eldest unused slots
+        // beyond the cap (dropping the strong ref only).
+        this.slotsUsedThisDraw.add(textureID);
         TextureSlot slot = this.slots.get(textureID);
         if (slot == null) {
             slot = new TextureSlot();
             this.slots.put(textureID, slot);
+            for (UUID victim : slotEvictionVictims(this.slots,
+                    this.slotsUsedThisDraw, MAX_TEXTURE_SLOTS)) {
+                this.slots.remove(victim);
+            }
         }
         if (slot.getLoadedTexture() == null && !slot.getRequested()) {
             slot.setRequested(true);
@@ -298,6 +350,9 @@ public final class ParticleRenderer {
         if (this.ownerContext != rc) {
             resetForContext(rc);
         }
+        // BUILD 9.80: new frame -- previous frame's slots
+        // become evictable again.
+        this.slotsUsedThisDraw.clear();
         if (rc.getHasGL20() && !ensureProgram()) {
             return;
         }
@@ -311,6 +366,20 @@ public final class ParticleRenderer {
                 groups.put(key, list);
             }
             list.add(p);
+        }
+        // BUILD 9.80: evict eldest slots not used by this
+        // frame's groups, so the cap holds even when no new
+        // texture arrives to trigger slotFor eviction.
+        if (this.slots.size() > MAX_TEXTURE_SLOTS) {
+            HashSet<UUID> frameIds = new HashSet<>();
+            for (Object k : groups.keySet()) {
+                UUID tid = ((GroupKey) k).getTextureID();
+                if (tid != null) frameIds.add(tid);
+            }
+            for (UUID victim : slotEvictionVictims(this.slots,
+                    frameIds, MAX_TEXTURE_SLOTS)) {
+                this.slots.remove(victim);
+            }
         }
         MatrixStack mv = rc.modelViewMatrix;
         float[] m2 = mv.getMMatrix();
@@ -434,22 +503,18 @@ public final class ParticleRenderer {
             if (range[c] == 0) {
                 m = m3;
             } else {
-                if (key2.getTextureID() == null) {
-                    m = m3;
-                } else {
-                    m = m3;
+                /* BUILD 9.81: textured groups drew twice
+                 * (texture, then default sprite over it);
+                 * basic path always drew once. One draw:
+                 * group texture if loaded, else sprite. */
+                m = m3;
+                tex2 = null;
+                if (key2.getTextureID() != null) {
                     tex2 = slotFor(rc, key2.getTextureID()).getLoadedTexture();
-                    if (tex2 == null) {
-                    }
-                    if (tex2 != null) {
-                        tex2.GLDraw();
-                    } else {
-                        GLES20.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
-                    }
-                    GLES20.glBlendFunc(key2.getBlendSrc(), key2.getBlendDst());
-                    GLES20.glDrawElements(4, range[1] * 6, 5123, range[0] * 6 * 2);
                 }
-                tex2 = sprite2;
+                if (tex2 == null) {
+                    tex2 = sprite2;
+                }
                 if (tex2 != null) {
                     tex2.GLDraw();
                 } else {

@@ -407,6 +407,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     z = true;
                     break;
                 case 1:
+                case 3: // BUILD 9.81 ACTION_CANCEL: never stick responsive
                     WorldViewActivity.this.isInteracting = false;
                     // BUILD 8.1-diag: a media scroll gesture
                     // ends with the finger.

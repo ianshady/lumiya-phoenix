@@ -133,7 +133,14 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
                         if (TextureMemoryTracker.canAllocateMemory(take.GLGetLoadSize())) {
                             Intrinsics.checkNotNull(rc);
                             take.GLLoad(rc, this.this$0);
-                            GLES10.glFinish();
+                            /* BUILD 9.81: glFinish drained the
+                             * whole shared GPU pipeline after
+                             * every texture (movement bursts =
+                             * repeated full stalls). Flush is
+                             * enough: shared-context visibility
+                             * is guaranteed by GL sync rules
+                             * before the render thread samples. */
+                            GLES10.glFlush();
                             failedAttempts = 0;
                         } else {
                             this.this$0.loadQueue.offer(take);
@@ -176,13 +183,30 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
 
     @Override // com.lumiyaviewer.lumiya.render.glres.GLLoadQueue
     public void RunLoadQueue(@Nonnull RenderContext renderContext) {
+        RunLoadQueue(renderContext, 48, 4000000L);
+    }
+
+    @Override
+    public void RunLoadQueue(@Nonnull RenderContext renderContext,
+            int maxDone, long maxNs) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.81: budget completions per frame
+         * (was drain-all: a burst finishing during a
+         * long frame landed as one render-thread spike,
+         * each completion also running cache cleanup).
+         * At least one always runs; remainder next frame. */
+        long startNs = System.nanoTime();
+        int done = 0;
         while (true) {
             GLLoadQueue.GLLoadable poll = this.loadedQueue.poll();
             if (poll == null) {
                 return;
-            } else {
-                poll.GLCompleteLoad();
+            }
+            poll.GLCompleteLoad();
+            done++;
+            if (done >= maxDone
+                    || System.nanoTime() - startNs > maxNs) {
+                return;
             }
         }
     }

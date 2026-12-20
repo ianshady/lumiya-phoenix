@@ -1,6 +1,6 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.79** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.81** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
@@ -296,7 +296,7 @@ parsed and dropped. Phoenix implements it:
   card with icon checkboxes — **Online / Map / Edit mine** — with Firestorm
   coupling (granting Map grants Online; revoking Online revokes Map;
   granting Edit asks for confirmation). Changes are sent to the server;
-  persistence across relogin is still awaiting device verification.
+  persistence across relogin is device-confirmed (2026-12-20).
 - **Menu search** — People / Places / Groups / Events / Land / Classifieds
   with themed result cards, progressive rendering with Load-more
   pagination, maturity and online-only controls, event category/date
@@ -385,9 +385,13 @@ parsed and dropped. Phoenix implements it:
 
 ## Known issues
 
-- Land music can pulse between normal and very low volume while voice is
-  active; reports with details (headphones/speaker, microphone live or
-  muted) are welcome.
+- Progressive sluggishness after ~30 minutes in crowded areas (UI
+  switching lag, eventual crash) was reported on both the S24 and
+  Galaxy A54 classes. 9.80 bounds five code-proven unbounded growth
+  paths and 9.81 fixes frame pacing/pop-in costs — developer verdict
+  "Definitely an improvement" — but the long-session onset verdict
+  and carrier conviction are still pending; reports with session
+  length, settings, and crash type are welcome.
 - Basic rendering on the Galaxy A54 class reported in
   [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4): sky,
   sculpties, and particles are confirmed working there, but particles can
@@ -407,9 +411,6 @@ parsed and dropped. Phoenix implements it:
 - Rigged meshes weighted to attachment points (ears, mouth, nose) now
   follow their authored positions; rigid attachments at those points
   still use the standard offsets.
-- Friend permission changes (online/map/edit) are sent to the server from
-  the friend profile; persistence across relogin is still awaiting device
-  verification.
 - Legacy emissive-alpha markings (for example on some mesh bodies) render
   with the skin and stay bright in shadow, mixing toward unlit diffuse as
   in Firestorm. A Fullbright toggle (device-confirmed) and Glow strength
@@ -417,9 +418,11 @@ parsed and dropped. Phoenix implements it:
   are in Settings → 3D → Advanced; the halo's device verdict is pending.
   Transparency handling was audited against Firestorm in 9.79 (ASTC
   alpha erosion, ETC2 alpha gate, discard floors, double-sided faces);
-  its device verdict is pending, and low-quality texture decode with HQ
-  textures off remains a suspect for large makeup/clothing patches.
-- Spike-plane / wedge artifacts on some objects (toilet, shower, disc):
+  the developer verdict on 9.79 was "Transparency looks fixed";
+  sorting is unchanged and low-quality decode with HQ off remains a
+  suspect if large patches return.
+- Spike-plane / wedge artifacts on some objects (toilet, shower, disc,
+  vendor glass):
   an index-count defect and an alpha-shell depth-write divergence were
   fixed (9.71/9.73), but the wedge symptom persists and its carrier
   (sculpt seam vs prim alpha shell) is not yet convicted — not claimed
@@ -443,7 +446,21 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.79** is the current release. Since 9.76: avatar physics with
+**Build 9.81** is the current release. Since 9.79: five unbounded
+growth paths that could pile up over a crowded session are bounded —
+loaded sounds, particle texture slots, stale control avatars, queued
+UI work (now drained in short slices so screen switching cannot stall
+behind it), and material listeners (9.80); frame pacing is corrected
+(a 30 FPS cap now honestly reads ~30 — judge headroom at cap 60 or
+Display), rotation pop-in no longer waits for finger-lift, and glow,
+physics, particles, and texture loading cost less per frame (9.81).
+The developer's verdict on 9.81: "Definitely an improvement with those
+changes." Whether the ~30-minute crowded-area sluggishness onset is
+gone still needs a long crowded session on both device classes; the
+carrier is not yet device-convicted. Land-music pulsing under voice
+and friend-permission persistence across relogin are no longer issues
+(developer verdict, 2026-12-20) and are removed from Known issues.
+Build 9.79 before it, since 9.76: avatar physics with
 a toggle and strength selector in Settings → 3D (9.77); glow gains a
 halo bloom pass on Advanced/GL20+ — fullbright is device-confirmed
 ("Fulbright works"), the halo verdict is pending (9.77); texture
@@ -454,8 +471,8 @@ single failing load instead of stopping for the session (9.77); and a
 deep transparency audit restricts ASTC to alpha-opaque textures,
 tightens the ETC2 alpha gate, aligns blended discard floors, honours
 glTF double-sided faces, and scopes control-avatar pass-2 depth
-(9.79). Physics, glow halo, and transparency are built and
-rig-verified; device verdicts are still pending. Build 9.76 before
+(9.79). Physics and glow halo are built and rig-verified, verdicts pending;
+transparency was device-confirmed fixed on 9.79. Build 9.76 before
 it, since 9.70: saved-login hashes
 are encrypted under an Android Keystore key and excluded from cloud
 backup and device transfer, with migration deleting the old plaintext
