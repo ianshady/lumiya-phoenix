@@ -15,6 +15,7 @@ public final class PrimComputeExecutor extends WeakExecutor {
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     private boolean isPaused;
+    private long pausedSinceMs;
     private final ReentrantLock pauseLock;
     private final Condition unpaused;
 
@@ -66,9 +67,20 @@ public final class PrimComputeExecutor extends WeakExecutor {
         super.beforeExecute(thread, runnable);
         this.pauseLock.lock();
         while (this.isPaused) {
+            /* BUILD 9.91: pause is a responsiveness
+             * hint, not a stop -- after 1.5 s let one
+             * construction task through so walking with
+             * finger/fling cannot empty the world while
+             * culling (own thread since 9.81) removes
+             * the old set. */
+            if (this.pausedSinceMs > 0
+                    && System.currentTimeMillis() - this.pausedSinceMs > 1500L) {
+                this.pausedSinceMs = System.currentTimeMillis();
+                break;
+            }
             try {
                 try {
-                    this.unpaused.await();
+                    this.unpaused.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS);
                 } catch (InterruptedException e) {
                     thread.interrupt();
                     this.pauseLock.unlock();
@@ -85,6 +97,9 @@ public final class PrimComputeExecutor extends WeakExecutor {
     public final void pause() {
         this.pauseLock.lock();
         try {
+            if (!this.isPaused) {
+                this.pausedSinceMs = System.currentTimeMillis();
+            }
             this.isPaused = true;
         } finally {
             this.pauseLock.unlock();
@@ -95,6 +110,7 @@ public final class PrimComputeExecutor extends WeakExecutor {
         this.pauseLock.lock();
         try {
             this.isPaused = false;
+            this.pausedSinceMs = 0;
             this.unpaused.signalAll();
         } finally {
             this.pauseLock.unlock();

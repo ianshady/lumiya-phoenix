@@ -304,7 +304,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 tmpFile.renameTo(rawFile);
                 Debug.Log("Decompressed texture " + rawFile.getAbsolutePath());
                 return jpeg;
-            } catch (IOException e) {
+            } catch (Exception e) {
                 Debug.Log("Failed to decompress texture " + source.getAbsolutePath());
                 e.printStackTrace();
                 /* BUILD 9.74 disk self-heal: never leave a
@@ -382,9 +382,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
         @Override // java.lang.Runnable
         public void run() {
+            /* BUILD 9.91: gate release in finally -- a
+             * null file / throw leaked the single Prim
+             * slot and no Prim texture loaded again. */
+            try {
             DrawableTextureParams params = getParams$app_debug();
             File file = this.compressedFile;
             if (file == null) {
+                completeRequest(null);
                 return;
             }
             if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone) {
@@ -401,7 +406,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             } else {
                 completeRequest(decompress(file, this.this$0.getResourceFile(params, true), true));
             }
-            this.this$0.getMemoryAwareExecutor().completeRequest(this);
+            } catch (Throwable t) {
+                try { completeRequest(null); } catch (Throwable ignored) {}
+            } finally {
+                this.this$0.getMemoryAwareExecutor().completeRequest(this);
+            }
         }
 
         @Override // com.lumiyaviewer.lumiya.res.executors.Startable
@@ -458,8 +467,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 } catch (Exception ignored) {
                 }
                 completeRequest(null);
+            } catch (Throwable t) {
+                try { completeRequest(null); } catch (Throwable ignored) {}
+            } finally {
+                this.this$0.getMemoryAwareExecutor().completeRequest(this);
             }
-            this.this$0.getMemoryAwareExecutor().completeRequest(this);
         }
 
         @Override // com.lumiyaviewer.lumiya.res.executors.Startable

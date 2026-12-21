@@ -49,7 +49,14 @@ public class StartingExecutor {
                     this.activeRequests.add(startablePoll);
                 }
             }
-            startablePoll.start();
+            try {
+                startablePoll.start();
+            } catch (Throwable t) {
+                /* BUILD 9.91: never leak the gate slot. */
+                synchronized (this.lock) {
+                    this.activeRequests.remove(startablePoll);
+                }
+            }
         }
     }
 

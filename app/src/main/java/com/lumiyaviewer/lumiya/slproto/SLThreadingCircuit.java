@@ -49,8 +49,12 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
                 if (runnable != null) {
                     try {
                         runnable.run();
-                    } catch (OutOfMemoryError oom) {
-                        Debug.Log("SLThreadingCircuit: runnable ran out of memory, continuing: " + oom);
+                    } catch (Throwable t) {
+                        /* BUILD 9.91: sole circuit thread must
+                         * survive any handler throw -- death
+                         * froze object updates, world emptied
+                         * as she walked from the frozen set. */
+                        Debug.Log("SLThreadingCircuit: runnable threw, continuing: " + t);
                     }
                 } else {
                     this$0.InvokeProcessIdle();

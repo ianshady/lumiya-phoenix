@@ -175,15 +175,33 @@ public final class SpatialObjectIndex {
         @Override // java.lang.Runnable
         public void run() {
             if (SpatialObjectIndex.this.initialUpdateCompleted && !SpatialObjectIndex.this.indexDisabled) {
-                if (SpatialObjectIndex.this.frustrumChanged.getAndSet(false) || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
-                    FrustrumPlanes fp = SpatialObjectIndex.this.frustrumPlanes;
-                    FrustrumInfo fi = SpatialObjectIndex.this.frustrumInfo;
-                    if (fp != null && fi != null) {
-                        SpatialObjectIndex.this.spatialTree.walkTree(fp, fi);
+                /* BUILD 9.91: rebuild whenever the frustum
+                 * walked, not only on depth-bin change --
+                 * bin-gating let per-object-culled prims
+                 * stay culled after turning back (world
+                 * drifted empty in stores). Throttle in
+                 * onFinishFrame bounds rebuild rate.
+                 * Exception-isolated: one throw must not
+                 * freeze the list at the old frustum. */
+                boolean walked = false;
+                try {
+                    if (SpatialObjectIndex.this.frustrumChanged.getAndSet(false) || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
+                        FrustrumPlanes fp = SpatialObjectIndex.this.frustrumPlanes;
+                        FrustrumInfo fi = SpatialObjectIndex.this.frustrumInfo;
+                        if (fp != null && fi != null) {
+                            SpatialObjectIndex.this.spatialTree.walkTree(fp, fi);
+                            walked = true;
+                        }
                     }
+                } catch (Throwable t) {
+                    walked = true;
                 }
-                if (SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
-                    SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
+                if (walked || SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
+                    try {
+                        SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
+                    } catch (Throwable t) {
+                        SpatialObjectIndex.this.drawListUpdateRequested.set(true);
+                    }
                 }
             }
         }
@@ -213,11 +231,22 @@ public final class SpatialObjectIndex {
                     Unit unit = Unit.INSTANCE;
                 }
                 boolean z = false;
+                /* BUILD 9.91: per-entry isolation -- one
+                 * throwing entry must not drop the batch
+                 * tail (sim will not resend). */
                 for (DrawListObjectEntry drawListObjectEntry : (DrawListObjectEntry[]) drawListObjectEntryArr) {
-                    z |= !drawListObjectEntry.getObjectInfo().getIsDead() ? SpatialObjectIndex.this.handleUpdateObject(drawListObjectEntry) : SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry);
+                    try {
+                        z |= !drawListObjectEntry.getObjectInfo().getIsDead() ? SpatialObjectIndex.this.handleUpdateObject(drawListObjectEntry) : SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry);
+                    } catch (Throwable t) {
+                        z = true;
+                    }
                 }
                 for (DrawListObjectEntry drawListObjectEntry2 : (DrawListObjectEntry[]) drawListObjectEntries) {
-                    z |= SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry2);
+                    try {
+                        z |= SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry2);
+                    } catch (Throwable t) {
+                        z = true;
+                    }
                 }
                 if (z || SpatialObjectIndex.this.spatialTree.getDrawListChanged() || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
                     SpatialObjectIndex.this.drawListUpdateRequested.set(true);

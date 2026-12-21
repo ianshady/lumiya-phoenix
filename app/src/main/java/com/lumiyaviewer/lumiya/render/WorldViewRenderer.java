@@ -116,7 +116,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private FrustrumInfo currentFrustrumInfo;
     private FrustrumPlanes currentFrustrumPlanes;
     private volatile int displayedHUDid;
-    private int drawDistance;
+    private volatile int drawDistance;
+    /* BUILD 9.91: projection far plane must follow draw
+     * distance changes (Settings/Adaptive) without waiting
+     * for a surface resize -- stale far culled everything
+     * beyond the old value forever (rez-empty desk D1). */
+    private volatile boolean projectionStale = true;
     private int drawListUpdateFrameCount;
     private SLObjectInfo drawPickedObject;
     private final AtomicBoolean drawingEnabled;
@@ -1801,6 +1806,14 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             /* BUILD 9.22: occlusion queries removed (see the
              * note at the former query sites) -- nothing to
              * process here any more. */
+            if (this.projectionStale && rc.aspectRatio > 0.0f) {
+                this.projectionStale = false;
+                float tanHalf91 = ((float) Math.tan((((double) rc.FOVAngle) * 3.141592653589793d) / 360.0d)) * 0.5f;
+                rc.projectionMatrix.reset();
+                rc.projectionMatrix.glFrustumf((-rc.aspectRatio) * tanHalf91, rc.aspectRatio * tanHalf91, -tanHalf91, tanHalf91, 0.5f, Math.max(1, this.drawDistance));
+                rc.setDrawDistance(this.drawDistance);
+                this.currentFrustrumInfo = null;
+            }
             rc.glModelResetIdentity$app_debug();
             rc.setActiveProjectionMatrix$app_debug(rc.projectionMatrix);
             SLAvatarControl avatarCtrl = this.avatarControl;
@@ -2399,6 +2412,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     }
 
     public final void setDrawDistance(int distance) {
+        if (distance != this.drawDistance) {
+            this.projectionStale = true;
+        }
         this.drawDistance = distance;
         RenderContext renderContext = this.renderContext.get();
         if (renderContext == null) {

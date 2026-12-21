@@ -57,7 +57,9 @@ public final class AdaptiveGraphics {
     public static int drawDistanceFor(int userDraw, int level) {
         double[] f = {1.0, 0.80, 0.65, 0.50, 0.35};
         int v = (int) Math.round(userDraw * f[clamp(level)]);
-        return Math.max(8, Math.min(userDraw, v));
+        /* BUILD 9.91: floor 12m (was 8) -- pinned L4 at
+         * default draw emptied the world ahead. */
+        return Math.max(12, Math.min(userDraw, v));
     }
     public static int textureCapFor(int userCap, int level) {
         int cap = userCap;
@@ -88,8 +90,11 @@ public final class AdaptiveGraphics {
             return NONE;
         }
         lowSamples = 0;
-        if (level > 0 && ratio > 0.95) {
-            if (++highSamples >= 5
+        /* BUILD 9.91: recovery >0.90 for 3 samples (was
+         * >0.95 for 5 = 95% of cap, unreachable under
+         * presenter/generation overhead; level pinned). */
+        if (level > 0 && ratio > 0.90) {
+            if (++highSamples >= 3
                     && nowMs - lastChangeMs >= DWELL_MS) {
                 level--; highSamples = 0; lastChangeMs = nowMs;
                 return level == 0 ? RELEASE : LEVEL_CHANGED;

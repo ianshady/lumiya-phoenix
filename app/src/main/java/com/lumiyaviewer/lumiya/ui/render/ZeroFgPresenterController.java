@@ -61,26 +61,13 @@ public final class ZeroFgPresenterController {
         @Override public void run() {
             ZeroFgPresenter p = presenter;
             if (p == null) return;
-            int status = 0;
-            try {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    PowerManager pm = (PowerManager) activity
-                            .getSystemService(Context.POWER_SERVICE);
-                    if (pm != null) status = pm.getCurrentThermalStatus();
-                }
-            } catch (Throwable ignored) {
-            }
-            // Hysteresis: once suspended at severe, stay suspended
-            // until light/none so generation does not flap.
-            if (thermalSuspended && status > 1) status = 3;
-            if (status >= 3 && !thermalSuspended) {
-                thermalSuspended = true;
-                Toast.makeText(activity,
-                        "Frame generation paused: phone is hot",
-                        Toast.LENGTH_LONG).show();
-            } else if (status <= 1) {
-                thermalSuspended = false;
-            }
+            /* BUILD 9.91: heat detector OFF at Nessa's
+             * direction -- Android thermal status is no
+             * longer read, never lowers generation
+             * resolution and never suspends generation.
+             * Status stays 0 except the payoff guard
+             * below (real FPS < 15), which is unchanged. */
+            int status = thermalSuspended ? 3 : 0;
             // BUILD 9.88 payoff guard: real rate under 15 while
             // generating means generation is mostly heat; pause
             // it for 60 s (thermal severe path), then retry.
@@ -100,9 +87,9 @@ public final class ZeroFgPresenterController {
                 }
             } else {
                 lowPayoffPolls = 0;
-                if (thermalSuspended && nowMs >= payoffCooldownUntilMs
-                        && status <= 1) {
+                if (thermalSuspended && nowMs >= payoffCooldownUntilMs) {
                     thermalSuspended = false;
+                    status = 0;
                 }
             }
             if (status != thermalStatus) {

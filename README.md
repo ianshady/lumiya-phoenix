@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.90** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.91** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.90** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.91** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -101,7 +101,8 @@ like stock.
   (Apache-2.0), vendored unmodified with its NOTICE/LICENSE in
   `app/src/main/cpp/zerofg/`. Generation is uncapped, shows
   real→presented FPS while generating, runs at reduced internal
-  resolution with thermal/payoff guards, and fails open to the normal
+  resolution with a payoff guard (the heat detector was turned off in
+  9.91 at the developer's direction), and fails open to the normal
   renderer. Adaptive graphics steps render scale, draw distance, texture
   cap, and effects graded by current FPS (avatar count never changes);
   settings it controls are greyed while it is on. Built and rig-verified;
@@ -439,15 +440,29 @@ parsed and dropped. Phoenix implements it:
   hollow-prim inner-face geometry bug (profile index double-increment);
   9.84 fixes that loop. Built and rig-verified; device verdict pending —
   not claimed fixed until the affected objects are re-checked.
-- Frame generation / Adaptive graphics (9.82–9.90) are experimental and
+- World stops rezzing while walking until it empties (reported on
+  9.90): 9.91 fixes every code-proven route matching that symptom —
+  a stale far plane that could stick at the Adaptive draw floor,
+  culled prims not re-entering the draw list after turning back,
+  a sole circuit thread that died on any handler throw, a leaked
+  prim-texture gate slot, construction pausing while culling kept
+  removing, and Adaptive pinning at maximum level. The carrier was
+  not device-convicted; the fix is built and rig-verified, device
+  verdict pending — not claimed fixed until the area that emptied
+  is re-walked.
+- Frame generation / Adaptive graphics (9.82–9.91) are experimental and
   default off. Developer reports so far: presenter image normal but FPS
   halved before the presenter-thread fix; x2 improved 14→28 FPS in one
   busy spot while x3/x4 made things worse (8→16) and were removed,
   leaving x2 only; the phone ran very hot; shimmer was seen turning in
-  busy places. Reduced generation resolution, thermal/payoff guards,
-  uncapped x2, graded Adaptive with visible effective values, and a
-  Performance-options crash fix are built and rig-verified in 9.88–9.90;
-  heat/shimmer/Adaptive verdicts are pending.
+  busy places. Reduced generation resolution, uncapped x2, graded
+  Adaptive with visible effective values, and a Performance-options
+  crash fix are built and rig-verified in 9.88–9.90; in 9.91 the
+  frame-generation heat detector is turned off at the developer's
+  direction (thermal status is no longer read; the payoff guard
+  remains), so generation no longer pauses for heat — expect the
+  phone to run hot while generating. Heat/shimmer/Adaptive
+  verdicts are pending.
 - A rigid (non-rigged) worn accessory using emissive/none/mask alpha
   modes can still be invisible-skinned on the GL tiers; basic rendering
   covers it.
@@ -467,7 +482,14 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.90** is the current release. Since 9.81: an experimental
+**Build 9.91** is the current release. Since 9.90: fixes for the
+world stopping rezzing while walking until it empties — far plane
+following draw distance, draw-list rebuild on any frustum walk,
+circuit-thread and texture-gate survival, construction trickling
+while paused, and Adaptive no longer pinning at maximum level —
+plus the frame-generation heat detector turned off (see Known
+issues). Built and rig-verified; device verdict pending.
+Build 9.90 before it, since 9.81: an experimental
 Vulkan presenter (9.82, default off, capability-gated, fail-open) with
 the presenter moved to its own thread after a diagnostic log convicted
 synchronous submit blocking the GL thread and starving rezzing (9.84);
@@ -475,7 +497,7 @@ that log's selected-prim scan also convicted the hollow-prim inner-face
 geometry bug behind the wedge artifacts, fixed in 9.84. ZeroFG x2 frame
 generation (Apache-2.0, attribution above) arrived in 9.85; x3/x4 were
 tried and removed after they made things worse on device, leaving x2
-only at reduced internal resolution with thermal/payoff guards and no
+only at reduced internal resolution with payoff guards and no
 frame cap (9.86–9.89). Adaptive graphics steps settings graded by FPS
 with controlled settings greyed and effective values shown (9.86–9.89),
 and 9.90 fixes a Performance-options crash. Developer verdicts so far
