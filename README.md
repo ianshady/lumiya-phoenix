@@ -431,18 +431,6 @@ parsed and dropped. Phoenix implements it:
   the developer verdict on 9.79 was "Transparency looks fixed";
   sorting is unchanged and low-quality decode with HQ off remains a
   suspect if large patches return.
-- Terrain textures / High quality textures toggles dropping FPS when
-  turned off (reported on 9.92; Materials was not part of it): the
-  terrain setting was construction-time only, so toggling it
-  cold-started the whole world, and HQ-off forced fresh texture
-  re-encode churn. 9.93 makes the terrain setting live and removes the
-  HQ-off churn. Built and rig-verified; device verdict pending.
-- Returning to the 3D world from main-menu chat showing only sky,
-  sometimes surviving relogin for several tries (reported on 9.92):
-  surface recreation built a fresh spatial index whose initial update
-  stayed gated off by a renderer-lifetime flag. 9.93 tracks initial
-  update per index with a generation guard and exception isolation.
-  Built and rig-verified; device verdict pending.
 - A rigid (non-rigged) worn accessory using emissive/none/mask alpha
   modes can still be invisible-skinned on the GL tiers; basic rendering
   covers it.
