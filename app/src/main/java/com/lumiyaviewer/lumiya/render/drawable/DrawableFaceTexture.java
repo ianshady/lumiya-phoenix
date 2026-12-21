@@ -42,6 +42,13 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
      * (landed here, or seeded from the cache below), which
      * is what licenses suppressing the placeholder. */
     private volatile boolean everLoaded;
+    /* BUILD 9.93: max dimension of the decode that
+     * produced the sticky verdicts. A ~128px HQ-off
+     * decode averages alpha edges and can flip an
+     * alpha-mask texture to blended pass 2 (sustained
+     * overdraw); it must not overwrite a verdict from
+     * a larger decode. */
+    private volatile int verdictDimension;
     private volatile GLLoadedTexture loadedTexture;
     /* BUILD 9.78: refresh-epoch stamps. requestedEpoch is
      * captured when GLDraw issues the request;
@@ -82,6 +89,7 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                 this.hasAlphaLayer = (verdict & 1) != 0;
                 this.alphaMask = (verdict & 2) != 0;
                 this.alphaOpaque = (verdict & 4) != 0;
+                this.verdictDimension = verdict >>> 3;
                 this.everLoaded = true;
             }
         }
@@ -167,19 +175,31 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
              * the request that produced it, not the epoch at
              * delivery time. */
             this.loadedRefreshEpoch = this.requestedEpoch;
-            this.hasAlphaLayer = ((GLLoadedTexture) resource).getHasAlphaLayer();
-            this.alphaMask = ((GLLoadedTexture) resource).isAlphaMask();
-            this.alphaOpaque = ((GLLoadedTexture) resource).isAlphaOpaque();
+            int landedDimension = Math.max(
+                    ((GLLoadedTexture) resource).getWidth(),
+                    ((GLLoadedTexture) resource).getHeight());
+            if (!this.everLoaded
+                    || landedDimension >= this.verdictDimension) {
+                this.hasAlphaLayer = ((GLLoadedTexture) resource).getHasAlphaLayer();
+                this.alphaMask = ((GLLoadedTexture) resource).isAlphaMask();
+                this.alphaOpaque = ((GLLoadedTexture) resource).isAlphaOpaque();
+                this.verdictDimension = landedDimension;
+            }
             this.everLoaded = true;
             UUID uuid = this.drawableTextureParams.getUuid();
             if (uuid != null && (uuid.getMostSignificantBits() != 0
                     || uuid.getLeastSignificantBits() != 0)) {
-                if (verdictCache.size() >= VERDICT_CACHE_CAP) {
-                    verdictCache.clear();
+                Integer cached = verdictCache.get(uuid);
+                if (cached == null
+                        || this.verdictDimension >= (cached >>> 3)) {
+                    if (verdictCache.size() >= VERDICT_CACHE_CAP) {
+                        verdictCache.clear();
+                    }
+                    verdictCache.put(uuid, (this.hasAlphaLayer ? 1 : 0)
+                            | (this.alphaMask ? 2 : 0)
+                            | (this.alphaOpaque ? 4 : 0)
+                            | (this.verdictDimension << 3));
                 }
-                verdictCache.put(uuid, (this.hasAlphaLayer ? 1 : 0)
-                        | (this.alphaMask ? 2 : 0)
-                        | (this.alphaOpaque ? 4 : 0));
             }
         } else if (resource == null) {
             this.loadedTexture = null;

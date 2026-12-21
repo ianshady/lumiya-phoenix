@@ -65,7 +65,7 @@ public final class RenderSettings {
     public final boolean zeroFgPresenterEnabled;
     /* BUILD 9.85 ZeroFG phase 2 generation toggle (key
      * gl_zerofg_generation, default OFF). Implies the presenter;
-     * real rendering is capped at 30 while on (x2 -> ~60). */
+     * real rendering is display-paced while on (9.92). */
     public final boolean zeroFgGenerationEnabled;
     /* BUILD 9.86: generation multiplier selector (key
      * gl_zerofg_multiplier, 2/3/4, default x2) and Adaptive
@@ -184,8 +184,27 @@ public final class RenderSettings {
      * presents/s, and the FPS counter read 30. Persisted pref
      * parsing still uses snapFrameCap (30/60/display only). */
     public static int snapEffectiveFrameCap(int v) {
-        return (v == 15 || v == 20 || v == 30 || v == 60 || v == 0)
-                ? v : 30;
+        // BUILD 9.92: display-paced generation real caps are
+        // displayHz/2 (45 at 90 Hz, 60 at 120 Hz, 72 at 144 Hz),
+        // so any sane cap in [15, 120] survives the setter.
+        return (v == 0 || (v >= 15 && v <= 120)) ? v : 30;
+    }
+
+    /* BUILD 9.92 heat fix: x2 generation real-rate pacing.
+     * 9.89 uncapped generation entirely (her "as much FPS as
+     * we can get"), so real rendering ran to the hidden GL
+     * surface's vsync -- panel rate, up to 120/s on the S24 --
+     * while the FIFO presenter can only consume real frames
+     * at panel/2 when generating (gen+real pairs). The surplus
+     * real frames were fully rendered, then dropped at the
+     * ring: pure GPU/CPU heat, and with the heat detector off
+     * (9.91) nothing throttled it. Pace real rendering to
+     * displayHz/2 so presented x2 still targets the full
+     * panel rate (max FPS) with no rendered-then-dropped
+     * frames. Unknown refresh rate fails open to uncapped. */
+    public static int generationRealCap(float displayHz) {
+        if (!(displayHz >= 30.0f) || displayHz > 480.0f) return 0;
+        return Math.max(15, Math.round(displayHz / 2.0f));
     }
 
     public static int snapZeroFgMultiplier(int v) {
@@ -228,12 +247,14 @@ public final class RenderSettings {
         if (zeroFgGenerationEnabled) return 30.0f;
         return frameCap == 0 ? 60.0f : (float) frameCap;
     }
-    public int effectiveFrameCap() {
-        // BUILD 9.89: generation imposes no frame cap at all
-        // (0 = uncapped/vsync), regardless of the frame-cap
-        // setting, so x2 can present above 60 on capable panels
-        // instead of being pinned to 30->60.
-        return zeroFgGenerationEnabled ? 0 : frameCap;
+    public int effectiveFrameCap(float displayHz) {
+        // BUILD 9.92: generation is display-paced, not capped
+        // below the panel: real cap = displayHz/2, presented
+        // x2 targets the full panel rate (above 60 on capable
+        // panels, per 9.89 direction) without rendering real
+        // frames the presenter must drop.
+        return zeroFgGenerationEnabled
+                ? generationRealCap(displayHz) : frameCap;
     }
 
     /* BUILD 9.22: the minimum frame interval the render
@@ -245,9 +266,16 @@ public final class RenderSettings {
      * own rate. Sleep is only ever a limiter, never a
      * busy-wait. */
     public static long frameIntervalMs(int cap) {
-        // BUILD 9.86: generation caps 20/15 pace at 50/66 ms.
-        return cap == 60 ? 16L : cap == 0 ? 0L : cap == 20 ? 50L
-                : cap == 15 ? 66L : 33L;
+        // Historical tiers exact: 30->33, 60->16, 20->50, 15->66.
+        // BUILD 9.92: display-paced generation caps (45, 72, ...)
+        // pace at round(1000/cap); off-range caps pace as 30.
+        if (cap == 0) return 0L;
+        if (cap == 30) return 33L;
+        if (cap == 60) return 16L;
+        if (cap == 20) return 50L;
+        if (cap == 15) return 66L;
+        if (cap > 15 && cap <= 120) return Math.round(1000.0 / cap);
+        return 33L;
     }
 
     /* BUILD 9.22: how long onPrepareFrame sleeps given the

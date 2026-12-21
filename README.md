@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.91** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.93** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.91** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.93** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -94,17 +94,19 @@ like stock.
   face-run submission, and an optional draggable FPS counter (off by
   default, position remembered).
 - **Vulkan presenter, frame generation x2, and Adaptive graphics**
-  (Settings → 3D → Performance options, all default **off**, experimental)
+  (Settings → 3D → Performance options; presenter and generation sit in
+  an Experimental section, all default **off**)
   — On capable Vulkan 1.3 / arm64 devices the finished GLES frame can be
   presented through Vulkan, with optional x2 frame generation:
   Frame generation: [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG)
   (Apache-2.0), vendored unmodified with its NOTICE/LICENSE in
-  `app/src/main/cpp/zerofg/`. Generation is uncapped, shows
-  real→presented FPS while generating, runs at reduced internal
-  resolution with a payoff guard (the heat detector was turned off in
-  9.91 at the developer's direction), and fails open to the normal
-  renderer. Adaptive graphics steps render scale, draw distance, texture
-  cap, and effects graded by current FPS (avatar count never changes);
+  `app/src/main/cpp/zerofg/`. Generation shows real→presented FPS while
+  generating, is display-paced so surplus real frames are not rendered
+  then dropped, runs at reduced internal resolution with a payoff guard
+  (the heat detector was turned off in 9.91 at the developer's
+  direction), and fails open to the normal renderer. Adaptive graphics
+  steps render scale, draw distance (clamped 10–512 m), texture cap, and
+  effects graded by current FPS (avatar count never changes);
   settings it controls are greyed while it is on. Built and rig-verified;
   device verdicts on smoothness, shimmer, heat, and Adaptive feel are
   pending (see Known issues). Incapable devices keep the current renderer.
@@ -450,7 +452,7 @@ parsed and dropped. Phoenix implements it:
   not device-convicted; the fix is built and rig-verified, device
   verdict pending — not claimed fixed until the area that emptied
   is re-walked.
-- Frame generation / Adaptive graphics (9.82–9.91) are experimental and
+- Frame generation / Adaptive graphics (9.82–9.93) are experimental and
   default off. Developer reports so far: presenter image normal but FPS
   halved before the presenter-thread fix; x2 improved 14→28 FPS in one
   busy spot while x3/x4 made things worse (8→16) and were removed,
@@ -461,8 +463,25 @@ parsed and dropped. Phoenix implements it:
   frame-generation heat detector is turned off at the developer's
   direction (thermal status is no longer read; the payoff guard
   remains), so generation no longer pauses for heat — expect the
-  phone to run hot while generating. Heat/shimmer/Adaptive
+  phone to run hot while generating. The developer then reported the
+  phone heating quicker with Adaptive and with Vulkan; 9.92 moves the
+  Vulkan settings into an Experimental section (default off), clamps
+  Adaptive draw distance to 10–512 m, display-paces generation so
+  surplus real frames are not rendered then dropped, and stops Adaptive
+  re-applying unchanged settings every second. Heat/shimmer/Adaptive
   verdicts are pending.
+- Terrain textures / High quality textures toggles dropping FPS when
+  turned off (reported on 9.92; Materials was not part of it): the
+  terrain setting was construction-time only, so toggling it
+  cold-started the whole world, and HQ-off forced fresh texture
+  re-encode churn. 9.93 makes the terrain setting live and removes the
+  HQ-off churn. Built and rig-verified; device verdict pending.
+- Returning to the 3D world from main-menu chat showing only sky,
+  sometimes surviving relogin for several tries (reported on 9.92):
+  surface recreation built a fresh spatial index whose initial update
+  stayed gated off by a renderer-lifetime flag. 9.93 tracks initial
+  update per index with a generation guard and exception isolation.
+  Built and rig-verified; device verdict pending.
 - A rigid (non-rigged) worn accessory using emissive/none/mask alpha
   modes can still be invisible-skinned on the GL tiers; basic rendering
   covers it.
@@ -482,7 +501,17 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.91** is the current release. Since 9.90: fixes for the
+**Build 9.93** is the current release. Since 9.91: Vulkan presenter
+and frame generation move into an Experimental section in Performance
+options, default off; Adaptive draw distance is clamped 10–512 m;
+generation is display-paced and Adaptive no longer re-applies unchanged
+settings every second, answering the phone heating quicker with
+Adaptive and with Vulkan (9.92). Terrain textures becomes a live
+setting and HQ-off texture churn is removed, so turning those two
+settings off should no longer drop FPS; returning to the 3D world from
+main-menu chat no longer leaves a sky-only world (9.93). Built and
+rig-verified; device verdicts pending — see Known issues.
+Build 9.91 before it, since 9.90: fixes for the
 world stopping rezzing while walking until it empties — far plane
 following draw distance, draw-list rebuild on any frustum walk,
 circuit-thread and texture-gate survival, construction trickling

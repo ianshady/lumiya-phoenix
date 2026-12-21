@@ -340,7 +340,14 @@ public class SLParcelInfo {
     public final synchronized void initSpatialIndex() {
         try {
             for (SLObjectInfo obj : this.rootObjects.values()) {
-                obj.updateSpatialIndex(true);
+                /* BUILD 9.93: per-root isolation -- one
+                 * throwing root must not stop the rest of
+                 * the world entering the spatial index. */
+                try {
+                    obj.updateSpatialIndex(true);
+                } catch (Throwable t) {
+                    Debug.Warning(t);
+                }
             }
         } catch (ConcurrentModificationException e) {
             Debug.Warning(e);

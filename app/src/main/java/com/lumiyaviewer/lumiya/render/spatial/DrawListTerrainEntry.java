@@ -5,7 +5,6 @@ import kotlin.collections.KtCollectionsDefaults;
 
 import com.lumiyaviewer.lumiya.render.terrain.DrawableTerrainPatch;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainPatchInfo;
-import java.lang.ref.WeakReference;
 import kotlin.Metadata;
 import kotlin.collections.ArraysKt;
 import kotlin.jvm.JvmStatic;
@@ -20,7 +19,12 @@ public final class DrawListTerrainEntry extends DrawListEntry {
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     private static final int PATCH_SIZE = 16;
-    private volatile WeakReference<DrawableTerrainPatch> drawablePatch;
+    /* BUILD 9.93: strong hold (was WeakReference). The
+     * draw list is discarded every frame and the resource
+     * consumer maps are weak, so patches were GC-eligible
+     * between frames and recreated/re-requested geometry
+     * and texture. Bounded by the region patch count. */
+    private volatile DrawableTerrainPatch drawablePatch;
     private TerrainPatchInfo patchInfo;
     private final int patchX;
     private final int patchY;
@@ -41,11 +45,10 @@ public final class DrawListTerrainEntry extends DrawListEntry {
     @Override // com.lumiyaviewer.lumiya.render.spatial.DrawListEntry
     public void addToDrawList(DrawList drawList) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
-        WeakReference<DrawableTerrainPatch> weakReference = this.drawablePatch;
-        DrawableTerrainPatch drawableTerrainPatch = weakReference != null ? weakReference.get() : null;
+        DrawableTerrainPatch drawableTerrainPatch = this.drawablePatch;
         if (drawableTerrainPatch == null) {
             drawableTerrainPatch = new DrawableTerrainPatch(drawList.drawableStore.terrainGeometryCache, drawList.drawableStore.glTerrainTextureCache, this.patchInfo, this.patchX, this.patchY);
-            this.drawablePatch = new WeakReference<>(drawableTerrainPatch);
+            this.drawablePatch = drawableTerrainPatch;
         }
         drawList.terrain.add(drawableTerrainPatch);
     }

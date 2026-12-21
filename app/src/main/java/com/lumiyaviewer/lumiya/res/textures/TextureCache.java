@@ -499,6 +499,17 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             if (resourceFile2.exists()) {
                 return new TextureLoadRequest(this, params, manager, resourceFile2);
             }
+            /* BUILD 9.93: HQ-off must not re-decode a
+             * texture whose HQ raw is already cached.
+             * The quality switch changed the disk key and
+             * forced a full J2K decode through the
+             * single-slot Prim gate for every such
+             * texture. Serve the cached HQ raw instead;
+             * never-seen textures still decode low. */
+            File hqResourceFile = getResourceFile(params, true);
+            if (hqResourceFile.exists()) {
+                return new TextureLoadRequest(this, params, manager, hqResourceFile);
+            }
         }
         return new TextureDecompressRequest(this, params, manager);
     }

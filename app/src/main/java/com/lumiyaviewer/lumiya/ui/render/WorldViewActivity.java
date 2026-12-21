@@ -5176,12 +5176,24 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     }
 
     /* BUILD 9.86 Adaptive graphics tick: FPS-triggered floor with
-     * hysteresis (AdaptiveGraphics). Engage drops every graphics
-     * setting to minimum temporarily -- render scale 50, draw
-     * distance capped at 20, GlobalOptions floor profile -- with
+     * hysteresis (AdaptiveGraphics). Engage grades graphics
+     * settings down by level -- render scale, draw distance
+     * capped [10, 512] m, GlobalOptions level profile -- with
      * avatar count explicitly unchanged. Restore re-reads prefs
      * and the RenderSettings snapshot, so user settings return
      * exactly (including any changed while floored). */
+    /* BUILD 9.92: panel refresh rate for display-paced x2
+     * generation; 0 (unknown) fails open to uncapped. */
+    private float displayRefreshHz() {
+        try {
+            android.view.Display d = getWindowManager()
+                    .getDefaultDisplay();
+            return d != null ? d.getRefreshRate() : 0.0f;
+        } catch (Throwable t) {
+            return 0.0f;
+        }
+    }
+
     private void adaptiveTick() {
         RenderSettings rs = adaptiveSettings;
         if (rs == null || mGLView == null) return;
@@ -5208,8 +5220,29 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * no longer silently undo it), published for Settings. No
      * restore-then-apply double surface resize. Avatar count is
      * re-read from prefs and re-asserted, never adapted. */
+    private long lastAdaptiveApplyMs;
+    private int lastAdaptiveSignature = Integer.MIN_VALUE;
     private void applyAdaptiveEffective(RenderSettings rs, int lvl,
             float fps, float target) {
+        int scale = AdaptiveGraphics.renderScaleFor(rs.renderScale, lvl);
+        int draw = AdaptiveGraphics.drawDistanceFor(rs.drawDistance, lvl);
+        int tex = AdaptiveGraphics.textureCapFor(rs.textureSize, lvl);
+        /* BUILD 9.92 heat fix: the 1 s poll re-read ALL prefs
+         * (updateFromPreferences incl. cache-dir checks) and
+         * re-asserted every setter every second even when the
+         * effective triple was unchanged. Full reapply now runs
+         * on any effective change, and at most every 10 s when
+         * unchanged (still self-heals a pref reload overwrite);
+         * publish below still updates FPS/target every poll. */
+        int signature = ((lvl * 131 + scale) * 131 + draw) * 131 + tex;
+        long nowMs = System.currentTimeMillis();
+        if (signature == lastAdaptiveSignature
+                && nowMs - lastAdaptiveApplyMs < 10000L) {
+            AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target);
+            return;
+        }
+        lastAdaptiveSignature = signature;
+        lastAdaptiveApplyMs = nowMs;
         com.lumiyaviewer.lumiya.GlobalOptions opts =
                 com.lumiyaviewer.lumiya.GlobalOptions.getInstance();
         try {
@@ -5218,9 +5251,6 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             getBaseContext()));
         } catch (Throwable ignored) {
         }
-        int scale = AdaptiveGraphics.renderScaleFor(rs.renderScale, lvl);
-        int draw = AdaptiveGraphics.drawDistanceFor(rs.drawDistance, lvl);
-        int tex = AdaptiveGraphics.textureCapFor(rs.textureSize, lvl);
         opts.applyAdaptiveLevel(lvl);
         opts.textureSizeCap = Math.min(opts.textureSizeCap, tex);
         mGLView.setRenderScale(scale);
@@ -5242,6 +5272,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     }
 
     private void restoreAdaptiveGraphics() {
+        lastAdaptiveSignature = Integer.MIN_VALUE;
         RenderSettings rs = adaptiveSettings;
         com.lumiyaviewer.lumiya.GlobalOptions opts =
                 com.lumiyaviewer.lumiya.GlobalOptions.getInstance();
@@ -5433,7 +5464,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("mGLView");
             worldSurfaceView922 = null;
         }
-        worldSurfaceView922.setFrameCap(renderSettings.effectiveFrameCap());  // BUILD 9.85 generation caps real at 30
+        worldSurfaceView922.setFrameCap(renderSettings.effectiveFrameCap(displayRefreshHz()));  // BUILD 9.92 generation display-paced
         Debug.Printf("CONTROL FRAME CAP (FRAME CAP, KEY gl_frame_cap): %s - RENDER THREAD PACES TO %d MS MINIMUM FRAME INTERVAL (0 = DISPLAY RATE, VSYNC ONLY)", renderSettings.frameCap == 0 ? "DISPLAY" : Integer.valueOf(renderSettings.frameCap) + " FPS", Long.valueOf(com.lumiyaviewer.lumiya.ui.render.RenderSettings.frameIntervalMs(renderSettings.frameCap)));
         Debug.Printf("CONTROL MATERIALS (MATERIALS, KEY gl_materials): %s - PER-FACE PBR AND LEGACY MATERIAL SHADING (SPECULAR, NORMAL MAPS, EMISSIVE, MASK CUTOFF) IN THE 3D VIEW; OFF FORCES THE PRE-7.1 DIFFUSE-ONLY PATH FOR EVERY FACE", renderSettings.materialsEnabled ? "ON" : "OFF");
         WorldSurfaceView worldSurfaceView4 = this.mGLView;
@@ -5457,7 +5488,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                                     ? adaptiveGraphics.level() : 0),
                     zb != null ? zb.worldViewHolder : null,
                     worldSurfaceView2);
-            Debug.Printf("CONTROL ZEROFG (KEYS gl_zerofg_presenter/gl_zerofg_generation): presenter=%s generation=%s - VULKAN PRESENTATION, X2 GENERATION NO FRAME CAP, FAIL-OPEN TO GL", renderSettings.zeroFgPresenterEnabled ? "ON" : "OFF", renderSettings.zeroFgGenerationEnabled ? "ON" : "OFF");
+            Debug.Printf("CONTROL ZEROFG (KEYS gl_zerofg_presenter/gl_zerofg_generation): presenter=%s generation=%s - VULKAN PRESENTATION, X2 GENERATION DISPLAY-PACED, FAIL-OPEN TO GL", renderSettings.zeroFgPresenterEnabled ? "ON" : "OFF", renderSettings.zeroFgGenerationEnabled ? "ON" : "OFF");
         }
         worldSurfaceView2.onResume();
         // BUILD 9.86: adaptive poll (no-op cost when setting off:
@@ -5465,6 +5496,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // setting and returning takes effect on this resume).
         if (renderSettings.adaptiveGraphicsEnabled) {
             adaptiveGraphics.resumeGrace(System.currentTimeMillis());
+            // BUILD 9.92: resume re-asserted user scale/draw
+            // above, so force the Adaptive reapply past the
+            // unchanged-signature guard.
+            lastAdaptiveSignature = Integer.MIN_VALUE;
             applyAdaptiveEffective(renderSettings,
                     adaptiveGraphics.level(), 0, 0);
         } else if (adaptiveGraphics.forceRelease()) {

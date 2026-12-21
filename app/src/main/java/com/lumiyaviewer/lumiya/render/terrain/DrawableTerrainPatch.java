@@ -2,6 +2,7 @@ package com.lumiyaviewer.lumiya.render.terrain;
 
 import android.opengl.Matrix;
 import com.lumiyaviewer.lumiya.Debug;
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.glres.textures.GLLoadedTexture;
 import com.lumiyaviewer.lumiya.render.glres.textures.GLTerrainTextureCache;
@@ -24,6 +25,14 @@ public final class DrawableTerrainPatch implements ResourceConsumer {
     private volatile TerrainPatchGeometry geometry;
     private final float[] objWorldMatrix;
     private volatile GLLoadedTexture texture;
+    /* BUILD 9.93: live terrain_textures gate. The cache and
+     * patch info are retained so re-enabling (manual toggle
+     * or Adaptive release) requests the baked texture
+     * lazily on the next draw instead of requiring a new
+     * RenderContext/DrawableStore. */
+    private final GLTerrainTextureCache glTerrainTextureCache;
+    private final TerrainPatchInfo terrainPatchInfo;
+    private volatile boolean textureRequested;
 
     @JvmStatic
     public static final void GLPrepare(RenderContext renderContext) {
@@ -36,9 +45,19 @@ public final class DrawableTerrainPatch implements ResourceConsumer {
         this.objWorldMatrix = new float[16];
         Matrix.setIdentityM(this.objWorldMatrix, 0);
         Matrix.translateM(this.objWorldMatrix, 0, patchX * 16.0f, patchY * 16.0f, 0.0f);
+        this.glTerrainTextureCache = glTerrainTextureCache;
+        this.terrainPatchInfo = terrainPatchInfo;
         terrainGeometryCache.RequestResource(terrainPatchInfo.getHeightMap(), this);
-        if (glTerrainTextureCache != null) {
-            glTerrainTextureCache.RequestResource(terrainPatchInfo, this);
+        ensureTextureRequested();
+    }
+
+    private void ensureTextureRequested() {
+        if (!this.textureRequested
+                && this.glTerrainTextureCache != null
+                && GlobalOptions.INSTANCE.getInstance().terrainTextures) {
+            this.textureRequested = true;
+            this.glTerrainTextureCache.RequestResource(
+                    this.terrainPatchInfo, this);
         }
     }
 
@@ -46,7 +65,14 @@ public final class DrawableTerrainPatch implements ResourceConsumer {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         TerrainPatchGeometry terrainPatchGeometry = this.geometry;
         if (terrainPatchGeometry != null) {
-            terrainPatchGeometry.GLDraw(renderContext, this.objWorldMatrix, this.texture);
+            boolean textured =
+                    GlobalOptions.INSTANCE.getInstance().terrainTextures;
+            if (textured) {
+                ensureTextureRequested();
+            }
+            terrainPatchGeometry.GLDraw(renderContext,
+                    this.objWorldMatrix,
+                    textured ? this.texture : null);
         }
     }
 

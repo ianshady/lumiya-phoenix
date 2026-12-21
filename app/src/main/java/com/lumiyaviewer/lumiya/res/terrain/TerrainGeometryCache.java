@@ -16,7 +16,7 @@ import kotlin.jvm.internal.Intrinsics;
 public final class TerrainGeometryCache extends ResourceMemoryCache<TerrainPatchHeightMap, TerrainPatchGeometry> {
 
     public TerrainGeometryCache() {
-        super(com.lumiyaviewer.lumiya.res.CachePolicy.fixedBytes("TerrainGeometryCache", 8, 64,
+        super(com.lumiyaviewer.lumiya.res.CachePolicy.fixedBytes("TerrainGeometryCache", 8, 256,
                 new com.google.common.cache.Weigher<TerrainPatchHeightMap, TerrainPatchGeometry>() {
                     @Override
                     public int weigh(TerrainPatchHeightMap k,

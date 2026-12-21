@@ -600,7 +600,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                         + " / target "
                         + Math.round(com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedTarget)
                         + "); avatar count unchanged"
-                    : "When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (avatar count unchanged)");
+                    : "When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (draw distance capped 10-512 m; avatar count unchanged)");
         }
         if (!adaptiveOn) {
             String[] keys = {"gl_render_scale", "drawDistance", "gl_texture_size"};

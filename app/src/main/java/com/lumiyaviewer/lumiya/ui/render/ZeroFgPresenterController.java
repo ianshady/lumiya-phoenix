@@ -95,8 +95,10 @@ public final class ZeroFgPresenterController {
             if (status != thermalStatus) {
                 thermalStatus = status;
                 Debug.Printf("ZEROFG thermal status %d", status);
+                // BUILD 9.92: native push only on change, not
+                // every 2 s poll.
+                p.setThermalStatus(status);
             }
-            p.setThermalStatus(status);
             uiHandler.postDelayed(this, 2000);
         }
     };

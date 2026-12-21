@@ -48,8 +48,20 @@ public final class GLTextureCache extends GLResourceCache<DrawableTextureParams,
         // the same funnel but are never candidates; the
         // ES3-immutable and error-bound gates live in
         // GLLoadedTexture / Etc2AlphaEncoder.
+        /* BUILD 9.93: no ETC2/ASTC sidecar encode at
+         * <=128 px. HQ-off decodes Prim textures to ~128,
+         * and every alpha texture then paid a fresh CPU
+         * mip-chain encode + sidecar write (the sidecar
+         * key embeds dimensions, so the warm HQ sidecar
+         * was useless) through the single load thread --
+         * the HQ-off FPS drop. At this size an
+         * uncompressed upload is <=64 KiB and
+         * glGenerateMipmap fills the chain; the encode
+         * cost far exceeds the memory saved, and alpha
+         * stays exact. */
         boolean etc2Candidate = drawableTextureParams.getTextureClass() == TextureClass.Prim
-                && GlobalOptions.INSTANCE.getInstance().compressedTextures;
+                && GlobalOptions.INSTANCE.getInstance().compressedTextures
+                && Math.max(openJPEG.width, openJPEG.height) > 128;
         File etc2CacheFile = etc2Candidate
                 ? TextureCache.INSTANCE.getInstance().getEtc2CacheFile(
                         drawableTextureParams, openJPEG.width, openJPEG.height)

@@ -20,6 +20,16 @@ public final class AdaptiveGraphics {
 
     static final long GRACE_MS = 2000L;
     static final long DWELL_MS = 2500L;
+    /* BUILD 9.92 anti-flap: stepping back UP is deliberately
+     * slower than stepping down. Each level change resizes the
+     * GL surface and, with the Vulkan presenter active, forces
+     * presenter ring realloc + deviceWaitIdle + generation
+     * re-create; engage/release flapping every few seconds in
+     * a borderline scene was pure heat/hitch churn. Release
+     * needs 5 sustained-headroom samples AND 8 s since the
+     * last change; engage stays responsive. */
+    static final long RELEASE_DWELL_MS = 8000L;
+    static final int RELEASE_SAMPLES = 5;
     /* BUILD 9.89: published effective state for Settings/FPS overlay. */
     public static volatile int publishedLevel;
     public static volatile int publishedScale;
@@ -54,12 +64,15 @@ public final class AdaptiveGraphics {
         int v = (int) Math.round(userScale * f[clamp(level)]);
         return Math.max(40, Math.min(userScale, v));
     }
+    public static final int MIN_DRAW_DISTANCE = 10;
+    public static final int MAX_DRAW_DISTANCE = 512;
     public static int drawDistanceFor(int userDraw, int level) {
         double[] f = {1.0, 0.80, 0.65, 0.50, 0.35};
         int v = (int) Math.round(userDraw * f[clamp(level)]);
-        /* BUILD 9.91: floor 12m (was 8) -- pinned L4 at
-         * default draw emptied the world ahead. */
-        return Math.max(12, Math.min(userDraw, v));
+        /* BUILD 9.92: effective Adaptive draw distance is
+         * capped to [10, 512] m at every level. */
+        return Math.max(MIN_DRAW_DISTANCE,
+                Math.min(MAX_DRAW_DISTANCE, v));
     }
     public static int textureCapFor(int userCap, int level) {
         int cap = userCap;
@@ -90,12 +103,12 @@ public final class AdaptiveGraphics {
             return NONE;
         }
         lowSamples = 0;
-        /* BUILD 9.91: recovery >0.90 for 3 samples (was
-         * >0.95 for 5 = 95% of cap, unreachable under
-         * presenter/generation overhead; level pinned). */
+        /* BUILD 9.91: recovery >0.90 (was >0.95 = 95% of cap,
+         * unreachable under presenter/generation overhead;
+         * level pinned). 9.92: 5 samples + release dwell. */
         if (level > 0 && ratio > 0.90) {
-            if (++highSamples >= 3
-                    && nowMs - lastChangeMs >= DWELL_MS) {
+            if (++highSamples >= RELEASE_SAMPLES
+                    && nowMs - lastChangeMs >= RELEASE_DWELL_MS) {
                 level--; highSamples = 0; lastChangeMs = nowMs;
                 return level == 0 ? RELEASE : LEVEL_CHANGED;
             }

@@ -3,10 +3,12 @@
   xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="Frame rate and resolution">
         <ListPreference android:entries="@array/zzzz_pref_gl_frame_cap" android:title="Frame rate cap" android:key="gl_frame_cap" android:summary="%s" android:defaultValue="30" android:entryValues="@array/zzzz_pref_gl_frame_cap_values" />
-        <CheckBoxPreference android:title="Vulkan presenter (experimental)" android:key="gl_zerofg_presenter" android:summary="Present frames through Vulkan for frame generation. Requires Advanced rendering; turns itself off if unsupported" android:defaultValue="false" />
-        <CheckBoxPreference android:title="Frame generation x2 (experimental)" android:key="gl_zerofg_generation" android:summary="ZeroFG x2 frame generation at reduced internal resolution; pauses if the phone gets hot. Requires Advanced rendering; adds latency. Frame generation: ZeroFG (Apache-2.0)" android:defaultValue="false" />
-        <CheckBoxPreference android:title="Adaptive graphics" android:key="gl_adaptive_graphics" android:summary="When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (avatar count unchanged)" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Adaptive graphics" android:key="gl_adaptive_graphics" android:summary="When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (draw distance capped 10-512 m; avatar count unchanged)" android:defaultValue="false" />
         <ListPreference android:entries="@array/zzz_pref_gl_render_scale" android:title="Render scale" android:key="gl_render_scale" android:summary="%s" android:defaultValue="75" android:entryValues="@array/zzz_pref_gl_render_scale_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Experimental">
+        <CheckBoxPreference android:title="Vulkan presenter (experimental)" android:key="gl_zerofg_presenter" android:summary="Present frames through Vulkan for frame generation. Requires Advanced rendering; turns itself off if unsupported" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Frame generation x2 (experimental)" android:key="gl_zerofg_generation" android:summary="ZeroFG x2 frame generation at reduced internal resolution; pauses if real FPS is too low to benefit. Requires Advanced rendering; adds latency. Frame generation: ZeroFG (Apache-2.0)" android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="Scene detail">
         <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Avatar draw limit" android:key="avatarCountLimit" android:summary="%s active avatars to draw" android:defaultValue="5" android:inputType="number" />

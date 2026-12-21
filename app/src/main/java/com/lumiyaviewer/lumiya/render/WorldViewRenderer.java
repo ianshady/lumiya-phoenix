@@ -164,7 +164,21 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private float hudOffsetY;
     private float hudScaleFactor;
     private final Runnable initSpatialIndexRunnable;
-    private volatile boolean initialUpdateDone;
+    /* BUILD 9.93: initial spatial update completion is
+     * per SpatialObjectIndex, not a renderer-lifetime
+     * boolean. Returning from chat/main menu can recreate
+     * the GLSurfaceView surface while preserving the EGL
+     * context: destroyContext/onRendererShutdown does not
+     * run, but onSurfaceCreated still builds a fresh
+     * RenderContext/DrawableStore/SpatialObjectIndex. The
+     * old boolean stayed true, initSpatialIndex returned
+     * immediately, completeInitialUpdate was never called
+     * on the new index, and its object/terrain/draw-list
+     * tasks stayed gated off -- sky only. Identity plus a
+     * generation also stops a stale queued/running init
+     * from marking a newer surface/circuit done. */
+    private volatile SpatialObjectIndex initialUpdateCompletedFor;
+    private volatile int initialUpdateGeneration;
     private boolean isFlinging;
     private boolean isInteracting;
     private volatile boolean isResponsiveMode;
@@ -300,7 +314,6 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             return;
         }
         Debug.Printf("WorldViewRenderer: got new agentCircuit.", new Object[0]);
-        this.initialUpdateDone = false;
         SLModules modules = agentCircuit.getModules();
         Intrinsics.checkNotNull(modules);
         this.avatarControl = modules.getAvatarControl();
@@ -310,7 +323,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         this.particleSim = modules2.getParticleSim();
         this.lastParticleStepMs = 0L;
         this.parcelInfo = agentCircuit.getGridConnection().parcelInfo;
-        this.initialUpdateDone = false;
+        invalidateInitialSpatialUpdate();
         RenderContext rc = this.renderContext.get();
         if (rc != null) {
             SLCaps caps = agentCircuit.getCaps();
@@ -575,21 +588,64 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         this.firstFrameCount.set(1);
     }
 
+    private final void invalidateInitialSpatialUpdate() {
+        this.initialUpdateGeneration++;
+        this.initialUpdateCompletedFor = null;
+    }
+
+    private final boolean initialSpatialUpdateStillCurrent(
+            int generation, SLParcelInfo pi, RenderContext rc,
+            SpatialObjectIndex spatialObjectIndex) {
+        return generation == this.initialUpdateGeneration
+                && this.parcelInfo == pi
+                && this.renderContext.get() == rc
+                && SpatialIndex.INSTANCE.getInstance().getObjectIndex()
+                        == spatialObjectIndex;
+    }
+
     private final void initSpatialIndex() {
-        DrawableStore drawableStore;
-        SpatialObjectIndex spatialObjectIndex;
         SLParcelInfo pi = this.parcelInfo;
-        if (this.initialUpdateDone || pi == null) {
+        RenderContext rc = this.renderContext.get();
+        if (pi == null || rc == null) {
             return;
         }
-        Debug.Printf("WorldViewRenderer: making new spatial index.", new Object[0]);
-        pi.initSpatialIndex();
-        pi.terrainData.updateEntireTerrain();
-        RenderContext renderContext = this.renderContext.get();
-        if (renderContext != null && (drawableStore = renderContext.getDrawableStore()) != null && (spatialObjectIndex = drawableStore.spatialObjectIndex) != null) {
-            spatialObjectIndex.completeInitialUpdate();
+        SpatialObjectIndex spatialObjectIndex =
+                rc.getDrawableStore().spatialObjectIndex;
+        if (spatialObjectIndex == null
+                || this.initialUpdateCompletedFor == spatialObjectIndex) {
+            return;
         }
-        this.initialUpdateDone = true;
+        int generation = this.initialUpdateGeneration;
+        Debug.Printf("WorldViewRenderer: making new spatial index.", new Object[0]);
+        /* BUILD 9.93: exception-isolated initial update.
+         * Sky-only sometimes survived relogin for several
+         * tries; one throwing root/terrain update must not
+         * abort completeInitialUpdate and leave the new
+         * index gated off. Later object/terrain updates
+         * still route into the completed index. */
+        try {
+            pi.initSpatialIndex();
+        } catch (Throwable t) {
+            Debug.Warning(t);
+        }
+        if (!initialSpatialUpdateStillCurrent(
+                generation, pi, rc, spatialObjectIndex)) {
+            return;
+        }
+        try {
+            pi.terrainData.updateEntireTerrain();
+        } catch (Throwable t) {
+            Debug.Warning(t);
+        }
+        if (!initialSpatialUpdateStillCurrent(
+                generation, pi, rc, spatialObjectIndex)) {
+            return;
+        }
+        spatialObjectIndex.completeInitialUpdate();
+        if (initialSpatialUpdateStillCurrent(
+                generation, pi, rc, spatialObjectIndex)) {
+            this.initialUpdateCompletedFor = spatialObjectIndex;
+        }
     }
 
     @Override // android.opengl.GLSurfaceView.Renderer
@@ -2112,7 +2168,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         }
         TextureMemoryTracker.releaseAllFrameMemory();
         Debug.Printf("EGL: destroyContext: calling eglDestroyContext ().", new Object[0]);
-        this.initialUpdateDone = false;
+        invalidateInitialSpatialUpdate();
         TextureMemoryTracker.clearActiveRenderer(this);
     }
 
@@ -2354,6 +2410,11 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             rc.setMeshCapURL$app_debug(caps.getMeshFetchURL());
         }
         this.renderContext.set(rc);
+        /* BUILD 9.93: every surface creation installs a new
+         * spatial index, including preserved-context returns
+         * from chat/main menu that never passed through
+         * onRendererShutdown. Force its initial update. */
+        invalidateInitialSpatialUpdate();
         this.hoverTextEnableHUDs = GlobalOptions.INSTANCE.getInstance().hoverTextEnableHUDs;
         this.hoverTextEnableObjects = GlobalOptions.INSTANCE.getInstance().hoverTextEnableObjects;
         this.stateHandler.sendEmptyMessage(3);

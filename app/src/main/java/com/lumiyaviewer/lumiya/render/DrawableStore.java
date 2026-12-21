@@ -95,11 +95,17 @@ public final class DrawableStore {
         this.textTextureCache = new GLTextTextureCache(glLoadQueue, new DrawableTextCache(textTextureCacheSize));
         this.primCache = new PrimCache(this.glTextureCache, this.geometryCache);
         this.spatialObjectIndex = new SpatialObjectIndex(this, avatarCountLimit);
-        if (hasTerrainTextureCache) {
-            gLTerrainTextureCache = new GLTerrainTextureCache(glLoadQueue, new TerrainTextureCache());
-        } else {
-            gLTerrainTextureCache = null;
-        }
+        /* BUILD 9.93: always construct the terrain texture
+         * cache. The terrain_textures setting is now live
+         * (DrawableTerrainPatch gates request/draw on
+         * GlobalOptions.terrainTextures), so turning it off
+         * no longer needs a RenderContext recreation --
+         * whose cold-start reload storm was the FPS drop
+         * blamed on the toggle -- and turning it back on
+         * (or Adaptive releasing) re-textures in place.
+         * hasTerrainTextureCache is retained in the
+         * signature for call-site compatibility. */
+        gLTerrainTextureCache = new GLTerrainTextureCache(glLoadQueue, new TerrainTextureCache());
         this.glTerrainTextureCache = gLTerrainTextureCache;
         SpatialIndex.INSTANCE.getInstance().EnableObjectIndex(this.spatialObjectIndex, spatialIndexToken);
     }
@@ -122,10 +128,8 @@ public final class DrawableStore {
         this.textTextureCache.clearAll();
         this.textTextureCache.drawableTextCache().clearAll();
         this.terrainGeometryCache.clearAll();
-        if (this.glTerrainTextureCache != null) {
-            this.glTerrainTextureCache.clearAll();
-            this.glTerrainTextureCache.terrainTextureCache().clearAll();
-        }
+        this.glTerrainTextureCache.clearAll();
+        this.glTerrainTextureCache.terrainTextureCache().clearAll();
     }
 
     public final void setMeshCapURL(String meshCapURL) {
