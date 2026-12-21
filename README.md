@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.81** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.90** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.79** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.90** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -92,8 +92,21 @@ like stock.
   dynamic distance detail (LOD) with a switch restoring the exact
   non-LOD path, per-object frustum and angular-size culling, merged
   face-run submission, and an optional draggable FPS counter (off by
-  default, position remembered). No FPS numbers are claimed; readings from
-  busy places are welcome.
+  default, position remembered).
+- **Vulkan presenter, frame generation x2, and Adaptive graphics**
+  (Settings → 3D → Performance options, all default **off**, experimental)
+  — On capable Vulkan 1.3 / arm64 devices the finished GLES frame can be
+  presented through Vulkan, with optional x2 frame generation:
+  Frame generation: [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG)
+  (Apache-2.0), vendored unmodified with its NOTICE/LICENSE in
+  `app/src/main/cpp/zerofg/`. Generation is uncapped, shows
+  real→presented FPS while generating, runs at reduced internal
+  resolution with thermal/payoff guards, and fails open to the normal
+  renderer. Adaptive graphics steps render scale, draw distance, texture
+  cap, and effects graded by current FPS (avatar count never changes);
+  settings it controls are greyed while it is on. Built and rig-verified;
+  device verdicts on smoothness, shimmer, heat, and Adaptive feel are
+  pending (see Known issues). Incapable devices keep the current renderer.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -380,7 +393,7 @@ parsed and dropped. Phoenix implements it:
 | Animations | AnimSync manual resync button | No resync |
 | Skeleton | Reset Skeleton in the three-dot menu | No reset |
 | Animated mesh | Animesh support | None |
-| Performance settings | Texture size tiers and render scale | None |
+| Performance settings | Texture tiers, render scale, Vulkan presenter, ZeroFG x2 generation, Adaptive graphics | None |
 | Basic rendering | ES 1.x context + renderable config; toggle crash fixed | Blank blue world in basic fallback |
 
 ## Known issues
@@ -422,11 +435,19 @@ parsed and dropped. Phoenix implements it:
   sorting is unchanged and low-quality decode with HQ off remains a
   suspect if large patches return.
 - Spike-plane / wedge artifacts on some objects (toilet, shower, disc,
-  vendor glass):
-  an index-count defect and an alpha-shell depth-write divergence were
-  fixed (9.71/9.73), but the wedge symptom persists and its carrier
-  (sculpt seam vs prim alpha shell) is not yet convicted — not claimed
-  fixed. The edit-floater type of an affected prim would separate them.
+  vendor glass) persisted on 9.81. A selected-prim scan then convicted a
+  hollow-prim inner-face geometry bug (profile index double-increment);
+  9.84 fixes that loop. Built and rig-verified; device verdict pending —
+  not claimed fixed until the affected objects are re-checked.
+- Frame generation / Adaptive graphics (9.82–9.90) are experimental and
+  default off. Developer reports so far: presenter image normal but FPS
+  halved before the presenter-thread fix; x2 improved 14→28 FPS in one
+  busy spot while x3/x4 made things worse (8→16) and were removed,
+  leaving x2 only; the phone ran very hot; shimmer was seen turning in
+  busy places. Reduced generation resolution, thermal/payoff guards,
+  uncapped x2, graded Adaptive with visible effective values, and a
+  Performance-options crash fix are built and rig-verified in 9.88–9.90;
+  heat/shimmer/Adaptive verdicts are pending.
 - A rigid (non-rigged) worn accessory using emissive/none/mask alpha
   modes can still be invisible-skinned on the GL tiers; basic rendering
   covers it.
@@ -446,7 +467,22 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.81** is the current release. Since 9.79: five unbounded
+**Build 9.90** is the current release. Since 9.81: an experimental
+Vulkan presenter (9.82, default off, capability-gated, fail-open) with
+the presenter moved to its own thread after a diagnostic log convicted
+synchronous submit blocking the GL thread and starving rezzing (9.84);
+that log's selected-prim scan also convicted the hollow-prim inner-face
+geometry bug behind the wedge artifacts, fixed in 9.84. ZeroFG x2 frame
+generation (Apache-2.0, attribution above) arrived in 9.85; x3/x4 were
+tried and removed after they made things worse on device, leaving x2
+only at reduced internal resolution with thermal/payoff guards and no
+frame cap (9.86–9.89). Adaptive graphics steps settings graded by FPS
+with controlled settings greyed and effective values shown (9.86–9.89),
+and 9.90 fixes a Performance-options crash. Developer verdicts so far
+are in Known issues; generation smoothness/shimmer/heat, Adaptive feel,
+presenter FPS, store rezzing, and wedges are built and rig-verified
+with device verdicts pending — nothing there is claimed confirmed.
+Build 9.81 before it, since 9.79: five unbounded
 growth paths that could pile up over a crowded session are bounded —
 loaded sounds, particle texture slots, stale control avatars, queued
 UI work (now drained in short slices so screen switching cannot stall

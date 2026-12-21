@@ -167,6 +167,14 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * OnlineOfflinetoNearbyChat parity. Read at event time. */
     public boolean onlineNotificationsInChat;
     public boolean useFXAA;
+    /* BUILD 9.86 Adaptive graphics (key gl_adaptive_graphics,
+     * default OFF). adaptiveFloored is runtime-only: while true
+     * the graphics fields below hold minimum values; prefs are
+     * never rewritten, restore re-reads them. Avatar count is
+     * not a GlobalOptions field and is never touched. */
+    public boolean adaptiveGraphicsEnabled = false;
+    public volatile boolean adaptiveFloored = false;
+    public volatile int adaptiveLevel = 0; // BUILD 9.88 graded
     public boolean voiceEnabled;
     public boolean worldSoundEnabled;
     public float worldSoundVolume;
@@ -797,6 +805,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             this.hoverTextEnableHUDs = true;
             this.hoverTextEnableObjects = false;
         }
+        this.adaptiveGraphicsEnabled = sharedPreferences.getBoolean("gl_adaptive_graphics", false);
         this.advancedRendering = sharedPreferences.getBoolean("advanced_rendering", true);
         this.useFXAA = sharedPreferences.getBoolean("fxaa_enable", true);
         this.renderClouds = sharedPreferences.getBoolean("clouds_enable", true);
@@ -872,5 +881,62 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             }
             return totalKb;
         }
+    }
+
+    /* BUILD 9.86: apply the Adaptive-graphics minimum profile to
+     * the live fields only (prefs untouched, so restore is a plain
+     * updateFromPreferences re-read). Idempotent: the activity
+     * re-applies each poll while floored in case a pref change
+     * reload overwrote the floor. Avatar count unchanged. */
+    /** BUILD 9.88 graded level profile. Caller re-reads prefs
+     * first so caps apply to user values, never compound.
+     * Avatar count untouched at every level. */
+    public final void applyAdaptiveLevel(int level) {
+        this.adaptiveLevel = level;
+        this.adaptiveFloored = level > 0;
+        if (level <= 0) return;
+        this.dynamicLodEnabled = true;
+        this.compressedTextures = true;
+        if (level >= 1) {
+            this.renderClouds = false;
+            this.maxParticleCount = Math.min(this.maxParticleCount, 2048);
+            if (this.meshRendering == MeshRendering.high)
+                this.meshRendering = MeshRendering.medium;
+            if (this.glowStrengthLevel > 1) {
+                this.glowStrengthLevel = 1;
+                this.glowStrength = 0.16f; this.glowSurfaceGain = 0.5f;
+            }
+        }
+        if (level >= 2) {
+            this.textureSizeCap = Math.min(this.textureSizeCap, 512);
+            this.materialsEnabled = false;
+            this.glowStrengthLevel = 0;
+            this.glowStrength = 0.0f; this.glowSurfaceGain = 0.0f;
+            this.maxParticleCount = Math.min(this.maxParticleCount, 1024);
+            if (this.meshRendering == MeshRendering.medium)
+                this.meshRendering = MeshRendering.low;
+            this.useFXAA = false;
+        }
+        if (level >= 3) {
+            this.highQualityTextures = false;
+            this.textureSizeCap = Math.min(this.textureSizeCap, 256);
+            this.avatarPhysicsEnabled = false;
+            this.avatarPhysicsStrength = 0.0f;
+            this.maxParticleCount = Math.min(this.maxParticleCount, 512);
+            this.meshRendering = MeshRendering.lowest;
+            this.terrainTextures = false;
+        }
+        if (level >= 4) {
+            this.maxParticleCount = Math.min(this.maxParticleCount, 256);
+            this.hoverTextEnableHUDs = false;
+            this.hoverTextEnableObjects = false;
+        }
+    }
+
+    public final void applyAdaptiveFloor() { applyAdaptiveLevel(4); }
+
+    public final void clearAdaptiveFloor() {
+        this.adaptiveFloored = false;
+        this.adaptiveLevel = 0;
     }
 }

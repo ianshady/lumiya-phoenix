@@ -132,6 +132,20 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
      * the FPS counter overlay (FpsOverlay). Written on the
      * render thread, read on the UI thread. */
     private volatile float currentFps;
+    /* BUILD 9.82 ZeroFG phase 1: optional Vulkan presenter sink.
+     * Null unless the default-off presenter is active; the frame
+     * hook is then one null check. zeroFgFrameDrawn suppresses
+     * publishing early-out frames that drew nothing. */
+    private volatile ZeroFgFrameSink zeroFgSink;
+    private boolean zeroFgFrameDrawn;
+
+    public final void setZeroFgFrameSink(ZeroFgFrameSink sink) {
+        ZeroFgFrameSink old = this.zeroFgSink;
+        this.zeroFgSink = sink;
+        if (old != null && old != sink) {
+            old.releaseGl();
+        }
+    }
 
     public final float getCurrentFps() {
         return this.currentFps;
@@ -576,8 +590,19 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     @Override // android.opengl.GLSurfaceView.Renderer
     public void onDrawFrame(GL10 gl10) {
         Intrinsics.checkNotNullParameter(gl10, "gl10");
+        this.zeroFgFrameDrawn = false;
         onPrepareFrame(null);
         onDrawFrame(gl10, null, null, null, null, null, 0);
+        /* BUILD 9.82 ZeroFG phase 1: copy the finished window frame
+         * to the Vulkan presenter ring. Mono entry only (Cardboard
+         * calls the inner draw directly on its own renderer). */
+        ZeroFgFrameSink sink = this.zeroFgSink;
+        if (sink != null && this.zeroFgFrameDrawn) {
+            RenderContext rc = this.renderContext.get();
+            if (rc != null) {
+                sink.afterFrame(rc.viewportRect[2], rc.viewportRect[3]);
+            }
+        }
         onFinishFrame();
     }
 
@@ -758,6 +783,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 renderContext.getRenderBackend().endFrame(renderContext);
                 return;
             }
+            this.zeroFgFrameDrawn = true;
             try {
                 DrawList drawList = this.currentDrawList;
                 FrustrumInfo frustrumInfo = this.currentFrustrumInfo;
@@ -2054,6 +2080,10 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     }
 
     public final void onRendererShutdown() {
+        ZeroFgFrameSink sink = this.zeroFgSink;
+        if (sink != null) {
+            sink.onContextLost();
+        }
         PrimComputeExecutor.INSTANCE.getInstance().resume();
         SpatialIndex.INSTANCE.getInstance().DisableObjectIndex(this);
         RenderContext rc = this.renderContext.getAndSet(null);
@@ -2075,6 +2105,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
 
     @Override // android.opengl.GLSurfaceView.Renderer
     public void onSurfaceChanged(GL10 gl10, int width, int height) {
+        /* BUILD 9.84: GL swap interval stays 1 with the presenter
+         * active (presenter thread owns FIFO pacing), so a recreated
+         * EGL surface needs no sink pacing reapply. */
         int i;
         int i2;
         RenderContext rc = this.renderContext.get();
@@ -2390,7 +2423,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     /* BUILD 9.22: record the frame-cap setting (snapped to
      * 30 / 60 / 0 = display); takes effect next frame. */
     public final void setFrameCapFps(int cap) {
-        this.frameCapFps = RenderSettings.snapFrameCap(cap);
+        this.frameCapFps = RenderSettings.snapEffectiveFrameCap(cap); // BUILD 9.87 x3/x4 caps 20/15
     }
 
     public final void setDrawPickedObject(SLObjectInfo objectInfo) {

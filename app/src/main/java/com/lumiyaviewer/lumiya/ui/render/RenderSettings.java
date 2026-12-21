@@ -58,6 +58,20 @@ public final class RenderSettings {
      * GlobalOptions (reloaded on pref change, so the toggle
      * applies immediately in the 3D view); this snapshot
      * mirrors it like fullbright/glow. */
+    /* BUILD 9.82 ZeroFG phase 1 presenter toggle (key
+     * gl_zerofg_presenter, default OFF). Experimental Vulkan
+     * presentation of the same frames 1:1; no generation yet.
+     * Pushed from WorldViewActivity.onResume like frame cap. */
+    public final boolean zeroFgPresenterEnabled;
+    /* BUILD 9.85 ZeroFG phase 2 generation toggle (key
+     * gl_zerofg_generation, default OFF). Implies the presenter;
+     * real rendering is capped at 30 while on (x2 -> ~60). */
+    public final boolean zeroFgGenerationEnabled;
+    /* BUILD 9.86: generation multiplier selector (key
+     * gl_zerofg_multiplier, 2/3/4, default x2) and Adaptive
+     * graphics toggle (key gl_adaptive_graphics, default OFF). */
+    public final int zeroFgMultiplier;
+    public final boolean adaptiveGraphicsEnabled;
     public final boolean avatarPhysicsEnabled;
     public final int avatarPhysicsStrengthLevel;
     public final float avatarPhysicsStrength;
@@ -79,6 +93,10 @@ public final class RenderSettings {
         this.glowStrengthLevel = snapGlowStrength(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_glow_strength", "2"), 2));
         this.glowStrength = glowStrengthValue(this.glowStrengthLevel);
         this.glowSurfaceGain = glowSurfaceGain(this.glowStrengthLevel);
+        this.zeroFgPresenterEnabled = sharedPreferences.getBoolean("gl_zerofg_presenter", false);
+        this.zeroFgGenerationEnabled = sharedPreferences.getBoolean("gl_zerofg_generation", false);
+        this.zeroFgMultiplier = snapZeroFgMultiplier(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_zerofg_multiplier", "2"), 2));
+        this.adaptiveGraphicsEnabled = sharedPreferences.getBoolean("gl_adaptive_graphics", false);
         this.avatarPhysicsEnabled = sharedPreferences.getBoolean("avatar_physics", true);
         this.avatarPhysicsStrengthLevel = snapPhysicsStrength(INSTANCE.parseIntSetting(sharedPreferences.getString("avatar_physics_strength", "2"), 2));
         this.avatarPhysicsStrength = physicsStrengthValue(this.avatarPhysicsStrengthLevel);
@@ -159,6 +177,65 @@ public final class RenderSettings {
         return (v == 30 || v == 60 || v == 0) ? v : 30;
     }
 
+    /* BUILD 9.87: effective cap includes generation real caps
+     * 20 (x3) / 15 (x4). The renderer setter previously ran
+     * effectiveFrameCap() through snapFrameCap, snapping 20/15
+     * back to 30: x3/x4 rendered real 30 and attempted 90/120
+     * presents/s, and the FPS counter read 30. Persisted pref
+     * parsing still uses snapFrameCap (30/60/display only). */
+    public static int snapEffectiveFrameCap(int v) {
+        return (v == 15 || v == 20 || v == 30 || v == 60 || v == 0)
+                ? v : 30;
+    }
+
+    public static int snapZeroFgMultiplier(int v) {
+        // BUILD 9.88: x3/x4 removed. On device they presented only
+        // x2 (8->16) while halving the real rate and heating the
+        // phone; x2 is the only supported multiplier. Stored x3/x4
+        // prefs snap to x2.
+        return 2;
+    }
+
+    /* BUILD 9.88 thermal guard seams. Android thermal status:
+     * 0 none, 1 light, 2 moderate, 3 severe, 4 critical+.
+     * Generation pixel cap bounds engine GPU cost (it previously
+     * ran at full render resolution); moderate heat lowers it
+     * further, severe suspends generation (1:1 presenter). */
+    public static int generationPixelCap(int thermalStatus) {
+        return thermalStatus >= 2 ? 450000 : 750000;
+    }
+    public static boolean thermalSuspendsGeneration(int thermalStatus) {
+        return thermalStatus >= 3;
+    }
+    public static int[] generationDims(int w, int h, int thermalStatus) {
+        long cap = generationPixelCap(thermalStatus);
+        long px = (long) w * h;
+        if (px <= cap) return new int[]{w, h};
+        double s = Math.sqrt((double) cap / px);
+        int gw = Math.max(64, (int) (w * s) & ~1);
+        int gh = Math.max(64, (int) (h * s) & ~1);
+        return new int[]{gw, gh};
+    }
+
+    /* BUILD 9.85/9.86: frame generation wants a stable real rate;
+     * while generation is on the real cap is 60/multiplier
+     * (x2=30, x3=20, x4=15) so presented targets ~60 regardless
+     * of the frame-cap setting (restored when off). */
+    /* Adaptive grading target is decoupled from the cap ceiling:
+     * generation grades against 30 real FPS (9.88 semantics), not
+     * the uncapped ceiling, or it would pin at max level. */
+    public float adaptiveTargetFps() {
+        if (zeroFgGenerationEnabled) return 30.0f;
+        return frameCap == 0 ? 60.0f : (float) frameCap;
+    }
+    public int effectiveFrameCap() {
+        // BUILD 9.89: generation imposes no frame cap at all
+        // (0 = uncapped/vsync), regardless of the frame-cap
+        // setting, so x2 can present above 60 on capable panels
+        // instead of being pinned to 30->60.
+        return zeroFgGenerationEnabled ? 0 : frameCap;
+    }
+
     /* BUILD 9.22: the minimum frame interval the render
      * thread paces to for a cap. 30 keeps the historical
      * 33 ms exactly; 60 paces to 16 ms and lets vsync at
@@ -168,7 +245,9 @@ public final class RenderSettings {
      * own rate. Sleep is only ever a limiter, never a
      * busy-wait. */
     public static long frameIntervalMs(int cap) {
-        return cap == 60 ? 16L : cap == 0 ? 0L : 33L;
+        // BUILD 9.86: generation caps 20/15 pace at 50/66 ms.
+        return cap == 60 ? 16L : cap == 0 ? 0L : cap == 20 ? 50L
+                : cap == 15 ? 66L : 33L;
     }
 
     /* BUILD 9.22: how long onPrepareFrame sleeps given the

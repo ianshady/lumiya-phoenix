@@ -192,6 +192,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private UUID lastTouchUUID;
     private boolean localDrawingEnabled;
     private WorldSurfaceView mGLView;
+    /* BUILD 9.82 ZeroFG phase 1 presenter controller (default off). */
+    private ZeroFgPresenterController zeroFgController;
+    /* BUILD 9.86 Adaptive graphics: 1 s FPS poll, hysteresis state
+     * machine, minimum-graphics floor while busy (avatar count
+     * unchanged), restore on sustained FPS recovery. Default OFF. */
+    private final AdaptiveGraphics adaptiveGraphics = new AdaptiveGraphics();
+    private RenderSettings adaptiveSettings;
+    private final Runnable adaptivePoll = new Runnable() {
+        @Override public void run() {
+            adaptiveTick();
+            mHandler.postDelayed(this, 1000L);
+        }
+    };
     private boolean manualCamMode;
     private boolean musicPromptShowing;
     private boolean objectDeselectTimerStarted;
@@ -1116,6 +1129,22 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             return Float.valueOf(gl != null ? gl.getCurrentFps() : 0.0f);
                         }
                     });
+            overlay.setTextSupplier(new java.util.function.Supplier<String>() {
+                @Override
+                public String get() {
+                    WorldSurfaceView gl = self.mGLView;
+                    float real = gl != null ? gl.getCurrentFps() : 0.0f;
+                    if (self.zeroFgController != null
+                            && self.zeroFgController.isGenerationActive()) {
+                        // BUILD 9.87: real side is native real-presented
+                        // rate over the same window as presented.
+                        return FpsOverlay.formatFpsPair(
+                                self.zeroFgController.realPresentedFps(),
+                                self.zeroFgController.presentedFps());
+                    }
+                    return FpsOverlay.formatFps(real);
+                }
+            });
             int chatIndex = rootGroup.indexOfChild(binding.chatPanelView);
             if (chatIndex >= 0) {
                 rootGroup.addView(overlay, chatIndex);
@@ -1511,6 +1540,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldSurfaceView = null;
         }
         frameLayout.addView(worldSurfaceView);
+        this.zeroFgController = new ZeroFgPresenterController(this);
+        frameLayout.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right,
+                    int bottom, int oldLeft, int oldTop, int oldRight,
+                    int oldBottom) {
+                if (WorldViewActivity.this.zeroFgController != null
+                        && v instanceof FrameLayout) {
+                    WorldViewActivity.this.zeroFgController
+                            .onHolderResized((FrameLayout) v);
+                }
+            }
+        });
         WorldViewBinding worldViewBinding26 = this.binding;
         if (worldViewBinding26 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -5133,9 +5175,98 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
     }
 
+    /* BUILD 9.86 Adaptive graphics tick: FPS-triggered floor with
+     * hysteresis (AdaptiveGraphics). Engage drops every graphics
+     * setting to minimum temporarily -- render scale 50, draw
+     * distance capped at 20, GlobalOptions floor profile -- with
+     * avatar count explicitly unchanged. Restore re-reads prefs
+     * and the RenderSettings snapshot, so user settings return
+     * exactly (including any changed while floored). */
+    private void adaptiveTick() {
+        RenderSettings rs = adaptiveSettings;
+        if (rs == null || mGLView == null) return;
+        if (!rs.adaptiveGraphicsEnabled) {
+            if (adaptiveGraphics.forceRelease()) restoreAdaptiveGraphics();
+            AdaptiveGraphics.publish(0, rs.renderScale, rs.drawDistance,
+                    rs.textureSize, mGLView.getCurrentFps(), 0);
+            return;
+        }
+        float target = rs.adaptiveTargetFps();
+        float fps = mGLView.getCurrentFps();
+        int action = adaptiveGraphics.sample(fps, target,
+                System.currentTimeMillis());
+        int lvl = adaptiveGraphics.level();
+        if (action != AdaptiveGraphics.NONE) {
+            Debug.Printf("ADAPTIVE GRAPHICS: level %d (fps %.1f target %.0f), avatar count unchanged",
+                    lvl, fps, target);
+        }
+        applyAdaptiveEffective(rs, lvl, fps, target);
+    }
+
+    /* BUILD 9.89: one idempotent apply of the effective triple,
+     * re-asserted every poll (pref reloads / resume overwrites can
+     * no longer silently undo it), published for Settings. No
+     * restore-then-apply double surface resize. Avatar count is
+     * re-read from prefs and re-asserted, never adapted. */
+    private void applyAdaptiveEffective(RenderSettings rs, int lvl,
+            float fps, float target) {
+        com.lumiyaviewer.lumiya.GlobalOptions opts =
+                com.lumiyaviewer.lumiya.GlobalOptions.getInstance();
+        try {
+            opts.updateFromPreferences(getBaseContext(),
+                    PreferenceManager.getDefaultSharedPreferences(
+                            getBaseContext()));
+        } catch (Throwable ignored) {
+        }
+        int scale = AdaptiveGraphics.renderScaleFor(rs.renderScale, lvl);
+        int draw = AdaptiveGraphics.drawDistanceFor(rs.drawDistance, lvl);
+        int tex = AdaptiveGraphics.textureCapFor(rs.textureSize, lvl);
+        opts.applyAdaptiveLevel(lvl);
+        opts.textureSizeCap = Math.min(opts.textureSizeCap, tex);
+        mGLView.setRenderScale(scale);
+        mGLView.setDrawDistance(draw);
+        int avatarLimit = rs.avatarCountLimit;
+        try {
+            avatarLimit = RenderSettings.parseIntSetting(
+                    PreferenceManager.getDefaultSharedPreferences(
+                            getBaseContext()).getString(
+                            "avatarCountLimit", String.valueOf(avatarLimit)),
+                    avatarLimit);
+        } catch (Throwable ignored) {
+        }
+        mGLView.setAvatarCountLimit(avatarLimit);
+        if (zeroFgController != null) {
+            zeroFgController.setRenderScalePercent(scale);
+        }
+        AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target);
+    }
+
+    private void restoreAdaptiveGraphics() {
+        RenderSettings rs = adaptiveSettings;
+        com.lumiyaviewer.lumiya.GlobalOptions opts =
+                com.lumiyaviewer.lumiya.GlobalOptions.getInstance();
+        opts.clearAdaptiveFloor();
+        try {
+            opts.updateFromPreferences(getBaseContext(),
+                    PreferenceManager.getDefaultSharedPreferences(
+                            getBaseContext()));
+        } catch (Throwable ignored) {
+        }
+        if (rs != null && mGLView != null) {
+            mGLView.setRenderScale(rs.renderScale);
+            mGLView.setDrawDistance(rs.drawDistance);
+            // Avatar count untouched throughout; re-assert snapshot.
+            mGLView.setAvatarCountLimit(rs.avatarCountLimit);
+        }
+    }
+
     @Override // com.lumiyaviewer.lumiya.ui.common.ConnectedActivity, androidx.fragment.app.FragmentActivity, android.app.Activity
     protected void onPause() {
         Debug.Printf("WorldViewActivity: onPause", new Object[0]);
+        mHandler.removeCallbacks(adaptivePoll);
+        // BUILD 9.89: retain Adaptive level across Settings
+        // navigation so effective values remain visible there and
+        // return to 3D does not re-ramp from zero.
         // BUILD 9.46: stop the FPS box update loop while
         // paused; onResume re-shows it per the toggle.
         if (this.fpsOverlay != null) {
@@ -5160,6 +5291,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         SLDrawDistance sLDrawDistance = this.drawDistance;
         if (sLDrawDistance != null) {
             sLDrawDistance.Disable3DView();
+        }
+        /* BUILD 9.82 ZeroFG: presenter teardown before GL pause;
+         * GL frame underneath is current, so this is seamless. */
+        if (this.zeroFgController != null) {
+            WorldViewBinding zb = this.binding;
+            this.zeroFgController.stop(
+                    zb != null ? zb.worldViewHolder : null, this.mGLView);
         }
         WorldSurfaceView worldSurfaceView = this.mGLView;
         if (worldSurfaceView == null) {
@@ -5243,6 +5381,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
         Intrinsics.checkNotNull(defaultSharedPreferences);
         RenderSettings renderSettings = new RenderSettings(defaultSharedPreferences);
+        this.adaptiveSettings = renderSettings;
         this.prefDrawDistance = renderSettings.drawDistance;
         this.localDrawingEnabled = true;
         SLDrawDistance sLDrawDistance = this.drawDistance;
@@ -5294,7 +5433,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("mGLView");
             worldSurfaceView922 = null;
         }
-        worldSurfaceView922.setFrameCap(renderSettings.frameCap);
+        worldSurfaceView922.setFrameCap(renderSettings.effectiveFrameCap());  // BUILD 9.85 generation caps real at 30
         Debug.Printf("CONTROL FRAME CAP (FRAME CAP, KEY gl_frame_cap): %s - RENDER THREAD PACES TO %d MS MINIMUM FRAME INTERVAL (0 = DISPLAY RATE, VSYNC ONLY)", renderSettings.frameCap == 0 ? "DISPLAY" : Integer.valueOf(renderSettings.frameCap) + " FPS", Long.valueOf(com.lumiyaviewer.lumiya.ui.render.RenderSettings.frameIntervalMs(renderSettings.frameCap)));
         Debug.Printf("CONTROL MATERIALS (MATERIALS, KEY gl_materials): %s - PER-FACE PBR AND LEGACY MATERIAL SHADING (SPECULAR, NORMAL MAPS, EMISSIVE, MASK CUTOFF) IN THE 3D VIEW; OFF FORCES THE PRE-7.1 DIFFUSE-ONLY PATH FOR EVERY FACE", renderSettings.materialsEnabled ? "ON" : "OFF");
         WorldSurfaceView worldSurfaceView4 = this.mGLView;
@@ -5303,7 +5442,36 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         } else {
             worldSurfaceView2 = worldSurfaceView4;
         }
+        /* BUILD 9.82 ZeroFG phase 1: push presenter desired state
+         * after render scale/frame cap, before GL resume. Default
+         * off; incapable devices fail open inside the controller. */
+        if (this.zeroFgController != null) {
+            WorldViewBinding zb = this.binding;
+            this.zeroFgController.applyDesiredState(
+                    renderSettings.zeroFgPresenterEnabled,
+                    renderSettings.zeroFgGenerationEnabled,
+                    renderSettings.zeroFgMultiplier,
+                    AdaptiveGraphics.renderScaleFor(
+                            renderSettings.renderScale,
+                            renderSettings.adaptiveGraphicsEnabled
+                                    ? adaptiveGraphics.level() : 0),
+                    zb != null ? zb.worldViewHolder : null,
+                    worldSurfaceView2);
+            Debug.Printf("CONTROL ZEROFG (KEYS gl_zerofg_presenter/gl_zerofg_generation): presenter=%s generation=%s - VULKAN PRESENTATION, X2 GENERATION NO FRAME CAP, FAIL-OPEN TO GL", renderSettings.zeroFgPresenterEnabled ? "ON" : "OFF", renderSettings.zeroFgGenerationEnabled ? "ON" : "OFF");
+        }
         worldSurfaceView2.onResume();
+        // BUILD 9.86: adaptive poll (no-op cost when setting off:
+        // tick returns immediately; still scheduled so toggling the
+        // setting and returning takes effect on this resume).
+        if (renderSettings.adaptiveGraphicsEnabled) {
+            adaptiveGraphics.resumeGrace(System.currentTimeMillis());
+            applyAdaptiveEffective(renderSettings,
+                    adaptiveGraphics.level(), 0, 0);
+        } else if (adaptiveGraphics.forceRelease()) {
+            restoreAdaptiveGraphics();
+        }
+        mHandler.removeCallbacks(adaptivePoll);
+        mHandler.postDelayed(adaptivePoll, 1000L);
         updateObjectPanel();
         FadingTextViewLog fadingTextViewLog = this.fadingTextViewLog;
         if (fadingTextViewLog != null) {

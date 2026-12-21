@@ -387,25 +387,28 @@ public class PrimVolumeFace {
                 Vector2Array vector2Array3 = vector2Array2;
                 vector2Array3.set(i19, f2v, f);
                 int b2 = i15;
-                int i110 = i19 + 1;
                 ArrayList<PrimPath.PathPoint> arrayList3 = arrayList2;
-                if ((this.TypeMask & 16) != 0 && (this.TypeMask & 256) != 0) {
-                    if (this.NumS > 2 && i18 > 0) {
-                        vector3Array2.set(i110, vector3Array6, i14);
-                        vector2Array3.set(i110, f2v, f);
-                        i19 = i110 + 1;
-                    }
-                    i18++;
-                    i17 = i20;
-                    floor = floor;
-                    i15 = b2;
-                    arrayList2 = arrayList3;
-                    vector2Array2 = vector2Array3;
-                    z = z6;
-                    vector3Array4 = vector3Array6;
-                    vector3Array3 = vector3Array5;
+                /* BUILD 9.84 wedge fix: inner+flat faces duplicate
+                 * each profile point (except the first) for flat
+                 * shading, Firestorm LLVolumeFace::createSide. The
+                 * recovered loop incremented the profile index i18
+                 * twice and reset the write cursor i19 to i19+1,
+                 * discarding the duplicate advance: each row wrote
+                 * ~1/3 of its vertices compressed into the first
+                 * slots, the full-width index grid then connected
+                 * rows and the never-written zero tail, producing
+                 * the diagonal wedge/fan triangles on hollow
+                 * square/triangle-hole prims. Advance each counter
+                 * exactly once: i18 by 1, i19 by 1 plus 1 more when
+                 * the duplicate is written. Non-inner+flat faces
+                 * take the same single advances as before. */
+                i19++;
+                if ((this.TypeMask & 16) != 0 && (this.TypeMask & 256) != 0
+                        && this.NumS > 2 && i18 > 0) {
+                    vector3Array2.set(i19, vector3Array6, i14);
+                    vector2Array3.set(i19, f2v, f);
+                    i19++;
                 }
-                i19 = i110;
                 i18++;
                 i17 = i20;
                 floor = floor;

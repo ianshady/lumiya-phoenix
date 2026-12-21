@@ -49,6 +49,7 @@ public final class FpsOverlay extends TextView {
 
     private final SharedPreferences prefs;
     private final Supplier<Float> fpsSupplier;
+    private Supplier<String> textSupplier;  // BUILD 9.85 real->presented
     private final Handler handler = new Handler(Looper.getMainLooper());
     private float xFraction;
     private float yFraction;
@@ -60,8 +61,14 @@ public final class FpsOverlay extends TextView {
             if (!running) {
                 return;
             }
-            Float fps = fpsSupplier != null ? fpsSupplier.get() : null;
-            String text = formatFps(fps != null ? fps.floatValue() : 0.0f);
+            String text;
+            if (textSupplier != null) {
+                text = textSupplier.get();
+                if (text == null) text = formatFps(0.0f);
+            } else {
+                Float fps = fpsSupplier != null ? fpsSupplier.get() : null;
+                text = formatFps(fps != null ? fps.floatValue() : 0.0f);
+            }
             if (!text.contentEquals(getText())) {
                 setText(text);
             }
@@ -228,6 +235,21 @@ public final class FpsOverlay extends TextView {
             return clampFraction(startFraction);
         }
         return clampFraction(startFraction + deltaPx / travel);
+    }
+
+    public void setTextSupplier(Supplier<String> supplier) {
+        this.textSupplier = supplier;
+    }
+
+    /* BUILD 9.85: "30->60 FPS" while frame generation presents
+     * generated frames; plain format when presented is unknown. */
+    public static String formatFpsPair(float realFps, float presentedFps) {
+        if (!(presentedFps > 0.0f) || Float.isInfinite(presentedFps)
+                || !(realFps > 0.0f)) {
+            return formatFps(realFps);
+        }
+        return String.format(Locale.US, "%d->%d FPS",
+                Math.round(realFps), Math.round(presentedFps));
     }
 
     public static String formatFps(float fps) {

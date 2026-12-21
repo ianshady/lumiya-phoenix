@@ -253,6 +253,38 @@ public final class WorldSurfaceView extends GLSurfaceView {
         this.renderer.setFrameCapFps(cap);
     }
 
+    /* BUILD 9.82 ZeroFG phase 1: presenter gate + sink attach.
+     * wantGL20 implies Advanced rendering with an ES3 context in
+     * practice (renderer createContext requires ES3 on this path),
+     * which the AHB blit copy needs. Sink attach/detach runs on the
+     * GL thread via queueEvent like the other renderer pushes. */
+    public final boolean isWantGL20() {
+        return this.wantGL20;
+    }
+
+    public final void setZeroFgFrameSink(
+            final com.lumiyaviewer.lumiya.render.ZeroFgFrameSink sink) {
+        setZeroFgFrameSink(sink, null);
+    }
+
+    /* BUILD 9.83: onDetached runs on the GL thread after the sink is
+     * detached and its GL resources/swap interval restored, so the
+     * controller can close the native presenter without racing a
+     * GL-thread submit into freed native state. */
+    public final void setZeroFgFrameSink(
+            final com.lumiyaviewer.lumiya.render.ZeroFgFrameSink sink,
+            final Runnable onDetached) {
+        queueEvent(new Runnable() {
+            @Override
+            public void run() {
+                WorldSurfaceView.this.renderer.setZeroFgFrameSink(sink);
+                if (onDetached != null) {
+                    onDetached.run();
+                }
+            }
+        });
+    }
+
     /* BUILD 9.46: FPS counter overlay's read of the
      * renderer's 10-frame estimate. */
     public final float getCurrentFps() {

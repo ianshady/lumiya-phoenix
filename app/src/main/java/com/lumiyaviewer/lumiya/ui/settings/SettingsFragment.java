@@ -555,12 +555,114 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         if (findPreference("privacy_alarm_add") != null) {
             wirePrivacyAlarmPreferences();
         }
+        wireAdaptiveControlledPreferences();
         Preference soundOnNotify = findPreference("soundOnNotify");
         if (soundOnNotify != null) {
             soundOnNotify.setVisible(!NotificationChannels.INSTANCE.getInstance().areNotificationsSystemControlled());
         }
     }
 
+
+    /* BUILD 9.88: while Adaptive graphics is on, the settings it
+     * controls dynamically are disabled/unchangeable (greyed) on
+     * every settings page; avatar count stays changeable. Turning
+     * Adaptive off re-enables them with user values intact. */
+    private static final String[] ADAPTIVE_CONTROLLED_KEYS = {
+            "gl_render_scale", "drawDistance", "gl_texture_size",
+            "high_quality_textures", "compressed_textures",
+            "gl_materials", "mesh_rendering", "max_particle_count",
+            "terrain_textures", "hover_text", "gl_dynamic_lod",
+            "gl_glow_strength", "avatar_physics", "gl_texture_compression",
+            "avatar_physics_strength", "fxaa_enable", "clouds_enable"};
+
+    private void applyAdaptiveControlledEnabled(boolean adaptiveOn) {
+        for (String key : ADAPTIVE_CONTROLLED_KEYS) {
+            Preference pref = findPreference(key);
+            if (pref != null) pref.setEnabled(!adaptiveOn);
+        }
+        updateAdaptiveSummaries(adaptiveOn);
+    }
+
+    /* BUILD 9.89: show the EFFECTIVE Adaptive values, not only the
+     * stored user values (9.88 greyed rows but summaries never
+     * changed, and opening Settings reset the level). Level is
+     * retained across navigation and published by the world tick. */
+    private void updateAdaptiveSummaries(boolean adaptiveOn) {
+        SharedPreferences prefs = android.preference.PreferenceManager
+                .getDefaultSharedPreferences(requireContext());
+        int lvl = adaptiveOn
+                ? com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedLevel : 0;
+        Preference adaptive = findPreference("gl_adaptive_graphics");
+        if (adaptive != null) {
+            adaptive.setSummary(adaptiveOn
+                    ? "On - level " + lvl + " of 4 (FPS "
+                        + Math.round(com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedFps)
+                        + " / target "
+                        + Math.round(com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedTarget)
+                        + "); avatar count unchanged"
+                    : "When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (avatar count unchanged)");
+        }
+        if (!adaptiveOn) {
+            String[] keys = {"gl_render_scale", "drawDistance", "gl_texture_size"};
+            for (String key : keys) {
+                Preference pref = findPreference(key);
+                if (pref instanceof ListPreference) {
+                    pref.setSummary("%s");
+                }
+            }
+            return;
+        }
+        int userScale = parsePrefInt(prefs, "gl_render_scale", 75);
+        int userDraw = parsePrefInt(prefs, "drawDistance", 20);
+        int userTex = parsePrefInt(prefs, "gl_texture_size", 512);
+        setAdaptiveSummary("gl_render_scale", "Adaptive level " + lvl
+                + " - now " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.renderScaleFor(userScale, lvl)
+                + "% (your setting " + userScale + "%)");
+        setAdaptiveSummary("drawDistance", "Adaptive level " + lvl
+                + " - now " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.drawDistanceFor(userDraw, lvl)
+                + " m (your setting " + userDraw + " m)");
+        setAdaptiveSummary("gl_texture_size", "Adaptive level " + lvl
+                + " - now " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.textureCapFor(userTex, lvl)
+                + " for newly loaded textures (your setting " + userTex + ")");
+    }
+    private int parsePrefInt(SharedPreferences prefs, String key, int def) {
+        try { return Integer.parseInt(prefs.getString(key, String.valueOf(def))); }
+        catch (Throwable t) { return def; }
+    }
+    private void setAdaptiveSummary(String key, String summary) {
+        Preference pref = findPreference(key);
+        if (pref != null) {
+            /* BUILD 9.90: ListPreference.getSummary() runs
+             * String.format(summary, entry); the 9.89 render-scale
+             * summary's bare "%" threw UnknownFormatConversion-
+             * Exception and crashed opening Performance options
+             * with Adaptive on. Escape % for list preferences. */
+            if (pref instanceof ListPreference) {
+                summary = summary.replace("%", "%%");
+            }
+            pref.setSummary(summary);
+        }
+    }
+
+    private void wireAdaptiveControlledPreferences() {
+        boolean on = android.preference.PreferenceManager
+                .getDefaultSharedPreferences(requireContext())
+                .getBoolean("gl_adaptive_graphics", false);
+        applyAdaptiveControlledEnabled(on);
+        Preference adaptive = findPreference("gl_adaptive_graphics");
+        if (adaptive != null) {
+            adaptive.setOnPreferenceChangeListener(
+                    new Preference.OnPreferenceChangeListener() {
+                        @Override
+                        public boolean onPreferenceChange(
+                                Preference preference, Object newValue) {
+                            applyAdaptiveControlledEnabled(
+                                    Boolean.TRUE.equals(newValue));
+                            return true;
+                        }
+                    });
+        }
+    }
 
     /* BUILD 9.76: Privacy settings belong to the
      * signed-in account (agent UUID from the activity

@@ -381,4 +381,17 @@
         <item>2</item>
         <item>3</item>
     </string-array>
+    <!-- BUILD 9.86: ZeroFG multiplier selector (key
+         gl_zerofg_multiplier, default x2). 9-z names sort after
+         the 8-z physics arrays so aapt2 appends fresh IDs. -->
+    <string-array name="zzzzzzzzz_pref_gl_zerofg_multiplier">
+        <item>x2 (render 30, present ~60)</item>
+        <item>x3 (render 20, present ~60)</item>
+        <item>x4 (render 15, present ~60)</item>
+    </string-array>
+    <string-array name="zzzzzzzzz_pref_gl_zerofg_multiplier_values">
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+    </string-array>
 </resources>
