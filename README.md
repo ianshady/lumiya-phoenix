@@ -431,39 +431,6 @@ parsed and dropped. Phoenix implements it:
   the developer verdict on 9.79 was "Transparency looks fixed";
   sorting is unchanged and low-quality decode with HQ off remains a
   suspect if large patches return.
-- Spike-plane / wedge artifacts on some objects (toilet, shower, disc,
-  vendor glass) persisted on 9.81. A selected-prim scan then convicted a
-  hollow-prim inner-face geometry bug (profile index double-increment);
-  9.84 fixes that loop. Built and rig-verified; device verdict pending —
-  not claimed fixed until the affected objects are re-checked.
-- World stops rezzing while walking until it empties (reported on
-  9.90): 9.91 fixes every code-proven route matching that symptom —
-  a stale far plane that could stick at the Adaptive draw floor,
-  culled prims not re-entering the draw list after turning back,
-  a sole circuit thread that died on any handler throw, a leaked
-  prim-texture gate slot, construction pausing while culling kept
-  removing, and Adaptive pinning at maximum level. The carrier was
-  not device-convicted; the fix is built and rig-verified, device
-  verdict pending — not claimed fixed until the area that emptied
-  is re-walked.
-- Frame generation / Adaptive graphics (9.82–9.93) are experimental and
-  default off. Developer reports so far: presenter image normal but FPS
-  halved before the presenter-thread fix; x2 improved 14→28 FPS in one
-  busy spot while x3/x4 made things worse (8→16) and were removed,
-  leaving x2 only; the phone ran very hot; shimmer was seen turning in
-  busy places. Reduced generation resolution, uncapped x2, graded
-  Adaptive with visible effective values, and a Performance-options
-  crash fix are built and rig-verified in 9.88–9.90; in 9.91 the
-  frame-generation heat detector is turned off at the developer's
-  direction (thermal status is no longer read; the payoff guard
-  remains), so generation no longer pauses for heat — expect the
-  phone to run hot while generating. The developer then reported the
-  phone heating quicker with Adaptive and with Vulkan; 9.92 moves the
-  Vulkan settings into an Experimental section (default off), clamps
-  Adaptive draw distance to 10–512 m, display-paces generation so
-  surplus real frames are not rendered then dropped, and stops Adaptive
-  re-applying unchanged settings every second. Heat/shimmer/Adaptive
-  verdicts are pending.
 - Terrain textures / High quality textures toggles dropping FPS when
   turned off (reported on 9.92; Materials was not part of it): the
   terrain setting was construction-time only, so toggling it
