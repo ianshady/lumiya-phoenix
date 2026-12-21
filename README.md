@@ -126,10 +126,8 @@ like stock.
   haze, and clouds) and particle systems instead of a plain blue sky. This
   addresses [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4);
   on the Galaxy A54 class of hardware that reported it, sculpties, control
-  positioning, the world, and the sky are confirmed working; particles
-  work there too but can take a while to become operational after login
-  (see Known issues) — if you are on such a device, please test and
-  report on the issue.
+  positioning, the world, the sky, and particles are confirmed working —
+  if you are on such a device, please test and report on the issue.
 
 ### Appearance
 
@@ -408,10 +406,6 @@ parsed and dropped. Phoenix implements it:
   "Definitely an improvement" — but the long-session onset verdict
   and carrier conviction are still pending; reports with session
   length, settings, and crash type are welcome.
-- Basic rendering on the Galaxy A54 class reported in
-  [issue #4](https://github.com/ianshady/lumiya-phoenix/issues/4): sky,
-  sculpties, and particles are confirmed working there, but particles can
-  take a while to become operational after login; that delay remains open.
 - Conference chat: the participant picker covers friends only (no people
   search yet), and there is no conference voice or typing indicators.
 - The voice indicator has not yet been tested with other participants in
