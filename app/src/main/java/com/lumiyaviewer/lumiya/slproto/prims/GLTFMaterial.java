@@ -48,6 +48,32 @@ public final class GLTFMaterial {
     private boolean hasDoubleSided;
     private boolean hasEmissiveFactor;
     private boolean hasMetallicFactor;
+    /* BUILD 9.103 (D3): has-flags for the map slots so
+     * an override OVERRIDE_NULL can CLEAR a base map
+     * (pre-9.103 mergedWith copied only non-null, so a
+     * cleared normal/MR/emissive map could never go
+     * away). Base-colour already had its flag. */
+    private boolean hasNormalTexture;
+    private boolean hasMetallicRoughnessTexture;
+    private boolean hasEmissiveTexture;
+    public final boolean getHasNormalTexture() {
+        return this.hasNormalTexture;
+    }
+    public final void setHasNormalTexture(boolean z) {
+        this.hasNormalTexture = z;
+    }
+    public final boolean getHasMetallicRoughnessTexture() {
+        return this.hasMetallicRoughnessTexture;
+    }
+    public final void setHasMetallicRoughnessTexture(boolean z) {
+        this.hasMetallicRoughnessTexture = z;
+    }
+    public final boolean getHasEmissiveTexture() {
+        return this.hasEmissiveTexture;
+    }
+    public final void setHasEmissiveTexture(boolean z) {
+        this.hasEmissiveTexture = z;
+    }
     private boolean hasRoughnessFactor;
     private UUID metallicRoughnessTexture;
     private UUID normalTexture;
@@ -312,8 +338,9 @@ public final class GLTFMaterial {
             KtCollectionsDefaults.copyInto$default(o.baseColorFactor, out.baseColorFactor, 0, 0, 0, 14, (Object) null);
             out.hasBaseColorFactor = true;
         }
-        if (o.normalTexture != null) {
+        if (o.hasNormalTexture || o.normalTexture != null) {
             out.normalTexture = o.normalTexture;
+            out.hasNormalTexture = true;
         }
         if (o.hasNormalScale) {
             out.normalScale = o.normalScale;
@@ -328,11 +355,15 @@ public final class GLTFMaterial {
         if (o.emissiveTransform != null) {
             out.emissiveTransform = o.emissiveTransform;
         }
-        if (o.metallicRoughnessTexture != null) {
-            out.metallicRoughnessTexture = o.metallicRoughnessTexture;
+        if (o.hasMetallicRoughnessTexture
+                || o.metallicRoughnessTexture != null) {
+            out.metallicRoughnessTexture =
+                    o.metallicRoughnessTexture;
+            out.hasMetallicRoughnessTexture = true;
         }
-        if (o.emissiveTexture != null) {
+        if (o.hasEmissiveTexture || o.emissiveTexture != null) {
             out.emissiveTexture = o.emissiveTexture;
+            out.hasEmissiveTexture = true;
         }
         if (o.hasEmissiveFactor) {
             KtCollectionsDefaults.copyInto$default(o.emissiveFactor, out.emissiveFactor, 0, 0, 0, 14, (Object) null);
@@ -374,6 +405,10 @@ public final class GLTFMaterial {
         KtCollectionsDefaults.copyInto$default(o.baseColorFactor, this.baseColorFactor, 0, 0, 0, 14, (Object) null);
         this.hasBaseColorFactor = o.hasBaseColorFactor;
         this.normalTexture = o.normalTexture;
+        this.hasNormalTexture = o.hasNormalTexture;
+        this.hasMetallicRoughnessTexture =
+                o.hasMetallicRoughnessTexture;
+        this.hasEmissiveTexture = o.hasEmissiveTexture;
         this.normalScale = o.normalScale;
         this.hasNormalScale = o.hasNormalScale;
         this.metallicRoughnessTransform = o.metallicRoughnessTransform;
@@ -540,12 +575,15 @@ public final class GLTFMaterial {
                                 break;
                             case 1:
                                 out.setMetallicRoughnessTexture(value);
+                                out.setHasMetallicRoughnessTexture(true);
                                 break;
                             case 2:
                                 out.setNormalTexture(value);
+                                out.setHasNormalTexture(true);
                                 break;
                             case 3:
                                 out.setEmissiveTexture(value);
+                                out.setHasEmissiveTexture(true);
                                 break;
                         }
                     }
@@ -565,6 +603,13 @@ public final class GLTFMaterial {
                         out.getEmissiveFactor()[i3] = fromOverrideLLSD$realAt(ec, i3, out.getEmissiveFactor()[i3]);
                     }
                     out.setHasEmissiveFactor(true);
+                }
+                if (((LLSDMap) node).keyExists("ns")) {
+                    // BUILD 9.103 (D3): normal-scale
+                    // override key, previously unread.
+                    out.setNormalScale((float) ((LLSDMap) node)
+                            .byKey("ns").asDouble());
+                    out.setHasNormalScale(true);
                 }
                 if (((LLSDMap) node).keyExists("mf")) {
                     out.setMetallicFactor((float) ((LLSDMap) node).byKey("mf").asDouble());

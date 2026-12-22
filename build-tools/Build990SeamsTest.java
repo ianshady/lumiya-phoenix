@@ -29,8 +29,10 @@ public class Build990SeamsTest {
         // Adaptive summary can reintroduce a bare-% crash.
         int i = sf.indexOf("private void setAdaptiveSummary");
         assertTrue(i >= 0);
-        String body = sf.substring(i, Math.min(sf.length(), i + 600));
+        String body = sf.substring(i, Math.min(sf.length(), i + 900));
         assertTrue(body.contains("instanceof ListPreference"));
+        // BUILD 9.94: avatar EditText summary formats too.
+        assertTrue(body.contains("instanceof FriendlyEditTextPreference"));
         assertTrue(body.contains("replace(\"%\", \"%%\")"));
     }
 }

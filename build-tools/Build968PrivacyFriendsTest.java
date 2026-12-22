@@ -169,6 +169,11 @@ public class Build968PrivacyFriendsTest {
         FragmentActivity activity = controller.get();
         activity.setTheme(
                 R.style.Theme_Lumiya_Grey_NoActionBar);
+        /* BUILD 9.76: signed in as the picker's
+         * account, so adds land in its list. */
+        activity.getIntent().putExtra(
+                "activeAgentUUID",
+                userManager.getUserID().toString());
         controller.create().start().resume();
         FrameLayout container = new FrameLayout(activity);
         container.setId(0x7f0f0002);
@@ -231,7 +236,8 @@ public class Build968PrivacyFriendsTest {
                 android.os.Looper.getMainLooper()).idle();
         assertFalse(dialog.isShowing());
         List<PrivacyAlarm.Entry> listed = PrivacyAlarm
-                .loadList(context);
+                .loadList(context,
+                        userManager.getUserID());
         assertEquals(1, listed.size());
         assertEquals(alice, listed.get(0).id);
         assertEquals("Alice Example", listed.get(0).name);

@@ -175,7 +175,8 @@ public class Build951SeamsTest {
         String options = read(JAVA + "GlobalOptions.java");
         assertTrue(options.contains("onlineNotificationsInChat"));
         assertTrue(options.contains(
-            "getBoolean(\"online_notifications_in_chat\", false)"));
+            // BUILD 9.96: safePrefBoolean, default still false.
+            "\"online_notifications_in_chat\", false)"));
         // the event must never open/reactivate a chatter
         SLChatOnlineOfflineEvent event = new SLChatOnlineOfflineEvent(
             new ChatMessageSourceUser(UUID.randomUUID()),

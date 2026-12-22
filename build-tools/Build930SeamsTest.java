@@ -150,11 +150,12 @@ public class Build930SeamsTest {
             String sh = read("../app/src/main/assets/shaders/" + f);
             assertTrue(f, sh.contains("varying highp vec2 vTexCoordOut;"));
         }
-        // BUILD 9.34: prim.fsh (HUD/world/GL20) keeps the
-        // 0.1 floor; prim_30 (rigged GL30 only) takes
+        // BUILD 9.34: prim_30 (rigged GL30) takes
         // Firestorm's 0.004 blended minimum alpha.
+        // BUILD 9.79: prim.fsh pass 2 stages the same
+        // 0.004 via uAlphaFloor; pass 3/HUD keep 0.1.
         assertTrue(read("../app/src/main/assets/shaders/prim.fsh")
-                .contains("color.a < max(0.1, uAlphaCutoff)"));
+                .contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
         assertTrue(read("../app/src/main/assets/shaders/prim_30.fsh")
                 .contains("color.a < max(0.004, uAlphaCutoff)"));
     }

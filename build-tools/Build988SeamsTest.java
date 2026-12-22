@@ -45,8 +45,8 @@ public class Build988SeamsTest {
         assertTrue(c.contains("450000ull : 750000ull") || c.contains("450000ull"));
         assertFalse(c.contains("intervalMsEma / mult, 6.0, 16.7"));
         String ctl = read("../app/src/main/java/com/lumiyaviewer/lumiya/ui/render/ZeroFgPresenterController.java");
-        assertTrue(ctl.contains("getCurrentThermalStatus"));
-        assertTrue(ctl.contains("Frame generation paused: phone is hot"));
+        assertFalse(ctl.contains("getCurrentThermalStatus")); // 9.91 heat detector off
+        assertFalse(ctl.contains("Frame generation paused: phone is hot"));
     }
     @Test public void gradedAdaptive() {
         assertEquals(75, com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.renderScaleFor(75,0));

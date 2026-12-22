@@ -71,6 +71,7 @@ public class SLConnection implements Runnable {
         Selector selector = this.selector;
         Intrinsics.checkNotNull(selector);
         Debug.Log("working thread started");
+        try {
         while (!selector.keys().isEmpty()) {
             int i2 = 1000;
             try {
@@ -86,6 +87,11 @@ public class SLConnection implements Runnable {
                         }
                     } catch (ConcurrentModificationException e) {
                     } catch (NoSuchElementException e2) {
+                    } catch (Throwable t) {
+                        /* BUILD 9.96: one circuit's wakeup
+                         * throw must not kill the selector
+                         * thread for every circuit. */
+                        Debug.Log("SLConnection: wakeup threw, dropping: " + t);
                     }
                 }
                 Iterator<SelectionKey> it = selector.selectedKeys().iterator();
@@ -110,6 +116,8 @@ public class SLConnection implements Runnable {
                     } catch (ClosedSelectorException e4) {
                     } catch (ConcurrentModificationException e5) {
                     } catch (NoSuchElementException e6) {
+                    } catch (Throwable t) {
+                        Debug.Log("SLConnection: key handling threw, dropping: " + t);
                     }
                 }
                 selector.select(i2);
@@ -125,20 +133,29 @@ public class SLConnection implements Runnable {
                     } catch (ClosedSelectorException e9) {
                     } catch (ConcurrentModificationException e10) {
                     } catch (NoSuchElementException e11) {
+                    } catch (Throwable t) {
+                        Debug.Log("SLConnection: network-error handling threw: " + t);
                     }
                 }
             }
         }
-        Debug.Log("working thread exiting");
-        synchronized (this) {
-            this.workingThread = null;
-            if (this.timer != null) {
-                Timer timer = this.timer;
-                Intrinsics.checkNotNull(timer);
-                timer.cancel();
-                this.timer = null;
+        } catch (Throwable t) {
+            Debug.Log("SLConnection: selector loop threw, exiting: " + t);
+        } finally {
+            /* BUILD 9.96: always clear workingThread/timer
+             * so a later AddCircuit can restart the thread
+             * instead of believing a dead one is running. */
+            Debug.Log("working thread exiting");
+            synchronized (this) {
+                this.workingThread = null;
+                if (this.timer != null) {
+                    Timer timer = this.timer;
+                    Intrinsics.checkNotNull(timer);
+                    timer.cancel();
+                    this.timer = null;
+                }
+                Unit unit = Unit.INSTANCE;
             }
-            Unit unit = Unit.INSTANCE;
         }
     }
 }

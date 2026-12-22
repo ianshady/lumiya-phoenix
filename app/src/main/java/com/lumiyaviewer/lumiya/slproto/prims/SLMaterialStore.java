@@ -81,6 +81,60 @@ public final class SLMaterialStore {
     private final ConcurrentHashMap<UUID, SLMaterial> resolved = new ConcurrentHashMap<>();
     private final Set<UUID> failed = ConcurrentHashMap.newKeySet();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+    /* BUILD 9.103 (D6): claim set (one POST per batch;
+     * pre-9.103 every drained ID's own runnable also
+     * POSTed), FIFO-capped failed set (was unbounded),
+     * and retry scheduling for transport/cap failures
+     * (was session-poisoning: a cap URL unavailable at
+     * region entry marked every batched ID failed for
+     * the session). Sim-answered-unknown IDs still
+     * mark failed; transport failures retry with
+     * backoff and never poison. */
+    private final Set<UUID> claimed =
+            ConcurrentHashMap.newKeySet();
+    private final java.util.ArrayDeque<UUID> failedOrder =
+            new java.util.ArrayDeque<>();
+    private final ConcurrentHashMap<UUID, Integer> retries =
+            new ConcurrentHashMap<>();
+    private static final int MAX_FAILED = 512;
+    private static final int MAX_RETRIES = 5;
+    private final java.util.concurrent.ScheduledExecutorService
+            retryExecutor =
+            java.util.concurrent.Executors
+                    .newSingleThreadScheduledExecutor(
+                            new ThreadFactory() {
+                @Override public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r,
+                            "legacy-material-retry");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+    private void addFailed(UUID id) {
+        synchronized (failedOrder) {
+            if (!failed.add(id)) {
+                return;
+            }
+            failedOrder.addLast(id);
+            while (failedOrder.size() > MAX_FAILED) {
+                failed.remove(failedOrder.pollFirst());
+            }
+        }
+    }
+    /* BUILD 9.103: read-only state for the Dev scan;
+     * never triggers a fetch. */
+    public final String stateSummary() {
+        return "resolved=" + resolved.size()
+                + " failed=" + failed.size()
+                + " inFlight=" + inFlight.size()
+                + " listeners=" + listeners.size();
+    }
+    public final boolean isResolved(UUID id) {
+        return id != null && resolved.containsKey(id);
+    }
+    public final boolean isInFlight(UUID id) {
+        return id != null && inFlight.contains(id);
+    }
     private final ConcurrentHashMap<UUID, Set<WeakReference<MaterialListener>>> listeners =
             new ConcurrentHashMap<>();
 
@@ -98,6 +152,11 @@ public final class SLMaterialStore {
         this.resolved.clear();
         this.failed.clear();
         this.inFlight.clear();
+        this.claimed.clear();
+        this.retries.clear();
+        synchronized (this.failedOrder) {
+            this.failedOrder.clear();
+        }
         this.listeners.clear();
     }
 
@@ -145,21 +204,30 @@ public final class SLMaterialStore {
     }
 
     private void ensureFetch(final UUID id) {
-        if (resolved.containsKey(id) || failed.contains(id) || !inFlight.add(id)) {
+        if (resolved.containsKey(id) || failed.contains(id)
+                || !inFlight.add(id)) {
             return;
         }
         fetchExecutor.execute(new Runnable() {
             @Override
             public void run() {
+                // BUILD 9.103 (D6): claim discipline --
+                // an ID drained into an earlier batch
+                // does not POST again from its own
+                // runnable.
+                if (!claimed.add(id)) {
+                    return;
+                }
                 List<UUID> batch = new ArrayList<>();
                 batch.add(id);
-                // Drain any other queued IDs into the same
-                // POST, up to the per-transaction cap.
                 Iterator<UUID> it = inFlight.iterator();
-                while (it.hasNext() && batch.size() < MAX_IDS_PER_REQUEST) {
+                while (it.hasNext()
+                        && batch.size() < MAX_IDS_PER_REQUEST) {
                     UUID other = it.next();
-                    if (!other.equals(id) && !resolved.containsKey(other)
-                            && !failed.contains(other)) {
+                    if (!other.equals(id)
+                            && !resolved.containsKey(other)
+                            && !failed.contains(other)
+                            && claimed.add(other)) {
                         batch.add(other);
                     }
                 }
@@ -188,7 +256,10 @@ public final class SLMaterialStore {
         try {
             String url = capURL();
             if (url == null) {
-                throw new IllegalStateException("RenderMaterials capability unavailable");
+                // BUILD 9.103 (D6): cap not ready yet is
+                // retryable, never session-failed.
+                throw new RetryableFetchException(
+                        "RenderMaterials capability unavailable");
             }
             LLSDNode request = buildRequest(batch);
             LLSDNode response;
@@ -201,19 +272,51 @@ public final class SLMaterialStore {
             Set<UUID> got = parseResponse(response);
             for (UUID id : batch) {
                 inFlight.remove(id);
+                claimed.remove(id);
+                retries.remove(id);
                 if (!got.contains(id)) {
-                    // The sim answers only for IDs it knows;
-                    // an unanswered ID is a failed ID.
-                    failed.add(id);
+                    // The sim answers only for IDs it
+                    // knows; an unanswered ID is failed.
+                    addFailed(id);
                 }
             }
             notifyListeners(got);
         } catch (Exception e) {
-            Debug.Printf("LegacyMaterial: fetch failed: %s", e.toString());
-            for (UUID id : batch) {
+            // BUILD 9.103 (D6): transport/cap failure is
+            // retryable with backoff, not poison. The
+            // legacy-material-fetch thread serialising
+            // behind one slow POST also no longer
+            // strands every queued ID as failed.
+            Debug.Printf("LegacyMaterial: fetch retryable failure: %s", e.toString());
+            for (final UUID id : batch) {
                 inFlight.remove(id);
-                failed.add(id);
+                claimed.remove(id);
+                int attempt = retries.getOrDefault(id, 0) + 1;
+                if (attempt > MAX_RETRIES) {
+                    retries.remove(id);
+                    addFailed(id);
+                    continue;
+                }
+                retries.put(id, attempt);
+                long delayMs = Math.min(60000L,
+                        2000L << Math.min(attempt, 5));
+                try {
+                    retryExecutor.schedule(new Runnable() {
+                        @Override public void run() {
+                            ensureFetch(id);
+                        }
+                    }, delayMs,
+                            java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (Exception ignored) {
+                }
             }
+        }
+    }
+
+    private static final class RetryableFetchException
+            extends Exception {
+        RetryableFetchException(String msg) {
+            super(msg);
         }
     }
 

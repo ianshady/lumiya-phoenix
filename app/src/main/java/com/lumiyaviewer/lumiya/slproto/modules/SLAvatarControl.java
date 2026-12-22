@@ -185,11 +185,21 @@ public class SLAvatarControl extends SLModule {
 
         @Override // java.util.TimerTask, java.lang.Runnable
         public void run() {
-            if (SLAvatarControl.this.enableAgentUpdates) {
-                SLAvatarControl sLAvatarControl = SLAvatarControl.this;
-                SLModules modules = SLAvatarControl.this.getAgentCircuit().getModules();
-                Intrinsics.checkNotNull(modules);
-                sLAvatarControl.SendAgentUpdate(modules.getDrawDistance());
+            /* BUILD 9.96: a throw here killed the Timer
+             * (agent updates stopped for the session);
+             * modules can be null before login completes. */
+            try {
+                if (SLAvatarControl.this.enableAgentUpdates) {
+                    SLModules modules = SLAvatarControl.this
+                            .getAgentCircuit().getModules();
+                    if (modules != null) {
+                        SLAvatarControl.this.SendAgentUpdate(
+                                modules.getDrawDistance());
+                    }
+                }
+            } catch (Throwable t) {
+                com.lumiyaviewer.lumiya.Debug.Log(
+                        "AgentUpdateTimerTask threw: " + t);
             }
         }
     }

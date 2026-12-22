@@ -81,9 +81,20 @@ public class UserPicBitmapCache extends ResourceMemoryCache<UUID, Bitmap> {
             Intrinsics.checkNotNullParameter(this$1, "this$1");
             byte[] userPic = this$0.userManager.getUserPic(this$1.getParams$app_debug());
             Debug.Printf("UserPic: bitmap ID %s: got bitmap data %s", this$1.getParams$app_debug(), userPic != null ? Integer.toString(userPic.length) : "null");
-            if (userPic != null) {
-                this$1.completeRequest(BitmapFactory.decodeByteArray(userPic, 0, userPic.length));
+            android.graphics.Bitmap stored = userPic != null
+                    ? BitmapFactory.decodeByteArray(userPic, 0, userPic.length)
+                    : null;
+            if (stored != null) {
+                this$1.completeRequest(stored);
             } else {
+                /* BUILD 9.99: corrupt stored PNG bytes used to
+                 * complete null on every login and never
+                 * re-fetch. Drop them and fall through to the
+                 * compressed-texture fetch below. */
+                if (userPic != null) {
+                    this$0.userManager.deleteUserPic(
+                            this$1.getParams$app_debug());
+                }
                 TextureCache.INSTANCE.getInstance().getTextureCompressedCache().RequestResource(DrawableTextureParams.INSTANCE.create(this$1.getParams$app_debug(), TextureClass.Asset), (ResourceConsumer) this$1);
             }
         }
@@ -104,7 +115,25 @@ public class UserPicBitmapCache extends ResourceMemoryCache<UUID, Bitmap> {
                 Intrinsics.checkNotNull(byteArray);
                 userManager.setUserPic(params$app_debug, byteArray);
                 this$0.completeRequest(asBitmap);
-            } catch (IOException e) {
+            } catch (Throwable e) {
+                /* BUILD 9.99: this path decodes the compressed
+                 * file directly, bypassing TextureCache
+                 * self-heal, and only caught IOException -- a
+                 * null bitmap NPE left the request stuck and a
+                 * poisoned .jp2 failed every login. Evict the
+                 * entry (both paths + sidecars) and fail; the
+                 * next request re-fetches. */
+                try {
+                    com.lumiyaviewer.lumiya.res.textures.TextureCache
+                            .INSTANCE.getInstance()
+                            .evictCompressedAndSidecars(
+                                com.lumiyaviewer.lumiya.render.tex
+                                    .DrawableTextureParams.INSTANCE
+                                    .create(this$0.getParams$app_debug(),
+                                        com.lumiyaviewer.lumiya.render
+                                            .tex.TextureClass.Asset));
+                } catch (Throwable ignored) {
+                }
                 this$0.completeRequest(null);
             }
         }

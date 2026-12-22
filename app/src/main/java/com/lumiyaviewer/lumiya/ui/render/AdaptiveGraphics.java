@@ -5,8 +5,9 @@ package com.lumiyaviewer.lumiya.ui.render;
  * FPS (replaces 9.86 binary minimum floor). Steps down quality one
  * level at a time under sustained low FPS (faster when far below
  * target), steps back up one level at a time after sustained
- * headroom, with dwell between changes so it cannot flap. Avatar
- * count is never touched at any level. Pure state machine; the
+ * headroom, with dwell between changes so it cannot flap.
+ * BUILD 9.94: visible avatars are graded 3-16 (avatarLimitFor);
+ * the LOD setting is NOT controlled. Pure state machine; the
  * activity polls once a second and applies the level profile
  * (render scale / draw distance / texture cap graded in
  * RenderSettings-free static helpers below).
@@ -37,7 +38,9 @@ public final class AdaptiveGraphics {
     public static volatile int publishedTexture;
     public static volatile float publishedFps;
     public static volatile float publishedTarget;
-    public static void publish(int lvl,int scale,int draw,int tex,float fps,float target){publishedLevel=lvl;publishedScale=scale;publishedDraw=draw;publishedTexture=tex;publishedFps=fps;publishedTarget=target;}
+    public static volatile int publishedAvatars;
+    public static void publish(int lvl,int scale,int draw,int tex,float fps,float target){publish(lvl,scale,draw,tex,fps,target,publishedAvatars);}
+    public static void publish(int lvl,int scale,int draw,int tex,float fps,float target,int avatars){publishedLevel=lvl;publishedScale=scale;publishedDraw=draw;publishedTexture=tex;publishedFps=fps;publishedTarget=target;publishedAvatars=avatars;}
 
     private int level;
     private int lowSamples;
@@ -80,6 +83,22 @@ public final class AdaptiveGraphics {
             cap = Math.max(256, cap / 2);
         }
         return cap;
+    }
+    /* BUILD 9.94: Adaptive controls visible avatars instead of
+     * LOD. Effective limit grades from the user's setting
+     * clamped to [3, 16] at level 0 down to the 3 minimum at
+     * level 4; never above the clamped user value, so the
+     * creation-sized avatar cache stays valid. Own avatar
+     * counts toward the limit (existing draw-list semantics),
+     * so 3 = own + 2 full others; over-limit avatars stub. */
+    public static final int MIN_AVATARS = 3;
+    public static final int MAX_AVATARS = 16;
+    public static int avatarLimitFor(int userLimit, int level) {
+        int base = Math.max(MIN_AVATARS,
+                Math.min(MAX_AVATARS, userLimit));
+        double[] f = {1.0, 0.75, 0.50, 0.25, 0.0};
+        return MIN_AVATARS + (int) Math.floor(
+                (base - MIN_AVATARS) * f[clamp(level)]);
     }
     private static int clamp(int level) {
         return Math.max(0, Math.min(MAX_LEVEL, level));

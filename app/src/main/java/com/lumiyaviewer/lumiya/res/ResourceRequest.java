@@ -3,6 +3,7 @@ package com.lumiyaviewer.lumiya.res;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
 
@@ -12,7 +13,9 @@ import kotlin.jvm.internal.Intrinsics;
 public abstract class ResourceRequest<ResourceParams, ResourceType> {
     private final Set<ResourceConsumer> consumers;
     private boolean isCancelled;
-    private boolean isCompleted;
+    private volatile boolean isCompleted;
+    /* BUILD 9.96: once-only completion. */
+    private final AtomicBoolean completed996 = new AtomicBoolean(false);
     private final ResourceManager<ResourceParams, ResourceType> manager;
     private final ResourceParams params;
     private boolean started;
@@ -52,6 +55,9 @@ public abstract class ResourceRequest<ResourceParams, ResourceType> {
     }
 
     public void completeRequest(ResourceType result) {
+        if (!this.completed996.compareAndSet(false, true)) {
+            return;
+        }
         this.isCompleted = true;
         if (!this.manager.epochCurrent(this)) {
             /* BUILD 9.77: this load started before a

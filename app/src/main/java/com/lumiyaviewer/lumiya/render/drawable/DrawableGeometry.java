@@ -49,6 +49,17 @@ public final class DrawableGeometry implements GLCleanable {
     private final boolean facesCombined;
     private final boolean isRiggedMesh;
     private final MeshData meshData;
+    /* BUILD 9.103: LOD/normal provenance for the Dev
+     * scan (behaviour-neutral): tier this geometry was
+     * built at (mesh: from decoded ordinal; prim/
+     * sculpt: the lodTier argument), mesh ordinal +
+     * present mask, submeshes form, and per-face
+     * normal-source mask (bit f set = synthesized). */
+    public final int lodTierBuilt;
+    public final int meshLodOrdinal;
+    public final int meshLodPresentMask;
+    public final boolean meshSubmeshesForm;
+    public final long normalSourceMask;
     private GLVertexArrayObject vertexArrayObject;
     // UNIFIED11 (Fix 2): attribute-layout identity of the VAO set above --
     // see VaoLayoutGuard. The set is shared by the scene and rigged capture
@@ -152,6 +163,15 @@ public final class DrawableGeometry implements GLCleanable {
                 directByteBuffer.copyFromFloat(i9, vertices, 0, i10);
                 if (texCoords != null) {
                     directByteBuffer3.copyFromFloat(i5 * 2, texCoords, 0, numVertices * 2);
+                } else {
+                    /* BUILD 9.99 wedge: a face with no
+                     * TexCoord0 left its texcoord region
+                     * unwritten in a malloc buffer -- heap
+                     * garbage UVs (streaked/single-texel
+                     * triangles). Zero-fill explicitly. */
+                    directByteBuffer3.loadFromFloatArray(i5 * 2,
+                        new float[numVertices * 2], 0,
+                        numVertices * 2);
                 }
                 DirectByteBuffer indices = face2.getIndexBuffer();
                 Intrinsics.checkNotNull(indices);
@@ -195,6 +215,20 @@ public final class DrawableGeometry implements GLCleanable {
         this.TexCoordsBuffer = new GLLoadableBuffer(directByteBuffer3);
         Debug.Printf("Mesh drawable created,  index count %d, vertex count %d", Integer.valueOf(this.IndexCount), Integer.valueOf(this.VertexCount));
         this.meshData = this.isRiggedMesh ? meshData : null;
+        this.meshLodOrdinal = meshData.lodOrdinalSelected;
+        this.meshLodPresentMask = meshData.lodPresentMask;
+        this.meshSubmeshesForm = meshData.lodSubmeshesForm;
+        this.lodTierBuilt = meshData.lodOrdinalSelected >= 0
+                ? Math.min(meshData.lodOrdinalSelected, 2)
+                : LodTier.FULL;
+        long nsm = 0L;
+        for (int j = 0; j < this.FaceCount && j < 63; j++) {
+            MeshFace f = meshData.getFace(j);
+            if (f != null && f.normalSource == 1) {
+                nsm |= (1L << j);
+            }
+        }
+        this.normalSourceMask = nsm;
     }
 
     public DrawableGeometry(PrimVolumeParams primVolumeParams, OpenJPEG openJPEG) throws CreateFailureException {
@@ -219,6 +253,11 @@ public final class DrawableGeometry implements GLCleanable {
         int i = 0;
         this.isRiggedMesh = false;
         this.meshData = null;
+        this.lodTierBuilt = lodTier;
+        this.meshLodOrdinal = -1;
+        this.meshLodPresentMask = 0;
+        this.meshSubmeshesForm = false;
+        this.normalSourceMask = 0L;
         int i2 = 0;
         int i3 = 0;
         for (PrimVolumeFace primVolumeFace : create.VolumeFaces) {

@@ -308,10 +308,29 @@ public class ShaderCompileGateTest {
     // uLegacyEmissive (legacy EMISSIVE glow mix); prim_30.fsh
     // and rigged_mesh_30.vsh pins MUST still match 9.62 --
     // that is the LaraX byte-identity proof. Deliberate.
+    // BUILD 9.71 replaced both fragment pins for
+    // uFullbright/uGlow; discard floors unchanged.
+    // BUILD 9.95 replaced all three pins for dynamic
+    // local lights + sun-shadow receiver/caster mode 5
+    // (vSunColor/vShadowCoord varyings, matched highp;
+    // discard floors and LEQUAL/alpha behaviour
+    // unchanged -- LaraX fence). Deliberate.
+    // BUILD 9.77 replaced both fragment pins for the
+    // glow halo source mode 4 (opaque emits diffuse x
+    // texel.a x glow; prim_30 discards -- alpha pool
+    // excluded, no uLegacyEmissive added, discard
+    // floors unchanged). Deliberate.
     static final String[][] ES3_TRIO_SHA256 = {
-        {"rigged_mesh_30.vsh", "c118e9d50e6898e1bdbf8ebc86199522baabcda5d1b8a8c1fec99c538106a735"},
-        {"prim_30.fsh", "7b59dad165ee582975b4b0c2133621032644166079856497a88426eeddf2c82a"},
-        {"prim_opaque_30.fsh", "b403ea3d620c15e5d0ef2798efd08525cab66340108120e135c2eab8211f2915"},
+        {"rigged_mesh_30.vsh", "d598c307701ed1ff6896bcc2db686e5b8a2da80bd3ab6aa747b6cee715ae8852"},
+        // BUILD 9.96: pins updated for the deliberate
+        // highp packed-shadow-depth + unit-5 comment
+        // change (audit fixes 9/10); compile/link below
+        // still gate every program.
+        // BUILD 9.99 wedge: pins updated for the deliberate
+        // perturbNormal determinant-sign + degenerate-UV
+        // guard (mirrored-UV normal-map relief inversion).
+        {"prim_30.fsh", "f9e049d882fff28b6c12cab33543190f943f41a1b30a65c72cde88e12f4a8186"},
+        {"prim_opaque_30.fsh", "56db33c131a5144baf42f454e9dcb0804817562987171dd163f1f16fd9e829e4"},
     };
 
     static String sha256Hex(byte[] data) throws Exception {
@@ -340,6 +359,7 @@ public class ShaderCompileGateTest {
         {"RiggedMeshProgram30", "rigged_mesh_30.vsh", "prim_30.fsh"},
         {"RiggedMeshProgramOpaque30", "rigged_mesh_30.vsh", "prim_opaque_30.fsh"},
         {"BoundingBoxProgram", "bounding_box_30.vsh", "bounding_box_30.fsh"},
+        {"GlowProgram", "glow.vsh", "glow.fsh"},
     };
 
     public static void main(String[] args) throws Exception {

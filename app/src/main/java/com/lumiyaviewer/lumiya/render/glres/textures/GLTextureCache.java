@@ -42,6 +42,13 @@ public final class GLTextureCache extends GLResourceCache<DrawableTextureParams,
         Intrinsics.checkNotNullParameter(drawableTextureParams, "drawableTextureParams");
         Intrinsics.checkNotNullParameter(openJPEG, "openJPEG");
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.99: never upload/cache an invalid decoded
+         * image as a blank success; a null load completes
+         * as the ordinary failure and holders re-request
+         * (TextureCache eviction heals the disk entry). */
+        if (!TextureCache.isValidDecoded(openJPEG)) {
+            return null;
+        }
         // BUILD 9.47: ETC2 alpha candidate = Prim class
         // with the Compressed textures setting on (ETC1
         // parity). Baked/Sculpt/Terrain/Asset params take

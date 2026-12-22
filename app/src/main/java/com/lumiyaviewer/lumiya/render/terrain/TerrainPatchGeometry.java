@@ -146,7 +146,8 @@ public final class TerrainPatchGeometry {
         } else {
             drawTerrain10(renderContext, texture);
         }
-        if (this.waterIndexCount != 0) {
+        /* BUILD 9.95: water never casts. */
+        if (this.waterIndexCount != 0 && !renderContext.shadowCasterPass) {
             if (renderContext.getHasGL20()) {
                 drawWater20(renderContext, objectWorldMatrix);
             } else {
@@ -169,8 +170,18 @@ public final class TerrainPatchGeometry {
          * pre-7.1 shaders the uniform does not exist (-1) and
          * there is no staged mode to clear. */
         if (primProgram.uMatMode != -1) {
-            GLES20.glUniform1i(primProgram.uMatMode, 0);
+            /* BUILD 9.95: terrain caster mode 5, else the
+             * historical classic 0. Caster cutoff -1 so a
+             * prim face's staged cutoff cannot discard
+             * terrain depth. */
+            GLES20.glUniform1i(primProgram.uMatMode,
+                    context.shadowCasterPass ? 5 : 0);
+            if (context.shadowCasterPass
+                    && primProgram.uAlphaCutoff != -1) {
+                GLES20.glUniform1f(primProgram.uAlphaCutoff, -1.0f);
+            }
         }
+        primProgram.stageDynamicLighting(context, true);
         GLLoadableBuffer gLLoadableBuffer = this.vertexBuffer;
         PrimProgram primProgram2 = context.getPrimProgram();
         Intrinsics.checkNotNull(primProgram2);

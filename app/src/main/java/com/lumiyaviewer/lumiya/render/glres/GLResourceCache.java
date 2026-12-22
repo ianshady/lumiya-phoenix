@@ -155,12 +155,13 @@ public abstract class GLResourceCache<ResourceParams, RawType, ResourceType exte
             int loadedSize = resourcetype != null ? resourcetype.getLoadedSize() : 0;
             synchronized (this) {
                 this.loadedResource = resourcetype;
-                this.loadedFinal = z;
+                /* BUILD 9.96: a null load is final and must
+                 * still complete -- before, GLResourceLoaded
+                 * was skipped and the request hung forever. */
+                this.loadedFinal = z || resourcetype == null;
                 Unit unit2 = Unit.INSTANCE;
             }
-            if (resourcetype != null) {
-                glLoadHandler.GLResourceLoaded(this);
-            }
+            glLoadHandler.GLResourceLoaded(this);
             return loadedSize;
         }
 

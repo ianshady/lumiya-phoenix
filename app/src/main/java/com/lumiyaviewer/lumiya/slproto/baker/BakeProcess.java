@@ -257,7 +257,18 @@ public class BakeProcess implements SLTextureUploadRequest.TextureUploadComplete
                 }
                 try {
                     File file = new File(cacheDir, bakedTextureIndex + ".j2k");
-                    bakedImage.SaveToJPEG2K(file);
+                    /* BUILD 9.99: write to a unique tmp and
+                     * rename, so a partial/interleaved bake
+                     * file is never the one uploaded. */
+                    File tmpFile = new File(cacheDir,
+                            bakedTextureIndex + ".j2k.tmp-"
+                                    + System.nanoTime());
+                    bakedImage.SaveToJPEG2K(tmpFile);
+                    if (!tmpFile.renameTo(file)) {
+                        tmpFile.delete();
+                        throw new IOException(
+                                "Cannot commit baked texture " + file);
+                    }
                     BakedImageUploadRequest bakedImageUploadRequest = new BakedImageUploadRequest(bakedImage, bakedTextureIndex, file);
                     bakedImageUploadRequest.setOnUploadComplete(this);
                     this.uploader.BeginUpload(bakedImageUploadRequest);

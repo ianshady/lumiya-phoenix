@@ -46,6 +46,29 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
     public static final Companion INSTANCE = new Companion(null);
     private static final String PREF_RESOURCE_KEY = "prefResourceId";
     private RingtonePreference requestedRingtonePreference;
+    /* BUILD 9.96: cache-clear dialog lifetime. */
+    private ClearCacheTask activeClearTask996;
+
+    private boolean canShowDialog996() {
+        if (!isAdded()) return false;
+        android.app.Activity activity = getActivity();
+        return activity != null && getContext() != null
+                && !activity.isFinishing()
+                && !activity.isDestroyed();
+    }
+
+    @Override
+    public void onDestroyView() {
+        ClearCacheTask task = this.activeClearTask996;
+        if (task != null && task.progressDialog != null) {
+            try {
+                task.progressDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            task.progressDialog = null;
+        }
+        super.onDestroyView();
+    }
     /* BUILD 9.68: friend picker loading/showing guard. */
     private boolean privacyFriendPickerActive;
 
@@ -71,6 +94,21 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                bitmaps/baker under every cache base); chat,
                inventory, mesh and database dirs untouched.
                Cancel is honoured between directories. */
+            try {
+                /* BUILD 9.100: epochs bumped and pending
+                 * cancelled BEFORE the disk delete (9.99
+                 * comment said first, code did it after,
+                 * so an in-flight commit in the window
+                 * resurrected its entry). */
+                com.lumiyaviewer.lumiya.res.textures.TextureCache
+                        .bumpAllRefreshEpochs();
+                com.lumiyaviewer.lumiya.res.textures.TextureCache
+                        .INSTANCE.getInstance().cancelAllPending();
+                com.lumiyaviewer.lumiya.res.textures.TextureCache
+                        .INSTANCE.getInstance()
+                        .getTextureCompressedCache()
+                        .cancelAllPending();
+            } catch (Exception ignored) {}
             ImmutableList<File> immutableList = this.cacheDirs;
             if (immutableList != null) {
                 CacheClearer.clearTextureDisk(immutableList,
@@ -100,7 +138,17 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         public void onPostExecute(Void r2) {
             ProgressDialog progressDialog = this.progressDialog;
             if (progressDialog != null) {
-                progressDialog.dismiss();
+                try {
+                    progressDialog.dismiss();
+                } catch (Throwable ignored) {
+                }
+                this.progressDialog = null;
+            }
+            if (SettingsFragment.this.activeClearTask996 == this) {
+                SettingsFragment.this.activeClearTask996 = null;
+            }
+            if (!SettingsFragment.this.canShowDialog996()) {
+                return;
             }
             SettingsFragment.this.privacyToast(
                     "Texture cache cleared");
@@ -112,6 +160,10 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         @Override // android.os.AsyncTask
         protected void onPreExecute() {
             this.cacheDirs = GlobalOptions.INSTANCE.getInstance().getAvailableCacheDirs();
+            SettingsFragment.this.activeClearTask996 = this;
+            if (!SettingsFragment.this.canShowDialog996()) {
+                return;
+            }
             this.progressDialog = ProgressDialog.show(SettingsFragment.this.getContext(), null, SettingsFragment.this.getString(R.string.clearing_cache), true, true, new DialogInterface.OnCancelListener() { // from class: com.lumiyaviewer.lumiya.ui.settings.SettingsFragment$ClearCacheTask$$ExternalSyntheticLambda0
                 @Override // android.content.DialogInterface.OnCancelListener
                 public final void onCancel(DialogInterface dialogInterface) {
@@ -129,6 +181,9 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
 
     /* JADX INFO: Access modifiers changed from: private */
     public final void askForRestart() {
+        if (!canShowDialog996()) {
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         builder.setMessage(R.string.restart_after_changing_cache_location);
         builder.setCancelable(true);
@@ -565,20 +620,43 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
 
     /* BUILD 9.88: while Adaptive graphics is on, the settings it
      * controls dynamically are disabled/unchangeable (greyed) on
-     * every settings page; avatar count stays changeable. Turning
+     * every settings page. BUILD 9.94: visible avatars (3-16)
+     * are controlled and greyed; the LOD setting is not. Turning
      * Adaptive off re-enables them with user values intact. */
     private static final String[] ADAPTIVE_CONTROLLED_KEYS = {
             "gl_render_scale", "drawDistance", "gl_texture_size",
             "high_quality_textures", "compressed_textures",
             "gl_materials", "mesh_rendering", "max_particle_count",
-            "terrain_textures", "hover_text", "gl_dynamic_lod",
-            "gl_glow_strength", "avatar_physics", "gl_texture_compression",
-            "avatar_physics_strength", "fxaa_enable", "clouds_enable"};
+            "terrain_textures", "hover_text", "avatarCountLimit",
+            "gl_glow_strength", "avatar_physics",
+            "avatar_physics_strength", "fxaa_enable", "clouds_enable",
+            "gl_dynamic_lighting", "gl_shadows"};
 
     private void applyAdaptiveControlledEnabled(boolean adaptiveOn) {
+        /* BUILD 9.96: gl_texture_compression is no longer
+         * in the controlled list (Adaptive never touches
+         * the ASTC/ETC2 selector). Physics strength also
+         * honours its avatar_physics dependency, which
+         * setEnabled was overriding. */
+        boolean physicsOn996 = true;
+        try {
+            android.content.Context ctx = getContext();
+            if (ctx != null) {
+                physicsOn996 = android.preference.PreferenceManager
+                        .getDefaultSharedPreferences(ctx)
+                        .getBoolean("avatar_physics", true);
+            }
+        } catch (Throwable ignored) {
+        }
         for (String key : ADAPTIVE_CONTROLLED_KEYS) {
             Preference pref = findPreference(key);
-            if (pref != null) pref.setEnabled(!adaptiveOn);
+            if (pref != null) {
+                if ("avatar_physics_strength".equals(key)) {
+                    pref.setEnabled(!adaptiveOn && physicsOn996);
+                } else {
+                    pref.setEnabled(!adaptiveOn);
+                }
+            }
         }
         updateAdaptiveSummaries(adaptiveOn);
     }
@@ -599,16 +677,29 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                         + Math.round(com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedFps)
                         + " / target "
                         + Math.round(com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedTarget)
-                        + "); avatar count unchanged"
-                    : "When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (draw distance capped 10-512 m; avatar count unchanged)");
+                        + "); avatars " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedAvatars + " (3-16), LOD not controlled"
+                    : "When busy areas slow down, dynamically grade resolution, texture size, draw distance and visible avatars (3-16) by FPS (draw distance capped 10-512 m; LOD not controlled)");
         }
         if (!adaptiveOn) {
+            restoreAdaptiveSummaries996();
             String[] keys = {"gl_render_scale", "drawDistance", "gl_texture_size"};
             for (String key : keys) {
                 Preference pref = findPreference(key);
                 if (pref instanceof ListPreference) {
                     pref.setSummary("%s");
                 }
+            }
+            Preference avatarPref = findPreference("avatarCountLimit");
+            if (avatarPref != null) {
+                avatarPref.setSummary("%s active avatars to draw");
+            }
+            Preference dynPref = findPreference("gl_dynamic_lighting");
+            if (dynPref != null) {
+                dynPref.setSummary("Light from local light prims (lamps, club lights). Advanced rendering only");
+            }
+            Preference shadowPref = findPreference("gl_shadows");
+            if (shadowPref != null) {
+                shadowPref.setSummary("Sun shadows around you. Advanced rendering only; may cost FPS and add heat");
             }
             return;
         }
@@ -624,20 +715,97 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         setAdaptiveSummary("gl_texture_size", "Adaptive level " + lvl
                 + " - now " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.textureCapFor(userTex, lvl)
                 + " for newly loaded textures (your setting " + userTex + ")");
+        int userAvatars = parsePrefInt(prefs, "avatarCountLimit", 5);
+        setAdaptiveSummary("avatarCountLimit", "Adaptive level " + lvl
+                + " - now " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.avatarLimitFor(userAvatars, lvl)
+                + " active avatars (your setting " + userAvatars + ")");
+        boolean userDyn = prefs.getBoolean("gl_dynamic_lighting", false);
+        setAdaptiveSummary("gl_dynamic_lighting", "Adaptive level " + lvl
+                + " - now " + (!userDyn ? "off (your setting off)"
+                    : lvl >= 3 ? "off (your setting on)"
+                    : lvl >= 2 ? "on, max 3 local lights (your setting on)"
+                    : "on, max 6 local lights (your setting on)"));
+        boolean userShadows = prefs.getBoolean("gl_shadows", false);
+        setAdaptiveSummary("gl_shadows", "Adaptive level " + lvl
+                + " - now " + (!userShadows ? "off (your setting off)"
+                    : lvl >= 2 ? "off (your setting on)"
+                    : lvl >= 1 ? "on, 512 shadow map (your setting on)"
+                    : "on, 1024 shadow map (your setting on)"));
+        /* BUILD 9.96: effective-state summaries for the
+         * remaining Adaptive-controlled keys (mirrors
+         * GlobalOptions.applyAdaptiveLevel exactly). */
+        String pfx = "Adaptive level " + lvl + " - now ";
+        setAdaptiveSummary("compressed_textures",
+                pfx + "on (forced while Adaptive is on)");
+        setAdaptiveSummary("clouds_enable", pfx
+                + (lvl >= 1 ? "off" : "your setting"));
+        setAdaptiveSummary("max_particle_count", pfx
+                + (lvl >= 4 ? "at most 256"
+                    : lvl >= 3 ? "at most 512"
+                    : lvl >= 2 ? "at most 1024"
+                    : lvl >= 1 ? "at most 2048" : "your setting"));
+        setAdaptiveSummary("mesh_rendering", pfx
+                + (lvl >= 3 ? "lowest"
+                    : lvl >= 2 ? "at most low"
+                    : lvl >= 1 ? "at most medium"
+                    : "your setting"));
+        setAdaptiveSummary("gl_glow_strength", pfx
+                + (lvl >= 2 ? "off"
+                    : lvl >= 1 ? "at most low" : "your setting"));
+        setAdaptiveSummary("gl_materials", pfx
+                + (lvl >= 2 ? "off" : "your setting"));
+        setAdaptiveSummary("fxaa_enable", pfx
+                + (lvl >= 2 ? "off" : "your setting"));
+        setAdaptiveSummary("high_quality_textures", pfx
+                + (lvl >= 3 ? "off" : "your setting"));
+        setAdaptiveSummary("avatar_physics", pfx
+                + (lvl >= 3 ? "off" : "your setting"));
+        setAdaptiveSummary("avatar_physics_strength", pfx
+                + (lvl >= 3 ? "zero" : "your setting"));
+        setAdaptiveSummary("terrain_textures", pfx
+                + (lvl >= 3 ? "off" : "your setting"));
+        setAdaptiveSummary("hover_text", pfx
+                + (lvl >= 4 ? "off" : "your setting"));
     }
     private int parsePrefInt(SharedPreferences prefs, String key, int def) {
         try { return Integer.parseInt(prefs.getString(key, String.valueOf(def))); }
         catch (Throwable t) { return def; }
     }
+    /* BUILD 9.96: original summaries captured before
+     * the first Adaptive overwrite, restored when
+     * Adaptive turns off (the other controlled keys
+     * previously kept stale text / never showed their
+     * effective state). */
+    private final java.util.Map<String, CharSequence>
+            origSummaries996 = new java.util.HashMap<>();
+
+    private void restoreAdaptiveSummaries996() {
+        for (java.util.Map.Entry<String, CharSequence> e
+                : origSummaries996.entrySet()) {
+            Preference pref = findPreference(e.getKey());
+            if (pref != null) {
+                /* List summaries are "%s" in XML; the
+                 * captured text was already formatted. */
+                pref.setSummary(pref instanceof ListPreference
+                        ? "%s" : e.getValue());
+            }
+        }
+        origSummaries996.clear();
+    }
+
     private void setAdaptiveSummary(String key, String summary) {
         Preference pref = findPreference(key);
         if (pref != null) {
+            if (!origSummaries996.containsKey(key)) {
+                origSummaries996.put(key, pref.getSummary());
+            }
             /* BUILD 9.90: ListPreference.getSummary() runs
              * String.format(summary, entry); the 9.89 render-scale
              * summary's bare "%" threw UnknownFormatConversion-
              * Exception and crashed opening Performance options
              * with Adaptive on. Escape % for list preferences. */
-            if (pref instanceof ListPreference) {
+            if (pref instanceof ListPreference
+                    || pref instanceof FriendlyEditTextPreference) {
                 summary = summary.replace("%", "%%");
             }
             pref.setSummary(summary);
@@ -1064,7 +1232,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
     }
 
     private void privacyToast(String message) {
-        if (getContext() != null) {
+        if (canShowDialog996()) {
             android.widget.Toast.makeText(getContext(),
                     message,
                     android.widget.Toast.LENGTH_SHORT)

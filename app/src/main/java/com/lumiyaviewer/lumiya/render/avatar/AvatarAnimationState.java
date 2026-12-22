@@ -226,4 +226,5 @@ public final class AvatarAnimationState implements ResourceConsumer {
     public final boolean hasAnimationData$app_debug() {
         return this.animationData != null;
     }
+
 }

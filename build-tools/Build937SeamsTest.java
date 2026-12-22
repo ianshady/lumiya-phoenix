@@ -161,7 +161,7 @@ public class Build937SeamsTest {
         int clear = src.indexOf("clearRiggedMeshProgram()");
         // HUD / non-rigged pass 3 is after the restore and
         // carries no depth-func state of its own.
-        int hud = src.indexOf("drawableObject.Draw(renderContext, 3)");
+        int hud = src.indexOf("drawableObject.Draw(renderContext,\n                                renderContext.shadowCasterPass ? 1 : 3)"); // 9.95 caster pass-1; scene HUD pass 3 unchanged
         assertTrue("HUD pass-3 draw present after rigged passes",
                 hud > clear);
         // BUILD 9.53: the GL20 LEQUAL pair sits between the

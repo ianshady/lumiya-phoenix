@@ -94,8 +94,9 @@ public class MaterialsDefaultTest {
         String globalOptions = read(new File(root,
                 "app/src/main/java/com/lumiyaviewer/lumiya/GlobalOptions.java"));
         check("site 2: GlobalOptions load default is OFF",
-                globalOptions.contains("getBoolean(\"gl_materials\", false)")
-                        && !globalOptions.contains("getBoolean(\"gl_materials\", true)"),
+                // BUILD 9.96: safePrefBoolean read, default OFF.
+                globalOptions.contains("\"gl_materials\", false)")
+                        && !globalOptions.contains("\"gl_materials\", true)"),
                 "updateFromPreferences reads gl_materials with default false");
         check("site 3: GlobalOptions field initialiser is false in source",
                 globalOptions.contains("public boolean materialsEnabled = false;")

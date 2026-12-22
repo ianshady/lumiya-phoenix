@@ -119,7 +119,8 @@ public class Build927SeamsTest {
             after.contains("1.0f, 0.0f, 0.0f, 0.6f"));
         String fsh = new String(Files.readAllBytes(Paths.get(
             "../app/src/main/assets/shaders/prim.fsh")));
-        assertTrue("GL20 alpha discard", fsh.contains("if (color.a < max(0.1, uAlphaCutoff))")); // BUILD 9.30 staged cutoff, classic 0.1 floor
+        // BUILD 9.79 pin update: floor staged via uAlphaFloor (pass 2 = 0.004, pass 3/HUD = 0.1, sentinel 0.1).
+        assertTrue("GL20 alpha discard", fsh.contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1")); // 9.30 cutoff + 9.79 staged floor
         String wvr = new String(Files.readAllBytes(Paths.get(
             "../app/src/main/java/com/lumiyaviewer/lumiya/render/WorldViewRenderer.java")));
         assertTrue("basic alpha func", wvr.contains("glAlphaFunc(516, 0.4f)"));

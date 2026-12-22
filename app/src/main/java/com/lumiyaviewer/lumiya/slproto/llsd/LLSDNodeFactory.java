@@ -27,6 +27,13 @@ import org.xmlpull.v1.XmlPullParserException;
 @Metadata(d1 = {"\u0000,\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\f\n\u0002\u0010%\n\u0002\u0010\u000e\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\bÆ\u0002\u0018\u00002\u00020\u0001:\u0001\u0017B\u0007\b\u0002¢\u0006\u0002\u0010\u0002J\u0010\u0010\u0013\u001a\u00020\u00142\u0006\u0010\u0015\u001a\u00020\u0016H\u0007R\u000e\u0010\u0003\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0005\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0006\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u0007\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\b\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\t\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\n\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000b\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\f\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\r\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000e\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u000e\u0010\u000f\u001a\u00020\u0004X\u0082\u0004¢\u0006\u0002\n\u0000R\u001a\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\u0012\u0012\u0004\u0012\u00020\u00040\u0011X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0018"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNodeFactory;", "", "()V", "createArray", "Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNodeFactory$LLSDNodeConstructor;", "createBinary", "createBoolean", "createDate", "createDouble", "createInt", "createLong", "createMap", "createString", "createURI", "createUUID", "createUndef", "tagMap", "", "", "parseNode", "Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNode;", "xmlPullParser", "Lorg/xmlpull/v1/XmlPullParser;", "LLSDNodeConstructor", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public final class LLSDNodeFactory {
     public static final LLSDNodeFactory INSTANCE = new LLSDNodeFactory();
+    /* BUILD 9.96: recursion depth cap (was unbounded;
+     * a deeply nested caps/mesh LLSD stack-overflowed
+     * the parsing thread). ThreadLocal because the
+     * array/map constructors recurse through parseNode. */
+    public static final int MAX_DEPTH = 64;
+    private static final ThreadLocal<Integer> DEPTH996 =
+            new ThreadLocal<Integer>();
     private static final LLSDNodeConstructor createUndef = new LLSDNodeConstructor() { // from class: com.lumiyaviewer.lumiya.slproto.llsd.LLSDNodeFactory$$ExternalSyntheticLambda0
         @Override // com.lumiyaviewer.lumiya.slproto.llsd.LLSDNodeFactory.LLSDNodeConstructor
         public final LLSDNode createNodeFromXML(XmlPullParser xmlPullParser) throws XmlPullParserException, IOException, LLSDXMLException {
@@ -221,12 +228,26 @@ public final class LLSDNodeFactory {
     @JvmStatic
     public static final LLSDNode parseNode(XmlPullParser xmlPullParser) throws XmlPullParserException, IOException, LLSDXMLException {
         Intrinsics.checkNotNullParameter(xmlPullParser, "xmlPullParser");
-        String name = xmlPullParser.getName();
-        Intrinsics.checkNotNullExpressionValue(name, "getName(...)");
-        LLSDNodeConstructor lsdNodeConstructor = tagMap.get(name);
-        if (lsdNodeConstructor == null) {
-            throw new LLSDXMLException("Invalid tag name: " + name);
+        Integer cur = DEPTH996.get();
+        int depth = cur == null ? 1 : cur.intValue() + 1;
+        if (depth > MAX_DEPTH) {
+            throw new LLSDXMLException("LLSD nesting too deep");
         }
-        return lsdNodeConstructor.createNodeFromXML(xmlPullParser);
+        DEPTH996.set(Integer.valueOf(depth));
+        try {
+            String name = xmlPullParser.getName();
+            Intrinsics.checkNotNullExpressionValue(name, "getName(...)");
+            LLSDNodeConstructor lsdNodeConstructor = tagMap.get(name);
+            if (lsdNodeConstructor == null) {
+                throw new LLSDXMLException("Invalid tag name: " + name);
+            }
+            return lsdNodeConstructor.createNodeFromXML(xmlPullParser);
+        } finally {
+            if (depth <= 1) {
+                DEPTH996.remove();
+            } else {
+                DEPTH996.set(Integer.valueOf(depth - 1));
+            }
+        }
     }
 }

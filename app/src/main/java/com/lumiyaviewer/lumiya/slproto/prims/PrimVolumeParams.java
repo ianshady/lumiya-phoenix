@@ -62,8 +62,28 @@ public class PrimVolumeParams {
     public PrimPathParams PathParams;
     public PrimProfileParams ProfileParams;
     public HashMap<Integer, UUID> RenderMaterialIDs;
+    /* BUILD 9.103: extra-params delivery census of the
+     * parse that produced this instance, e.g.
+     * "[96:17,128:18]" or "absent"/"empty". Provenance
+     * only (not equals/hashCode): the Dev scan prints it
+     * to separate "sim sent no block 128" from "block
+     * 128 delivered but IDs lost" (kitchen cabinets). */
+    public String extraParamsCensus;
+    /* BUILD 9.95: local light prim params (ExtraParams
+     * case 32, PARAMS_LIGHT). LightColor is RGBA with
+     * alpha = intensity (Firestorm LLLightParams shape);
+     * null = not a light prim. Part of equals/hashCode
+     * (pooled identity): a light change must produce
+     * unequal params so the drawable refreshes. */
+    public float[] LightColor;
+    public float LightRadius;
+    public float LightFalloff;
+    public float LightCutoff;
     public UUID SculptID;
     public byte SculptType;
+
+    public PrimVolumeParams() {
+    }
 
     @JvmStatic
     public static final PrimVolumeParams createFromObjectUpdate(ObjectUpdate.ObjectData objectData) {
@@ -116,6 +136,21 @@ public class PrimVolumeParams {
         if (flexiParams != null && !flexiParams.equals(((PrimVolumeParams) other).FlexiParams)) {
             return false;
         }
+        if ((this.LightColor == null) != (((PrimVolumeParams) other).LightColor == null)) {
+            return false;
+        }
+        if (this.LightColor != null) {
+            for (int li = 0; li < 4; li++) {
+                if (this.LightColor[li] != ((PrimVolumeParams) other).LightColor[li]) {
+                    return false;
+                }
+            }
+            if (this.LightRadius != ((PrimVolumeParams) other).LightRadius
+                    || this.LightFalloff != ((PrimVolumeParams) other).LightFalloff
+                    || this.LightCutoff != ((PrimVolumeParams) other).LightCutoff) {
+                return false;
+            }
+        }
         HashMap<Integer, UUID> map = this.RenderMaterialIDs;
         if ((map == null) != (((PrimVolumeParams) other).RenderMaterialIDs == null)) {
             return false;
@@ -140,6 +175,14 @@ public class PrimVolumeParams {
         } else {
             result = hashCode;
         }
+        if (this.LightColor != null) {
+            for (int li = 0; li < 4; li++) {
+                result = result * 31 + Float.floatToIntBits(this.LightColor[li]);
+            }
+            result = result * 31 + Float.floatToIntBits(this.LightRadius);
+            result = result * 31 + Float.floatToIntBits(this.LightFalloff);
+            result = result * 31 + Float.floatToIntBits(this.LightCutoff);
+        }
         if (this.RenderMaterialIDs != null) {
             HashMap<Integer, UUID> map = this.RenderMaterialIDs;
             return result + ((map != null ? map.hashCode() : 0) * 13);
@@ -163,51 +206,204 @@ public class PrimVolumeParams {
         return "{Volume: SculptType 0x" + Integer.toHexString(this.SculptType) + ", SculptID " + (this.SculptID != null ? String.valueOf(this.SculptID) : "null") + ", Path = (" + this.PathParams + "), Profile = (" + this.ProfileParams + ")}";
     }
 
+    /* BUILD 9.95: parse a PARAMS_LIGHT payload at the
+     * buffer's current position: Color4U RGBA bytes,
+     * then little-endian F32 radius, falloff, cutoff
+     * (16 bytes total). Radius clamped 0.1..20, falloff
+     * 0.01..2 (Firestorm editor ranges); non-finite
+     * values reject the block. Returns false without
+     * touching state on a short/invalid payload. */
+    public final boolean parseLightParams(ByteBuffer byteBuffer) {
+        if (byteBuffer.remaining() < 16) {
+            return false;
+        }
+        float[] color = new float[4];
+        for (int li = 0; li < 4; li++) {
+            color[li] = (byteBuffer.get() & 255) / 255.0f;
+        }
+        float radius = byteBuffer.getFloat();
+        float falloff = byteBuffer.getFloat();
+        float cutoff = byteBuffer.getFloat();
+        if (!Float.isFinite(radius) || !Float.isFinite(falloff)
+                || !Float.isFinite(cutoff)) {
+            return false;
+        }
+        this.LightColor = color;
+        this.LightRadius = Math.max(0.1f, Math.min(20.0f, radius));
+        this.LightFalloff = Math.max(0.01f, Math.min(2.0f, falloff));
+        this.LightCutoff = Math.max(0.0f, Math.min(180.0f, cutoff));
+        return true;
+    }
+
+    public final void clearLightParams() {
+        this.LightColor = null;
+        this.LightRadius = 0.0f;
+        this.LightFalloff = 0.0f;
+        this.LightCutoff = 0.0f;
+    }
+
+    /* BUILD 9.95: shallow copy for ObjectExtraParams
+     * light updates -- pooled instances are shared and
+     * must never be mutated in place. */
+    public final PrimVolumeParams copyParams() {
+        PrimVolumeParams copy = new PrimVolumeParams();
+        copy.FlexiParams = this.FlexiParams;
+        copy.PathParams = this.PathParams;
+        copy.ProfileParams = this.ProfileParams;
+        copy.RenderMaterialIDs = this.RenderMaterialIDs;
+        copy.extraParamsCensus = this.extraParamsCensus;
+        copy.SculptID = this.SculptID;
+        copy.SculptType = this.SculptType;
+        copy.ExtendedMeshFlags = this.ExtendedMeshFlags;
+        copy.ExtendedMeshFlagsPresent = this.ExtendedMeshFlagsPresent;
+        copy.LightColor = this.LightColor == null ? null
+                : this.LightColor.clone();
+        copy.LightRadius = this.LightRadius;
+        copy.LightFalloff = this.LightFalloff;
+        copy.LightCutoff = this.LightCutoff;
+        return copy;
+    }
+
+    /* BUILD 9.103 (D5): robust extra-params unpack.
+     * Pre-9.103 assumed little-endian entry (the
+     * compressed path can rewind into the blob with
+     * big-endian left by a failed TE parse, byte-
+     * swapping type/size and throwing an uncaught
+     * IllegalArgumentException from position(), losing
+     * the whole object update), read case-128 entries
+     * unbounded by block end and assigned the map only
+     * after the loop (one bad entry lost every ID and
+     * every later param), and swallowed underflow for
+     * the whole blob. Now: order forced LE at entry,
+     * each block bounds-clamped and isolated in its
+     * own try/catch (Firestorm unpacks each param from
+     * its own bounded sub-buffer), the 128 map is
+     * assigned incrementally with only entries that
+     * fit inside the block, and a census of delivered
+     * block types/sizes is recorded for the Dev scan. */
     public final void unpackExtraParams(ByteBuffer byteBuffer) {
         Intrinsics.checkNotNullParameter(byteBuffer, "byteBuffer");
+        StringBuilder census = new StringBuilder("[");
         try {
-            byte b = byteBuffer.get();
-            for (int i = 0; i < b; i++) {
-                short s = byteBuffer.getShort();
-                int i2 = byteBuffer.getInt() + byteBuffer.position();
-                switch (s) {
-                    case 16:
-                        this.FlexiParams = new PrimFlexibleParams(byteBuffer, i2);
-                        break;
-                    case 48:
-                    case 96:
-                        byteBuffer.order(ByteOrder.BIG_ENDIAN);
-                        this.SculptID = UUIDPool.INSTANCE.getUUID(new UUID(byteBuffer.getLong(), byteBuffer.getLong()));
-                        byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
-                        this.SculptType = byteBuffer.get();
-                        break;
-                    case 112:
-                        // ANIMESH (unified4): extended-mesh flags, one
-                        // little-endian U32 (the buffer is in the blob's
-                        // native little-endian order at switch entry).
-                        this.ExtendedMeshFlags = byteBuffer.getInt();
-                        // BUILD 46: mark the block present (see the
-                        // field doc) -- a genuine block carrying 0
-                        // still records, an absent block does not.
-                        this.ExtendedMeshFlagsPresent = true;
-                        break;
-                    case 128:
-                        int count = byteBuffer.get() & 255;
-                        HashMap<Integer, UUID> map = new HashMap<>();
-                        byteBuffer.order(ByteOrder.BIG_ENDIAN);
-                        for (int e = 0; e < count; e++) {
-                            int face = byteBuffer.get() & 255;
-                            UUID materialID = UUIDPool.INSTANCE.getUUID(new UUID(byteBuffer.getLong(), byteBuffer.getLong()));
-                            map.put(Integer.valueOf(face), materialID);
-                        }
-                        byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
-                        this.RenderMaterialIDs = map;
-                        break;
+            byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+            if (!byteBuffer.hasRemaining()) {
+                this.extraParamsCensus = "empty";
+                return;
+            }
+            int paramCount = byteBuffer.get() & 255;
+            for (int i = 0; i < paramCount; i++) {
+                if (byteBuffer.remaining() < 6) {
+                    break;
                 }
-                byteBuffer.position(i2);
+                byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+                short type = byteBuffer.getShort();
+                int size = byteBuffer.getInt();
+                int start = byteBuffer.position();
+                long endL = (long) start + (long) size;
+                int blockEnd = endL < start ? start
+                        : endL > byteBuffer.capacity()
+                                ? byteBuffer.capacity()
+                                : (int) endL;
+                if (census.length() > 1) census.append(',');
+                census.append(type).append(':').append(size);
+                try {
+                    switch (type) {
+                        case 16:
+                            if (blockEnd - start >= 1) {
+                                this.FlexiParams =
+                                    new PrimFlexibleParams(
+                                            byteBuffer, blockEnd);
+                            }
+                            break;
+                        case 32:
+                            if (blockEnd - start >= 16) {
+                                parseLightParams(byteBuffer);
+                            }
+                            break;
+                        case 48:
+                        case 96:
+                            if (blockEnd - start >= 17) {
+                                byteBuffer.order(
+                                        ByteOrder.BIG_ENDIAN);
+                                this.SculptID = UUIDPool.INSTANCE
+                                    .getUUID(new UUID(
+                                        byteBuffer.getLong(),
+                                        byteBuffer.getLong()));
+                                byteBuffer.order(
+                                        ByteOrder.LITTLE_ENDIAN);
+                                this.SculptType = byteBuffer.get();
+                            }
+                            break;
+                        case 112:
+                            if (blockEnd - start >= 4) {
+                                this.ExtendedMeshFlags =
+                                        byteBuffer.getInt();
+                                this.ExtendedMeshFlagsPresent =
+                                        true;
+                            }
+                            break;
+                        case 128: {
+                            HashMap<Integer, UUID> map =
+                                    new HashMap<>();
+                            // Assigned incrementally: a
+                            // truncated tail entry keeps
+                            // every complete entry before it.
+                            this.RenderMaterialIDs = map;
+                            if (blockEnd - start >= 1) {
+                                int count = byteBuffer.get() & 255;
+                                for (int e = 0; e < count; e++) {
+                                    if (blockEnd
+                                            - byteBuffer.position()
+                                            < 17) {
+                                        break;
+                                    }
+                                    int face = byteBuffer.get()
+                                            & 255;
+                                    byteBuffer.order(
+                                            ByteOrder.BIG_ENDIAN);
+                                    UUID materialID =
+                                        UUIDPool.INSTANCE.getUUID(
+                                            new UUID(
+                                                byteBuffer.getLong(),
+                                                byteBuffer.getLong()));
+                                    byteBuffer.order(
+                                            ByteOrder.LITTLE_ENDIAN);
+                                    map.put(Integer.valueOf(face),
+                                            materialID);
+                                }
+                            }
+                            break;
+                        }
+                        default:
+                            break;
+                    }
+                } catch (Throwable blockError) {
+                    // Per-block isolation: one malformed
+                    // block never loses later params.
+                    Debug.Warning(blockError instanceof Exception
+                            ? (Exception) blockError
+                            : new Exception(blockError));
+                } finally {
+                    byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+                    try {
+                        byteBuffer.position(
+                                Math.min(blockEnd,
+                                        byteBuffer.capacity()));
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+                if (endL > byteBuffer.capacity()) {
+                    break;
+                }
             }
         } catch (BufferUnderflowException e2) {
             Debug.Warning(e2);
+        } catch (IllegalArgumentException e3) {
+            Debug.Warning(e3);
+        } finally {
+            byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
+            census.append(']');
+            this.extraParamsCensus = census.toString();
         }
     }
 

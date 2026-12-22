@@ -61,7 +61,13 @@ import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
 import com.lumiyaviewer.lumiya.render.picking.ObjectIntersectInfo;
 import com.lumiyaviewer.lumiya.render.picking.TouchSurface;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
+import com.lumiyaviewer.lumiya.slproto.avatar.HoverHeight;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
+import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
+import com.lumiyaviewer.lumiya.slproto.https.LLSDXMLRequest;
+import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
+import com.lumiyaviewer.lumiya.slproto.llsd.types.LLSDDouble;
+import com.lumiyaviewer.lumiya.slproto.llsd.types.LLSDMap;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLMoveEvents;
 import com.lumiyaviewer.lumiya.slproto.chat.generic.SLChatEvent;
 import com.lumiyaviewer.lumiya.slproto.events.SLBakingProgressEvent;
@@ -102,6 +108,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.NoSuchElementException;
@@ -324,13 +331,34 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * run/ground-sit stack; visible only while something
      * is picked (see updateObjectPanel). */
     private android.widget.ImageButton deselectButton;
-
+    /* BUILD 9.103: dev scan button restored at Nessa's
+     * direction (9.97 tool, removed 9.98, restored
+     * 9.101, removed clean 9.102, restored 9.103), left of Deselect. */
+    private android.widget.Button devScanButton;
     /* BUILD 9.15: Reset Skeleton for the picked avatar
      * (Firestorm other-avatar menu parity), built in code
      * into the object-controls panel beside the chat
      * button; visible when the pick is an avatar or worn
      * by one. */
     private android.widget.ImageButton resetSkeletonButton;
+    /* BUILD 9.99: hover-height panel for the picked own
+     * avatar (Firestorm Set Hover Height parity), built
+     * in code under the object-controls panel; GONE
+     * unless the pick is self, so it reserves no width
+     * in any row (9.65 fence). hoverStoredZ is the
+     * per-account preference; the applied offset is
+     * region-gated (HoverHeight.effectiveOffset). */
+    private android.widget.LinearLayout hoverPanel;
+    private android.widget.SeekBar hoverSeekBar;
+    private TextView hoverValueText;
+    private Button hoverMinusButton;
+    private Button hoverPlusButton;
+    private Button hoverResetButton;
+    private float hoverStoredZ;
+    private int hoverRegionState = HoverHeight.REGION_UNKNOWN;
+    private UUID hoverAccount;
+    private float hoverLastSentZ = -999.0f;
+    private boolean hoverSyncingUi;
 
     /* JADX INFO: renamed from: objectDeselectTimerTask$delegate, reason: from kotlin metadata */
     private final Lazy objectDeselectTimerTask = LazyKt.lazy(new Function0<Runnable>() { // from class: com.lumiyaviewer.lumiya.ui.render.WorldViewActivity$objectDeselectTimerTask$2
@@ -1654,7 +1682,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // joins the bottom control row here (its visibility
         // is driven by updateObjectPanel from then on).
         setupDeselectButton();
+        setupDevScanButton();
         setupResetSkeletonButton();
+        setupHoverPanel();
         setupMediaOverlay();
     }
 
@@ -2427,6 +2457,159 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         this.deselectButton = button;
     }
 
+
+
+    /* BUILD 9.103: dev scan button restored (9.97/9.101 shape):
+     * code-built like Deselect (frozen resources), inserted
+     * immediately LEFT of Deselect in the bottom row.
+     * Visible in-world with a pick and also with no pick
+     * (world-stops capture). */
+    private void setupDevScanButton() {
+        if (this.deselectButton == null) return;
+        android.view.ViewGroup row = (android.view.ViewGroup)
+                this.deselectButton.getParent();
+        if (row == null) return;
+        android.widget.Button button = new android.widget.Button(this);
+        android.util.TypedValue themeValue = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(R.attr.buttonShapeMoveControl,
+                themeValue, true) && themeValue.resourceId != 0) {
+            button.setBackgroundResource(themeValue.resourceId);
+        }
+        button.setText("Dev");
+        button.setContentDescription("Dev scan selected");
+        button.setFocusable(false);
+        button.setAllCaps(false);
+        int size = (int) TypedValue.applyDimension(1, 56.0f,
+                getResources().getDisplayMetrics());
+        android.widget.LinearLayout.LayoutParams lp =
+                new android.widget.LinearLayout.LayoutParams(size, size);
+        lp.gravity = android.view.Gravity.BOTTOM;
+        button.setLayoutParams(lp);
+        button.setVisibility(View.GONE);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onDevScanButton(); }
+        });
+        row.addView(button, row.indexOfChild(this.deselectButton));
+        this.devScanButton = button;
+    }
+
+    /* BUILD 9.103: run a dev scan of the picked object/
+     * avatar (or rendering state with no pick) and append
+     * it to the one dev-scans file. Off UI/render threads,
+     * exception-isolated, double-tap capped. */
+    private void onDevScanButton() {
+        final SLObjectInfo picked = this.pickedObject;
+        if (!DevScan.tryBeginScan(System.currentTimeMillis())) return;
+        final String session = devScanSessionContext();
+        final android.content.Context appCtx = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String msg;
+                try {
+                    String text = DevScan.buildScan(picked, session);
+                    String path = DevScan.appendToFile(appCtx, text);
+                    msg = "Dev scan saved: " + path;
+                } catch (Throwable t) {
+                    msg = "Dev scan failed: " + t;
+                }
+                final String toast = msg;
+                WorldViewActivity.this.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(WorldViewActivity.this, toast,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "dev-scan").start();
+    }
+
+    private String devScanSessionContext() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            sb.append("build: 9.103\n");
+            android.content.SharedPreferences prefs =
+                    androidx.preference.PreferenceManager
+                            .getDefaultSharedPreferences(this);
+            String[] keys = {"advanced_rendering", "gl_materials",
+                    "high_quality_textures", "compressed_textures",
+                    "gl_texture_compression", "gl_texture_size",
+                    "gl_adaptive_graphics", "gl_shadows",
+                    "gl_dynamic_lighting", "gl_zerofg_presenter",
+                    "gl_zerofg_generation", "drawDistance",
+                    "gl_render_scale", "avatarCountLimit",
+                    "gl_fullbright", "gl_glow_strength",
+                    "gl_dynamic_lod", "fxaa_enable",
+                    "terrain_textures", "mesh_rendering"};
+            for (String k : keys) {
+                sb.append("setting ").append(k).append("=")
+                  .append(prefs.contains(k)
+                          ? prefs.getAll().get(k) : "<absent>")
+                  .append("\n");
+            }
+            try {
+                // BUILD 9.103: shading-side gate
+                // (RenderContext.materialsEnabled +
+                // hasGL20) beside pref/global values;
+                // divergence was D4.
+                java.lang.reflect.Field rf =
+                        this.mGLView.getClass()
+                                .getDeclaredField("renderer");
+                rf.setAccessible(true);
+                Object renderer = rf.get(this.mGLView);
+                java.lang.reflect.Field cf = renderer.getClass()
+                        .getDeclaredField("renderContext");
+                cf.setAccessible(true);
+                Object rcRef = cf.get(renderer);
+                Object rc = rcRef == null ? null
+                        : ((java.util.concurrent.atomic
+                                .AtomicReference<?>) rcRef).get();
+                if (rc != null) {
+                    java.lang.reflect.Field mf = rc.getClass()
+                            .getField("materialsEnabled");
+                    sb.append("renderContext.materialsEnabled=")
+                      .append(mf.get(rc)).append("\n");
+                    try {
+                        java.lang.reflect.Method hg = rc.getClass()
+                                .getMethod("getHasGL20");
+                        sb.append("renderContext.hasGL20=")
+                          .append(hg.invoke(rc)).append("\n");
+                    } catch (Throwable ignored) {}
+                } else {
+                    sb.append("renderContext=null\n");
+                }
+            } catch (Throwable t) {
+                sb.append("renderContext: <error ")
+                  .append(t).append(">\n");
+            }
+            if (this.pickedIntersectInfo != null
+                    && this.pickedIntersectInfo.intersectInfo != null) {
+                com.lumiyaviewer.lumiya.render.picking.IntersectInfo ii =
+                        this.pickedIntersectInfo.intersectInfo;
+                sb.append("pickedFace: faceID=").append(ii.faceID)
+                  .append(" faceKnown=").append(ii.faceKnown)
+                  .append(" u=").append(ii.u).append(" v=").append(ii.v)
+                  .append(" pickDepth=")
+                  .append(this.pickedIntersectInfo.pickDepth)
+                  .append("\n");
+            }
+            SLAgentCircuit circuit = this.agentCircuit.getData();
+            if (circuit != null) {
+                sb.append("circuit: ").append(circuit).append("\n");
+            }
+            MyAvatarState state = this.myAvatarState.getData();
+            if (state != null) {
+                sb.append("myAvatarState: sitting=")
+                  .append(state.getIsSittingValue())
+                  .append(" flying=").append(state.getIsFlying())
+                  .append("\n");
+            }
+        } catch (Throwable t) {
+            sb.append("session context error: ").append(t).append("\n");
+        }
+        return sb.toString();
+    }
+
+
     /* BUILD 9.3-diag (scope E): the Deselect press --
      * exactly the existing deselect end state: the null
      * pick (selection, highlight, object panel and the
@@ -2564,6 +2747,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 SLAvatarControl sLAvatarControl = this.avatarControl;
                 this.manualCamMode = sLAvatarControl != null ? sLAvatarControl.getIsManualCamming() : false;
             }
+            /* BUILD 9.99: per-account hover offset load /
+             * apply / send + region feature fetch. */
+            onHoverCircuit(circuit);
         } else {
             handlePickedObject(null);
             this.avatarControl = null;
@@ -3088,13 +3274,32 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
         gateRecursive951(b.objectControlsPanel, otherGated,
                 invisible, null, null);
+        /* BUILD 9.99: hover panel gates with the
+         * selection row it belongs to; chat-open hides
+         * it GONE below (no reserved height), and
+         * updateObjectPanel re-owns VISIBLE/GONE on
+         * close. */
+        if (this.hoverPanel != null
+                && this.hoverPanel.getVisibility()
+                        != View.GONE) {
+            gateRecursive951(this.hoverPanel, otherGated,
+                    false, null, null);
+            if (!otherGated) {
+                this.hoverPanel.setVisibility(View.VISIBLE);
+                syncHoverPanel();
+            }
+        }
         gateView951(b.buttonGroundSit, otherGated, invisible);
         gateView951(b.buttonStandUp, otherGated, invisible);
         gateView951(this.deselectButton, otherGated, invisible);
+        gateView951(this.devScanButton, otherGated, invisible);
         if (chat) {
             b.gesturePanelView.setVisibility(View.GONE);
             b.volumePanelView.setVisibility(View.GONE);
             b.wornItemsPanelView.setVisibility(View.GONE);
+            if (this.hoverPanel != null) {
+                this.hoverPanel.setVisibility(View.GONE);
+            }
             if (this.mediaControlsBar != null) {
                 this.mediaControlsBar.setVisibility(View.GONE);
             }
@@ -3821,6 +4026,443 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         this.resetSkeletonButton = button;
     }
 
+    /* BUILD 9.99: build the hover panel directly under
+     * the object-controls panel (its own full-width row,
+     * never the bottom row): label + value over
+     * [-] slider [+] [0]. At 360dp the slider keeps
+     * ~200dp (360 - 16 padding - 3x48 buttons); hidden
+     * it is GONE and reserves nothing. Themed from the
+     * same attrs as the selection row (frozen
+     * resources, code-built like the reset button). */
+    private void setupHoverPanel() {
+        WorldViewBinding b = this.binding;
+        if (b == null || b.worldOverlaysLayout == null
+                || b.objectControlsPanel == null) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics()
+                .density;
+        int pad = (int) (8.0f * density);
+        int buttonSize = (int) (48.0f * density);
+        android.widget.LinearLayout panel =
+                new android.widget.LinearLayout(this);
+        panel.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        panel.setPadding(pad, pad / 2, pad, pad / 2);
+        TypedValue bg = new TypedValue();
+        if (getTheme().resolveAttribute(
+                R.attr.TranslucentBackground, bg, true)) {
+            if (bg.resourceId != 0) {
+                panel.setBackgroundResource(bg.resourceId);
+            } else {
+                panel.setBackgroundColor(bg.data);
+            }
+        }
+        int textColor = b.objectNameTextView != null
+                ? b.objectNameTextView.getCurrentTextColor()
+                : Color.WHITE;
+        android.widget.LinearLayout labelRow =
+                new android.widget.LinearLayout(this);
+        labelRow.setOrientation(
+                android.widget.LinearLayout.HORIZONTAL);
+        TextView label = new TextView(this);
+        label.setText("Hover height");
+        label.setTextColor(textColor);
+        labelRow.addView(label,
+                new android.widget.LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1.0f));
+        TextView value = new TextView(this);
+        value.setTextColor(textColor);
+        labelRow.addView(value,
+                new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(labelRow,
+                new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        android.widget.LinearLayout controlRow =
+                new android.widget.LinearLayout(this);
+        controlRow.setOrientation(
+                android.widget.LinearLayout.HORIZONTAL);
+        controlRow.setGravity(android.view.Gravity
+                .CENTER_VERTICAL);
+        Button minus = hoverButton("-", "Hover height down",
+                textColor);
+        Button plus = hoverButton("+", "Hover height up",
+                textColor);
+        Button reset = hoverButton("0",
+                "Reset hover height", textColor);
+        android.widget.SeekBar seek =
+                new android.widget.SeekBar(this);
+        seek.setMax(HoverHeight.SLIDER_MAX);
+        seek.setContentDescription("Hover height");
+        controlRow.addView(minus,
+                new android.widget.LinearLayout.LayoutParams(
+                        buttonSize, buttonSize));
+        controlRow.addView(seek,
+                new android.widget.LinearLayout.LayoutParams(
+                        0, buttonSize, 1.0f));
+        controlRow.addView(plus,
+                new android.widget.LinearLayout.LayoutParams(
+                        buttonSize, buttonSize));
+        controlRow.addView(reset,
+                new android.widget.LinearLayout.LayoutParams(
+                        buttonSize, buttonSize));
+        panel.addView(controlRow,
+                new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.setVisibility(View.GONE);
+        int panelIndex = b.worldOverlaysLayout
+                .indexOfChild(b.objectControlsPanel);
+        b.worldOverlaysLayout.addView(panel,
+                panelIndex >= 0 ? panelIndex + 1 : -1,
+                new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        this.hoverPanel = panel;
+        this.hoverSeekBar = seek;
+        this.hoverValueText = value;
+        this.hoverMinusButton = minus;
+        this.hoverPlusButton = plus;
+        this.hoverResetButton = reset;
+        seek.setOnSeekBarChangeListener(
+                new android.widget.SeekBar
+                        .OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(
+                            android.widget.SeekBar seekBar,
+                            int progress, boolean fromUser) {
+                        if (!fromUser
+                                || WorldViewActivity.this
+                                        .hoverSyncingUi) {
+                            return;
+                        }
+                        /* Firestorm: drag live-applies,
+                         * sends only on release. */
+                        WorldViewActivity.this.hoverStoredZ =
+                                HoverHeight.offsetFromSlider(
+                                        progress);
+                        WorldViewActivity.this
+                                .applyHoverOffset();
+                        WorldViewActivity.this
+                                .syncHoverValueText();
+                        WorldViewActivity.this
+                                .beginCountingObjectDeselect();
+                    }
+
+                    @Override
+                    public void onStartTrackingTouch(
+                            android.widget.SeekBar seekBar) {
+                        WorldViewActivity.this
+                                .beginCountingObjectDeselect();
+                    }
+
+                    @Override
+                    public void onStopTrackingTouch(
+                            android.widget.SeekBar seekBar) {
+                        WorldViewActivity.this
+                                .commitHoverOffset();
+                    }
+                });
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                WorldViewActivity.this.hoverStoredZ =
+                        HoverHeight.stepped(
+                                WorldViewActivity.this
+                                        .hoverStoredZ, -1);
+                WorldViewActivity.this.commitHoverOffset();
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                WorldViewActivity.this.hoverStoredZ =
+                        HoverHeight.stepped(
+                                WorldViewActivity.this
+                                        .hoverStoredZ, 1);
+                WorldViewActivity.this.commitHoverOffset();
+            }
+        });
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                WorldViewActivity.this.hoverStoredZ = 0.0f;
+                WorldViewActivity.this.commitHoverOffset();
+            }
+        });
+        syncHoverPanel();
+    }
+
+    private Button hoverButton(String text,
+            String description, int textColor) {
+        Button button = new Button(this);
+        TypedValue themeValue = new TypedValue();
+        if (getTheme().resolveAttribute(
+                R.attr.buttonShapeMoveControl, themeValue,
+                true) && themeValue.resourceId != 0) {
+            button.setBackgroundResource(
+                    themeValue.resourceId);
+        }
+        button.setText(text);
+        button.setTextColor(textColor);
+        button.setContentDescription(description);
+        button.setFocusable(false);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setPadding(0, 0, 0, 0);
+        return button;
+    }
+
+    private void syncHoverValueText() {
+        if (this.hoverValueText != null) {
+            this.hoverValueText.setText(String.format(
+                    Locale.US, "%+.3f m", this.hoverStoredZ));
+        }
+    }
+
+    /* Reflect stored value + region gate into the panel
+     * controls (never visibility: updateObjectPanel
+     * owns that). */
+    private void syncHoverPanel() {
+        if (this.hoverPanel == null) {
+            return;
+        }
+        boolean enabled = HoverHeight.editingEnabled(
+                this.hoverRegionState);
+        this.hoverSyncingUi = true;
+        if (this.hoverSeekBar != null) {
+            this.hoverSeekBar.setProgress(
+                    HoverHeight.sliderProgress(
+                            this.hoverStoredZ));
+            this.hoverSeekBar.setEnabled(enabled);
+        }
+        this.hoverSyncingUi = false;
+        if (this.hoverMinusButton != null) {
+            this.hoverMinusButton.setEnabled(enabled);
+        }
+        if (this.hoverPlusButton != null) {
+            this.hoverPlusButton.setEnabled(enabled);
+        }
+        if (this.hoverResetButton != null) {
+            this.hoverResetButton.setEnabled(enabled);
+        }
+        syncHoverValueText();
+    }
+
+    /* Push the effective (region-gated) offset into the
+     * draw registry for the own avatar. */
+    private void applyHoverOffset() {
+        if (this.hoverAccount != null) {
+            HoverHeight.setHoverOffset(this.hoverAccount,
+                    HoverHeight.effectiveOffset(
+                            this.hoverStoredZ,
+                            this.hoverRegionState));
+        }
+    }
+
+    /* Firestorm final commit: persist per account, apply
+     * live, send to the sim. */
+    private void commitHoverOffset() {
+        this.hoverStoredZ = HoverHeight.clampOffset(
+                this.hoverStoredZ);
+        String key = HoverHeight.prefKey(this.hoverAccount);
+        if (key != null) {
+            PreferenceManager
+                    .getDefaultSharedPreferences(this)
+                    .edit().putFloat(key, this.hoverStoredZ)
+                    .apply();
+        }
+        applyHoverOffset();
+        syncHoverPanel();
+        beginCountingObjectDeselect();
+        sendHoverHeight();
+    }
+
+    /* AgentPreferences cap POST {hover_height: z}
+     * (llvoavatarself.cpp:3441-3460). BUILD 9.100:
+     * dedup marker set only on 2xx success (9.99 set
+     * it before sending, so any failure -- including
+     * the login send racing agent establishment --
+     * poisoned that value for the circuit's life and
+     * nobody else ever saw the hover change).
+     * Bounded retry like UpdateAvatarAppearance;
+     * empty cap URL guarded (Firestorm !url.empty()). */
+    private void sendHoverHeight() {
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        if (circuit == null || circuit.getCaps() == null) {
+            return;
+        }
+        final float z = HoverHeight.effectiveOffset(
+                this.hoverStoredZ, this.hoverRegionState);
+        if (z == this.hoverLastSentZ) {
+            return;
+        }
+        final String url = circuit.getCaps().getCapability(
+                SLCaps.SLCapability.AgentPreferences);
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    try {
+                        HashMap<String, LLSDNode> update =
+                                new HashMap<String, LLSDNode>();
+                        update.put("hover_height",
+                                new LLSDDouble(z));
+                        LLSDXMLRequest.Result result =
+                                new LLSDXMLRequest()
+                                .performWithResult(url,
+                                        new LLSDMap(update),
+                                        "POST");
+                        Debug.Printf("HoverHeight send z=%f"
+                                + " code=%d attempt=%d",
+                                z, result.code, attempt);
+                        if (result.code >= 200
+                                && result.code < 300) {
+                            WorldViewActivity.this
+                                    .hoverLastSentZ = z;
+                            return;
+                        }
+                    } catch (Exception e) {
+                        Debug.Warning(e);
+                    }
+                    try {
+                        Thread.sleep(2000L * (attempt + 1));
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
+        }, "HoverHeightSend").start();
+    }
+
+    /* Account changed without a circuit pass (or the
+     * circuit pass ran before userManager was set):
+     * reload the stored offset for the current account
+     * before the panel is shown or edited. */
+    private void refreshHoverAccountIfNeeded() {
+        UserManager manager = this.userManager;
+        UUID account = manager != null
+                ? manager.getUserID() : null;
+        if (account == null
+                || account.equals(this.hoverAccount)) {
+            return;
+        }
+        this.hoverAccount = account;
+        String key = HoverHeight.prefKey(account);
+        this.hoverStoredZ = key == null ? 0.0f
+                : HoverHeight.clampOffset(PreferenceManager
+                        .getDefaultSharedPreferences(this)
+                        .getFloat(key, 0.0f));
+        applyHoverOffset();
+    }
+
+    /* World entry: load this account's stored offset,
+     * apply it, send it (Firestorm sends after login),
+     * and fetch the region's AvatarHoverHeightEnabled
+     * feature; an explicit false zeroes the applied
+     * offset and disables editing, preference kept. */
+    private void onHoverCircuit(final SLAgentCircuit circuit) {
+        UserManager manager = this.userManager;
+        this.hoverAccount = manager != null
+                ? manager.getUserID() : null;
+        this.hoverRegionState = HoverHeight.REGION_UNKNOWN;
+        this.hoverLastSentZ = -999.0f;
+        String key = HoverHeight.prefKey(this.hoverAccount);
+        this.hoverStoredZ = key == null ? 0.0f
+                : HoverHeight.clampOffset(PreferenceManager
+                        .getDefaultSharedPreferences(this)
+                        .getFloat(key, 0.0f));
+        applyHoverOffset();
+        syncHoverPanel();
+        /* BUILD 9.100: no synchronous login send -- it
+         * raced UseCircuitCode/agent establishment.
+         * Firestorm sends after login-complete and on
+         * simulator-features-received; ours sends when
+         * the features fetch below completes (or fails,
+         * so a features outage cannot suppress hover). */
+        if (circuit == null || circuit.getCaps() == null) {
+            sendHoverHeight();
+            return;
+        }
+        final String url = circuit.getCaps().getCapability(
+                SLCaps.SLCapability.SimulatorFeatures);
+        if (url == null || url.isEmpty()) {
+            sendHoverHeight();
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    LLSDNode features = new LLSDXMLRequest()
+                            .PerformRequest(url, null);
+                    if (features == null || !features
+                            .keyExists(
+                                    "AvatarHoverHeightEnabled")) {
+                        WorldViewActivity.this.mHandler.post(
+                                new Runnable() {
+                            @Override public void run() {
+                                WorldViewActivity.this
+                                        .sendHoverHeight();
+                            }
+                        });
+                        return;
+                    }
+                    final boolean enabled = features.byKey(
+                            "AvatarHoverHeightEnabled")
+                            .asBoolean();
+                    WorldViewActivity.this.mHandler.post(
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (WorldViewActivity.this
+                                            .agentCircuit
+                                            .getData()
+                                            != circuit) {
+                                        return;
+                                    }
+                                    WorldViewActivity.this
+                                            .hoverRegionState =
+                                            enabled
+                                            ? HoverHeight
+                                                    .REGION_ENABLED
+                                            : HoverHeight
+                                                    .REGION_DISABLED;
+                                    WorldViewActivity.this
+                                            .applyHoverOffset();
+                                    WorldViewActivity.this
+                                            .syncHoverPanel();
+                                    /* Features known: send
+                                     * now (effective value,
+                                     * zero if disabled). */
+                                    WorldViewActivity.this
+                                            .hoverLastSentZ =
+                                            -999.0f;
+                                    WorldViewActivity.this
+                                            .sendHoverHeight();
+                                }
+                            });
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                    WorldViewActivity.this.mHandler.post(
+                            new Runnable() {
+                        @Override public void run() {
+                            WorldViewActivity.this
+                                    .sendHoverHeight();
+                        }
+                    });
+                }
+            }
+        }, "HoverHeightFeatures").start();
+    }
+
     private final void stopAvatarAnimations() {
         SLAvatarControl sLAvatarControl = this.avatarControl;
         if (sLAvatarControl != null) {
@@ -4042,6 +4684,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     deselectButtonVisible(hasPicked, hasCircuit, this.isDragging)
                             ? 0 : 8);
         }
+        if (this.devScanButton != null) {
+            this.devScanButton.setVisibility(
+                    DevScan.devButtonVisible(hasPicked, hasCircuit, this.isDragging)
+                            ? 0 : 8);
+        }
         if (groundSitting) {
             WorldViewBinding worldViewBinding14 = this.binding;
             if (worldViewBinding14 == null) {
@@ -4121,6 +4768,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 worldViewBinding = worldViewBinding23;
             }
             worldViewBinding.objectControlsPanel.setVisibility(8);
+            if (this.hoverPanel != null) {
+                this.hoverPanel.setVisibility(8);
+            }
             // BUILD 9.51 (item 4): gating re-applied even on
             // the no-pick early return.
             applyOverlayGating();
@@ -4226,6 +4876,25 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             }
             UserManager userManagerInv = this.userManager;
             worldViewBindingInv.objectInventoryButton.setVisibility(isOwnAvatarOrWornItem(picked, userManagerInv != null ? userManagerInv.getUserID() : null) ? 0 : 8);
+            /* BUILD 9.99: hover panel, own avatar (or worn
+             * item) only, GONE otherwise -- never
+             * INVISIBLE, so it reserves no layout space
+             * (9.65 fence). */
+            if (this.hoverPanel != null) {
+                boolean showHover = HoverHeight.panelVisible(
+                        true, true, this.isDragging,
+                        isOwnAvatarOrWornItem(picked,
+                                userManagerInv != null
+                                        ? userManagerInv
+                                                .getUserID()
+                                        : null));
+                if (showHover) {
+                    refreshHoverAccountIfNeeded();
+                    syncHoverPanel();
+                }
+                this.hoverPanel.setVisibility(
+                        showHover ? 0 : 8);
+            }
             if (isAvatar) {
                 chatterNameRetriever = this.pickedAvatarNameRetriever;
                 if (chatterNameRetriever != null) {
@@ -5179,7 +5848,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * hysteresis (AdaptiveGraphics). Engage grades graphics
      * settings down by level -- render scale, draw distance
      * capped [10, 512] m, GlobalOptions level profile -- with
-     * avatar count explicitly unchanged. Restore re-reads prefs
+     * visible avatars graded 3-16, LOD not controlled (9.94). Restore re-reads prefs
      * and the RenderSettings snapshot, so user settings return
      * exactly (including any changed while floored). */
     /* BUILD 9.92: panel refresh rate for display-paced x2
@@ -5200,7 +5869,8 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (!rs.adaptiveGraphicsEnabled) {
             if (adaptiveGraphics.forceRelease()) restoreAdaptiveGraphics();
             AdaptiveGraphics.publish(0, rs.renderScale, rs.drawDistance,
-                    rs.textureSize, mGLView.getCurrentFps(), 0);
+                    rs.textureSize, mGLView.getCurrentFps(), 0,
+                    rs.avatarCountLimit);
             return;
         }
         float target = rs.adaptiveTargetFps();
@@ -5209,8 +5879,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 System.currentTimeMillis());
         int lvl = adaptiveGraphics.level();
         if (action != AdaptiveGraphics.NONE) {
-            Debug.Printf("ADAPTIVE GRAPHICS: level %d (fps %.1f target %.0f), avatar count unchanged",
-                    lvl, fps, target);
+            Debug.Printf("ADAPTIVE GRAPHICS: level %d (fps %.1f target %.0f), avatars %d",
+                    lvl, fps, target,
+                    AdaptiveGraphics.avatarLimitFor(rs.avatarCountLimit, lvl));
         }
         applyAdaptiveEffective(rs, lvl, fps, target);
     }
@@ -5218,8 +5889,8 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     /* BUILD 9.89: one idempotent apply of the effective triple,
      * re-asserted every poll (pref reloads / resume overwrites can
      * no longer silently undo it), published for Settings. No
-     * restore-then-apply double surface resize. Avatar count is
-     * re-read from prefs and re-asserted, never adapted. */
+     * restore-then-apply double surface resize. Visible avatars
+     * graded 3-16 from the pref value (9.94); LOD untouched. */
     private long lastAdaptiveApplyMs;
     private int lastAdaptiveSignature = Integer.MIN_VALUE;
     private void applyAdaptiveEffective(RenderSettings rs, int lvl,
@@ -5234,11 +5905,23 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
          * on any effective change, and at most every 10 s when
          * unchanged (still self-heals a pref reload overwrite);
          * publish below still updates FPS/target every poll. */
-        int signature = ((lvl * 131 + scale) * 131 + draw) * 131 + tex;
+        int userAvatars = rs.avatarCountLimit;
+        try {
+            userAvatars = RenderSettings.parseIntSetting(
+                    PreferenceManager.getDefaultSharedPreferences(
+                            getBaseContext()).getString(
+                            "avatarCountLimit",
+                            String.valueOf(userAvatars)),
+                    userAvatars);
+        } catch (Throwable ignored) {
+        }
+        int avatars = AdaptiveGraphics.avatarLimitFor(userAvatars, lvl);
+        int signature = (((lvl * 131 + scale) * 131 + draw) * 131 + tex)
+                * 131 + avatars;
         long nowMs = System.currentTimeMillis();
         if (signature == lastAdaptiveSignature
                 && nowMs - lastAdaptiveApplyMs < 10000L) {
-            AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target);
+            AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target, avatars);
             return;
         }
         lastAdaptiveSignature = signature;
@@ -5255,20 +5938,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         opts.textureSizeCap = Math.min(opts.textureSizeCap, tex);
         mGLView.setRenderScale(scale);
         mGLView.setDrawDistance(draw);
-        int avatarLimit = rs.avatarCountLimit;
-        try {
-            avatarLimit = RenderSettings.parseIntSetting(
-                    PreferenceManager.getDefaultSharedPreferences(
-                            getBaseContext()).getString(
-                            "avatarCountLimit", String.valueOf(avatarLimit)),
-                    avatarLimit);
-        } catch (Throwable ignored) {
-        }
-        mGLView.setAvatarCountLimit(avatarLimit);
+        mGLView.setAvatarCountLimit(avatars);
         if (zeroFgController != null) {
             zeroFgController.setRenderScalePercent(scale);
         }
-        AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target);
+        AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target, avatars);
     }
 
     private void restoreAdaptiveGraphics() {
@@ -5286,7 +5960,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (rs != null && mGLView != null) {
             mGLView.setRenderScale(rs.renderScale);
             mGLView.setDrawDistance(rs.drawDistance);
-            // Avatar count untouched throughout; re-assert snapshot.
+            // Restore exact user avatar limit (pref never written).
             mGLView.setAvatarCountLimit(rs.avatarCountLimit);
         }
     }

@@ -15,12 +15,21 @@ package com.lumiyaviewer.lumiya.render.spatial;
  * 0.24 / 0.06 / 0.03 for high/mid/low/lowest, with the
  * (1 - 0.1*factor) distance factor, the near quadratic ramp
  * and the pi/3 adjustment kept, because they are part of why
- * the thresholds feel right. Two deliberate adaptations:
+ * the thresholds feel right. One deliberate adaptation:
  *
- *  - factor is 1.0, not Firestorm's desktop default 2.0
- *    (high->mid at ~4.4x radius instead of ~10x). This is
- *    the single least portable number in Firestorm's setup
- *    and the threshold taste Nessa verdicts on device.
+ *  - BUILD 9.102: factor is Firestorm's desktop default
+ *    2.0 (RenderVolumeLODFactor), raised from the 9.45
+ *    mobile choice of 1.0. At 1.0, kitchen cabinet panels
+ *    (diagonal ~1.1-1.5 m) dropped to MID -- and, where an
+ *    asset ships no medium block, to lowest via the
+ *    walk-down fallback -- at ordinary 5-9 m room
+ *    distances, where Firestorm stays FULL; the decimated
+ *    LOD's large flat triangles read as a facet grid.
+ *    Perf cost, honestly: more prims/meshes hold FULL
+ *    detail further out, so FPS/heat in crowds may worsen
+ *    -- that is a device verdict to watch. Adaptive
+ *    graphics and the dynamicLodEnabled kill switch are
+ *    unchanged and remain the pressure valves.
  *  - radius is the bounding-box diagonal (Firestorm's
  *    radius is a bias-scaled scale-vector length, i.e. the
  *    same diagonal quantity, not a bounding-sphere radius).
@@ -66,9 +75,12 @@ public final class LodTier {
     public static final int MID = 1;
     public static final int LOW = 2;
 
-    /* Mobile factor. Firestorm default is 2.0; LL default
-     * 1.25. 1.0 keeps FULL to ~4.4x diagonal. */
-    public static final float FACTOR = 1.0f;
+    /* BUILD 9.102: Firestorm parity factor 2.0
+     * (RenderVolumeLODFactor default; LL default 1.25).
+     * Was 1.0 from 9.45, which dropped room-scale mesh
+     * panels to MID/lowest at 5-9 m. FULL now holds to
+     * ~10x diagonal, as in Firestorm. */
+    public static final float FACTOR = 2.0f;
     public static final float TAN_FULL = 0.24f;
     public static final float TAN_MID = 0.06f;
     public static final float TAN_LOWEST = 0.03f;

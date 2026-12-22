@@ -1,6 +1,6 @@
 # Privacy Policy — Lumiya Phoenix
 
-**Effective date:** December 19, 2026
+**Effective date:** December 21, 2026
 **Developer:** ianshady (Lumiya Phoenix)
 **Contact:** https://github.com/ianshady/lumiya-phoenix/issues
 
@@ -23,6 +23,8 @@ The following stays on your device, in the app's private storage:
 - **Settings and preferences** (graphics, sound, media, and similar).
 - **Cached content** downloaded from the Second Life grid (textures,
   meshes, sounds, and similar assets) to make the world load faster.
+  Corrupt cache entries are re-downloaded (self-healing) and the oldest
+  cached textures are recycled once the texture cache passes 768 MiB.
 - **Saved login information**, only if you choose to save it. The saved
   login hash is encrypted with a key held in the Android Keystore and
   is excluded from cloud backup and device-to-device transfer, so it
@@ -36,6 +38,10 @@ The following stays on your device, in the app's private storage:
   it anywhere. Clearing the chat/IM cache deletes the local history.
 - **Privacy settings** (proximity-alarm and higher-alert lists) are
   stored per account on the device.
+- **Dev scan file**, only if you press the in-world Dev button: a
+  read-only diagnostic scan of the selected object/avatar and rendering
+  state is appended to `Downloads/Lumiya/lumiya-dev-scans.txt` on your
+  device. It is never uploaded; you choose whether to share it.
 
 You can remove all of this at any time by clearing the app's storage or
 uninstalling the app.
@@ -49,7 +55,9 @@ over an encrypted connection, for the purpose of signing you in. The
 developer never sees or receives them.
 
 Everything you do in-world — chat, instant messages, voice, inventory,
-transactions, and your avatar's appearance and movements — is exchanged
+transactions, and your avatar's appearance and movements (including
+your hover-height preference, sent to the grid as an AgentPreferences
+update so other viewers place your avatar correctly) — is exchanged
 with Linden Lab's servers and, where the virtual world works that way,
 with other Second Life residents, exactly as with any Second Life
 viewer. That data is governed by

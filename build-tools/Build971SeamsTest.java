@@ -96,7 +96,9 @@ public class Build971SeamsTest {
         assertFalse(prim30.contains("uLegacyEmissive"));
         assertTrue(prim30.contains("max(0.004, uAlphaCutoff)"));
         String prim = read("app/src/main/assets/shaders/prim.fsh");
-        assertTrue(prim.contains("max(0.1, uAlphaCutoff)"));
+        // BUILD 9.79 pin update: floor staged via uAlphaFloor
+        // (pass 2 = 0.004, pass 3/HUD = 0.1, sentinel 0.1).
+        assertTrue(prim.contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
         String opaque = read("app/src/main/assets/shaders/prim_opaque.fsh");
         assertTrue(opaque.contains("max(uLegacyEmissive * texel.a, uFullbright)"));
     }

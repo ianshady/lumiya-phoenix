@@ -783,7 +783,7 @@ public class PrimVolumeFace {
                 Vector3Array vertices3 = vertices2;
                 ArrayList<LLVector3> arrayList3 = arrayList;
                 LLVector3 lLVector39 = lLVector38;
-                vertexArray2.LerpPlanarVertex(i13, vertexArray, 0, vertexArray, 1, vertexArray, 3, i10 / size2, i14 / size2, lLVector35, lLVector36, lLVector2, lLVector22);
+                vertexArray2.LerpPlanarVertex(i13, vertexArray, 0, vertexArray, 1, vertexArray, 3, (float) i10 / size2, (float) i14 / size2, lLVector35, lLVector36, lLVector2, lLVector22);
                 VertexArray vertexArray3 = this.vertexArray;
                 Intrinsics.checkNotNull(vertexArray3);
                 vertexArray3.getNormals().set(i13, lLVector39);

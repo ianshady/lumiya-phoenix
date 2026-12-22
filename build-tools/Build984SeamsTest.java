@@ -205,8 +205,8 @@ public class Build984SeamsTest {
         // shapes/faces that never enter the inner+flat branch.
         String[][] cases = {
             // solid box, all faces
-            {"45f4a688ebacd55c", "7f4ea3e8246cfee4", "935c832405b4ac7b",
-             "ba7371dace852f57", "8198d0e08d9fc8a6", "8b53815fadd68c2a"},
+            {"460bbf591bfdd81c", "7f4ea3e8246cfee4", "935c832405b4ac7b",
+             "ba7371dace852f57", "8198d0e08d9fc8a6", "f3e5a96ef5672b96"},
             // hollow circle-hole cylinder (inner, not flat)
             {"c7b3504b03cbf2ed", "7d87b23cbb24811f", "39da5b4ff6071332",
              "6d430d2c5c45026e"},

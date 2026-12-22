@@ -119,8 +119,9 @@ public class Build950SeamsTest {
         // and mode 3 rim keep their exact discard floors.
         assertTrue(read("prim_30.fsh")
             .contains("max(0.004, uAlphaCutoff)"));
+        // BUILD 9.79: classic floor staged (HUD 0.1 exact).
         assertTrue(read("prim.fsh")
-            .contains("max(0.1, uAlphaCutoff)"));
+            .contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
         assertTrue(read("prim_opaque_30.fsh")
             .contains("uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff"));
         for (String name : FRAGS) {

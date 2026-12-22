@@ -122,7 +122,7 @@ public class Build953SeamsTest {
         map.put("AlphaMaskCutoff", new LLSDInt(cutoffByte));
         SLMaterial m = SLMaterial.fromLLSD(new LLSDMap(map));
         return FaceMaterial.fromLegacy(m,
-                FaceMaterial.uvMatrix(1f, 1f, 0f, 0f, 0f));
+                0);
     }
 
     static FaceMaterial gltf(int mode, float cutoff) {
@@ -266,7 +266,7 @@ public class Build953SeamsTest {
                 "else if (renderContext.getHasGL20())"));
         assertTrue("ordinary pass1", tail.contains(
                 "drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);"));
-        assertTrue("pass2 gate", tail.contains("if ((drawFlags20 & 2) != 0)"));
+        assertTrue("pass2 gate", tail.contains("if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass\n                        && !renderContext.shadowCasterPass)")); // 9.81 glow + 9.95 shadow caster suppress pass2; scene unchanged
         int lequal = tail.indexOf("GLES20.glDepthFunc(515);");
         int pass2 = tail.indexOf(
                 "obj20b.DrawRigged(renderContext, avatarSkeleton, 2);");
@@ -278,7 +278,7 @@ public class Build953SeamsTest {
         assertTrue("cav pass1", tail.contains(
                 "int flags20 = cav20.drawPrim(renderContext, obj20c, 1);"));
         assertTrue("cav rigid fallback", tail.contains(
-                "obj20c.Draw(renderContext, 3);"));
+                "obj20c.Draw(renderContext, renderContext.shadowCasterPass ? 1 : 3);")); // 9.95 caster pass-1 classification; scene pass 3
         assertTrue("cav pass2", tail.contains(
                 ".drawPrim(renderContext, cavDrawn20.get(ci20), 2);"));
         // ES1 keeps the single combined pass-3 loop.
@@ -287,7 +287,7 @@ public class Build953SeamsTest {
         // Non-rigged worn attachments: pass 3 both tiers,
         // latent fault noted, out of scope (unchanged).
         assertTrue("non-rigged pass3 kept", tail.contains(
-                "drawableObject.Draw(renderContext, 3);"));
+                "drawableObject.Draw(renderContext,\n                                renderContext.shadowCasterPass ? 1 : 3);")); // 9.95 caster pass-1; scene pass 3
     }
 
     @Test public void controlAvatarGl20DrawPrim() throws Exception {
@@ -296,15 +296,18 @@ public class Build953SeamsTest {
         assertTrue(i >= 0);
         String body = s.substring(i, s.indexOf("public float[] getRootWorldState", i));
         // GL20: real pass + real flags so callers schedule
-        // pass 2; no LEQUAL here (GL30 asymmetry mirrored:
-        // only ordinary rigged pass 2 scopes it).
+        // pass 2. BUILD 9.79 pin update: CAV pass 2 now
+        // scopes LEQUAL inside drawPrim (parity with worn
+        // rigged, both tiers), superseding the mirrored
+        // asymmetry this pin originally recorded.
         assertTrue("gl20 gate", body.contains(
                 "if (renderContext.getHasGL20())"));
         assertTrue("DrawRigged(pass)", body.contains(
-                "int flags20 = drawable.DrawRigged(renderContext, skel, pass);"));
+                "flags20 = drawable.DrawRigged(renderContext, skel, pass);"));
         assertTrue("returns flags", body.contains("return flags20;"));
-        assertFalse("no depth-func scoping in drawPrim",
-                body.contains("glDepthFunc"));
+        assertTrue("CAV pass-2 LEQUAL scoped in drawPrim (9.79)",
+                body.contains("glDepthFunc(515)")
+                && body.contains("glDepthFunc(513)"));
         // ES1: single combined pass-3 draw on pass 1, as
         // before (per-face ES1 state fix covers it).
         assertTrue("es1 pass3 kept", body.contains(
@@ -356,12 +359,20 @@ public class Build953SeamsTest {
                 "../app/src/main/assets/shaders/prim_opaque.fsh")));
         // BUILD 9.63: alpha-1 via the emissive mix.
         assertTrue("9.52 opaque alpha1 kept",
-                opaque.contains("mix(classic.rgb,")
+                opaque.contains("mix(classicLit,") // 9.95 classicLit; alpha-1 kept
                 && opaque.contains("vec4(rgb, 1.0)"));
         String blended = new String(Files.readAllBytes(Paths.get(
                 "../app/src/main/assets/shaders/prim.fsh")));
-        assertTrue("blended discard untouched (HUD/LaraX)",
-                blended.contains("if (color.a < max(0.1, uAlphaCutoff))"));
+        // BUILD 9.79 pin update: the blended floor is now
+        // staged (uAlphaFloor; pass 2 = 0.004 parity,
+        // pass 3/HUD = 0.1 exactly, unstaged sentinel
+        // defaults to 0.1). The HUD/LaraX behaviour this
+        // pin protected is preserved by the staging, and
+        // Build979SeamsTest pins the truth table.
+        assertTrue("blended discard floor staged (9.79)",
+                blended.contains("uniform float uAlphaFloor;")
+                && blended.contains(
+                    "uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
         String hud = read("render/avatar/DrawableHUD.java");
         assertTrue("HUD still pass 3 (9.29 fence)",
                 hud.contains("drawableObject.Draw(renderContext, 3);"));

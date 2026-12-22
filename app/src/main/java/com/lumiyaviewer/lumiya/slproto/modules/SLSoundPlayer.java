@@ -745,8 +745,21 @@ public class SLSoundPlayer extends SLModule {
         timer.scheduleAtFixedRate(new TimerTask() { // from class: com.lumiyaviewer.lumiya.slproto.modules.SLSoundPlayer.startAttachedTick.1
             @Override // java.util.TimerTask, java.lang.Runnable
             public void run() {
-                SLSoundPlayer.this.revalidateAttachedSounds();
-                SLSoundPlayer.this.processPostponedStarts();
+                /* BUILD 9.96: guard each half so a throw
+                 * neither kills the Timer nor skips the
+                 * postponed-start pass. */
+                try {
+                    SLSoundPlayer.this.revalidateAttachedSounds();
+                } catch (Throwable t) {
+                    com.lumiyaviewer.lumiya.Debug.Log(
+                            "SLSoundPlayer tick revalidate threw: " + t);
+                }
+                try {
+                    SLSoundPlayer.this.processPostponedStarts();
+                } catch (Throwable t) {
+                    com.lumiyaviewer.lumiya.Debug.Log(
+                            "SLSoundPlayer tick postponed threw: " + t);
+                }
             }
         }, ATTACHED_TICK_MS, ATTACHED_TICK_MS);
     }

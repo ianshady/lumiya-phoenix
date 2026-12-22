@@ -28,6 +28,7 @@ import com.lumiyaviewer.lumiya.slproto.avatar.AvatarTextureFaceIndex;
 import com.lumiyaviewer.lumiya.slproto.avatar.BakesOnMesh;
 import com.lumiyaviewer.lumiya.slproto.avatar.MeshIndex;
 import com.lumiyaviewer.lumiya.slproto.avatar.AvatarPhysics;
+import com.lumiyaviewer.lumiya.slproto.avatar.HoverHeight;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAttachmentPoint;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLBaseAvatar;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLPolyMesh;
@@ -329,11 +330,22 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
      * particle source sits where the attachment is drawn. */
     private void computePelvisTranslate(AvatarSkeleton avatarSkeleton) {
         float pelvisToFoot;
-        if (this.avatarObject.getParentID() == 0) {
+        boolean parented = this.avatarObject.getParentID() != 0;
+        if (!parented) {
             pelvisToFoot = ((-avatarSkeleton.getBodySize()) / 2.0f) + avatarSkeleton.getPelvisToFoot() + avatarSkeleton.getPelvisOffset();
         } else {
             pelvisToFoot = 0.0f;
         }
+        /* BUILD 9.99: Firestorm hover terms (shape Hover
+         * weight + per-account hover offset, metres of
+         * root Z; seated on an object, offset only).
+         * Same number, same visual height. Worn
+         * attachments and the name tag compose through
+         * this translate, so they follow; control
+         * avatars / animated linksets have their own
+         * compose and never read the registry. */
+        pelvisToFoot += HoverHeight.composeTermZ(
+                this.avatarUUID, parented);
         SLSkeletonBone rootBone = avatarSkeleton.getRootBone();
         Intrinsics.checkNotNull(rootBone);
         this.pelvisTranslateX = -rootBone.getPositionX();
@@ -410,9 +422,15 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                     if (bone != null) {
                         renderContext.glObjWorldPushAndMultMatrixf(bone.getGlobalMatrix(), 0);
                     }
-                    part.GLDraw(renderContext, avatarSkeleton.getJointMatrix(), this.jointMatrixUpdated);
-                    if (bone != null) {
-                        renderContext.glObjWorldPopMatrix();
+                    try {
+                        part.GLDraw(renderContext, avatarSkeleton.getJointMatrix(), this.jointMatrixUpdated);
+                    } finally {
+                        /* BUILD 9.96: pop in finally -- a draw
+                         * throw left the matrix stack unbalanced
+                         * for every later draw. */
+                        if (bone != null) {
+                            renderContext.glObjWorldPopMatrix();
+                        }
                     }
                 }
                 i++;
@@ -420,18 +438,21 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 SLSkeletonBone headBone = avatarSkeleton.getBones().get(SLSkeletonBoneID.mHead);
                 if (headBone != null) {
                     renderContext.glObjWorldPushAndMultMatrixf(headBone.getGlobalMatrix(), 0);
-                    float[] matrixData = renderContext.objWorldMatrix.getMMatrix();
-                    int offset = renderContext.objWorldMatrix.getMTop();
-                    float x = matrixData[offset + 12];
-                    float y = matrixData[offset + 13];
-                    float z = matrixData[offset + 14];
-                    if (this.headPosition == null) {
-                        this.headPosition = new LLVector3();
+                    try {
+                        float[] matrixData = renderContext.objWorldMatrix.getMMatrix();
+                        int offset = renderContext.objWorldMatrix.getMTop();
+                        float x = matrixData[offset + 12];
+                        float y = matrixData[offset + 13];
+                        float z = matrixData[offset + 14];
+                        if (this.headPosition == null) {
+                            this.headPosition = new LLVector3();
+                        }
+                        LLVector3 lLVector3 = this.headPosition;
+                        Intrinsics.checkNotNull(lLVector3);
+                        lLVector3.set(x, y, z);
+                    } finally {
+                        renderContext.glObjWorldPopMatrix();
                     }
-                    LLVector3 lLVector3 = this.headPosition;
-                    Intrinsics.checkNotNull(lLVector3);
-                    lLVector3.set(x, y, z);
-                    renderContext.glObjWorldPopMatrix();
                 }
                 renderContext.setCurPrimProgram(null);
                 if (this.drawableAttachmentList.Draw(renderContext, avatarSkeleton, this.jointMatrixUpdated)) {
@@ -460,6 +481,55 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         return found[0];
     }
 
+    /* BUILD 9.95: avatar as shadow caster. The joint-
+     * matrix-updated flag is preserved so the scene draw
+     * that follows re-uploads exactly as it would have
+     * without the caster pass; headPosition is recomputed
+     * to the same value by both draws. */
+    public final void drawShadowCaster(RenderContext renderContext) {
+        boolean saved = this.jointMatrixUpdated;
+        try {
+            Draw(renderContext);
+        } finally {
+            this.jointMatrixUpdated = saved;
+        }
+    }
+
+    /* BUILD 9.95: worn (non-HUD) attachment objects for
+     * local-light collection; HUD list never enters. */
+    public final void forEachAttachmentObject(
+            java.util.function.Consumer<com.lumiyaviewer.lumiya.render.DrawableObject> action) {
+        this.drawableAttachmentList.forEachObject(action);
+    }
+
+    /* BUILD 9.96: wearer world translation for worn
+     * light prims / shadow-caster culling. Own avatar
+     * unseated: myAviPosition (mirrors
+     * getAttachmentPointWorldMatrix); otherwise the
+     * maintained avatar world matrix translation. */
+    public final boolean getWearerWorldTranslation(
+            LLVector3 myAviPosition, float[] out) {
+        if (out == null || out.length < 3) {
+            return false;
+        }
+        if (this.avatarObject.getIsMyAvatarField()
+                && this.avatarObject.getParentID() == 0
+                && myAviPosition != null) {
+            out[0] = myAviPosition.getX();
+            out[1] = myAviPosition.getY();
+            out[2] = myAviPosition.getZ();
+            return true;
+        }
+        float[] world = this.avatarObject.getWorldMatrix();
+        if (world == null) {
+            return false;
+        }
+        out[0] = world[12];
+        out[1] = world[13];
+        out[2] = world[14];
+        return true;
+    }
+
     public final void drawGlowAttachments(RenderContext renderContext) {
         AvatarSkeleton avatarSkeleton = this.skeleton;
         if (avatarSkeleton == null) {
@@ -485,6 +555,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         GLES20.glUniform4f(renderContext.getAvatarProgram().uObjCoordScale, 1.0f, 1.0f, 1.0f, 1.0f);
         renderContext.glModelApplyMatrix(renderContext.getAvatarProgram().uMVPMatrix);
         renderContext.getAvatarProgram().SetupLighting(renderContext, renderContext.getWindlightPreset());
+        /* BUILD 9.95: system body caster mode 5 / scene
+         * classic 0 (AvatarProgram stages no material
+         * mode elsewhere; defaults restored each draw). */
+        if (renderContext.getAvatarProgram().uMatModeBasic != -1) {
+            GLES20.glUniform1i(renderContext.getAvatarProgram().uMatModeBasic,
+                    renderContext.shadowCasterPass ? 5 : 0);
+        }
+        if (renderContext.getAvatarProgram().uAlphaCutoffBasic != -1) {
+            GLES20.glUniform1f(renderContext.getAvatarProgram().uAlphaCutoffBasic,
+                    renderContext.shadowCasterPass ? -1.0f : 0.0f);
+        }
         GLES20.glUniformMatrix4fv(renderContext.getAvatarProgram().uJointMatrix, 133, false, jointMatrix, 0);
     }
 
@@ -926,12 +1007,18 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         AvatarSkeleton avatarSkeleton = this.skeleton;
         float height = avatarSkeleton != null ? avatarSkeleton.getBodySize() : 2.0f;
         float halfHeight = height / 2.0f;
+        /* BUILD 9.99: the cull box follows the hover
+         * shift the draw applies, or a strongly hovered
+         * avatar culls at the frustum edge. */
+        float hoverZ = HoverHeight.composeTermZ(
+                this.avatarUUID,
+                this.avatarObject.getParentID() != 0);
         outBox[0] = wx - 1.0f;
         outBox[1] = wy - 1.0f;
-        outBox[2] = wz - halfHeight;
+        outBox[2] = wz - halfHeight + hoverZ;
         outBox[3] = wx + 1.0f;
         outBox[4] = wy + 1.0f;
-        outBox[5] = wz + halfHeight;
+        outBox[5] = wz + halfHeight + hoverZ;
     }
 
     public final void RunAnimationsThrottled(RenderContext renderContext, FrustrumPlanes frustrumPlanes, float cameraX, float cameraY, float cameraZ, boolean isFocal) {

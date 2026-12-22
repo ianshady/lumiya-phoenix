@@ -15,6 +15,20 @@ public class AvatarAppearance extends SLMessage {
     public Sender Sender_Field = new Sender();
     public final ArrayList<VisualParam> VisualParam_Fields = new ArrayList<>();
     public final ArrayList<AppearanceData> AppearanceData_Fields = new ArrayList<>();
+    /* BUILD 9.99: AppearanceHover block (variable,
+     * HoverHeight LLVector3), the block after
+     * AppearanceData in the template -- Firestorm parses
+     * it at llvoavatar.cpp:10885-10894. Null when the
+     * sender omitted it (region without hover-height
+     * support); the AttachmentBlock after it stays
+     * unparsed, as before. */
+    public final ArrayList<AppearanceHover> AppearanceHover_Fields = new ArrayList<>();
+
+    public static class AppearanceHover {
+        public float HoverHeightX;
+        public float HoverHeightY;
+        public float HoverHeightZ;
+    }
 
     /* JADX INFO: compiled from: AvatarAppearance.kt */
     @Metadata(d1 = {"\u0000\u0014\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0003\b\u0016\u0018\u00002\u00020\u0001B\u0005¢\u0006\u0002\u0010\u0002R\u0012\u0010\u0003\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0005\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000R\u0012\u0010\u0006\u001a\u00020\u00048\u0006@\u0006X\u0087\u000e¢\u0006\u0002\n\u0000¨\u0006\u0007"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/messages/AvatarAppearance$AppearanceData;", "", "()V", "AppearanceVersion", "", "CofVersion", "Flags", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
@@ -51,7 +65,7 @@ public class AvatarAppearance extends SLMessage {
     public int CalcPayloadSize() {
         byte[] bArr = this.ObjectData_Field.TextureEntry;
         Intrinsics.checkNotNull(bArr);
-        return bArr.length + 2 + 21 + 1 + (this.VisualParam_Fields.size() * 1) + 1 + (this.AppearanceData_Fields.size() * 9);
+        return bArr.length + 2 + 21 + 1 + (this.VisualParam_Fields.size() * 1) + 1 + (this.AppearanceData_Fields.size() * 9) + 1 + (this.AppearanceHover_Fields.size() * 12);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.SLMessage
@@ -79,6 +93,12 @@ public class AvatarAppearance extends SLMessage {
             packInt(byteBuffer, appearanceData.CofVersion);
             packInt(byteBuffer, appearanceData.Flags);
         }
+        byteBuffer.put((byte) this.AppearanceHover_Fields.size());
+        for (AppearanceHover appearanceHover : this.AppearanceHover_Fields) {
+            packFloat(byteBuffer, appearanceHover.HoverHeightX);
+            packFloat(byteBuffer, appearanceHover.HoverHeightY);
+            packFloat(byteBuffer, appearanceHover.HoverHeightZ);
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.SLMessage
@@ -100,6 +120,24 @@ public class AvatarAppearance extends SLMessage {
             appearanceData.CofVersion = unpackInt(byteBuffer);
             appearanceData.Flags = unpackInt(byteBuffer);
             this.AppearanceData_Fields.add(appearanceData);
+        }
+        /* BUILD 9.99: AppearanceHover, when present. A
+         * short/truncated tail leaves the list empty,
+         * which the consumer reads as "not sent". */
+        if (byteBuffer.remaining() >= 1) {
+            int i5 = byteBuffer.get() & 255;
+            for (int i6 = 0; i6 < i5
+                    && byteBuffer.remaining() >= 12; i6++) {
+                AppearanceHover appearanceHover =
+                        new AppearanceHover();
+                appearanceHover.HoverHeightX =
+                        unpackFloat(byteBuffer);
+                appearanceHover.HoverHeightY =
+                        unpackFloat(byteBuffer);
+                appearanceHover.HoverHeightZ =
+                        unpackFloat(byteBuffer);
+                this.AppearanceHover_Fields.add(appearanceHover);
+            }
         }
     }
 }

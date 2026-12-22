@@ -268,7 +268,8 @@ public class Build948SeamsTest {
         // goes through the mapper with grey default
         String go = read(JAVA + "GlobalOptions.java");
         assertTrue(go.contains("Theme_Lumiya_Grey"));
-        assertTrue(go.contains("getString(\"theme\", \"grey\")"));
+        // BUILD 9.96: safePrefString, grey default kept.
+        assertTrue(go.contains("\"theme\", \"grey\""));
         assertTrue(go.contains("chat_font_size"));
     }
 }

@@ -93,7 +93,7 @@ public class Build952SeamsTest {
             assertTrue(name + " classic alpha 1.0",
                 src.contains("vec4 classic = useTexture"
                     + " ? (vLightColor * texel) : vLightColor;")
-                && src.contains("mix(classic.rgb,")
+                && src.contains("mix(classicLit,") // 9.95 classicLit = classic.rgb - shadowed sun + point lights; alpha still 1.0
                 && src.contains(outVar(name)
                     + " = vec4(rgb, 1.0);"));
             // The pre-9.52 form that blended skin away.
@@ -113,9 +113,9 @@ public class Build952SeamsTest {
     public void opaqueMaterialOutputsAlphaOne() throws Exception {
         for (String name : OPAQUE) {
             String src = read(name);
+            // BUILD 9.71: glow boost added before alpha 1.0.
             assertTrue(name + " material alpha 1.0",
-                src.contains("vec4(mix(toneMapMaterial(lit),"
-                    + " base.rgb, e), 1.0)"));
+                src.contains("+ base.rgb * uGlow * glowMask, 1.0)"));
             assertFalse(name + " no base-alpha material output",
                 src.contains("vec4(toneMapMaterial(lit), base.a)"));
             // MASK cutoff discard still gates material
@@ -153,17 +153,19 @@ public class Build952SeamsTest {
                     src.contains(
                         "uLegacyEmissive > 0.5 ? 1.0 : base.a"));
             } else {
+                // BUILD 9.71: fullbright/glow mix, alpha base.a kept.
                 assertTrue(name + " blended material alpha kept",
                     src.contains(
-                        "vec4(toneMapMaterial(lit), base.a)"));
+                        "+ base.rgb * uGlow, base.a)"));
                 assertFalse(name + " no emissive uniform",
                     src.contains("uLegacyEmissive"));
             }
             assertFalse(name + " blended not forced alpha 1",
                 src.contains("vec4(toneMapMaterial(lit), 1.0)")
                 || src.contains("vec4(classic.rgb, 1.0)"));
+            // BUILD 9.71: classic mix preserves color.a.
             assertTrue(name + " blended classic alpha kept",
-                src.contains(outVar(name) + " = color;"));
+                src.contains("+ vBaseColor.rgb * texel.rgb * uGlow, color.a)"));
         }
     }
 

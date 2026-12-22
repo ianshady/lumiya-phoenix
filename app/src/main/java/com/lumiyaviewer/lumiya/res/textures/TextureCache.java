@@ -38,6 +38,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     private File baseDir;
+    private volatile SLTextureFetcher lastFetcher;
     private final Object cacheDirLock;
     private final ExecutorService decompressorExecutor;
     private final AtomicBoolean isLowMemory;
@@ -67,12 +68,28 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         REFRESH_EPOCHS.put(uuid, REFRESH_EPOCH_COUNTER.incrementAndGet());
     }
 
+    /* BUILD 9.99: global generation added to every
+     * per-texture epoch, so a whole-cache clear can
+     * invalidate every in-flight load at once (its commit
+     * and delivery are epoch-guarded) without enumerating
+     * textures. Equality is the only comparison, and both
+     * terms only increase, so a captured epoch can never
+     * become current again. */
+    private static final java.util.concurrent.atomic.AtomicLong
+            GLOBAL_REFRESH_EPOCH =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public static void bumpAllRefreshEpochs() {
+        GLOBAL_REFRESH_EPOCH.incrementAndGet();
+    }
+
     public static long refreshEpoch(java.util.UUID uuid) {
+        long global = GLOBAL_REFRESH_EPOCH.get();
         if (uuid == null) {
-            return 0L;
+            return global;
         }
         Long epoch = REFRESH_EPOCHS.get(uuid);
-        return epoch != null ? epoch.longValue() : 0L;
+        return global + (epoch != null ? epoch.longValue() : 0L);
     }
 
     public /* synthetic */ TextureCache(DefaultConstructorMarker defaultConstructorMarker) {
@@ -146,6 +163,150 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         return textureClass == TextureClass.Sculpt ? 0 : tierCap;
     }
 
+    /* BUILD 9.99: a decoded image is only cacheable /
+     * deliverable if it is sane. A corrupt raw or codestream
+     * whose native read returns a buffer with zero/absurd
+     * dimensions or component counts was previously accepted
+     * as a successful (blank) texture, strong-cached in
+     * memory, and its raw entry preferred on every login.
+     * Firestorm likewise refuses to cache a decode-failed /
+     * buffer-invalid image (LLTextureCacheRemoteWorker). */
+    public static boolean isValidDecoded(OpenJPEG jpeg) {
+        return jpeg != null
+                && jpeg.width > 0 && jpeg.width <= 16384
+                && jpeg.height > 0 && jpeg.height <= 16384
+                && jpeg.num_components >= 1
+                && jpeg.num_components <= 8
+                && jpeg.num_extra_components >= 0
+                && jpeg.num_extra_components <= 8
+                && ((jpeg.bytes_per_pixel >= 1
+                        && jpeg.bytes_per_pixel <= 4)
+                    || jpeg.bytes_per_pixel == 888)
+                && jpeg.getLoadedSize() > 0;
+    }
+
+    /* BUILD 9.99: an on-disk compressed entry is usable
+     * only if it is non-empty and plausibly JPEG 2000.
+     * Existence alone used to be enough, so a zero-byte or
+     * error-page entry was served on every request. */
+    public static boolean isUsableCompressedFile(File file) {
+        return file != null && file.isFile() && file.length() > 0
+                && isPlausibleJpeg2000(file);
+    }
+
+    static void deleteQuietly(File file) {
+        if (file != null) {
+            try {
+                file.delete();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /* BUILD 9.99: unique temp suffix per writer. Shared
+     * fixed temp names (.part/.tmpdec/.tmp) let concurrent
+     * requests for one UUID under different params (Prim /
+     * Baked / Sculpt / Asset, avatar variants) interleave
+     * writes into one file and commit the mixture. */
+    static String uniqueTmpSuffix() {
+        return System.nanoTime() + "-"
+                + Thread.currentThread().getId();
+    }
+
+    /* BUILD 9.99: evict every derived/on-disk form of a
+     * texture whose compressed source failed to decode:
+     * both .jp2 paths (the legacy path shadowed the sharded
+     * one, so a poisoned legacy entry hid a good sharded
+     * entry forever) and the ETC2/ASTC sidecars (possibly
+     * encoded from corrupt-but-decodable pixels at the same
+     * dimensions; keeping them would re-serve the garble
+     * after the source heals). The caller re-fetches. */
+    public final void evictCompressedAndSidecars(
+            DrawableTextureParams params) {
+        deleteQuietly(getTextureCompressedFile(params));
+        deleteQuietly(getTextureCompressedFileOld(params));
+        deleteEtc2CacheFiles(params);
+        deleteAstcCacheFiles(params);
+    }
+
+    /* BUILD 9.99: last-use touch for disk LRU order
+     * (TextureDiskCacheEvictor sorts by mtime). Throttled
+     * by age so a hot texture costs at most one metadata
+     * write per hour, not one per load. */
+    public static void touchCacheFile(File file) {
+        if (file == null) {
+            return;
+        }
+        try {
+            long now = System.currentTimeMillis();
+            if (now - file.lastModified() > 3600_000L) {
+                file.setLastModified(now);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicLong
+            LAST_DISK_EVICT_MS =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            DISK_EVICT_RUNNING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /* BUILD 9.99: recycle oldest disk entries when the
+     * texture disk cache is over its cap, so new textures
+     * can always be cached (see TextureDiskCacheEvictor).
+     * Throttled and off-thread: the scan stats every cached
+     * file, which must never block a decode/fetch thread.
+     * Called after disk commits and on session change. */
+    public final void maybeEvictDiskCache(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - LAST_DISK_EVICT_MS.get()
+                < 5L * 60L * 1000L) {
+            return;
+        }
+        if (!DISK_EVICT_RUNNING.compareAndSet(false, true)) {
+            return;
+        }
+        LAST_DISK_EVICT_MS.set(now);
+        final java.util.List<File> roots =
+                new java.util.ArrayList<>();
+        try {
+            roots.add(getBaseDir());
+            roots.add(getTextureTempDir());
+        } catch (Exception e) {
+            DISK_EVICT_RUNNING.set(false);
+            return;
+        }
+        Thread thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    TextureDiskCacheEvictor.Result result =
+                            TextureDiskCacheEvictor.evictIfNeeded(
+                                    roots,
+                                    TextureDiskCacheEvictor
+                                            .DEFAULT_CAP_BYTES,
+                                    System.currentTimeMillis(),
+                                    TextureDiskCacheEvictor
+                                            .DEFAULT_GRACE_MS);
+                    if (result.filesDeleted > 0) {
+                        Debug.Printf("TextureDiskCache: recycled "
+                                + "%d files, %d -> %d bytes",
+                                Integer.valueOf(result.filesDeleted),
+                                Long.valueOf(result.bytesBefore),
+                                Long.valueOf(result.bytesAfter));
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    DISK_EVICT_RUNNING.set(false);
+                }
+            }
+        }, "TextureDiskEvict");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     private TextureCache() {
         super(com.lumiyaviewer.lumiya.res.CachePolicy.scaledTierBytes("TextureCache", 64, 512, 8,
                 new com.google.common.cache.Weigher<DrawableTextureParams, OpenJPEG>() {
@@ -207,6 +368,9 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         private volatile File compressedFile;
         private volatile Future<?> decompressorFuture;
         private volatile boolean lowQualityDone;
+        /* BUILD 9.99: one in-request re-fetch after a
+         * poisoned entry was evicted (see run()). */
+        private volatile boolean retriedAfterEvict;
         final /* synthetic */ TextureCache this$0;
 
         /* JADX INFO: compiled from: TextureCache.kt */
@@ -237,103 +401,45 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         }
 
         private final OpenJPEG decompress(File source, File rawFile, boolean highQuality) {
-            boolean rawExisted = rawFile.exists();
-            try {
-                DrawableTextureParams params = getParams$app_debug();
-                if (rawFile.exists()) {
-                    return new OpenJPEG(rawFile, params.getTextureClass(), OpenJPEG.ImageFormat.Raw, highQuality);
-                }
-                Debug.Printf("Decompressing (%s) %s texture %s to %s", highQuality ? "high" : "low", params.getTextureClass().toString(), params.getUuid().toString(), rawFile.getAbsolutePath());
-                OpenJPEG jpeg;
-                if (highQuality) {
-                    /* BUILD 62: THE texture-size gate — the one
-                     * decision point for the whole 3D texture
-                     * pipeline (every TextureCache decode for the
-                     * 3D view funnels through this method). The
-                     * full decode now goes through the native
-                     * max-dimension constructor with the control's
-                     * tier (GlobalOptions.textureSizeCap, key
-                     * gl_texture_size; 256 / 512 / 1024, default
-                     * 512) as both axis caps, so an asset is never
-                     * decoded — or carried — above the tier on
-                     * either axis. Against the uncapped
-                     * constructor this changes exactly the native
-                     * decompress() max-width/max-height arguments
-                     * (0, 0 -> cap, cap); the is-Prim flag is the
-                     * same value the TextureClass constructor
-                     * passes for this call. The low-quality first
-                     * phase below keeps the original discard
-                     * decode untouched: it is transient whenever
-                     * high-quality textures are on (this capped
-                     * decode replaces it) and is the viewer's
-                     * pre-existing low-quality form when they are
-                     * off. The Raw branch above is already-decoded
-                     * pixels and is not re-capped: a texture
-                     * decoded before a tier change keeps its
-                     * stored resolution until its raw entry is
-                     * regenerated.
-                     * BUILD 9.31: Sculpt exempt (decodeCapFor
-                     * above). The uncapped form is the class
-                     * constructor, whose native args for
-                     * Sculpt are decompress(path, 0, 0, false,
-                     * 0, 0) -- applyScale is Prim-only, so no
-                     * discard phase -- exactly Firestorm's
-                     * discard-0 sculpt decode. The sculpt raw
-                     * storePath bumped to sculpt2 in the same
-                     * build so cap-reduced raws regenerate. */
-                    int cap = decodeCapFor(params.getTextureClass(),
-                            GlobalOptions.INSTANCE.getInstance().textureSizeCap);
-                    if (cap == 0) {
-                        jpeg = new OpenJPEG(source, params.getTextureClass(),
-                                OpenJPEG.ImageFormat.JPEG2000, true);
-                    } else {
-                        jpeg = new OpenJPEG(source, cap, cap, params.getTextureClass() == TextureClass.Prim);
-                    }
-                } else {
-                    jpeg = new OpenJPEG(source, params.getTextureClass(), OpenJPEG.ImageFormat.JPEG2000, highQuality);
-                }
-                File parentFile = rawFile.getParentFile();
-                if (parentFile != null) {
-                    parentFile.mkdirs();
-                }
-                File tmpFile = new File(rawFile.getAbsolutePath() + ".tmpdec");
-                if (params.getTextureClass() == TextureClass.Prim && GlobalOptions.INSTANCE.getInstance().compressedTextures) {
-                    jpeg.CompressETC1();
-                }
-                jpeg.SaveRaw(tmpFile);
-                tmpFile.renameTo(rawFile);
-                Debug.Log("Decompressed texture " + rawFile.getAbsolutePath());
-                return jpeg;
-            } catch (Exception e) {
-                Debug.Log("Failed to decompress texture " + source.getAbsolutePath());
-                e.printStackTrace();
-                /* BUILD 9.74 disk self-heal: never leave a
-                 * poisoned entry preferred forever. Drop
-                 * any partial .tmpdec; drop a raw that
-                 * failed to read; drop the compressed
-                 * source only when it is not plausibly
-                 * JPEG 2000 (a plausible file failing may
-                 * be transient native OOM -- keep it). */
-                try {
-                    new File(rawFile.getAbsolutePath()
-                            + ".tmpdec").delete();
-                    if (rawExisted) {
-                        rawFile.delete();
-                    } else if (!isPlausibleJpeg2000(source)) {
-                        source.delete();
-                    }
-                } catch (Exception ignored) {
-                }
-                return null;
+            return this.this$0.decompressTexture(
+                    getParams$app_debug(), source, rawFile,
+                    highQuality);
+        }
+
+        /* BUILD 9.99: after decompressTexture evicted a
+         * poisoned compressed entry, re-fetch once inside
+         * this same request instead of completing null and
+         * depending on the holder to re-request (terrain /
+         * sculpt / asset holders do not all retry). A second
+         * decode failure is final for this request and feeds
+         * the fetch cooldown, so a genuinely bad asset or a
+         * transient native OOM cannot hammer the network:
+         * the holder's next request is cooldown-bound, then
+         * retries. Returns true if the re-fetch was issued. */
+        private final boolean maybeRetryAfterEvict() {
+            DrawableTextureParams params = getParams$app_debug();
+            if (this.retriedAfterEvict
+                    || this.this$0.getTextureCompressedFile(params)
+                            .exists()
+                    || this.this$0.getTextureCompressedFileOld(params)
+                            .exists()) {
+                this.this$0.getTextureCompressedCache()
+                        .noteDecodeFailure(params.getUuid());
+                return false;
             }
+            this.retriedAfterEvict = true;
+            this.compressedFile = null;
+            execute();
+            return true;
         }
 
         @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
         public void OnResourceReady(Object resource, boolean success) {
             if (!(resource instanceof File)) {
-                if (resource == null) {
-                    completeRequest(null);
-                }
+                /* BUILD 9.99: any non-file delivery is the
+                 * ordinary failure; ignoring it left this
+                 * request (and its holders) stuck forever. */
+                completeRequest(null);
             } else {
                 this.compressedFile = (File) resource;
                 if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
@@ -395,7 +501,9 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone) {
                 OpenJPEG result = decompress(file, this.this$0.getResourceFile(params, false), false);
                 if (result == null) {
-                    completeRequest(null);
+                    if (!maybeRetryAfterEvict()) {
+                        completeRequest(null);
+                    }
                 } else if (GlobalOptions.INSTANCE.getInstance().highQualityTextures) {
                     this.lowQualityDone = true;
                     intermediateResult(result);
@@ -404,7 +512,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                     completeRequest(result);
                 }
             } else {
-                completeRequest(decompress(file, this.this$0.getResourceFile(params, true), true));
+                OpenJPEG result = decompress(file, this.this$0.getResourceFile(params, true), true);
+                if (result == null && maybeRetryAfterEvict()) {
+                    return;
+                }
+                completeRequest(result);
             }
             } catch (Throwable t) {
                 try { completeRequest(null); } catch (Throwable ignored) {}
@@ -421,8 +533,13 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
     /* JADX INFO: compiled from: TextureCache.kt */
     @Metadata(d1 = {"\u00002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\b\u0082\u0004\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00012\u00020\u00042\u00020\u0005B)\u0012\u0006\u0010\u0006\u001a\u00020\u0002\u0012\u0012\u0010\u0007\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\b\u0012\u0006\u0010\t\u001a\u00020\n¢\u0006\u0002\u0010\u000bJ\b\u0010\f\u001a\u00020\rH\u0016J\b\u0010\u000e\u001a\u00020\rH\u0016J\b\u0010\u000f\u001a\u00020\rH\u0016J\b\u0010\u0010\u001a\u00020\rH\u0016R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0011"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache$TextureLoadRequest;", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "Ljava/lang/Runnable;", "Lcom/lumiyaviewer/lumiya/res/executors/Startable;", "params", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "rawFile", "Ljava/io/File;", "(Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;Lcom/lumiyaviewer/lumiya/res/ResourceManager;Ljava/io/File;)V", "cancelRequest", "", "execute", "run", "start", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-    private final class TextureLoadRequest extends ResourceRequest<DrawableTextureParams, OpenJPEG> implements Runnable, Startable {
+    private final class TextureLoadRequest extends ResourceRequest<DrawableTextureParams, OpenJPEG> implements Runnable, Startable, ResourceConsumer {
         private final File rawFile;
+        /* BUILD 9.99: set when the raw entry failed and this
+         * request fell through to the compressed source;
+         * run() then decompresses instead of re-reading raw. */
+        private volatile File compressedFile;
+        private volatile boolean retriedAfterEvict;
         final /* synthetic */ TextureCache this$0;
 
         /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
@@ -439,6 +556,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public void cancelRequest() {
             this.this$0.getMemoryAwareExecutor().cancelRequest(this);
             LoaderExecutor.INSTANCE.getInstance().remove(this);
+            this.this$0.getTextureCompressedCache().CancelRequest(this);
             super.cancelRequest();
         }
 
@@ -451,22 +569,88 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
         }
 
+        /* BUILD 9.99: compressed source for the fallthrough
+         * below (cache hit delivers synchronously on this
+         * thread; queueing then waits for the gate release in
+         * run()'s finally, exactly as the decompress request
+         * queues its Prim phase). */
+        @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
+        public void OnResourceReady(Object resource, boolean success) {
+            if (resource instanceof File) {
+                this.compressedFile = (File) resource;
+                if (getParams$app_debug().getTextureClass()
+                        == TextureClass.Prim) {
+                    this.this$0.getMemoryAwareExecutor()
+                            .queueRequest(this);
+                } else {
+                    this.this$0.getDecompressorExecutor().submit(this);
+                }
+            } else {
+                completeRequest(null);
+            }
+        }
+
+        private final boolean maybeRetryAfterEvict() {
+            DrawableTextureParams params = getParams$app_debug();
+            if (this.retriedAfterEvict
+                    || this.this$0.getTextureCompressedFile(params)
+                            .exists()
+                    || this.this$0.getTextureCompressedFileOld(params)
+                            .exists()) {
+                this.this$0.getTextureCompressedCache()
+                        .noteDecodeFailure(params.getUuid());
+                return false;
+            }
+            this.retriedAfterEvict = true;
+            this.compressedFile = null;
+            this.this$0.getTextureCompressedCache()
+                    .RequestResource(params, this);
+            return true;
+        }
+
         @Override // java.lang.Runnable
         public void run() {
             try {
-                completeRequest(new OpenJPEG(this.rawFile.getAbsoluteFile(), getParams$app_debug().getTextureClass(), OpenJPEG.ImageFormat.Raw, true));
+                File source = this.compressedFile;
+                if (source != null) {
+                    /* Fallthrough phase: decompress the
+                     * compressed source (which re-caches raw). */
+                    OpenJPEG result = this.this$0.decompressTexture(
+                            getParams$app_debug(), source,
+                            this.rawFile, true);
+                    if (result == null && maybeRetryAfterEvict()) {
+                        return;
+                    }
+                    completeRequest(result);
+                    return;
+                }
+                OpenJPEG jpeg = new OpenJPEG(
+                        this.rawFile.getAbsoluteFile(),
+                        getParams$app_debug().getTextureClass(),
+                        OpenJPEG.ImageFormat.Raw, true);
+                if (isValidDecoded(jpeg)) {
+                    completeRequest(jpeg);
+                    return;
+                }
+                throw new IOException(
+                        "Invalid raw texture " + this.rawFile);
             } catch (IOException e) {
                 Debug.Warning(e);
-                /* BUILD 9.74 disk self-heal: an undecodable
-                 * raw file would be preferred on every
-                 * future request; delete it so the texture
-                 * re-decompresses from the compressed cache
-                 * instead of failing permanently. */
+                /* BUILD 9.74/9.99 disk self-heal: an
+                 * undecodable or invalid raw entry would be
+                 * preferred on every future request. Delete it
+                 * and fall through to the compressed source in
+                 * this same request (re-fetching once if that
+                 * entry is poisoned too) instead of completing
+                 * null and depending on the holder to retry. */
+                this.rawFile.delete();
                 try {
-                    this.rawFile.delete();
-                } catch (Exception ignored) {
+                    this.this$0.getTextureCompressedCache()
+                            .RequestResource(
+                                    getParams$app_debug(), this);
+                } catch (Throwable t) {
+                    completeRequest(null);
                 }
-                completeRequest(null);
             } catch (Throwable t) {
                 try { completeRequest(null); } catch (Throwable ignored) {}
             } finally {
@@ -478,6 +662,149 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public void start() {
             LoaderExecutor.INSTANCE.getInstance().execute(this);
         }
+    }
+
+    /* BUILD 9.99: the one decode funnel (decompress request
+     * and raw-load fallthrough). Self-heal contract:
+     *  - a raw entry that fails to read or is invalid is
+     *    deleted and the compressed source is decoded in
+     *    the same call (raw entry failed; re-decompressing);
+     *  - a compressed source that fails to decode or yields
+     *    an invalid image is evicted with its sidecars,
+     *    WHATEVER its header looks like. The 9.74 gate kept
+     *    a plausibly-JPEG2000 source on decode failure
+     *    (transient native OOM theory), so a truncated /
+     *    torn / interleaved codestream with a valid header
+     *    failed every login forever and was never
+     *    re-downloaded. Evicting a good entry on a transient
+     *    failure costs one re-download; the caller's
+     *    retry-once + decode-failure cooldown bound the
+     *    cost. Firestorm removes the cache entry on a failed
+     *    cache read/write the same way;
+     *  - the raw cache write is best-effort and never fails
+     *    a good decode: unique tmp name, non-empty check,
+     *    checked rename, and no commit if a texture refresh
+     *    bumped the epoch while decoding (the refresh delete
+     *    must not be undone by an in-flight decode; the
+     *    epoch guard already drops its delivery). SaveRaw
+     *    is native void with no error channel, so a partial
+     *    tmp can still commit -- the raw read above now
+     *    heals that on next use instead of sticking. */
+    private OpenJPEG decompressTexture(DrawableTextureParams params,
+            File source, File rawFile, boolean highQuality) {
+        /* Refresh epoch at decode start; the raw commit
+         * below is skipped if a refresh/clear bumped it
+         * while decoding. (Not ResourceRequest.epochStamp:
+         * that is the cache-invalidation epoch, a different
+         * counter.) */
+        long epoch = refreshEpoch(params.getUuid());
+        if (rawFile.exists()) {
+            try {
+                OpenJPEG raw = new OpenJPEG(rawFile,
+                        params.getTextureClass(),
+                        OpenJPEG.ImageFormat.Raw, highQuality);
+                if (isValidDecoded(raw)) {
+                    touchCacheFile(rawFile);
+                    return raw;
+                }
+                Debug.Log("Invalid raw texture "
+                        + rawFile.getAbsolutePath());
+            } catch (Exception e) {
+                Debug.Log("Failed to read raw texture "
+                        + rawFile.getAbsolutePath());
+            }
+            Debug.Log("TextureCache: raw entry failed; "
+                    + "re-decompressing " + params.getUuid());
+            deleteQuietly(rawFile);
+        }
+        if (source == null || !source.exists()) {
+            return null;
+        }
+        OpenJPEG jpeg;
+        try {
+            Debug.Printf("Decompressing (%s) %s texture %s to %s",
+                    highQuality ? "high" : "low",
+                    params.getTextureClass().toString(),
+                    params.getUuid().toString(),
+                    rawFile.getAbsolutePath());
+            if (highQuality) {
+                /* BUILD 62: THE texture-size gate -- the one
+                 * decision point for the whole 3D texture
+                 * pipeline (every TextureCache decode for the
+                 * 3D view funnels through this method). The
+                 * full decode goes through the native
+                 * max-dimension constructor with the control's
+                 * tier (GlobalOptions.textureSizeCap, key
+                 * gl_texture_size; 256 / 512 / 1024, default
+                 * 512) as both axis caps, so an asset is never
+                 * decoded -- or carried -- above the tier on
+                 * either axis. The low-quality first phase
+                 * keeps the original discard decode untouched.
+                 * The Raw branch above is already-decoded
+                 * pixels and is not re-capped.
+                 * BUILD 9.31: Sculpt exempt (decodeCapFor
+                 * above), Firestorm discard-0 parity; the
+                 * sculpt raw storePath bumped to sculpt2 in
+                 * the same build so cap-reduced raws
+                 * regenerate. */
+                int cap = decodeCapFor(params.getTextureClass(),
+                        GlobalOptions.INSTANCE.getInstance()
+                                .textureSizeCap);
+                if (cap == 0) {
+                    jpeg = new OpenJPEG(source, params.getTextureClass(),
+                            OpenJPEG.ImageFormat.JPEG2000, true);
+                } else {
+                    jpeg = new OpenJPEG(source, cap, cap, params.getTextureClass() == TextureClass.Prim);
+                }
+            } else {
+                jpeg = new OpenJPEG(source,
+                        params.getTextureClass(),
+                        OpenJPEG.ImageFormat.JPEG2000, highQuality);
+            }
+            if (!isValidDecoded(jpeg)) {
+                throw new IOException("Invalid decoded texture "
+                        + source.getAbsolutePath());
+            }
+            touchCacheFile(source);
+        } catch (Exception e) {
+            Debug.Log("Failed to decompress texture "
+                    + source.getAbsolutePath());
+            e.printStackTrace();
+            evictCompressedAndSidecars(params);
+            deleteQuietly(rawFile);
+            return null;
+        }
+        try {
+            if (params.getTextureClass() == TextureClass.Prim && GlobalOptions.INSTANCE.getInstance().compressedTextures) {
+                try {
+                    jpeg.CompressETC1();
+                } catch (Exception ignored) {
+                    /* ETC1 is an optimisation; the uncompressed
+                     * decode is still valid and cacheable. */
+                }
+            }
+            File parentFile = rawFile.getParentFile();
+            if (parentFile != null) {
+                parentFile.mkdirs();
+            }
+            File tmpFile = new File(rawFile.getAbsolutePath()
+                    + ".tmpdec-" + uniqueTmpSuffix());
+            jpeg.SaveRaw(tmpFile);
+            if (tmpFile.isFile() && tmpFile.length() > 0
+                    && refreshEpoch(params.getUuid()) == epoch) {
+                if (!tmpFile.renameTo(rawFile)) {
+                    deleteQuietly(tmpFile);
+                }
+            } else {
+                deleteQuietly(tmpFile);
+            }
+            Debug.Log("Decompressed texture "
+                    + rawFile.getAbsolutePath());
+            maybeEvictDiskCache(false);
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+        return jpeg;
     }
 
     public final boolean canBeLowQuality(DrawableTextureParams params) {
@@ -678,7 +1005,26 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     }
 
     public final void setFetcher(SLTextureFetcher textureFetcher) {
+        /* BUILD 9.99: a fetcher change is a session change
+         * (login / logout / relogin in the same process).
+         * Pending requests from the old session may never
+         * complete -- their producer died with the old
+         * circuit -- and requestMap would keep joining new
+         * requests onto them, so those textures never loaded
+         * again until the app process died. Purge them with
+         * the ordinary failure; holders re-request against
+         * the new session. Failure bookkeeping is cleared
+         * after the purge so the purge's own null completions
+         * cannot cooldown the new session. Decoded-image
+         * results are content-keyed and stay cached. */
+        if (textureFetcher != this.lastFetcher) {
+            this.lastFetcher = textureFetcher;
+            cancelAllPending();
+            this.textureCompressedCache.cancelAllPending();
+        }
         this.textureCompressedCache.setFetcher(textureFetcher);
+        this.textureCompressedCache.clearAllFetchState();
+        maybeEvictDiskCache(true);
     }
 
     public final void setMaxTextureDownloads(int maxTextureDownloads) {

@@ -202,6 +202,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private final ParticleRenderer particleRenderer;
     /* BUILD 9.77: TE-glow halo bloom (see GlowPass). */
     private final GlowPass glowPass = new GlowPass();
+    /* BUILD 9.95: dynamic lighting + sun shadows. */
+    private final LightingPass lightingPass = new LightingPass();
     private SLParticleSim particleSim;
     private Handler pickHandler;
     private final Object pickLock;
@@ -852,6 +854,17 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     c = 2;
                     r24 = 1;
                 } else if (eyeView != null || eyeOffset == null) {
+                    /* BUILD 9.95: collect local lights and
+                     * render the sun shadow map before the
+                     * scene pass stages receiver uniforms.
+                     * Both default off (exact 9.94); basic
+                     * ES1 early-outs inside (zero GLES20). */
+                    this.lightingPass.prepare(renderContext, drawList,
+                            this.ownAvatarHidden,
+                            renderContext.getUseFXAA() && this.framebuffers != null
+                                    ? this.framebuffers[0] : 0,
+                            viewport != null ? viewport
+                                    : renderContext.viewportRect);
                     renderContext.initAllPrimPrograms$app_debug(true);
                     renderContext.setCurPrimProgram(null);
                     if (renderContext.getHasGL20()) {
@@ -1471,6 +1484,17 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 } else {
                     try {
                         renderContext.glModelTranslatef(eyeOffset[0], eyeOffset[1], eyeOffset[2]);
+                    /* BUILD 9.95: collect local lights and
+                     * render the sun shadow map before the
+                     * scene pass stages receiver uniforms.
+                     * Both default off (exact 9.94); basic
+                     * ES1 early-outs inside (zero GLES20). */
+                    this.lightingPass.prepare(renderContext, drawList,
+                            this.ownAvatarHidden,
+                            renderContext.getUseFXAA() && this.framebuffers != null
+                                    ? this.framebuffers[0] : 0,
+                            viewport != null ? viewport
+                                    : renderContext.viewportRect);
                         renderContext.initAllPrimPrograms$app_debug(true);
                         renderContext.setCurPrimProgram(null);
                         if (renderContext.getHasGL20()) {
@@ -2344,7 +2368,20 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         if (previousRc != null) {
             previousRc.getDrawableStore().clearAllCaches();
         }
+        /* BUILD 9.96: glow/lighting handles + failure
+         * latches must not survive context recreation. */
+        this.glowPass.resetForNewContext();
+        this.lightingPass.resetForNewContext();
         TextureMemoryTracker.setActiveRenderer(this);
+        /* BUILD 9.97: fresh index must receive a viewport.
+         * Retained frustum equality (still camera, chat/menu
+         * return) meant setViewport never ran on the new
+         * index: null planes, no walk, initial empty draw
+         * list, sky-only until camera moved. */
+        this.currentFrustrumInfo = null;
+        this.currentFrustrumPlanes = null;
+        this.currentDrawList = null;
+        this.projectionStale = true;
         this.drawingEnabled.set(true);
         this.firstFrameCount.set(1);
         PrimComputeExecutor.INSTANCE.getInstance().resume();

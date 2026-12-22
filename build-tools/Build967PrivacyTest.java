@@ -40,6 +40,8 @@ import static org.junit.Assert.*;
 public class Build967PrivacyTest {
 
     private Context context;
+    /* BUILD 9.76: privacy storage is per account. */
+    private final UUID account = UUID.randomUUID();
     private final UUID alice = UUID.randomUUID();
     private final UUID bob = UUID.randomUUID();
 
@@ -57,29 +59,29 @@ public class Build967PrivacyTest {
     }
 
     @Test public void listAddRemovePersist() {
-        assertTrue(PrivacyAlarm.loadList(context)
+        assertTrue(PrivacyAlarm.loadList(context, account)
                 .isEmpty());
-        assertTrue(PrivacyAlarm.addToList(context,
+        assertTrue(PrivacyAlarm.addToList(context, account,
                 alice, "Alice Example"));
         assertFalse("duplicate rejected",
-                PrivacyAlarm.addToList(context, alice,
+                PrivacyAlarm.addToList(context, account, alice,
                         "Alice Example"));
-        assertTrue(PrivacyAlarm.addToList(context,
+        assertTrue(PrivacyAlarm.addToList(context, account,
                 bob, "Bob Example"));
         List<PrivacyAlarm.Entry> entries =
-                PrivacyAlarm.loadList(context);
+                PrivacyAlarm.loadList(context, account);
         assertEquals(2, entries.size());
         assertEquals(alice, entries.get(0).id);
         assertEquals("Alice Example",
                 entries.get(0).name);
         /* Persisted form survives a reload. */
-        assertEquals(2, PrivacyAlarm.loadList(context)
+        assertEquals(2, PrivacyAlarm.loadList(context, account)
                 .size());
         assertTrue(PrivacyAlarm.removeFromList(context,
-                alice));
+                account, alice));
         assertFalse(PrivacyAlarm.removeFromList(context,
-                alice));
-        entries = PrivacyAlarm.loadList(context);
+                account, alice));
+        entries = PrivacyAlarm.loadList(context, account);
         assertEquals(1, entries.size());
         assertEquals(bob, entries.get(0).id);
     }
@@ -142,7 +144,7 @@ public class Build967PrivacyTest {
                 .create().start().resume().get();
         activity.setTheme(
                 R.style.Theme_Lumiya_Grey_NoActionBar);
-        PrivacyAlarm.startAlarmSound();
+        PrivacyAlarm.startAlarmSound(account);
         AlertDialog dialog = PrivacyAlarm.showPopup(
                 activity, Arrays.asList("Alice Example"));
         assertTrue(dialog.isShowing());
@@ -201,7 +203,7 @@ public class Build967PrivacyTest {
         }
         assertTrue("Privacy category in Settings", found);
 
-        PrivacyAlarm.addToList(context, alice,
+        PrivacyAlarm.addToList(context, account, alice,
                 "Alice Example");
         org.robolectric.android.controller
                 .ActivityController<FragmentActivity>
@@ -210,6 +212,10 @@ public class Build967PrivacyTest {
         FragmentActivity activity = controller.get();
         activity.setTheme(
                 R.style.Theme_Lumiya_Grey_NoActionBar);
+        /* BUILD 9.76: signed in as account, so the
+         * privacy page shows that account's list. */
+        activity.getIntent().putExtra(
+                "activeAgentUUID", account.toString());
         controller.create().start().resume();
         FrameLayout container = new FrameLayout(activity);
         container.setId(0x7f0f0001);

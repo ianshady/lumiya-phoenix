@@ -93,6 +93,14 @@ public final class PrivacyAlarm {
             "privacy_higher_favorite_uuid";
     public static final String KEY_HIGHER_FAVORITE_NAME =
             "privacy_higher_favorite_name";
+    /* BUILD 9.96: per-account pre-enforcement rights
+     * bits (online|map) per higher-listed friend, lines
+     * "uuid\tbits". Restore puts back exactly those
+     * bits -- previously restore always granted
+     * show-online (even when it was off before listing,
+     * and never removed) and never restored map. */
+    public static final String KEY_HIGHER_PRE_RIGHTS =
+            "privacy_higher_pre_rights";
     /* Firestorm not_online_msg, verbatim. */
     public static final String OFFLINE_REPLY_TEXT =
             "User not online - message will be stored "
@@ -959,6 +967,142 @@ public final class PrivacyAlarm {
         return restoreOnlineMask(currentMask.intValue());
     }
 
+    /* BUILD 9.96: the online/map bits worth recording
+     * before enforcement hides them. Map implies
+     * online (Firestorm coupling). */
+    public static int preEnforcementBits(int currentMask) {
+        int bits = currentMask & (Friend.GRANT_ONLINE_STATUS
+                | Friend.GRANT_MAP_LOCATION);
+        if ((bits & Friend.GRANT_MAP_LOCATION) != 0) {
+            bits |= Friend.GRANT_ONLINE_STATUS;
+        }
+        return bits;
+    }
+
+    /* BUILD 9.96: mask to send on restore, or -1 when
+     * nothing should be sent: non-friend (no current
+     * mask), no pre-enforcement record (legacy listing
+     * enforced before 9.96 -- privacy-safe: invent
+     * nothing, the user re-grants manually), or the
+     * online/map bits already match the record.
+     * Edit-my-objects and unknown bits are preserved. */
+    public static int restoreMaskIfNeeded(
+            Integer currentMask, Integer preBits) {
+        if (currentMask == null || preBits == null) {
+            return -1;
+        }
+        int current = currentMask.intValue();
+        int target = (current & ~(Friend.GRANT_ONLINE_STATUS
+                | Friend.GRANT_MAP_LOCATION))
+                | preEnforcementBits(preBits.intValue());
+        return target == current ? -1 : target;
+    }
+
+    private static final Object PRE_RIGHTS_LOCK =
+            new Object();
+
+    private static Map<UUID, Integer> loadPreRights(
+            Context context, UUID account) {
+        Map<UUID, Integer> out =
+                new HashMap<UUID, Integer>();
+        String key = scopedKey(KEY_HIGHER_PRE_RIGHTS,
+                account);
+        if (context == null || key == null) {
+            return out;
+        }
+        String raw;
+        try {
+            raw = PreferenceManager
+                    .getDefaultSharedPreferences(context)
+                    .getString(key, "");
+        } catch (ClassCastException e) {
+            return out;
+        }
+        if (raw == null) {
+            return out;
+        }
+        for (String line : raw.split("\n")) {
+            int tab = line.indexOf('\t');
+            if (tab <= 0) {
+                continue;
+            }
+            try {
+                out.put(UUID.fromString(
+                                line.substring(0, tab)),
+                        Integer.valueOf(Integer.parseInt(
+                                line.substring(tab + 1))));
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return out;
+    }
+
+    private static void savePreRights(Context context,
+            UUID account, Map<UUID, Integer> map) {
+        String key = scopedKey(KEY_HIGHER_PRE_RIGHTS,
+                account);
+        if (context == null || key == null) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<UUID, Integer> e : map.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(e.getKey().toString()).append('\t')
+                    .append(e.getValue().intValue());
+        }
+        PreferenceManager
+                .getDefaultSharedPreferences(context)
+                .edit().putString(key, sb.toString())
+                .apply();
+    }
+
+    /* Record the pre-enforcement bits once; repeated
+     * enforcement never overwrites the original. */
+    static void recordPreRightsIfAbsent(Context context,
+            UUID account, UUID friendId, int currentMask) {
+        if (context == null || friendId == null
+                || !isValidAccount(account)) {
+            return;
+        }
+        synchronized (PRE_RIGHTS_LOCK) {
+            Map<UUID, Integer> map =
+                    loadPreRights(context, account);
+            if (!map.containsKey(friendId)) {
+                map.put(friendId, Integer.valueOf(
+                        preEnforcementBits(currentMask)));
+                savePreRights(context, account, map);
+            }
+        }
+    }
+
+    static Integer loadPreRightsBits(Context context,
+            UUID account, UUID friendId) {
+        if (context == null || friendId == null) {
+            return null;
+        }
+        synchronized (PRE_RIGHTS_LOCK) {
+            return loadPreRights(context, account)
+                    .get(friendId);
+        }
+    }
+
+    static void clearPreRights(Context context,
+            UUID account, UUID friendId) {
+        if (context == null || friendId == null
+                || !isValidAccount(account)) {
+            return;
+        }
+        synchronized (PRE_RIGHTS_LOCK) {
+            Map<UUID, Integer> map =
+                    loadPreRights(context, account);
+            if (map.remove(friendId) != null) {
+                savePreRights(context, account, map);
+            }
+        }
+    }
+
     private static FriendManager friendManagerOf(
             UserManager userManager) {
         if (userManager == null
@@ -997,25 +1141,33 @@ public final class PrivacyAlarm {
     public static boolean restoreShowOnline(
             SLAgentCircuit circuit,
             UserManager userManager, UUID friendId) {
-        if (circuitAccount(circuit, userManager) == null
-                || friendId == null) {
+        UUID account = circuitAccount(circuit,
+                userManager);
+        if (account == null || friendId == null) {
             return false;
         }
         FriendManager friends =
                 friendManagerOf(userManager);
-        if (friends == null) {
+        Context context = LumiyaApp.getContext();
+        if (friends == null || context == null) {
+            /* Keep the record: restore was not evaluated. */
             return false;
         }
         Friend friend = friends.getFriend(friendId);
-        int mask = restoreOnlineMaskIfNeeded(friend == null
+        Integer pre = loadPreRightsBits(context, account,
+                friendId);
+        int mask = restoreMaskIfNeeded(friend == null
                 ? null
                 : Integer.valueOf(
-                        friend.getRightsGiven()));
-        if (mask < 0) {
-            return false;
+                        friend.getRightsGiven()), pre);
+        if (mask >= 0) {
+            circuit.GrantFriendRights(friendId, mask);
         }
-        circuit.GrantFriendRights(friendId, mask);
-        return true;
+        /* Evaluated against a valid account: the record
+         * has done its job (sent, unchanged, non-friend,
+         * or legacy no-record). */
+        clearPreRights(context, account, friendId);
+        return mask >= 0;
     }
 
     /* Restore show-online for everyone on this
@@ -1087,6 +1239,11 @@ public final class PrivacyAlarm {
                 continue;
             }
             int current = friend.getRightsGiven();
+            /* BUILD 9.96: record pre-enforcement bits
+             * (including 0 when already off) before
+             * hiding, once only. */
+            recordPreRightsIfAbsent(context, account,
+                    e.id, current);
             if (needsHideOnline(current)) {
                 circuit.GrantFriendRights(e.id,
                         hideOnlineMask(current));

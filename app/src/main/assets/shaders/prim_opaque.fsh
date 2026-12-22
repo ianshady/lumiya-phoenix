@@ -41,6 +41,16 @@ uniform bool uUseSpecTexture;
 uniform vec3 LightDiffuseDir;
 uniform lowp vec3 LightAmbientColor;
 uniform lowp vec3 LightDiffuseColor;
+// BUILD 9.95: dynamic local lights (nearest 6 light
+// prims, staged by BasicPrimProgram; count 0 = exact
+// 9.94) and the sun shadow receiver (unit 5, packed
+// depth; enabled 0 = factor 1).
+uniform int uLightCount;
+uniform vec4 uLightPosRadius[6];
+uniform vec4 uLightColorFalloff[6];
+uniform sampler2D uShadowMap;
+uniform float uShadowEnabled;
+uniform float uShadowTexel;
 
 // BUILD 9.30: highp transformed UV where the fragment
 // stage supports it (ES3 contexts always do; the 9.29
@@ -57,6 +67,91 @@ varying lowp vec4 vBaseColor;
 varying mediump vec3 vWorldNormal;
 varying mediump vec3 vWorldPosition;
 varying mediump vec2 vTexCoordRaw;
+varying lowp vec3 vSunColor;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec4 vShadowCoord;
+#else
+varying mediump vec4 vShadowCoord;
+#endif
+
+
+// BUILD 9.95 helpers: packed depth, shadow factor
+// (PCF 4 taps, edge fade), local point lights with
+// Firestorm-shaped attenuation (linatten =
+// 3*(1+2*falloff)/radius, atten = 1/(1+linatten*d),
+// smooth zero at radius).
+// BUILD 9.96: packed depth in highp where the fragment
+// stage supports it -- mediump quantised the pack/
+// unpack/coordinate and banded the shadow compare.
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define SHADOW_PREC highp
+#else
+#define SHADOW_PREC mediump
+#endif
+SHADOW_PREC vec4 packShadowDepth(SHADOW_PREC float z) {
+    SHADOW_PREC vec4 bitShift = vec4(1.0, 255.0, 65025.0, 16581375.0);
+    SHADOW_PREC vec4 bitMask = vec4(0.0, 0.0039215686, 0.0039215686, 0.0039215686);
+    SHADOW_PREC vec4 res = fract(z * bitShift);
+    res -= res.xxyz * bitMask;
+    return res;
+}
+SHADOW_PREC float unpackShadowDepth(SHADOW_PREC vec4 rgba) {
+    return dot(rgba, vec4(1.0, 0.0039215686,
+        0.0000153787, 0.0000000603));
+}
+float shadowFactor() {
+    if (uShadowEnabled < 0.5)
+        return 1.0;
+    SHADOW_PREC vec3 coord = vShadowCoord.xyz / vShadowCoord.w;
+    if (coord.x < 0.0 || coord.x > 1.0 || coord.y < 0.0
+            || coord.y > 1.0 || coord.z < 0.0 || coord.z > 1.0)
+        return 1.0;
+    SHADOW_PREC float bias = 0.0007;
+    float lit = 0.0;
+    vec2 o = vec2(uShadowTexel);
+    lit += step(coord.z - bias, unpackShadowDepth(
+        texture2D(uShadowMap, coord.xy + vec2(-o.x, -o.y))));
+    lit += step(coord.z - bias, unpackShadowDepth(
+        texture2D(uShadowMap, coord.xy + vec2(o.x, -o.y))));
+    lit += step(coord.z - bias, unpackShadowDepth(
+        texture2D(uShadowMap, coord.xy + vec2(-o.x, o.y))));
+    lit += step(coord.z - bias, unpackShadowDepth(
+        texture2D(uShadowMap, coord.xy + vec2(o.x, o.y))));
+    lit *= 0.25;
+    float edge = min(min(coord.x, 1.0 - coord.x),
+                     min(coord.y, 1.0 - coord.y));
+    return mix(1.0, lit, smoothstep(0.0, 0.06, edge));
+}
+vec3 pointLights(vec3 N, vec3 V, vec3 specTint,
+        float specExponent, out vec3 specOut) {
+    vec3 diffuse = vec3(0.0);
+    specOut = vec3(0.0);
+    bool wantSpec = specTint.r + specTint.g + specTint.b > 0.0;
+    for (int i = 0; i < 6; i++) {
+        if (i >= uLightCount)
+            break;
+        vec3 toLight = uLightPosRadius[i].xyz - vWorldPosition;
+        float radius = uLightPosRadius[i].w;
+        float d = length(toLight);
+        if (d >= radius || d < 0.001)
+            continue;
+        float falloff = uLightColorFalloff[i].w;
+        float linatten = 3.0 * (1.0 + 2.0 * falloff) / radius;
+        float atten = 1.0 / (1.0 + linatten * d);
+        atten *= 1.0 - smoothstep(radius * 0.75, radius, d);
+        vec3 L = toLight / d;
+        float ndl = max(dot(N, L), 0.0);
+        vec3 col = uLightColorFalloff[i].rgb * atten * ndl;
+        diffuse += col;
+        if (wantSpec && ndl > 0.0) {
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(N, H), 0.0),
+                max(specExponent, 1.0));
+            specOut += col * specTint * spec;
+        }
+    }
+    return diffuse;
+}
 
 vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
 #ifdef __DERIVATIVES__
@@ -64,8 +159,17 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
     vec3 q1 = dFdy(pos);
     vec2 st0 = dFdx(uv);
     vec2 st1 = dFdy(uv);
-    vec3 S = normalize(q0 * st1.t - q1 * st0.t);
-    vec3 T = normalize(-q0 * st1.s + q1 * st0.s);
+    // BUILD 9.99 wedge: cotangent frame must carry the
+    // sign of the UV determinant. Normalizing the
+    // numerators alone flipped both axes on mirrored-UV
+    // faces (inverted normal-map relief), and degenerate
+    // UVs made normalize(0) undefined per triangle.
+    float det = st0.s * st1.t - st1.s * st0.t;
+    if (abs(det) < 1e-8)
+        return N;
+    float sgn = det < 0.0 ? -1.0 : 1.0;
+    vec3 S = normalize(q0 * st1.t - q1 * st0.t) * sgn;
+    vec3 T = normalize(-q0 * st1.s + q1 * st0.s) * sgn;
     vec3 mapN = texture2D(sNormalTexture, uv).xyz * 2.0 - 1.0;
     mapN.xy = mapN.xy * uNormalScale;
     return normalize(mapN.x * S + mapN.y * T + mapN.z * N);
@@ -133,6 +237,14 @@ void main() {
     // texel.a is the mask for legacy EMISSIVE markings
     // and the diffuse alpha otherwise (Firestorm
     // getEmissive shape); untextured texel.a is 1.
+    if (uMatMode == 5) {
+        // BUILD 9.95 shadow caster: packed depth only,
+        // diffuse-alpha cutoff discard.
+        if (uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff)
+            discard;
+        gl_FragColor = packShadowDepth(gl_FragCoord.z);
+        return;
+    }
     if (uMatMode == 4) {
         if (uAlphaCutoff >= 0.0 && vLightColor.a * texel.a < uAlphaCutoff)
             discard;
@@ -169,10 +281,17 @@ void main() {
         // Solarian body (alpha ~0 over skin, 255 on
         // markings) rendered as floating markings.
         vec4 classic = useTexture ? (vLightColor * texel) : vLightColor;
+        vec3 pointSpecClassic;
+        vec3 classicLit = classic.rgb
+            - vBaseColor.rgb * texel.rgb * vSunColor
+                * (1.0 - shadowFactor())
+            + vBaseColor.rgb * texel.rgb * pointLights(
+                normalize(vWorldNormal), vec3(0.0, 0.0, 1.0),
+                vec3(0.0), 1.0, pointSpecClassic);
         float glowMask = uLegacyEmissive > 0.5 ? texel.a : 1.0;
         float e = max(max(uLegacyEmissive * texel.a, uFullbright),
                       clamp(uGlow * glowMask, 0.0, 1.0));
-        vec3 rgb = mix(classic.rgb, vBaseColor.rgb * texel.rgb, e)
+        vec3 rgb = mix(classicLit, vBaseColor.rgb * texel.rgb, e)
             + vBaseColor.rgb * texel.rgb * uGlow * glowMask;
         gl_FragColor = vec4(rgb, 1.0);
         return;
@@ -190,6 +309,7 @@ void main() {
         N = -N;
     vec3 V = normalize(uCameraPosition - vWorldPosition);
     vec3 L = normalize(-LightDiffuseDir);
+    float shadowF = shadowFactor();
     vec3 ambient = hemisphereAmbient(N);
     vec3 lit;
     if (uMatMode == 1) {
@@ -247,21 +367,31 @@ void main() {
             * pow(1.0 - ndv, 5.0);
         vec3 ibl = ambient * diffuseColor * ao
             + envColor * Fenv * (0.85 - 0.55 * roughness) * ao;
+        vec3 pointSpecPbr;
+        vec3 pointDiffusePbr = pointLights(N, V, F0,
+            clamp(2.0 / (roughness * roughness) - 2.0, 1.0, 512.0),
+            pointSpecPbr);
         lit = ibl
-            + diffuseColor * (vec3(1.0) - F) * LightDiffuseColor * ndl * 0.95492966
-            + spec * LightDiffuseColor * ndl;
+            + diffuseColor * (vec3(1.0) - F) * LightDiffuseColor * ndl * 0.95492966 * shadowF
+            + spec * LightDiffuseColor * ndl * shadowF
+            + diffuseColor * (vec3(1.0) - F) * pointDiffusePbr * 0.95492966
+            + pointSpecPbr;
     } else {
         vec3 specTint = uSpecColor;
         float exponent = uSpecExponent;
+        // BUILD 9.100 Firestorm legacy alpha semantics:
+        // specular-map alpha scales env, normal-map
+        // alpha scales glossiness/exponent.
+        float envScale = 1.0;
         if (uUseSpecTexture) {
             vec4 sp = texture2D(sMRTexture, vec2(uTexMatrixMR * vec4(vTexCoordRaw, 0.0, 1.0)));
             specTint = specTint * sp.rgb;
-            // A spec map with unused (0) alpha must not
-            // collapse the exponent to a pow(ndh,1) wash.
-            exponent = exponent * (sp.a > 0.001 ? sp.a : 1.0);
+            envScale = sp.a;
         }
         if (uUseNormalTexture) {
-            N = perturbNormal(N, vWorldPosition, vec2(uTexMatrixNormal * vec4(vTexCoordRaw, 0.0, 1.0)));
+            vec2 nUv = vec2(uTexMatrixNormal * vec4(vTexCoordRaw, 0.0, 1.0));
+            exponent = exponent * texture2D(sNormalTexture, nUv).a;
+            N = perturbNormal(N, vWorldPosition, nUv);
         }
         float ndl = max(dot(N, L), 0.0);
         float ndv = max(dot(N, V), 0.001);
@@ -278,9 +408,14 @@ void main() {
         vec3 R = reflect(-V, N);
         vec3 envColor = skyProbeColor(R,
             1.0 - clamp(exponent / 255.0, 0.0, 1.0));
-        lit = base.rgb * (ambient + LightDiffuseColor * ndl)
-            + specTint * (spec * LightDiffuseColor
-                + uEnvIntensity * fres * envColor);
+        vec3 pointSpecLegacy;
+        vec3 pointDiffuseLegacy = pointLights(N, V, specTint,
+            exponent, pointSpecLegacy);
+        lit = base.rgb * (ambient + LightDiffuseColor * ndl * shadowF)
+            + base.rgb * pointDiffuseLegacy
+            + specTint * (spec * LightDiffuseColor * shadowF
+                + uEnvIntensity * envScale * fres * envColor)
+            + pointSpecLegacy;
     }
     if (uUseEmissiveTexture) {
         lit = lit + uEmissiveFactor * texture2D(sEmissiveTexture, vec2(uTexMatrixEmissive * vec4(vTexCoordRaw, 0.0, 1.0))).rgb;

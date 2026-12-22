@@ -381,6 +381,9 @@ public class GLLoadedTexture extends GLResourceTexture {
                                     AstcEncoder.deserialize(
                                             data, openJPEG.width, openJPEG.height);
                             if (cached != null) {
+                                com.lumiyaviewer.lumiya.res.textures
+                                        .TextureCache
+                                        .touchCacheFile(cacheFile);
                                 return cached;
                             }
                         }
@@ -404,7 +407,15 @@ public class GLLoadedTexture extends GLResourceTexture {
                 if (parent != null) {
                     parent.mkdirs();
                 }
-                File tmp = new File(cacheFile.getAbsolutePath() + ".tmp");
+                /* BUILD 9.99: unique tmp per encode -- the
+                 * shared ".tmp" let concurrent loads of one
+                 * texture (two stores, surface recreation)
+                 * interleave writes and commit a garbled
+                 * chain; the sidecar CRC now also rejects
+                 * any such legacy entry. */
+                File tmp = new File(cacheFile.getAbsolutePath()
+                        + ".tmp-" + System.nanoTime() + "-"
+                        + Thread.currentThread().getId());
                 FileOutputStream out = new FileOutputStream(tmp);
                 try {
                     out.write(AstcEncoder.serialize(
@@ -443,6 +454,9 @@ public class GLLoadedTexture extends GLResourceTexture {
                                     Etc2AlphaEncoder.deserialize(
                                             data, openJPEG.width, openJPEG.height);
                             if (cached != null) {
+                                com.lumiyaviewer.lumiya.res.textures
+                                        .TextureCache
+                                        .touchCacheFile(cacheFile);
                                 return cached;
                             }
                         }
@@ -466,7 +480,15 @@ public class GLLoadedTexture extends GLResourceTexture {
                 if (parent != null) {
                     parent.mkdirs();
                 }
-                File tmp = new File(cacheFile.getAbsolutePath() + ".tmp");
+                /* BUILD 9.99: unique tmp per encode -- the
+                 * shared ".tmp" let concurrent loads of one
+                 * texture (two stores, surface recreation)
+                 * interleave writes and commit a garbled
+                 * chain; the sidecar CRC now also rejects
+                 * any such legacy entry. */
+                File tmp = new File(cacheFile.getAbsolutePath()
+                        + ".tmp-" + System.nanoTime() + "-"
+                        + Thread.currentThread().getId());
                 FileOutputStream out = new FileOutputStream(tmp);
                 try {
                     out.write(Etc2AlphaEncoder.serialize(

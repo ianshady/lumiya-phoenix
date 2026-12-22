@@ -2,6 +2,7 @@ package com.lumiyaviewer.lumiya.slproto.modules.texfetcher;
 
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.tex.TextureClass;
+import com.lumiyaviewer.lumiya.res.textures.TextureCache;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.SLCircuitInfo;
 import com.lumiyaviewer.lumiya.slproto.messages.ImageData;
@@ -22,6 +23,15 @@ public class TextureUDPTransfer {
     private static final int MAX_RETRIES = 2;
     private static final long PACKET_TIMEOUT = 15000;
     private boolean completed;
+    /* BUILD 9.99: completed-with-committed-file vs
+     * completed-failed (overshoot, stale epoch, rename
+     * failure); the fetcher only delivers outputFile when
+     * committed. Unique .part per transfer: the shared
+     * fixed name collided with HTTP and with concurrent
+     * transfers for one UUID. */
+    private boolean committed;
+    private final File partFile;
+    private final long fetchEpoch;
     public SLTextureFetchRequest fetchReq;
     private int gotSize;
     private boolean headerReceived;
@@ -39,10 +49,24 @@ public class TextureUDPTransfer {
         this.outputFile = outputFile;
         this.fetchReq = fetchReq;
         this.outOfOrderPackets = new HashMap();
+        this.partFile = new File(outputFile.getAbsolutePath()
+                + ".part-" + System.nanoTime() + "-"
+                + Thread.currentThread().getId());
+        this.fetchEpoch = TextureCache.refreshEpoch(
+                fetchReq.textureID);
     }
 
     private final void HandleDataPacket(int i, byte[] bArr) {
         this.lastReceivedPacket = System.currentTimeMillis();
+        /* BUILD 9.99: duplicates and out-of-range packets
+         * are dropped, never buffered into the stream --
+         * a resent segment used to be written twice and
+         * the overshoot committed as a corrupt codestream. */
+        if (this.completed || i < this.nextExpectedPacket
+                || (this.headerReceived && this.packets > 0
+                    && i >= this.packets)) {
+            return;
+        }
         if (!this.headerReceived || this.nextExpectedPacket != i) {
             this.outOfOrderPackets.put(Integer.valueOf(i), bArr);
             return;
@@ -59,40 +83,99 @@ public class TextureUDPTransfer {
     }
 
     private final void HandleNextDataPacket(byte[] bArr) {
+        if (this.completed) {
+            return;
+        }
         this.lastReceivedPacket = System.currentTimeMillis();
         try {
             if (this.nextExpectedPacket == 0 && this.outputStream == null) {
-                /* BUILD 9.31: write to .part, rename on
+                /* BUILD 9.31: write to ".part", rename on
                  * completion -- the HTTP fetch's discipline.
-                 * Writing incrementally to the final .jp2
-                 * path meant a stalled transfer left a
-                 * truncated codestream that the compressed
-                 * cache thereafter returned as-is and the
-                 * decoder baked into the raw cache
-                 * permanently (sculpt maps included). */
-                this.outputStream = new FileOutputStream(
-                        new File(this.outputFile.getAbsolutePath() + ".part"));
+                 * BUILD 9.99: unique part name per transfer. */
+                File parent = this.partFile.getParentFile();
+                if (parent != null) {
+                    parent.mkdirs();
+                }
+                this.outputStream = new FileOutputStream(this.partFile);
             }
             if (this.outputStream != null) {
-                FileOutputStream fileOutputStream = this.outputStream;
-                Intrinsics.checkNotNull(fileOutputStream);
-                fileOutputStream.write(bArr);
+                this.outputStream.write(bArr);
             }
             this.gotSize += bArr.length;
-            if (this.gotSize >= this.size) {
-                FileOutputStream fileOutputStream2 = this.outputStream;
-                if (fileOutputStream2 != null) {
-                    fileOutputStream2.close();
-                }
-                new File(this.outputFile.getAbsolutePath() + ".part")
-                        .renameTo(this.outputFile);
-                this.completed = true;
-                Debug.Log("TextureUDP: completed download, size = " + this.gotSize);
-            }
             this.nextExpectedPacket++;
+            if (this.size > 0 && this.gotSize > this.size) {
+                /* Overshoot means duplicated/misassembled
+                 * segments; never commit it. */
+                Debug.Log("TextureUDP: overshoot " + this.gotSize
+                        + " > " + this.size + ", discarding");
+                abortTransfer();
+                this.completed = true;
+                return;
+            }
+            if (this.size > 0 && this.gotSize == this.size) {
+                if (this.outputStream != null) {
+                    this.outputStream.close();
+                    this.outputStream = null;
+                }
+                /* Epoch guard: a refresh during the transfer
+                 * deleted the entry; do not resurrect it. */
+                if (TextureCache.refreshEpoch(
+                        this.fetchReq.textureID) == this.fetchEpoch
+                        && TextureCache.isPlausibleJpeg2000(
+                                this.partFile)) {
+                    this.committed =
+                            this.partFile.renameTo(this.outputFile);
+                }
+                if (!this.committed) {
+                    this.partFile.delete();
+                }
+                this.completed = true;
+                Debug.Log("TextureUDP: completed download, size = "
+                        + this.gotSize + ", committed = "
+                        + this.committed);
+            }
         } catch (IOException e) {
             e.printStackTrace();
+            abortTransfer();
+            this.completed = true;
         }
+    }
+
+    /* BUILD 9.99: full state reset. RetryTransfer used to
+     * re-request from packet 0 without resetting anything:
+     * resent packets buffered out-of-order forever (stall
+     * to failure) or a resent segment was written twice
+     * and committed corrupt. */
+    public final void resetTransferState() {
+        abortTransfer();
+        this.gotSize = 0;
+        this.nextExpectedPacket = 0;
+        this.headerReceived = false;
+        this.completed = false;
+        this.committed = false;
+        this.size = 0;
+        this.packets = 0;
+        this.outOfOrderPackets.clear();
+    }
+
+    /* Close and delete the partial file; late packets are
+     * ignored once completed. */
+    public final void abortTransfer() {
+        try {
+            if (this.outputStream != null) {
+                this.outputStream.close();
+            }
+        } catch (IOException ignored) {
+        }
+        this.outputStream = null;
+        try {
+            this.partFile.delete();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public final boolean isCommitted() {
+        return this.committed;
     }
 
     public final void HandleImageData(ImageData imageData) {
@@ -100,6 +183,11 @@ public class TextureUDPTransfer {
         this.lastReceivedPacket = System.currentTimeMillis();
         this.headerReceived = true;
         this.size = imageData.ImageID_Field.Size;
+        if (this.size <= 0) {
+            abortTransfer();
+            this.completed = true;
+            return;
+        }
         this.packets = imageData.ImageID_Field.Packets;
         StringBuilder sbAppend = new StringBuilder().append("TextureUDP: header received, size = ").append(this.size).append(", packets = ").append(this.packets).append(", initial size = ");
         byte[] bArr = imageData.ImageDataData_Field.Data;
@@ -125,6 +213,7 @@ public class TextureUDPTransfer {
         if (this.retries > 2) {
             return false;
         }
+        resetTransferState();
         StartTransfer(sLAgentCircuit, sLCircuitInfo);
         return true;
     }

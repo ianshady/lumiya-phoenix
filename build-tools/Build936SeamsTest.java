@@ -330,13 +330,15 @@ public class Build936SeamsTest {
                 count(primJava, "suppressPlaceholderDraw()"));
         assertTrue("HUD pass 3 gate", count(primJava, "!= 3") >= 3);
         // 9.35 staging pins retained (cutoff seam untouched).
-        assertEquals("three pass-gated cutoff stagings", 3,
+        // 9.77: fourth staging is the glow-source arm
+        // (pass 1 traversal, same classificationCutoff).
+        assertEquals("five pass-gated cutoff stagings (9.95 caster arm)", 5,
                 count(primJava, "classificationCutoff(draw, passMask)"));
-        // Shaders untouched: floors as shipped in 9.35.
+        // Floors: prim_30 as shipped in 9.35; prim.fsh
+        // floor staged since 9.79 (pass2 0.004/HUD 0.1).
         String prim30 = read("app/src/main/assets/shaders/prim_30.fsh");
         assertTrue(prim30.contains("max(0.004, uAlphaCutoff)"));
         String prim = read("app/src/main/assets/shaders/prim.fsh");
-        assertTrue(prim.contains("max(0.1, uAlphaCutoff)"));
-        assertFalse(prim.contains("0.004"));
+        assertTrue(prim.contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
     }
 }

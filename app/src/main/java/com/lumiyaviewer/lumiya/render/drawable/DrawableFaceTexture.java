@@ -61,7 +61,7 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
      * the render frame. */
     private volatile long requestedEpoch;
     private volatile long loadedRefreshEpoch;
-    private boolean textureRequested;
+    private volatile boolean textureRequested; // BUILD 9.96: cross-thread
     /* BUILD 9.73: last cache-recency touch (spec 5). */
     private long lastTouchMs;
 

@@ -57,6 +57,24 @@ public final class GlowPass {
     private int blurWidth;
     private int blurHeight;
 
+    /* BUILD 9.96: context recreation -- forget program,
+     * handles, sizes and the failure latch WITHOUT
+     * glDelete (old-context numbers may be recycled). */
+    public void resetForNewContext() {
+        program = null;
+        failed = false;
+        sourceFbo = 0;
+        sourceTex = 0;
+        ownDepthRb = 0;
+        blurFbo[0] = 0; blurFbo[1] = 0;
+        blurTex[0] = 0; blurTex[1] = 0;
+        quadVbo = 0;
+        sizedWidth = 0;
+        sizedHeight = 0;
+        blurWidth = 0;
+        blurHeight = 0;
+    }
+
     /* Pure sizing seam: blur target capped at 512 wide,
      * aspect preserved, never below 1. */
     public static int[] blurSize(int width, int height) {
@@ -64,8 +82,14 @@ public final class GlowPass {
          * width-only cap made portrait blur 512x1109
          * (0.57 Mpx, ~4.7x landscape) at 50% scale, so
          * lowering resolution barely cut glow cost. */
+        /* BUILD 9.94: blur cap scales with surface size
+         * (long axis / 3, max 512). A flat 512 cap made blur
+         * cost identical at 75% and 50% render scale, so
+         * lowering resolution barely cut glow cost. */
+        float cap = Math.min(512.0f, Math.max(320.0f,
+                Math.max(width, height) / 3.0f));
         float scale = Math.min(1.0f,
-                512.0f / Math.max(width, height));
+                cap / Math.max(width, height));
         int w = Math.max(1, Math.round(width * scale));
         int h = Math.max(1, Math.round(height * scale));
         return new int[]{w, h};
@@ -144,12 +168,22 @@ public final class GlowPass {
         int[] size = blurSize(width, height);
         blurWidth = size[0];
         blurHeight = size[1];
-        sourceTex = makeTexture(width, height);
-        sourceFbo = makeFbo(sourceTex);
-        ownDepthRb = makeDepthRb(width, height);
-        for (int i = 0; i < 2; i++) {
-            blurTex[i] = makeTexture(blurWidth, blurHeight);
-            blurFbo[i] = makeFbo(blurTex[i]);
+        try {
+            sourceTex = makeTexture(width, height);
+            sourceFbo = makeFbo(sourceTex);
+            ownDepthRb = makeDepthRb(width, height);
+            for (int i = 0; i < 2; i++) {
+                blurTex[i] = makeTexture(blurWidth, blurHeight);
+                blurFbo[i] = makeFbo(blurTex[i]);
+            }
+        } catch (Throwable t) {
+            /* BUILD 9.96: partial-ensure leak -- release
+             * whatever was created before rethrowing. */
+            releaseTargets();
+            if (t instanceof Exception) {
+                throw (Exception) t;
+            }
+            throw new IllegalStateException(t);
         }
         sizedWidth = width;
         sizedHeight = height;
@@ -183,6 +217,7 @@ public final class GlowPass {
         int status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            GLES20.glDeleteFramebuffers(1, fbo, 0);
             throw new IllegalStateException("glow FBO incomplete " + status);
         }
         return fbo[0];

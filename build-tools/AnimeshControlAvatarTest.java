@@ -323,18 +323,19 @@ public class AnimeshControlAvatarTest {
         // BUILD 53 adaptation (change 1): routing membership is the
         // LINKSET -- the unflagged child now resolves the same
         // control avatar (Firestorm resolves getControlAvatar() for
-        // every prim of an animated linkset). The pre-53 assertion
-        // here (null) encoded managesPrim's per-prim admission,
-        // which survives only as the animation-signal membership
-        // asserted just below: the unflagged child is still NOT an
-        // animated volume for signal purposes.
+        // every prim of an animated linkset).
         assertSame("unflagged child resolves by linkset membership (build 53)", cav,
                 ControlAvatars.forObject(plainChild));
         assertTrue("root is standalone", cav.isStandalone());
-        assertTrue("animated volumes = root + flagged child",
+        // BUILD 9.98: animation-signal membership is ALSO the
+        // whole linkset when the root is flagged -- Firestorm
+        // isAnimatedObject() root-walks, so the unflagged child
+        // IS an animated volume (its ObjectAnimation is polled).
+        // The pre-9.98 assertion here excluded it.
+        assertTrue("animated volumes = whole flagged-root linkset",
                 cav.getAnimatedVolumeIDs().contains(1001)
                         && cav.getAnimatedVolumeIDs().contains(1002)
-                        && !cav.getAnimatedVolumeIDs().contains(1003));
+                        && cav.getAnimatedVolumeIDs().contains(1003));
 
         UUID animA = UUID.randomUUID();
         UUID animB = UUID.randomUUID();

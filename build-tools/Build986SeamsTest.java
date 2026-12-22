@@ -41,9 +41,9 @@ public class Build986SeamsTest {
         String rs = new String(Files.readAllBytes(Paths.get(
             "../app/src/main/java/com/lumiyaviewer/lumiya/ui/render/RenderSettings.java")), "UTF-8");
         assertTrue(rs.contains("snapZeroFgMultiplier"));
-        assertTrue(rs.contains("generation imposes no frame cap")); // 9.89 uncapped // 30/20/15
-        assertTrue(rs.contains("cap == 20 ? 50L"));
-        assertTrue(rs.contains("cap == 15 ? 66L"));
+        assertTrue(rs.contains("generation is display-paced")); // 9.92 heat fix
+        assertTrue(rs.contains("if (cap == 20) return 50L"));
+        assertTrue(rs.contains("if (cap == 15) return 66L"));
         String c = cpp();
         assertTrue(c.contains("(float)ph / (float)mult"));
         assertTrue(c.contains("acquireSem3"));
@@ -63,7 +63,9 @@ public class Build986SeamsTest {
         assertEquals(4, a.level());
         assertTrue(a.isFloored());
         int r = 0;
-        for (int i = 0; i < 25; i++) r = a.sample(30f, 30f, 11000 + i * 1000L);
+        // BUILD 9.92 anti-flap release dwell: full release
+        // from L4 takes ~4 x (5 samples + 8 s dwell).
+        for (int i = 0; i < 45; i++) r = a.sample(30f, 30f, 11000 + i * 1000L);
         assertEquals(0, a.level());
         assertFalse(a.isFloored());
         a.reset(100000);

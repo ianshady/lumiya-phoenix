@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.93** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.103** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.93** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.103** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -38,9 +38,16 @@ like stock.
   (`GLTFMaterialStore`), models the full glTF 2.0 material (base color,
   metallic-roughness, normal, emissive, alpha mode/cutoff, double-sided, texture
   transforms), and applies per-face material overrides delivered over
-  GenericMessage / LargeGenericMessage. PBR surfaces render as PBR. Materials
-  are controlled by their own toggle, separate from Advanced rendering, and
-  default **off**.
+  GenericMessage / LargeGenericMessage. PBR surfaces render as PBR, on
+  placed objects, worn linksets, true animesh and HUD prims alike — they
+  share one application path. 9.103 hardens that path: extra-params
+  parsing can no longer lose material IDs to one bad block, a default-face
+  PBR ID inherits across mesh submeshes, all 45 faces are covered, an
+  unresolved PBR material shades with default PBR instead of classic, and
+  the Materials toggle applies live. Materials are controlled by their own
+  toggle, separate from Advanced rendering, and default **off**. The
+  kitchen-cabinet case that prompted the hardening (PBR IDs absent in held
+  params) is built and rig-verified; its device verdict is pending.
 - **Texture size tiers and render scale** — 3D performance settings for texture
   size (256 / 512 / 1024, default 512) and render scale (100% / 85% / 75% /
   67% / 50%, default 75%), so the world view can be tuned to the phone.
@@ -105,11 +112,24 @@ like stock.
   then dropped, runs at reduced internal resolution with a payoff guard
   (the heat detector was turned off in 9.91 at the developer's
   direction), and fails open to the normal renderer. Adaptive graphics
-  steps render scale, draw distance (clamped 10–512 m), texture cap, and
-  effects graded by current FPS (avatar count never changes);
-  settings it controls are greyed while it is on. Built and rig-verified;
+  steps render scale, draw distance (clamped 10–512 m), texture cap,
+  effects, dynamic lighting/shadows, and visible avatars (16 down to a
+  minimum of 3, your own avatar counting toward the limit) graded by
+  current FPS; it does not control the LOD setting. Settings it controls
+  are greyed while it is on. Built and rig-verified;
   device verdicts on smoothness, shimmer, heat, and Adaptive feel are
   pending (see Known issues). Incapable devices keep the current renderer.
+- **Dynamic lighting and shadows** — Settings → 3D → Performance options
+  gains a Lighting section: Dynamic lighting (nearest up to 6 point
+  lights, Advanced/GL20+ only) and Shadows (sun-only, one cascade to
+  about 56 m), both default **off** and both stepped down or off by
+  Adaptive at higher levels. Built and rig-verified; device verdict
+  pending.
+- **Dev scan** — A Dev button on object/avatar selection (and with no
+  pick) appends a read-only diagnostic scan to
+  `Downloads/Lumiya/lumiya-dev-scans.txt` on the device only; nothing is
+  uploaded. It records per-face material data, effective material kind
+  and maps, drawable alpha/LOD state, and delivery provenance.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -450,7 +470,26 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.93** is the current release. Since 9.91: Vulkan presenter
+**Build 9.103** is the current release. Since 9.93: Adaptive grades
+visible avatars 16→3 and no longer controls LOD (9.94); dynamic
+lighting and sun shadows, default off and Adaptive-controlled, plus a
+frame-generation guard that stops flapping (9.95); a deep-dive pass
+fixing 24 convicted defects including the agent pausing after login
+(9.96); floating-object and world-stops routes plus the Dev scan tool
+(9.97); placed-animesh animation looping and placement —
+device-confirmed: animations work and one item sits properly — with
+the character pelvis seam addressed next (9.98–9.99); kitchen
+shading/LOD/shiny changes that left the PBR cabinets' facets unchanged
+(9.99–9.102); hover height matching Firestorm on self-selection
+(device-confirmed on self; others-see pending), texture-cache
+self-healing with 768 MiB recycling, and attachments no longer deleted
+from Current Outfit across relogins (9.99); and PBR application
+hardening with a fixed Dev scan for the cabinets (9.103, see the PBR
+bullet above). Apart from the confirmations named, these are built
+and rig-verified with device verdicts pending — the kitchen,
+hover-others, cache, attachments and world-stops are not claimed
+fixed. Builds 9.90 and 9.91 remain marked not recommended.
+Build 9.93 before it, since 9.91: Vulkan presenter
 and frame generation move into an Experimental section in Performance
 options, default off; Adaptive draw distance is clamped 10–512 m;
 generation is display-paced and Adaptive no longer re-applies unchanged
@@ -673,6 +712,6 @@ Skeleton, single-tap interaction, full-screen world view, the basic-rendering
 fixes for issue #4, and the chat keyboard resize fix. See the release notes
 for details and known gaps.
 
-Earlier releases (9.76, 9.70, 9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
+Earlier releases (9.93, 9.76, 9.70, 9.68, 9.62, 9.58, 9.53, 9.52, 9.50, 9.47, 9.46, 9.45, 9.44, 9.43, 9.37, 9.31, 9.20, 9.18, 9.12, 9.11, 7.9, 7.8, 6.9, 37, 34, 32, 21) remain on the Releases page
 for reference; 6.9 is the fallback if basic rendering still fails on your
 device.

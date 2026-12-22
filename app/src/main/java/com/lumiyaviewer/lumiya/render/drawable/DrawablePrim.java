@@ -352,6 +352,24 @@ public final class DrawablePrim {
          * so a skipped repeat inherits the same floor. */
         GLES20.glUniform1f(prog.uAlphaFloor,
                 AlphaMaskPolicy.blendedAlphaFloor(passMask, highlight));
+        /* BUILD 9.95: dynamic-light/shadow receivers are
+         * world pass 1/2 only. Pass 3 (HUD, non-rigged
+         * worn, highlight) and the selection outline
+         * stage count 0 / shadow off per face, so no
+         * face inherits another pass's receiver state. */
+        prog.stageDynamicLighting(renderContext,
+                passMask != 3 && !highlight);
+        if (renderContext.shadowCasterPass) {
+            /* BUILD 9.95 caster: uMatMode 5 packs depth,
+             * diffuse-alpha cutoff discard only. */
+            GLES20.glUniform1f(prog.uFullbright, 0.0f);
+            GLES20.glUniform1f(prog.uGlow, 0.0f);
+            GLES20.glUniform1i(prog.uMatMode, 5);
+            GLES20.glUniform1f(prog.uAlphaCutoff,
+                    autoMask ? AlphaMaskPolicy.CUTOFF
+                            : classificationCutoff(draw, passMask));
+            return;
+        }
         if (renderContext.glowSourcePass) {
             /* BUILD 9.77 halo source: raw TE glow (the
              * selector scales the composite, not the
@@ -1166,6 +1184,22 @@ public final class DrawablePrim {
 
     public final int DrawRigged30(RenderContext renderContext, int i) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.95: rigged-30 faces stage no material
+         * mode elsewhere (classic default 0); stage the
+         * caster mode / receiver gate explicitly here so
+         * a caster pass cannot leak mode 5 into the
+         * scene, and pass 3 never receives. */
+        PrimProgram riggedProg = renderContext.getCurPrimProgram();
+        if (riggedProg != null && riggedProg.uMatMode != -1) {
+            GLES20.glUniform1i(riggedProg.uMatMode,
+                    renderContext.shadowCasterPass ? 5 : 0);
+            if (renderContext.shadowCasterPass) {
+                GLES20.glUniform1f(riggedProg.uAlphaCutoff, -1.0f);
+                GLES20.glUniform1f(riggedProg.uFullbright, 0.0f);
+                GLES20.glUniform1f(riggedProg.uGlow, 0.0f);
+            }
+            riggedProg.stageDynamicLighting(renderContext, i != 3);
+        }
         DrawableGeometry drawableGeometry = this.volumeGeometry;
         boolean z = false;
         int i2 = 0;

@@ -2,6 +2,7 @@ package com.lumiyaviewer.lumiya.slproto.modules.texfetcher;
 
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.tex.TexturePriority;
+import com.lumiyaviewer.lumiya.res.textures.TextureCache;
 import com.lumiyaviewer.lumiya.slproto.SLAgentCircuit;
 import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
 import com.lumiyaviewer.lumiya.slproto.handler.SLMessageHandler;
@@ -32,6 +33,14 @@ public class SLTextureFetcher extends SLModule implements SLIdleHandler {
     private long lastCheckForStalls;
     private PriorityBinQueue<SLTextureFetchRequest> udpQueue;
     private Map<UUID, TextureUDPTransfer> udpTransfers;
+    /* BUILD 9.99: requests for a UUID whose transfer is
+     * already active wait here and complete with it.
+     * Before this, RunUDPQueue put the second transfer
+     * into udpTransfers over the first: the first request
+     * never completed (its holders stuck, requestMap
+     * joining them forever) and both wrote one .part. */
+    private final Map<UUID, java.util.List<SLTextureFetchRequest>>
+            udpWaiters = new ConcurrentHashMap<>();
 
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public SLTextureFetcher(SLAgentCircuit sLAgentCircuit, SLCaps sLCaps, String str) {
@@ -45,51 +54,129 @@ public class SLTextureFetcher extends SLModule implements SLIdleHandler {
         Debug.Log("TextureFetcher: capURL = " + this.capURL);
     }
 
+    /* BUILD 9.99: deliver a fetch outcome. outputFile is
+     * set on every path (first-packet completion used to
+     * deliver null despite the committed file, costing a
+     * cooldown cycle). */
+    private void completeFetchRequest(
+            SLTextureFetchRequest request, File outputFile) {
+        if (request == null) {
+            return;
+        }
+        request.outputFile = outputFile;
+        if (request.onFetchComplete != null) {
+            request.onFetchComplete.OnTextureFetchComplete(request);
+        }
+    }
+
+    private void completeAll(
+            java.util.List<SLTextureFetchRequest> requests,
+            File outputFile) {
+        for (SLTextureFetchRequest request : requests) {
+            completeFetchRequest(request, outputFile);
+        }
+    }
+
+    /* Remove a transfer and its waiters; returns everyone
+     * to complete. Caller holds the fetcher lock. */
+    private java.util.List<SLTextureFetchRequest> drainTransfer(
+            UUID uuid, TextureUDPTransfer transfer) {
+        java.util.List<SLTextureFetchRequest> out =
+                new java.util.ArrayList<>();
+        if (transfer != null) {
+            out.add(transfer.fetchReq);
+        }
+        java.util.List<SLTextureFetchRequest> waiters =
+                this.udpWaiters.remove(uuid);
+        if (waiters != null) {
+            out.addAll(waiters);
+        }
+        return out;
+    }
+
     private final synchronized void RunUDPQueue() {
-        if (this.udpTransfers.size() < 2) {
-            SLTextureFetchRequest sLTextureFetchRequestPoll = this.udpQueue.poll();
-            SLTextureFetchRequest it = sLTextureFetchRequestPoll;
-            if (sLTextureFetchRequestPoll != null) {
-                Intrinsics.checkNotNull(it);
-                TextureUDPTransfer textureUDPTransfer = new TextureUDPTransfer(it.destFile, it);
-                Map<UUID, TextureUDPTransfer> map = this.udpTransfers;
-                UUID uuid = it.textureID;
-                Intrinsics.checkNotNull(uuid);
-                map.put(uuid, textureUDPTransfer);
-                textureUDPTransfer.StartTransfer(getAgentCircuit(), getCircuitInfoField());
+        while (this.udpTransfers.size() < MAX_UDP_TRANSFERS) {
+            SLTextureFetchRequest request = this.udpQueue.poll();
+            if (request == null) {
+                return;
             }
+            if (request.destFile != null
+                    && TextureCache.isUsableCompressedFile(
+                            request.destFile)) {
+                completeFetchRequest(request, request.destFile);
+                continue;
+            }
+            if (this.udpTransfers.containsKey(request.textureID)) {
+                java.util.List<SLTextureFetchRequest> waiters =
+                        this.udpWaiters.get(request.textureID);
+                if (waiters == null) {
+                    waiters = new java.util.ArrayList<>();
+                    this.udpWaiters.put(request.textureID, waiters);
+                }
+                waiters.add(request);
+                continue;
+            }
+            TextureUDPTransfer transfer =
+                    new TextureUDPTransfer(request.destFile, request);
+            this.udpTransfers.put(request.textureID, transfer);
+            transfer.StartTransfer(getAgentCircuit(),
+                    getCircuitInfoField());
         }
     }
 
     public final void BeginFetch(SLTextureFetchRequest sLTextureFetchRequest) {
         Intrinsics.checkNotNullParameter(sLTextureFetchRequest, "sLTextureFetchRequest");
-        SLTextureFetchRequest sLTextureFetchRequest2 = null;
+        SLTextureFetchRequest immediate = null;
         synchronized (this) {
             File file = sLTextureFetchRequest.destFile;
-            if (file != null && file.exists()) {
-                sLTextureFetchRequest.outputFile = file;
-                sLTextureFetchRequest2 = sLTextureFetchRequest;
+            /* BUILD 9.99: validate before serving; delete an
+             * unusable entry so this fetch re-downloads. */
+            if (file != null
+                    && TextureCache.isUsableCompressedFile(file)) {
+                immediate = sLTextureFetchRequest;
             } else {
+                if (file != null && file.exists()) {
+                    file.delete();
+                }
                 this.udpQueue.add(sLTextureFetchRequest);
                 RunUDPQueue();
             }
-            Unit unit = Unit.INSTANCE;
         }
-        if (sLTextureFetchRequest2 == null || sLTextureFetchRequest2.onFetchComplete == null) {
-            return;
+        if (immediate != null) {
+            completeFetchRequest(immediate, immediate.destFile);
         }
-        SLTextureFetchRequest.TextureFetchCompleteListener textureFetchCompleteListener = sLTextureFetchRequest2.onFetchComplete;
-        Intrinsics.checkNotNull(textureFetchCompleteListener);
-        textureFetchCompleteListener.OnTextureFetchComplete(sLTextureFetchRequest);
     }
 
     public final synchronized void CancelFetch(SLTextureFetchRequest sLTextureFetchRequest) {
         Intrinsics.checkNotNullParameter(sLTextureFetchRequest, "sLTextureFetchRequest");
         this.udpQueue.remove(sLTextureFetchRequest);
-        Map<UUID, TextureUDPTransfer> map = this.udpTransfers;
-        UUID uuid = sLTextureFetchRequest.textureID;
-        Intrinsics.checkNotNull(uuid);
-        map.remove(uuid);
+        java.util.List<SLTextureFetchRequest> waiters =
+                this.udpWaiters.get(sLTextureFetchRequest.textureID);
+        if (waiters != null) {
+            waiters.remove(sLTextureFetchRequest);
+            if (waiters.isEmpty()) {
+                this.udpWaiters.remove(
+                        sLTextureFetchRequest.textureID);
+            }
+        }
+        TextureUDPTransfer transfer =
+                this.udpTransfers.get(sLTextureFetchRequest.textureID);
+        if (transfer != null
+                && transfer.fetchReq == sLTextureFetchRequest) {
+            this.udpTransfers.remove(
+                    sLTextureFetchRequest.textureID);
+            transfer.abortTransfer();
+            /* Waiters still want the texture: requeue them;
+             * RunUDPQueue starts one and parks the rest. */
+            java.util.List<SLTextureFetchRequest> remaining =
+                    this.udpWaiters.remove(
+                            sLTextureFetchRequest.textureID);
+            if (remaining != null) {
+                for (SLTextureFetchRequest waiter : remaining) {
+                    this.udpQueue.add(waiter);
+                }
+            }
+        }
         RunUDPQueue();
     }
 
@@ -102,124 +189,143 @@ public class SLTextureFetcher extends SLModule implements SLIdleHandler {
     @SLMessageHandler
     public final void HandleImageData(ImageData imageData) {
         Intrinsics.checkNotNullParameter(imageData, "imageData");
-        SLTextureFetchRequest sLTextureFetchRequest = null;
+        java.util.List<SLTextureFetchRequest> done = null;
+        File output = null;
         synchronized (this) {
-            Map<UUID, TextureUDPTransfer> map = this.udpTransfers;
             UUID uuid = imageData.ImageID_Field.ID;
-            Intrinsics.checkNotNull(uuid);
-            TextureUDPTransfer textureUDPTransfer = map.get(uuid);
+            TextureUDPTransfer textureUDPTransfer =
+                    this.udpTransfers.get(uuid);
             if (textureUDPTransfer != null) {
                 textureUDPTransfer.HandleImageData(imageData);
                 if (textureUDPTransfer.getCompleted()) {
-                    Map<UUID, TextureUDPTransfer> map2 = this.udpTransfers;
-                    UUID uuid2 = imageData.ImageID_Field.ID;
-                    Intrinsics.checkNotNull(uuid2);
-                    map2.remove(uuid2);
-                    sLTextureFetchRequest = textureUDPTransfer.fetchReq;
+                    this.udpTransfers.remove(uuid);
+                    output = textureUDPTransfer.isCommitted()
+                            ? textureUDPTransfer.getOutputFile()
+                            : null;
+                    textureUDPTransfer.fetchReq.outputFile = output;
+                    done = drainTransfer(uuid, textureUDPTransfer);
                     RunUDPQueue();
                 }
             }
-            Unit unit = Unit.INSTANCE;
         }
-        if (sLTextureFetchRequest == null || sLTextureFetchRequest.onFetchComplete == null) {
-            return;
+        if (done != null) {
+            completeAll(done, output);
         }
-        SLTextureFetchRequest.TextureFetchCompleteListener textureFetchCompleteListener = sLTextureFetchRequest.onFetchComplete;
-        Intrinsics.checkNotNull(textureFetchCompleteListener);
-        textureFetchCompleteListener.OnTextureFetchComplete(sLTextureFetchRequest);
     }
 
     @SLMessageHandler
     public final void HandleImageNotInDatabase(ImageNotInDatabase imageNotInDatabase) {
-        SLTextureFetchRequest sLTextureFetchRequest;
         Intrinsics.checkNotNullParameter(imageNotInDatabase, "imageNotInDatabase");
+        java.util.List<SLTextureFetchRequest> done;
         synchronized (this) {
             Debug.Log("TextureUDP: Image not in database: " + imageNotInDatabase.ImageID_Field.ID);
-            Map<UUID, TextureUDPTransfer> map = this.udpTransfers;
             UUID uuid = imageNotInDatabase.ImageID_Field.ID;
-            Intrinsics.checkNotNull(uuid);
-            TextureUDPTransfer remove = map.remove(uuid);
-            sLTextureFetchRequest = remove != null ? remove.fetchReq : null;
-            Unit unit = Unit.INSTANCE;
+            TextureUDPTransfer remove = this.udpTransfers.remove(uuid);
+            if (remove != null) {
+                remove.abortTransfer();
+            }
+            done = drainTransfer(uuid, remove);
         }
-        if (sLTextureFetchRequest != null && sLTextureFetchRequest.onFetchComplete != null) {
-            SLTextureFetchRequest.TextureFetchCompleteListener textureFetchCompleteListener = sLTextureFetchRequest.onFetchComplete;
-            Intrinsics.checkNotNull(textureFetchCompleteListener);
-            textureFetchCompleteListener.OnTextureFetchComplete(sLTextureFetchRequest);
+        completeAll(done, null);
+        synchronized (this) {
+            RunUDPQueue();
         }
-        RunUDPQueue();
     }
 
     @SLMessageHandler
     public final void HandleImagePacket(ImagePacket imagePacket) {
         Intrinsics.checkNotNullParameter(imagePacket, "imagePacket");
-        SLTextureFetchRequest sLTextureFetchRequest = null;
+        java.util.List<SLTextureFetchRequest> done = null;
+        File output = null;
         synchronized (this) {
-            Map<UUID, TextureUDPTransfer> map = this.udpTransfers;
             UUID uuid = imagePacket.ImageID_Field.ID;
-            Intrinsics.checkNotNull(uuid);
-            TextureUDPTransfer textureUDPTransfer = map.get(uuid);
+            TextureUDPTransfer textureUDPTransfer =
+                    this.udpTransfers.get(uuid);
             if (textureUDPTransfer != null) {
                 textureUDPTransfer.HandleImagePacket(imagePacket);
                 if (textureUDPTransfer.getCompleted()) {
-                    Map<UUID, TextureUDPTransfer> map2 = this.udpTransfers;
-                    UUID uuid2 = imagePacket.ImageID_Field.ID;
-                    Intrinsics.checkNotNull(uuid2);
-                    map2.remove(uuid2);
-                    SLTextureFetchRequest sLTextureFetchRequest2 = textureUDPTransfer.fetchReq;
-                    sLTextureFetchRequest2.outputFile = textureUDPTransfer.getOutputFile();
+                    this.udpTransfers.remove(uuid);
+                    output = textureUDPTransfer.isCommitted()
+                            ? textureUDPTransfer.getOutputFile()
+                            : null;
+                    textureUDPTransfer.fetchReq.outputFile = output;
+                    done = drainTransfer(uuid, textureUDPTransfer);
                     RunUDPQueue();
-                    sLTextureFetchRequest = sLTextureFetchRequest2;
                 }
             }
-            Unit unit = Unit.INSTANCE;
         }
-        if (sLTextureFetchRequest == null || sLTextureFetchRequest.onFetchComplete == null) {
-            return;
+        if (done != null) {
+            completeAll(done, output);
         }
-        SLTextureFetchRequest.TextureFetchCompleteListener textureFetchCompleteListener = sLTextureFetchRequest.onFetchComplete;
-        Intrinsics.checkNotNull(textureFetchCompleteListener);
-        textureFetchCompleteListener.OnTextureFetchComplete(sLTextureFetchRequest);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.modules.SLIdleHandler
     public void ProcessIdle() {
-        Set<UUID> hashSet2 = null;
         long currentTimeMillis = System.currentTimeMillis();
-        if (currentTimeMillis >= this.lastCheckForStalls + ((long) 1000)) {
-            this.lastCheckForStalls = currentTimeMillis;
+        if (currentTimeMillis < this.lastCheckForStalls + 1000L) {
+            return;
+        }
+        this.lastCheckForStalls = currentTimeMillis;
+        java.util.List<SLTextureFetchRequest> failed =
+                new java.util.ArrayList<>();
+        synchronized (this) {
             try {
-                for (Map.Entry<UUID, TextureUDPTransfer> entry : this.udpTransfers.entrySet()) {
-                    if (entry.getValue().hasStalled() && !entry.getValue().RetryTransfer(getAgentCircuit(), getCircuitInfoField())) {
-                        Debug.Printf("Cannot retry texture %s", entry.getKey().toString());
-                        Set hashSet3 = hashSet2 == null ? new HashSet() : hashSet2;
-                        hashSet3.add(entry.getKey());
-                        hashSet2 = hashSet3;
+                java.util.List<UUID> stalled =
+                        new java.util.ArrayList<>();
+                for (Map.Entry<UUID, TextureUDPTransfer> entry
+                        : this.udpTransfers.entrySet()) {
+                    if (entry.getValue().hasStalled()
+                            && !entry.getValue().RetryTransfer(
+                                    getAgentCircuit(),
+                                    getCircuitInfoField())) {
+                        Debug.Printf("Cannot retry texture %s",
+                                entry.getKey().toString());
+                        stalled.add(entry.getKey());
                     }
                 }
-                if (hashSet2 != null) {
-                    for (UUID uuid : hashSet2) {
-                        TextureUDPTransfer remove = this.udpTransfers.remove(uuid);
-                        if (remove != null) {
-                            SLTextureFetchRequest sLTextureFetchRequest = remove.fetchReq;
-                            sLTextureFetchRequest.outputFile = null;
-                            if (sLTextureFetchRequest.onFetchComplete != null) {
-                                SLTextureFetchRequest.TextureFetchCompleteListener textureFetchCompleteListener = sLTextureFetchRequest.onFetchComplete;
-                                Intrinsics.checkNotNull(textureFetchCompleteListener);
-                                textureFetchCompleteListener.OnTextureFetchComplete(sLTextureFetchRequest);
-                            }
-                        }
+                for (UUID uuid : stalled) {
+                    TextureUDPTransfer remove =
+                            this.udpTransfers.remove(uuid);
+                    if (remove != null) {
+                        remove.abortTransfer();
                     }
+                    failed.addAll(drainTransfer(uuid, remove));
+                }
+                if (!stalled.isEmpty()) {
                     RunUDPQueue();
                 }
             } catch (ConcurrentModificationException e) {
                 Debug.Warning(e);
             }
         }
+        completeAll(failed, null);
     }
 
+    /* BUILD 9.99: complete everything with the ordinary
+     * failure instead of dropping queued requests on the
+     * floor (they stayed in requestMap forever, joining
+     * every later request across relogins). */
     public final void StopFetching() {
-        this.udpQueue.clear();
+        java.util.List<SLTextureFetchRequest> pending =
+                new java.util.ArrayList<>();
+        synchronized (this) {
+            SLTextureFetchRequest queued;
+            while ((queued = this.udpQueue.poll()) != null) {
+                pending.add(queued);
+            }
+            for (TextureUDPTransfer transfer
+                    : this.udpTransfers.values()) {
+                transfer.abortTransfer();
+                pending.add(transfer.fetchReq);
+            }
+            this.udpTransfers.clear();
+            for (java.util.List<SLTextureFetchRequest> waiters
+                    : this.udpWaiters.values()) {
+                pending.addAll(waiters);
+            }
+            this.udpWaiters.clear();
+        }
+        completeAll(pending, null);
     }
 
     public final void UpdatePriority(SLTextureFetchRequest sLTextureFetchRequest) {

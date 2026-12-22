@@ -143,6 +143,12 @@ public class SLCapEventQueue implements Runnable {
                 Debug.Warning(e3);
             } catch (NullPointerException e4) {
                 Debug.Warning(e4);
+            } catch (Throwable t) {
+                /* BUILD 9.96: an unlisted throw (LLSD parse
+                 * Error, OOM in extraction) killed the caps
+                 * thread silently. Back off and continue. */
+                Debug.Log("CapEventQueue: request threw, backing off: " + t);
+                backoff996();
             }
             if (this.done) {
                 Debug.Log("CapEventQueue: Done sent and confirmed, exiting gracefully.");
@@ -173,6 +179,9 @@ public class SLCapEventQueue implements Runnable {
                     }
                     Debug.Printf("CapEventQueue: failed to extract id. event was: %s" + xml, new Object[0]);
                     Debug.Warning(e5);
+                } catch (Throwable t) {
+                    Debug.Log("CapEventQueue: extraction threw: " + t);
+                    backoff996();
                 }
             }
             if (!this.threadMustExit) {
@@ -185,7 +194,11 @@ public class SLCapEventQueue implements Runnable {
                         }
                         ICapsEventHandler iCapsEventHandler = this.eventHandler;
                         Intrinsics.checkNotNull(iCapsEventHandler);
-                        iCapsEventHandler.OnCapsEvent(event);
+                        try {
+                            iCapsEventHandler.OnCapsEvent(event);
+                        } catch (Throwable t) {
+                            Debug.Log("CapEventQueue: handler threw: " + t);
+                        }
                     }
                 }
                 teleportFinishSeen = z;
@@ -200,6 +213,17 @@ public class SLCapEventQueue implements Runnable {
             }
         }
         Debug.Log("CapEventQueue: event queue thread exiting");
+    }
+
+    /* BUILD 9.96: bounded backoff after an unexpected
+     * throw, honouring stop/interrupt. */
+    private void backoff996() {
+        if (this.threadMustExit) return;
+        try {
+            Thread.sleep(2500L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public final synchronized void stopQueue() {

@@ -33,8 +33,10 @@ import org.robolectric.annotation.Config;
  * detail 4/3/2 (32/16/8 sides; sculpt-map DECODE stays
  * uncapped, 9.31 fence), unrigged mesh LOD at / one below /
  * two below the user's Mesh rendering ceiling. Firestorm
- * tan thresholds (0.24 / 0.06 / 0.03) at mobile factor 1.0
- * (Firestorm desktop default 2.0 is not portable), with the
+ * tan thresholds (0.24 / 0.06 / 0.03); BUILD 9.102 raised
+ * the factor from the 9.45 mobile 1.0 to Firestorm's
+ * desktop default 2.0 (cabinet panels dropped to
+ * MID/lowest at room distances), with the
  * Phoenix-added hysteresis Firestorm lacks: upgrades
  * immediate, downgrades only below 0.87x the threshold tan
  * and after a 750 ms dwell. Exempt, always FULL: the 9.44
@@ -67,8 +69,9 @@ public class Build945SeamsTest {
 
     @Test
     public void tanThresholdsAtMobileFactor() {
-        // Firestorm thresholds, factor 1.0 (not desktop 2.0).
-        assertEquals(1.0f, LodTier.FACTOR, 0.0f);
+        // Firestorm thresholds at Firestorm factor 2.0
+        // (BUILD 9.102; was mobile factor 1.0 in 9.45).
+        assertEquals(2.0f, LodTier.FACTOR, 0.0f);
         assertEquals(LodTier.FULL, LodTier.tierForTan(0.24f));
         assertEquals(LodTier.FULL, LodTier.tierForTan(1.0f));
         assertEquals(LodTier.MID, LodTier.tierForTan(0.239f));
@@ -80,9 +83,10 @@ public class Build945SeamsTest {
         assertEquals(LodTier.LOW, LodTier.tierForTan(0.001f));
         // tan = factor * diagonal / adjusted distance, with
         // Firestorm's (1 - 0.1*factor) and pi/3 adjustments:
-        // diagonal 1.884 m at 10 m -> tan ~0.20 (MID).
+        // diagonal 1.884 m at 10 m -> tan ~0.45 (FULL;
+        // factor 1.0 gave ~0.20, MID).
         float tan = LodTier.tan(1.884f, 10.0f);
-        assertTrue("tan " + tan, tan > 0.19f && tan < 0.21f);
+        assertTrue("tan " + tan, tan > 0.44f && tan < 0.46f);
         // Near ramp: very close objects boost quadratically.
         assertTrue(LodTier.tan(0.1f, 0.5f) > LodTier.tan(0.1f, 2.0f) * 4);
         // Degenerate inputs never produce a downgrade tan.
@@ -92,7 +96,7 @@ public class Build945SeamsTest {
 
     @Test
     public void rawTierGuardsAndExemptions() {
-        // 20 cm cube (diagonal ~0.35 m) at 20 m: tan ~0.018,
+        // 20 cm cube (diagonal ~0.35 m) at 20 m: tan ~0.041,
         // LOW -- but above the 9.44 angular cull floor, so
         // LOD, not culling, is what applies to it.
         assertEquals(LodTier.LOW, LodTier.rawTier(
@@ -114,12 +118,16 @@ public class Build945SeamsTest {
         assertEquals(LodTier.FULL, LodTier.rawTier(
                 null, 0, 0, 0, false, true));
         // Big architecture stays FULL at club distances:
-        // 4 m cube at 10 m, tan ~0.73.
+        // 4 m cube at 10 m, tan ~1.65.
         assertEquals(LodTier.FULL, LodTier.rawTier(
                 box(0, 0, 10, 2.0f), 0, 0, 0, false, true));
-        // 1 m cube at 10 m: diagonal 1.73, tan ~0.18, MID.
-        assertEquals(LodTier.MID, LodTier.rawTier(
+        // 1 m cube at 10 m: diagonal 1.73, tan ~0.41, FULL
+        // at factor 2.0 (factor 1.0 gave ~0.18, MID).
+        assertEquals(LodTier.FULL, LodTier.rawTier(
                 box(0, 0, 10, 0.5f), 0, 0, 0, false, true));
+        // 1 m cube at 25 m: tan ~0.165, MID.
+        assertEquals(LodTier.MID, LodTier.rawTier(
+                box(0, 0, 25, 0.5f), 0, 0, 0, false, true));
     }
 
     @Test
@@ -351,7 +359,8 @@ public class Build945SeamsTest {
         String go = read("GlobalOptions.java");
         assertTrue(go.contains("dynamicLodEnabled"));
         assertTrue(go.contains(
-                "getBoolean(\"gl_dynamic_lod\", true)"));
+                // BUILD 9.96: safePrefBoolean, default still true.
+                "\"gl_dynamic_lod\", true)"));
         String pref = new String(Files.readAllBytes(Paths.get(
                 "../app/src/main/res/xml/preferences_3d_perf.xml")),
                 "UTF-8");
@@ -359,7 +368,8 @@ public class Build945SeamsTest {
         assertTrue(pref.contains("android:key=\"gl_dynamic_lod\""));
         assertTrue(pref.contains("android:defaultValue=\"true\""));
         // Materials default OFF fence, same screen.
-        assertTrue(go.contains("getBoolean(\"gl_materials\", false)"));
+        // BUILD 9.96: safePrefBoolean, Materials still OFF.
+        assertTrue(go.contains("\"gl_materials\", false)"));
     }
 
     @Test

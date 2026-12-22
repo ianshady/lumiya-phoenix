@@ -59,6 +59,16 @@ public class SLParcelInfo {
     public final Map<UUID, SLObjectInfo> allObjectsNearby = new ConcurrentHashMap(1024, 0.75f, 1);
     private final Map<Integer, SLObjectInfo> rootObjects = new ConcurrentHashMap(128, 0.75f, 1);
     private final Map<Integer, LinkedList<SLObjectInfo>> orphanObjects = new HashMap();
+    // BUILD 9.98: early ObjectAnimation store. Firestorm's
+    // process_object_animation writes LLObjectSignaledAnimationMap
+    // keyed by sender UUID BEFORE checking the object exists;
+    // Lumiya dropped messages for not-yet-known senders, and the
+    // sim does not resend an unchanged set -- teleport-in /
+    // crowded-streaming ordering lost the animation until the
+    // script restarted it. Bounded (oldest evicted), applied
+    // when the object appears in addObject, cleared on reset.
+    public static final int EARLY_OBJECT_ANIMATION_CAP = 256;
+    private final LinkedHashMap<UUID, ObjectAnimation> earlyObjectAnimations = new LinkedHashMap<>();
 
     public SLParcelInfo() {
         Map<UUID, SLObjectInfo> mapSynchronizedMap = Collections.synchronizedMap(new LinkedHashMap());
@@ -180,9 +190,50 @@ public class SLParcelInfo {
     // attachment.
     public final synchronized void ApplyObjectAnimation$app_debug(ObjectAnimation objectAnimation) {
         Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
-        SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(objectAnimation.Sender_Field.ID);
-        if (sLObjectInfo != null && !sLObjectInfo.isAvatar()) {
-            sLObjectInfo.ApplyObjectAnimation(objectAnimation);
+        UUID sender = objectAnimation.Sender_Field.ID;
+        SLObjectInfo sLObjectInfo = sender != null
+                ? this.allObjectsNearby.get(sender) : null;
+        if (sLObjectInfo != null) {
+            if (!sLObjectInfo.isAvatar()) {
+                sLObjectInfo.ApplyObjectAnimation(objectAnimation);
+            }
+            this.earlyObjectAnimations.remove(sender);
+        } else if (sender != null) {
+            // BUILD 9.98: unknown sender -- store, do not drop.
+            this.earlyObjectAnimations.remove(sender);
+            this.earlyObjectAnimations.put(sender, objectAnimation);
+            while (this.earlyObjectAnimations.size()
+                    > EARLY_OBJECT_ANIMATION_CAP) {
+                java.util.Iterator<UUID> it =
+                        this.earlyObjectAnimations.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    /** BUILD 9.98 rig/dev view of the early store. */
+    public final synchronized int earlyObjectAnimationCount() {
+        return this.earlyObjectAnimations.size();
+    }
+
+    /** BUILD 9.98 rig/dev view of the early store. */
+    public final synchronized boolean hasEarlyObjectAnimation(UUID sender) {
+        return sender != null
+                && this.earlyObjectAnimations.containsKey(sender);
+    }
+
+    // BUILD 9.98: apply a stored early ObjectAnimation to a
+    // just-appeared object (addObject / adoption). Caller holds
+    // the parcel lock (addObject is synchronized).
+    private void applyEarlyObjectAnimation(SLObjectInfo obj) {
+        if (obj == null || obj.isAvatar() || obj.getId() == null) {
+            return;
+        }
+        ObjectAnimation early =
+                this.earlyObjectAnimations.remove(obj.getId());
+        if (early != null) {
+            obj.ApplyObjectAnimation(early);
         }
     }
 
@@ -224,8 +275,14 @@ public class SLParcelInfo {
                     sLObjectInfo3.setIsAttachmentAll(!sLObjectInfo.getIsAttachment() ? sLObjectInfo.getIsAttachment() : true);
                     Intrinsics.checkNotNull(sLObjectInfo3);
                     sLObjectInfo.addChild(sLObjectInfo3);
+                    // BUILD 9.98: adoption path -- an adopted
+                    // orphan with a stored early message gets it.
+                    applyEarlyObjectAnimation(sLObjectInfo3);
                 }
             }
+            // BUILD 9.98: message beat the object update; the
+            // stored set lands now, before first draw/poll.
+            applyEarlyObjectAnimation(sLObjectInfo);
             sLObjectInfo.updateSpatialIndex(false);
             return true;
         }
@@ -481,6 +538,7 @@ public class SLParcelInfo {
         this.allObjectsNearby.clear();
         this.rootObjects.clear();
         this.orphanObjects.clear();
+        this.earlyObjectAnimations.clear();
         this.objectNamesQueue.clear();
         this.terrainData.reset();
         this.simSunHour = 0.5f;

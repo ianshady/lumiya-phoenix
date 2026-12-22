@@ -305,11 +305,22 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
         boolean z2 = this.singleChild != null;
         if (drawListEntry.getList() == this) {
             shrinkBoundingBox();
+            /* BUILD 9.97: moved within node (culled->visible)
+             * must request rebuild/walk, else stays excluded
+             * while camera still. */
+            if (this.depthBin != -1) {
+                this.spatialTree.setDrawListChanged();
+            } else {
+                this.spatialTree.setTreeWalkNeeded();
+            }
             return;
         }
         super.addEntry(drawListEntry);
         enlargeForBoundingBox(z, drawListEntry.boundingBox);
-        if (z || z2) {
+        if (z || z2 || this.depthBin == -1) {
+            /* BUILD 9.97: entry in unbinned node is excluded
+             * from every rebuild until a walk re-bins it;
+             * always request that walk. */
             this.spatialTree.setTreeWalkNeeded();
         }
         if (this.depthBin != -1) {

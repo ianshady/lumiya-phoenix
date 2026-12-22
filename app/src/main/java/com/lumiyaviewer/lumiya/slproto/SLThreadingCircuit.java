@@ -42,10 +42,29 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
     public static final void _init_$lambda$0(SLThreadingCircuit this$0) {
         Intrinsics.checkNotNullParameter(this$0, "this$0");
         Debug.Printf("SLThreadingCircuit: working thread started.", new Object[0]);
+        long lastIdleAt = System.currentTimeMillis();
         while (this$0.workEnabled) {
             try {
                 long idleTimeout = this$0.getIdleInterval();
                 Runnable runnable = this$0.queue.poll(idleTimeout, TimeUnit.MILLISECONDS);
+                /* BUILD 9.103: idle must run on cadence
+                 * even under load. Pre-9.96 the caps drain
+                 * also ran ProcessIdle frequently; 9.96
+                 * removed that (thread-race) leaving only
+                 * queue-empty idle, which a busy sim starves
+                 * -- object-name selection then wedged:
+                 * doingObjectSelection never timed out and
+                 * selection/HUD rows stuck at "(loading)".
+                 * Same thread, so no race returns. */
+                if (idleDue(lastIdleAt,
+                        System.currentTimeMillis())) {
+                    lastIdleAt = System.currentTimeMillis();
+                    try {
+                        this$0.InvokeProcessIdle();
+                    } catch (Throwable t) {
+                        Debug.Log("SLThreadingCircuit: idle threw, continuing: " + t);
+                    }
+                }
                 if (runnable != null) {
                     try {
                         runnable.run();
@@ -57,12 +76,27 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
                         Debug.Log("SLThreadingCircuit: runnable threw, continuing: " + t);
                     }
                 } else {
-                    this$0.InvokeProcessIdle();
+                    /* BUILD 9.96: idle invocation was outside
+                     * the runnable guard; a throw killed the
+                     * sole circuit thread. */
+                    try {
+                        this$0.InvokeProcessIdle();
+                    } catch (Throwable t) {
+                        Debug.Log("SLThreadingCircuit: idle threw, continuing: " + t);
+                    }
                 }
             } catch (InterruptedException e) {
+            } catch (Throwable t) {
+                Debug.Log("SLThreadingCircuit: loop threw, continuing: " + t);
             }
         }
         Debug.Printf("SLThreadingCircuit: working thread exiting.", new Object[0]);
+    }
+
+    /* BUILD 9.103: idle cadence gate (500 ms), pure
+     * for the rig seam. */
+    public static boolean idleDue(long lastIdleAt, long now) {
+        return now - lastIdleAt >= 500L;
     }
 
     private final void stopThread() {
@@ -106,6 +140,11 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
     @Override // java.util.concurrent.Executor
     public void execute(Runnable runnable) {
         Intrinsics.checkNotNullParameter(runnable, "runnable");
+        if (!this.workEnabled) {
+            /* BUILD 9.96: drop work for a stopped circuit
+             * instead of queueing it unboundedly. */
+            return;
+        }
         this.queue.offer(runnable);
     }
 }

@@ -45,8 +45,52 @@ public class MeshData {
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     private static int MAX_RIGGED_MESH_JOINTS = 256;
+    /* BUILD 9.96: whole-file + inflated-block caps
+     * (were unbounded readBytes / inflater reads). */
+    public static final long MAX_MESH_FILE_BYTES =
+            32L * 1024L * 1024L;
+    public static final long MAX_INFLATED_BYTES =
+            64L * 1024L * 1024L;
+
+    public static final class CappedInputStream
+            extends java.io.FilterInputStream {
+        private final long cap;
+        private long total;
+        public CappedInputStream(java.io.InputStream in, long cap) {
+            super(in);
+            this.cap = cap;
+        }
+        private void account(long n) throws IOException {
+            if (n > 0) {
+                total += n;
+                if (total > cap) {
+                    throw new IOException(
+                            "inflated mesh block exceeds cap");
+                }
+            }
+        }
+        @Override public int read() throws IOException {
+            int r = super.read();
+            if (r >= 0) account(1);
+            return r;
+        }
+        @Override public int read(byte[] b, int off, int len)
+                throws IOException {
+            int r = super.read(b, off, len);
+            account(r);
+            return r;
+        }
+    }
     private float[] bindShapeMatrix;
     private MeshFace[] faces;
+    /* BUILD 9.103: LOD provenance for the Dev scan --
+     * ordinal actually decoded (after walk-down) and
+     * present-block mask (bit per ordinal high..lowest);
+     * submeshes assets: selected -1, mask 0.
+     * Behaviour-neutral recording. */
+    public int lodOrdinalSelected = -1;
+    public int lodPresentMask = 0;
+    public boolean lodSubmeshesForm = false;
     private GLLoadableBuffer glJointIndexBuffer;
     private GLLoadableBuffer glWeightsBuffer;
     private ImmutableMap<SLSkeletonBoneID, float[]> jointTranslations;
@@ -213,12 +257,17 @@ public class MeshData {
         // admission gate as the bone overrides).
         float[] altFloats = null;
         try {
+            if (file.length() > MAX_MESH_FILE_BYTES) {
+                throw new IOException("mesh file too large: "
+                        + file.length());
+            }
             byte[] bytes = FilesKt.readBytes(file);
             ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
             DataInputStream dataInputStream = new DataInputStream(bais);
             LLSDNode fromBinary = LLSDNode.INSTANCE.fromBinary(dataInputStream);
             long headerOffset = (long) (bytes.length - bais.available());
             if (fromBinary.keyExists("submeshes") || fromBinary.keyExists("submesh_materials")) {
+                this.lodSubmeshesForm = true;
                 LLSDNode subNode = fromBinary.keyExists("submeshes") ? fromBinary.byKey("submeshes") : fromBinary.byKey("submesh_materials");
                 int count = subNode.getCount();
                 MeshFace[] faceArr = new MeshFace[count];
@@ -237,6 +286,12 @@ public class MeshData {
                 }
                 int selected = selectLodOrdinal(meshRendering.ordinal(),
                         ceiling.ordinal(), present);
+                this.lodOrdinalSelected = selected;
+                for (int o = 0; o < 4; o++) {
+                    if (present[o]) {
+                        this.lodPresentMask |= (1 << o);
+                    }
+                }
                 if (selected >= 0) {
                     lsdNode = fromBinary.byKey(
                             valuesCustom[selected].getLodName());
@@ -245,9 +300,13 @@ public class MeshData {
                     throw new IOException("Mesh LOD not found");
                 }
                 int lodOffset = (int) (((long) lsdNode.byKey("offset").asInt()) + headerOffset);
+                if (lodOffset < 0 || lodOffset >= bytes.length) {
+                    throw new IOException("mesh LOD offset out of bounds");
+                }
                 ByteArrayInputStream lodBais = new ByteArrayInputStream(bytes, lodOffset, bytes.length - lodOffset);
                 InflaterInputStream inflaterInputStream = new InflaterInputStream(lodBais);
-                DataInputStream dataInputStream2 = new DataInputStream(inflaterInputStream);
+                java.io.InputStream cappedLod = new CappedInputStream(inflaterInputStream, MAX_INFLATED_BYTES);
+                DataInputStream dataInputStream2 = new DataInputStream(cappedLod);
                 LLSDNode fromBinary2 = LLSDNode.INSTANCE.fromBinary(dataInputStream2);
                 int count = fromBinary2.getCount();
                 MeshFace[] faceArr = new MeshFace[count];
@@ -260,9 +319,13 @@ public class MeshData {
             }
             if (fromBinary.keyExists("skin")) {
                 int skinOffset = (int) (((long) fromBinary.byKey("skin").byKey("offset").asInt()) + headerOffset);
+                if (skinOffset < 0 || skinOffset >= bytes.length) {
+                    throw new IOException("mesh skin offset out of bounds");
+                }
                 ByteArrayInputStream skinBais = new ByteArrayInputStream(bytes, skinOffset, bytes.length - skinOffset);
                 InflaterInputStream inflaterInputStream2 = new InflaterInputStream(skinBais);
-                DataInputStream dataInputStream3 = new DataInputStream(inflaterInputStream2);
+                java.io.InputStream cappedSkin = new CappedInputStream(inflaterInputStream2, MAX_INFLATED_BYTES);
+                DataInputStream dataInputStream3 = new DataInputStream(cappedSkin);
                 LLSDNode fromBinary3 = LLSDNode.INSTANCE.fromBinary(dataInputStream3);
                 dataInputStream3.close();
                 inflaterInputStream2.close();

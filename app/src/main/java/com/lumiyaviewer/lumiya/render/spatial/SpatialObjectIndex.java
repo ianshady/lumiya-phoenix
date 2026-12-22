@@ -127,6 +127,10 @@ public final class SpatialObjectIndex {
             if (!z) {
                 break;
             }
+          /* BUILD 9.97: per-patch isolation; one throw must
+           * not strand remaining dirty patches or skip the
+           * rebuild request. */
+          try {
             if (iIntValue >= 0 && value != null) {
                 int i = iIntValue % 16;
                 int i2 = iIntValue / 16;
@@ -160,6 +164,7 @@ public final class SpatialObjectIndex {
                 }
                 z2 = true;
             }
+          } catch (Throwable t) { z2 = true; }
         }
         if (z2) {
             this$0.drawListUpdateRequested.set(true);
@@ -191,10 +196,20 @@ public final class SpatialObjectIndex {
                         if (fp != null && fi != null) {
                             SpatialObjectIndex.this.spatialTree.walkTree(fp, fi);
                             walked = true;
+                        } else {
+                            /* BUILD 9.97: no viewport yet --
+                             * re-request instead of consuming
+                             * the rebuild silently. */
+                            SpatialObjectIndex.this.frustrumChanged.set(true);
+                            SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                         }
                     }
                 } catch (Throwable t) {
+                    /* BUILD 9.97: walk throw must not latch
+                     * a partial tree while camera still. */
                     walked = true;
+                    SpatialObjectIndex.this.frustrumChanged.set(true);
+                    SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                 }
                 if (walked || SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
                     try {
@@ -323,7 +338,16 @@ public final class SpatialObjectIndex {
     }
 
     public final void setAvatarCountLimit(int avatarCountLimit) {
+        /* BUILD 9.94: a limit change (Adaptive grading, manual
+         * setting, restore) must rebuild the draw list, or
+         * standing still it only bites on the next frustum
+         * walk and the change is invisible. */
+        if (avatarCountLimit == this.avatarCountLimit) return;
         this.avatarCountLimit = avatarCountLimit;
+        this.spatialTree.setDrawListChanged();
+        if (this.initialUpdateCompleted && !this.indexDisabled) {
+            this.drawListUpdateRequested.set(true);
+        }
     }
 
     /* BUILD 9.44 (FPS audit #3): picked prim for the

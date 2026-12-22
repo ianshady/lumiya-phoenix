@@ -564,30 +564,59 @@ public abstract class SLMessage implements Parcelable {
             Intrinsics.checkNotNullParameter(list, "list");
             ByteBuffer byteBuffer2 = byteBuffer2In;
             int limit = byteBuffer.limit();
-            byte b = byteBuffer.get();
-            int i = byteBuffer.getInt();
-            byte b2 = byteBuffer.get();
-            if (b2 != 0) {
-                byteBuffer.position(byteBuffer.position() + b2);
-            }
-            if ((b & 16) != 0) {
-                byte b3 = byteBuffer.get(byteBuffer.limit() - 1);
-                int limit2 = (byteBuffer.limit() - 1) - (b3 * 4);
-                for (int j = 0; j < b3; j++) {
-                    list.add(Integer.valueOf(byteBuffer.getInt(limit2)));
-                    limit2 += 4;
+            byte b;
+            int i;
+            SLMessage createByID;
+            /* BUILD 9.96: header/extra-header/ack parse and
+             * message-id decode were outside any try: a
+             * malformed packet (negative ack count, extra
+             * header past the end, truncated id) threw into
+             * the selector thread. Validate and return null
+             * (packet dropped) instead. */
+            try {
+                if (byteBuffer.remaining() < 6) {
+                    return null;
                 }
-                byteBuffer.limit(limit2);
+                b = byteBuffer.get();
+                i = byteBuffer.getInt();
+                int b2 = byteBuffer.get() & 255;
+                if (b2 != 0) {
+                    if (b2 > byteBuffer.remaining()) {
+                        return null;
+                    }
+                    byteBuffer.position(byteBuffer.position() + b2);
+                }
+                if ((b & 16) != 0) {
+                    if (byteBuffer.remaining() < 1) {
+                        return null;
+                    }
+                    int b3 = byteBuffer.get(byteBuffer.limit() - 1) & 255;
+                    int limit2 = (byteBuffer.limit() - 1) - (b3 * 4);
+                    if (b3 > 64 || limit2 < byteBuffer.position()) {
+                        return null;
+                    }
+                    for (int j = 0; j < b3; j++) {
+                        list.add(Integer.valueOf(byteBuffer.getInt(limit2)));
+                        limit2 += 4;
+                    }
+                    byteBuffer.limit(limit2);
+                }
+                if ((b & (-128)) != 0) {
+                    byteBuffer2.clear();
+                    byteBuffer2.order(ByteOrder.BIG_ENDIAN);
+                    ZeroDecode(byteBuffer2, byteBuffer);
+                    byteBuffer2.flip();
+                } else {
+                    byteBuffer2 = byteBuffer;
+                }
+                if (byteBuffer2.remaining() < 1) {
+                    return null;
+                }
+                createByID = SLMessageFactory.CreateByID(DecodeMessageID(byteBuffer2));
+            } catch (Throwable t) {
+                Debug.Log("SLMessage: malformed packet dropped: " + t);
+                return null;
             }
-            if ((b & (-128)) != 0) {
-                byteBuffer2.clear();
-                byteBuffer2.order(ByteOrder.BIG_ENDIAN);
-                ZeroDecode(byteBuffer2, byteBuffer);
-                byteBuffer2.flip();
-            } else {
-                byteBuffer2 = byteBuffer;
-            }
-            SLMessage createByID = SLMessageFactory.CreateByID(DecodeMessageID(byteBuffer2));
             if (createByID == null) {
                 createByID = new SLDefaultMessage();
             }

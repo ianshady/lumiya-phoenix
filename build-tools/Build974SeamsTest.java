@@ -160,7 +160,8 @@ public class Build974SeamsTest {
         assertTrue("avatar/stub gated on kill switch",
                 store.contains("strongCacheEnabled()"));
         assertTrue("strong caps kept for opt-in",
-                store.contains("maximumSize(avatarCountLimit + 4L)")
+                // BUILD 9.96: cache cap min(limit+4, 68).
+                store.contains("Math.min(avatarCountLimit + 4L, 68L)")
                 && store.contains("maximumSize(32L)"));
         String rmc = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "res/ResourceMemoryCache.java");
@@ -270,10 +271,11 @@ public class Build974SeamsTest {
         int close = mesh.indexOf("bufferedOutputStream.close();");
         int rename = mesh.indexOf("partFile.renameTo(this.outputFile)");
         assertTrue(close >= 0 && rename > close);
-        // No whole-cache purge / version bump: disk formats
-        // are immutable raw assets (mesh/jp2 by UUID) and
-        // versioned etc2v1; transient evidence demotes it.
-        assertTrue(tex.contains("etc2v1/"));
+        // No whole-cache purge: disk formats are immutable
+        // raw assets (mesh/jp2 by UUID) and versioned ETC2
+        // sidecars (etc2v2 since 9.79's alpha gate, refresh
+        // deletes etc2v1+etc2v2); transient evidence demotes.
+        assertTrue(tex.contains("etc2v2/"));
     }
 
     @Test

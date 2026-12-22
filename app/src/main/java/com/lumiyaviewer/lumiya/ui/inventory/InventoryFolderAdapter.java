@@ -72,7 +72,10 @@ public class InventoryFolderAdapter extends BaseAdapter implements View.OnClickL
         if (this.filteredData != null) {
             return i >= 0 && i < this.filteredData.size() ? this.filteredData.get(i) : null;
         }
-        return this.data.get(i);
+        /* BUILD 9.96: bounds-guard (closed cursor shrinks
+         * the list under a stale position). */
+        return i >= 0 && i < this.data.size()
+                ? this.data.get(i) : null;
     }
 
     /** Build 9.38: show this filtered subset instead of the raw
@@ -99,6 +102,33 @@ public class InventoryFolderAdapter extends BaseAdapter implements View.OnClickL
         return -1L;
     }
 
+    /* BUILD 9.96: recycled row for a null entry must
+     * not keep showing the previous item (stale name,
+     * icons, worn marker, live checkbox). */
+    private void blankRow996(View view) {
+        TextView name = (TextView) view.findViewById(
+                R.id.itemNameTextView);
+        if (name != null) name.setText("");
+        ImageView icon = (ImageView) view.findViewById(
+                R.id.itemTypeIconView);
+        if (icon != null) icon.setImageBitmap(null);
+        ImageView sub = (ImageView) view.findViewById(
+                R.id.itemSubTypeIconView);
+        if (sub != null) sub.setImageBitmap(null);
+        View worn = view.findViewById(R.id.itemWornIcon);
+        if (worn != null) worn.setVisibility(View.GONE);
+        CheckBox check = (CheckBox) view.findViewById(
+                R.id.item_worn_checkbox);
+        if (check != null) {
+            check.setOnCheckedChangeListener(null);
+            check.setOnClickListener(null);
+            check.setChecked(false);
+            check.setTag(R.id.tag_outfit_object, null);
+            check.setVisibility(View.GONE);
+        }
+        view.setBackgroundResource(0);
+    }
+
     @Override // android.widget.Adapter
     public View getView(int i, View convertView, ViewGroup viewGroup) {
         SLInventoryEntry resolvedEntry;
@@ -108,6 +138,9 @@ public class InventoryFolderAdapter extends BaseAdapter implements View.OnClickL
         boolean z = true;
         View view = convertView == null ? this.inflater.inflate(R.layout.inventory_item, viewGroup, false) : convertView;
         SLInventoryEntry item = getItem(i);
+        if (item == null) {
+            blankRow996(view);
+        }
         if (item != null) {
             TextView textView = (TextView) view.findViewById(R.id.itemNameTextView);
             textView.setText(item.name);

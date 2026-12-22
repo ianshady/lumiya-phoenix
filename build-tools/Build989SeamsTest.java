@@ -18,8 +18,8 @@ public class Build989SeamsTest {
         assertEquals(40, AdaptiveGraphics.renderScaleFor(75,4));
         assertEquals(16, AdaptiveGraphics.drawDistanceFor(20,1));
         assertEquals(13, AdaptiveGraphics.drawDistanceFor(20,2));
-        assertEquals(10, AdaptiveGraphics.drawDistanceFor(20,3));
-        assertEquals(8, AdaptiveGraphics.drawDistanceFor(20,4));
+        assertEquals(10, AdaptiveGraphics.drawDistanceFor(20,3)); // 9.92 cap [10,512]
+        assertEquals(10, AdaptiveGraphics.drawDistanceFor(20,4));
         assertEquals(256, AdaptiveGraphics.textureCapFor(512,1));
         assertEquals(512, AdaptiveGraphics.textureCapFor(1024,1));
     }
@@ -34,7 +34,7 @@ public class Build989SeamsTest {
     }
     @Test public void generationNoCapAndSummaries() throws Exception {
         String rs = read("../app/src/main/java/com/lumiyaviewer/lumiya/ui/render/RenderSettings.java");
-        assertTrue(rs.contains("generation imposes no frame cap"));
+        assertTrue(rs.contains("generation is display-paced"));
         assertFalse(rs.contains("return zeroFgGenerationEnabled ? 60"));
         String sf = read("../app/src/main/java/com/lumiyaviewer/lumiya/ui/settings/SettingsFragment.java");
         assertTrue(sf.contains("Adaptive level "));

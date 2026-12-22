@@ -205,7 +205,7 @@ public class LLSDStreamingParser {
             Intrinsics.checkNotNullParameter(dataInputStream, "dataInputStream");
             Intrinsics.checkNotNullParameter(lLSDContentHandler, "lLSDContentHandler");
             try {
-                parseBinaryNode(1, null, dataInputStream, lLSDContentHandler);
+                parseBinaryNode(1, null, dataInputStream, lLSDContentHandler, 0);
             } catch (LLSDValueTypeException e) {
                 LLSDXMLException lLSDXMLException = new LLSDXMLException("Invalid value type");
                 lLSDXMLException.initCause(e);
@@ -221,7 +221,22 @@ public class LLSDStreamingParser {
             }
         }
 
-        private final void parseBinaryNode(int i, String str, DataInputStream dataInputStream, LLSDContentHandler lLSDContentHandler) throws InterruptedException, IOException, LLSDValueTypeException, LLSDXMLException {
+        /* BUILD 9.96: depth + length bounds (was
+         * unbounded recursion / blind allocation). */
+        private static int readBounded996(DataInputStream in, int max)
+                throws IOException, LLSDXMLException {
+            int len = in.readInt();
+            if (len < 0 || len > max) {
+                throw new LLSDXMLException(
+                        "LLSD length out of bounds: " + len);
+            }
+            return len;
+        }
+
+        private final void parseBinaryNode(int i, String str, DataInputStream dataInputStream, LLSDContentHandler lLSDContentHandler, int depth) throws InterruptedException, IOException, LLSDValueTypeException, LLSDXMLException {
+            if (depth > 64) {
+                throw new LLSDXMLException("LLSD nesting too deep");
+            }
             int readInt;
             int remaining = i;
             while (remaining > 0) {
@@ -247,12 +262,12 @@ public class LLSDStreamingParser {
                         } while (readInt != 62);
                         break;
                     case 91:
-                        int readInt2 = dataInputStream.readInt();
+                        int readInt2 = readBounded996(dataInputStream, 4000000);
                         LLSDContentHandler onArrayBegin = lLSDContentHandler.onArrayBegin(str);
                         if (onArrayBegin == null) {
                             onArrayBegin = lLSDContentHandler;
                         }
-                        parseBinaryNode(readInt2, null, dataInputStream, onArrayBegin);
+                        parseBinaryNode(readInt2, null, dataInputStream, onArrayBegin, depth + 1);
                         if (dataInputStream.readByte() != 93) {
                             throw new LLSDXMLException("Array terminator expected");
                         }
@@ -260,7 +275,7 @@ public class LLSDStreamingParser {
                         remaining--;
                         break;
                     case 98:
-                        byte[] bArr = new byte[dataInputStream.readInt()];
+                        byte[] bArr = new byte[readBounded996(dataInputStream, 67108864)];
                         dataInputStream.readFully(bArr);
                         lLSDContentHandler.onPrimitiveValue(str, new LLSDBinary(bArr));
                         remaining--;
@@ -274,7 +289,7 @@ public class LLSDStreamingParser {
                         remaining--;
                         break;
                     case 108:
-                        int readInt3 = dataInputStream.readInt();
+                        int readInt3 = readBounded996(dataInputStream, 1048576);
                         if (readInt3 == 0) {
                             lLSDContentHandler.onPrimitiveValue(str, new LLSDURI(""));
                         } else {
@@ -289,7 +304,7 @@ public class LLSDStreamingParser {
                         remaining--;
                         break;
                     case 115:
-                        int readInt4 = dataInputStream.readInt();
+                        int readInt4 = readBounded996(dataInputStream, 16777216);
                         if (readInt4 == 0) {
                             lLSDContentHandler.onPrimitiveValue(str, new LLSDString(""));
                         } else {
@@ -304,7 +319,7 @@ public class LLSDStreamingParser {
                         remaining--;
                         break;
                     case 123:
-                        int readInt5 = dataInputStream.readInt();
+                        int readInt5 = readBounded996(dataInputStream, 1000000);
                         LLSDContentHandler onMapBegin = lLSDContentHandler.onMapBegin(str);
                         if (onMapBegin == null) {
                             onMapBegin = lLSDContentHandler;
@@ -313,9 +328,9 @@ public class LLSDStreamingParser {
                             if (dataInputStream.readByte() != 107) {
                                 throw new LLSDXMLException("Map key expected");
                             }
-                            byte[] bArr4 = new byte[dataInputStream.readInt()];
+                            byte[] bArr4 = new byte[readBounded996(dataInputStream, 1048576)];
                             dataInputStream.readFully(bArr4);
-                            parseBinaryNode(1, SLMessage.INSTANCE.stringFromVariableUTF(bArr4), dataInputStream, onMapBegin);
+                            parseBinaryNode(1, SLMessage.INSTANCE.stringFromVariableUTF(bArr4), dataInputStream, onMapBegin, depth + 1);
                         }
                         if (dataInputStream.readByte() != 125) {
                             throw new LLSDXMLException("Map terminator expected");
@@ -340,7 +355,7 @@ public class LLSDStreamingParser {
                 newPullParser.require(2, null, "llsd");
                 newPullParser.nextTag();
                 Intrinsics.checkNotNull(newPullParser);
-                parseXMLNode(null, newPullParser, lLSDContentHandler);
+                parseXMLNode(null, newPullParser, lLSDContentHandler, 0);
                 newPullParser.require(3, null, "llsd");
             } catch (LLSDValueTypeException e) {
                 e.printStackTrace();
@@ -363,7 +378,10 @@ public class LLSDStreamingParser {
             }
         }
 
-        private final void parseXMLNode(String str, XmlPullParser xmlPullParser, LLSDContentHandler lLSDContentHandlerIn) throws XmlPullParserException, InterruptedException, IOException, LLSDValueTypeException, LLSDXMLException {
+        private final void parseXMLNode(String str, XmlPullParser xmlPullParser, LLSDContentHandler lLSDContentHandlerIn, int depth) throws XmlPullParserException, InterruptedException, IOException, LLSDValueTypeException, LLSDXMLException {
+            if (depth > 64) {
+                throw new LLSDXMLException("LLSD nesting too deep");
+            }
             LLSDContentHandler lLSDContentHandler = lLSDContentHandlerIn;
             String name = xmlPullParser.getName();
             LLSDNodeType.Companion companion = LLSDNodeType.INSTANCE;
@@ -380,7 +398,7 @@ public class LLSDStreamingParser {
                         lLSDContentHandler = onArrayBegin;
                     }
                     while (xmlPullParser.getEventType() != 3) {
-                        parseXMLNode(null, xmlPullParser, lLSDContentHandler);
+                        parseXMLNode(null, xmlPullParser, lLSDContentHandler, depth + 1);
                     }
                     lLSDContentHandler.onArrayEnd(str);
                     xmlPullParser.nextTag();
@@ -430,7 +448,7 @@ public class LLSDStreamingParser {
                         }
                         String nextText = xmlPullParser.nextText();
                         xmlPullParser.nextTag();
-                        parseXMLNode(nextText, xmlPullParser, lLSDContentHandler);
+                        parseXMLNode(nextText, xmlPullParser, lLSDContentHandler, depth + 1);
                     }
                     lLSDContentHandler.onMapEnd(str);
                     xmlPullParser.nextTag();

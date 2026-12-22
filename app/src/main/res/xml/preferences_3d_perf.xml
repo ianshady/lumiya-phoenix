@@ -3,7 +3,7 @@
   xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="Frame rate and resolution">
         <ListPreference android:entries="@array/zzzz_pref_gl_frame_cap" android:title="Frame rate cap" android:key="gl_frame_cap" android:summary="%s" android:defaultValue="30" android:entryValues="@array/zzzz_pref_gl_frame_cap_values" />
-        <CheckBoxPreference android:title="Adaptive graphics" android:key="gl_adaptive_graphics" android:summary="When busy areas slow down, dynamically grade resolution, texture size and draw distance by FPS (draw distance capped 10-512 m; avatar count unchanged)" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Adaptive graphics" android:key="gl_adaptive_graphics" android:summary="When busy areas slow down, dynamically grade resolution, texture size, draw distance and visible avatars (3-16) by FPS (draw distance capped 10-512 m; LOD not controlled)" android:defaultValue="false" />
         <ListPreference android:entries="@array/zzz_pref_gl_render_scale" android:title="Render scale" android:key="gl_render_scale" android:summary="%s" android:defaultValue="75" android:entryValues="@array/zzz_pref_gl_render_scale_values" />
     </PreferenceCategory>
     <PreferenceCategory android:title="Experimental">
@@ -18,6 +18,10 @@
         <ListPreference android:entries="@array/pref_hover_text" android:title="Display floating text" android:key="hover_text" android:summary="%s" android:defaultValue="huds" android:entryValues="@array/pref_hover_text_values" />
         <CheckBoxPreference android:title="Terrain textures" android:key="terrain_textures" android:summary="Display fully textured terrain" android:defaultValue="true" />
         <CheckBoxPreference android:title="Materials" android:key="gl_materials" android:summary="Shiny, metallic and textured material effects in the 3D view" android:defaultValue="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Lighting">
+        <CheckBoxPreference android:title="Dynamic lighting" android:key="gl_dynamic_lighting" android:summary="Light from local light prims (lamps, club lights). Advanced rendering only" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Shadows" android:key="gl_shadows" android:summary="Sun shadows around you. Advanced rendering only; may cost FPS and add heat" android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="Textures">
         <CheckBoxPreference android:title="High quality textures" android:key="high_quality_textures" android:summary="Improves visual quality, but uses a lot of memory" android:defaultValue="false" />

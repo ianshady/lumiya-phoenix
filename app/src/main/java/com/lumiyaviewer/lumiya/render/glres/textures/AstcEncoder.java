@@ -723,6 +723,25 @@ public final class AstcEncoder {
      * from sheer alpha) must never be served. */
     private static final int SIDECAR_VERSION = 2;
     private static final int SIDECAR_HEADER = 16;
+    /* BUILD 9.99: header bytes 12-15 carry a CRC32 of
+     * header bytes 0-11 plus the payload (SIDECAR_CRC).
+     * Before this a structurally valid but garbled chain
+     * (torn/interleaved .tmp write, bit rot) was served
+     * forever -- deserialize checked shape only. Legacy
+     * entries have zeroes there, fail the check, and are
+     * re-encoded + overwritten on first use; no directory
+     * bump and no manual clear needed. */
+    private static final int SIDECAR_CRC = 12;
+
+    private static int sidecarCrc(byte[] data) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(data, 0, SIDECAR_CRC);
+        if (data.length > SIDECAR_HEADER) {
+            crc.update(data, SIDECAR_HEADER,
+                    data.length - SIDECAR_HEADER);
+        }
+        return (int) crc.getValue();
+    }
 
     public static byte[] serialize(Etc2AlphaEncoder.Result result,
                                    int width, int height) {
@@ -744,6 +763,7 @@ public final class AstcEncoder {
                 off += level.length;
             }
         }
+        putInt(out, SIDECAR_CRC, sidecarCrc(out));
         return out;
     }
 
@@ -755,7 +775,14 @@ public final class AstcEncoder {
         if (getShort(data, 6) != width || getShort(data, 8) != height) {
             return null;
         }
+        if (getInt(data, SIDECAR_CRC) != sidecarCrc(data)) return null;
         if (data[5] == 0) {
+            /* BUILD 9.99: a rejected marker is exactly one
+             * header; anything else is torn/corrupt and must
+             * re-encode rather than negative-cache forever. */
+            if (data.length != SIDECAR_HEADER || data[10] != 0) {
+                return null;
+            }
             return new Etc2AlphaEncoder.Result(new byte[0][], new int[0],
                     new int[0], Double.MAX_VALUE, 1.0);
         }

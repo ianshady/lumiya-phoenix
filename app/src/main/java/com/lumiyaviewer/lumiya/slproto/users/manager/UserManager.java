@@ -513,7 +513,21 @@ public class UserManager {
         if (unique == null) {
             return null;
         }
-        return unique.getBitmap();
+        byte[] bitmap = unique.getBitmap();
+        /* BUILD 9.99: an empty stored bitmap is a deleted
+         * entry (deleteUserPic), i.e. a miss. */
+        return bitmap == null || bitmap.length == 0 ? null : bitmap;
+    }
+
+    /* BUILD 9.99: drop a stored profile picture (corrupt
+     * PNG bytes decoded to null on every login and were
+     * never re-fetched). Overwrites both stores with an
+     * empty bitmap through the existing insertOrReplace
+     * path; getUserPic treats empty as a miss. */
+    public final void deleteUserPic(UUID uuid) {
+        if (uuid != null) {
+            setUserPic(uuid, new byte[0]);
+        }
     }
 
     public final UserPicBitmapCache getUserPicBitmapCache() {

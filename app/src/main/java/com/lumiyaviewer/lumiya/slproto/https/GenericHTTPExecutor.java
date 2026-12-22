@@ -27,7 +27,7 @@ public class GenericHTTPExecutor extends ThreadPoolExecutor {
     }
 
     private GenericHTTPExecutor() {
-        super(1, 3, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue(), new ThreadFactory() { // from class: com.lumiyaviewer.lumiya.slproto.https.GenericHTTPExecutor$$ExternalSyntheticLambda0
+        super(3, 3, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue(), new ThreadFactory() { // from class: com.lumiyaviewer.lumiya.slproto.https.GenericHTTPExecutor$$ExternalSyntheticLambda0
             @Override // java.util.concurrent.ThreadFactory
             public final Thread newThread(Runnable runnable) {
                 return GenericHTTPExecutor._init_$lambda$0(runnable);

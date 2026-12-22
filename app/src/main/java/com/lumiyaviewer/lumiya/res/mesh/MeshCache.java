@@ -14,6 +14,8 @@ import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.Future;
@@ -32,6 +34,27 @@ import okhttp3.ResponseBody;
 /* JADX INFO: loaded from: classes19.dex */
 @Metadata(d1 = {"\u0000@\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u000e\n\u0002\b\u0004\n\u0002\u0010\u0000\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\u0018\u0000 \u00182\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u0001:\u0002\u0018\u0019B\u0005¢\u0006\u0002\u0010\u0004J\u001a\u0010\f\u001a\u0004\u0018\u00010\u00032\u0006\u0010\r\u001a\u00020\u00022\u0006\u0010\u000e\u001a\u00020\u000fH\u0014J8\u0010\u0010\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00112\u0006\u0010\r\u001a\u00020\u00022\u0012\u0010\u0012\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00132\u0006\u0010\u000e\u001a\u00020\u000fH\u0014J\u0010\u0010\u0014\u001a\u00020\u000f2\u0006\u0010\r\u001a\u00020\u0002H\u0014J\u0010\u0010\u0015\u001a\u00020\u00162\b\u0010\u0017\u001a\u0004\u0018\u00010\u0006R\"\u0010\u0007\u001a\u0004\u0018\u00010\u00062\b\u0010\u0005\u001a\u0004\u0018\u00010\u0006@BX\u0086\u000e¢\u0006\b\n\u0000\u001a\u0004\b\b\u0010\tR\u000e\u0010\n\u001a\u00020\u000bX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u001a"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/mesh/MeshCache;", "Lcom/lumiyaviewer/lumiya/res/ResourceFileCache;", "Ljava/util/UUID;", "Lcom/lumiyaviewer/lumiya/slproto/mesh/MeshData;", "()V", "<set-?>", "", "capURL", "getCapURL", "()Ljava/lang/String;", "capURLlock", "", "createResourceFromFile", "params", "file", "Ljava/io/File;", "createResourceGenRequest", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "getResourceFile", "setCapURL", "", "url", "Companion", "MeshDownloadRequest", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> {
+
+    /* BUILD 9.96: mesh download cap (was unbounded
+     * ByteStreams.copy into the .tmp file). */
+    public static final long MAX_MESH_DOWNLOAD_BYTES =
+            32L * 1024L * 1024L;
+
+    public static long copyCapped(InputStream in, OutputStream out,
+            long cap) throws IOException {
+        byte[] buf = new byte[16384];
+        long total = 0;
+        int n;
+        while ((n = in.read(buf)) >= 0) {
+            total += n;
+            if (total > cap) {
+                throw new IOException(
+                        "mesh download exceeds cap " + cap);
+            }
+            out.write(buf, 0, n);
+        }
+        return total;
+    }
 
     public MeshCache() {
         super(com.lumiyaviewer.lumiya.res.CachePolicy.scaledBytes("MeshCache", 48, 512,
@@ -162,13 +185,22 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
                             Intrinsics.checkNotNull(obj2, "null cannot be cast to non-null type java.lang.Object");
                             obj2.wait();
                         } catch (InterruptedException e) {
+                            /* BUILD 9.96: honour interrupt
+                             * (cancel) instead of waiting for
+                             * a cap URL forever. */
+                            Thread.currentThread().interrupt();
+                            Future<?> f = this.downloadTask;
+                            if (f == null || !f.isCancelled()) {
+                                completeRequest(null);
+                            }
+                            return;
                         }
                     }
                 }
                 str = s;
                 Unit unit = Unit.INSTANCE;
             }
-            File partFile = new File(this.outputFile.getAbsolutePath() + ".tmp");
+            File partFile = new File(this.outputFile.getAbsolutePath() + ".tmp-" + java.util.UUID.randomUUID()); /* BUILD 9.100 unique temp */
             String url = str + "/?mesh_id=" + getParams$app_debug().uuid;
             Debug.Printf("Fetching mesh: %s", url);
             for (int attempt = 0; attempt < 2 && !Thread.currentThread().isInterrupted(); attempt++) {
@@ -187,7 +219,7 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
                             BufferedOutputStream output = bufferedOutputStream;
                             ResponseBody responseBodyBody = response.body();
                             Intrinsics.checkNotNull(responseBodyBody);
-                            long copied = ByteStreams.copy(responseBodyBody.byteStream(), output);
+                            long copied = copyCapped(responseBodyBody.byteStream(), output, MAX_MESH_DOWNLOAD_BYTES);
                             /* BUILD 9.74: close (flush) BEFORE
                              * rename -- renaming first left a
                              * crash window where a truncated
@@ -235,6 +267,7 @@ public final class MeshCache extends ResourceFileCache<MeshCache.Key, MeshData> 
                     }
                 } catch (IOException e2) {
                     Debug.Warning(e2);
+                    partFile.delete();
                 }
             }
             Future<?> future = this.downloadTask;

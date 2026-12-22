@@ -1,6 +1,10 @@
 #version 300 es
 
 uniform mat4 uMVPMatrix;
+// BUILD 9.95: sun shadow receiver matrix (bias*ortho*
+// light view); identity-equivalent when shadows off
+// (fragment factor is gated by uShadowEnabled).
+uniform highp mat4 uShadowMatrix;
 uniform mat4 uObjWorldMatrix;
 uniform mat4 uTexMatrix;
 uniform vec4 uObjCoordScale;
@@ -36,6 +40,8 @@ in vec3 vNormal;
 // there) -- see build9.29 notes.
 out highp vec2 vTexCoordOut;
 out lowp vec4 vLightColor;
+out lowp vec3 vSunColor;
+out highp vec4 vShadowCoord;
 
 out lowp vec4 vBaseColor;
 out mediump vec3 vWorldNormal;
@@ -67,6 +73,7 @@ void main() {
 
     vec4 worldPos = finalMatrix * vPosition;
     gl_Position = uMVPMatrix * worldPos;
+    vShadowCoord = uShadowMatrix * worldPos;
     vWorldPosition = worldPos.xyz;
     vBaseColor = vColor;
     vTexCoordRaw = vTexCoord;
@@ -76,7 +83,9 @@ void main() {
 
     vTexCoordOut = vec2 (uTexMatrix * vec4 (vTexCoord, 0.0, 1.0));
 
-  	lowp vec3 lightColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0) + LightAmbientColor;
+  	lowp vec3 sunColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0);
+    lowp vec3 lightColor = sunColor + LightAmbientColor;
+    vSunColor = min (lightColor, 1.0) - min (LightAmbientColor, 1.0);
 	vWorldNormal = worldNormal;
 	vLightColor = vColor * vec4 (min (lightColor, 1.0), 1.0);
 

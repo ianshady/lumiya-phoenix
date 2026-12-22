@@ -171,12 +171,44 @@ public final class RenderContext {
      * FBO (DrawablePrim stages uMatMode 4 then). */
     public float glowStrength = 0.325f;
     public boolean glowSourcePass;
+    /* BUILD 9.95: dynamic lighting + sun shadows live
+     * state, refreshed beside glow. dynamicLightCap /
+     * shadowMapSize are the Adaptive-graded effective
+     * values (0 = off). lightCount + the uniform arrays
+     * are filled per frame by LightingPass (nearest
+     * light prims); shadowEnabledThisFrame is true only
+     * while a valid shadow map is bound on unit 5
+     * (BUILD 9.96: unit 4 is the sky bloom texture).
+     * shadowCasterPass mirrors glowSourcePass: set only
+     * while LightingPass redraws casters (uMatMode 5). */
+    public int dynamicLightCap = 0;
+    public int shadowMapSize = 0;
+    public int lightCount = 0;
+    public final float[] lightPosRadius = new float[24];
+    public final float[] lightColorFalloff = new float[24];
+    public boolean shadowEnabledThisFrame = false;
+    public float shadowTexel = 0.0f;
+    public final float[] shadowMatrix = new float[16];
+    public boolean shadowCasterPass = false;
 
     public final void refreshLiveGlowSettings() {
         GlobalOptions options = GlobalOptions.INSTANCE.getInstance();
+        /* BUILD 9.103 (D4): Materials shading gate was
+         * sampled once at context creation while
+         * application read the global live, so a
+         * mid-session toggle (or Adaptive forcing
+         * materials off) left records and shading
+         * disagreeing until context rebuild. Refresh
+         * it per frame like fullbright/glow; records
+         * are retained either way for classification
+         * (9.34), and application re-runs on the next
+         * delivery/poke. */
+        this.materialsEnabled = options.materialsEnabled;
         this.fullbrightEnabled = options.fullbrightEnabled;
         this.glowGain = options.glowSurfaceGain;
         this.glowStrength = options.glowStrength;
+        this.dynamicLightCap = options.dynamicLightCap;
+        this.shadowMapSize = options.shadowMapSize;
     }
     private final WaterProgram waterProgram;
     private float waterTime;

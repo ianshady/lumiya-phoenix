@@ -120,7 +120,7 @@ public class Build935SeamsTest {
         map.put("DiffuseAlphaMode", new LLSDInt(mode));
         map.put("AlphaMaskCutoff", new LLSDInt(cutoffByte));
         return FaceMaterial.fromLegacy(SLMaterial.fromLLSD(new LLSDMap(map)),
-                FaceMaterial.uvMatrix(1f, 1f, 0f, 0f, 0f));
+                0);
     }
 
     static FaceMaterial gltf(int mode, float cutoff) {
@@ -219,7 +219,7 @@ public class Build935SeamsTest {
         noCutoff.put("DiffuseAlphaMode", new LLSDInt(2));
         FaceMaterial legacyAbsent = FaceMaterial.fromLegacy(
                 SLMaterial.fromLLSD(new LLSDMap(noCutoff)),
-                FaceMaterial.uvMatrix(1f, 1f, 0f, 0f, 0f));
+                0);
         assertEquals("legacy MASK absent cutoff = 0",
                 0.0f, legacyAbsent.alphaCutoff, 0.0f);
         // Absent mode defaults BLEND with cutoff 0 (LLMaterial).
@@ -227,7 +227,7 @@ public class Build935SeamsTest {
                 SLMaterial.fromLLSD(new LLSDMap(
                         new HashMap<String,
                                 com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode>())),
-                FaceMaterial.uvMatrix(1f, 1f, 0f, 0f, 0f));
+                0);
         assertEquals("legacy absent mode = BLEND", 1, legacyDefault.alphaMode);
         assertEquals(0.0f, legacyDefault.alphaCutoff, 0.0f);
 
@@ -410,7 +410,8 @@ public class Build935SeamsTest {
                 + "render/drawable/DrawablePrim.java");
         // All three staging arms (Materials OFF classification,
         // ON glTF, ON legacy) stage through the pass-gated seam.
-        assertEquals("three pass-gated cutoff stagings", 3,
+        // 9.77: fourth staging is the glow-source arm.
+        assertEquals("five pass-gated cutoff stagings (9.95 caster arm)", 5,
                 count(primJava, "classificationCutoff(draw, passMask)"));
         assertTrue("gate is pass 1 only",
                 primJava.contains("passMask != 1"));
@@ -421,8 +422,9 @@ public class Build935SeamsTest {
                 prim30.contains("max(0.004, uAlphaCutoff)"));
         assertTrue(prim30.contains("base.a < 0.004"));
         String prim = read("app/src/main/assets/shaders/prim.fsh");
-        assertTrue("HUD/world/GL20 shader floor unchanged",
-                prim.contains("max(0.1, uAlphaCutoff)"));
-        assertFalse(prim.contains("0.004"));
+        // BUILD 9.79 pin update: HUD pass-3 floor is
+        // staged 0.1 exactly; pass 2 stages 0.004.
+        assertTrue("HUD floor staged 0.1, pass2 0.004 (9.79)",
+                prim.contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
     }
 }

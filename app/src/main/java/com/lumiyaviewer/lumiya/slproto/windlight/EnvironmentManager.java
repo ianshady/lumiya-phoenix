@@ -645,6 +645,13 @@ public final class EnvironmentManager {
         return null;
     }
 
+    /* BUILD 9.96: reject non-finite EEP values --
+     * a NaN/Infinity from the region poisoned every
+     * downstream sky computation. */
+    private static boolean isFinite(float v) {
+        return !Float.isNaN(v) && !Float.isInfinite(v);
+    }
+
     private static float readReal(LLSDNode node,
             String key, float fallback) {
         try {
@@ -652,7 +659,8 @@ public final class EnvironmentManager {
                 LLSDNode value = node.byKey(key);
                 if (value.isDouble() || value.isInt()
                         || value.isLong()) {
-                    return (float) value.asDouble();
+                    float v = (float) value.asDouble();
+                    return isFinite(v) ? v : fallback;
                 }
                 float[] arr = new float[4];
                 if (readArray(node, key, arr)) {
@@ -679,7 +687,11 @@ public final class EnvironmentManager {
             LLSDNode value = node.byKey(key);
             if (value.isDouble() || value.isInt()
                     || value.isLong()) {
-                dest[0] = (float) value.asDouble();
+                float v = (float) value.asDouble();
+                if (!isFinite(v)) {
+                    return false;
+                }
+                dest[0] = v;
                 dest[1] = 0.0f;
                 dest[2] = 0.0f;
                 dest[3] = 1.0f;
@@ -699,9 +711,14 @@ public final class EnvironmentManager {
             }
             LLSDNode arr = node.byKey(key);
             int n = Math.min(dest.length, arr.getCount());
+            float[] tmp = new float[n];
             for (int i = 0; i < n; i++) {
-                dest[i] = (float) arr.byIndex(i).asDouble();
+                tmp[i] = (float) arr.byIndex(i).asDouble();
+                if (!isFinite(tmp[i])) {
+                    return false;
+                }
             }
+            System.arraycopy(tmp, 0, dest, 0, n);
             return n > 0;
         } catch (Exception e) {
             return false;

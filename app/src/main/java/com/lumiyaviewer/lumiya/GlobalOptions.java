@@ -91,6 +91,19 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * default ON = Firestorm parity: TE fullbright faces
      * render unlit). OFF ignores the TE bit. */
     public boolean fullbrightEnabled = true;
+    /* BUILD 9.95: dynamic (local point) lighting and
+     * sun shadows (3D performance -> Lighting, keys
+     * gl_dynamic_lighting / gl_shadows, both default
+     * OFF = exact 9.94 behaviour). Advanced rendering
+     * only; live per frame like glow. Adaptive grades
+     * both (applyAdaptiveLevel); prefs never written. */
+    public boolean dynamicLightingEnabled = false;
+    public boolean shadowsEnabled = false;
+    /* Adaptive-graded effective values: shadow map size
+     * (0 = off) and local-light cap. Recomputed from the
+     * toggles on every pref read; Adaptive lowers them. */
+    public int shadowMapSize = 0;
+    public int dynamicLightCap = 0;
     /* BUILD 9.71: glow strength selector (key
      * gl_glow_strength; 0 Off / 1 Low / 2 Default /
      * 3 High, Firestorm RenderGlowStrength scale).
@@ -170,8 +183,9 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     /* BUILD 9.86 Adaptive graphics (key gl_adaptive_graphics,
      * default OFF). adaptiveFloored is runtime-only: while true
      * the graphics fields below hold minimum values; prefs are
-     * never rewritten, restore re-reads them. Avatar count is
-     * not a GlobalOptions field and is never touched. */
+     * never rewritten, restore re-reads them. BUILD 9.94:
+     * visible avatars graded 3-16 by the activity; the LOD
+     * setting is not controlled by Adaptive. */
     public boolean adaptiveGraphicsEnabled = false;
     public volatile boolean adaptiveFloored = false;
     public volatile int adaptiveLevel = 0; // BUILD 9.88 graded
@@ -325,7 +339,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     private final void updateCacheDir(Context context, SharedPreferences sharedPreferences) {
         File selectedDir = null;
         File previousDir = this.baseCacheDir.get();
-        String string = sharedPreferences.getString("cache_location", "");
+        String string = safePrefString(sharedPreferences, "cache_location", "");
         String prefLocation = string != null ? string : "";
         if (previousDir != null && isCacheDirectoryWriteable(previousDir)) {
             if (prefLocation.length() == 0) {
@@ -627,6 +641,15 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         // even though the fields themselves had updated.
         try {
             updateFromPreferences(LumiyaApp.INSTANCE.getContext(), sharedPreferences);
+            /* BUILD 9.96: any pref write re-read user
+             * values and un-floored Adaptive grading until
+             * the next poll (up to 10 s). Reapply the
+             * current level at once; prefs never written,
+             * LOD still not Adaptive-controlled. */
+            if (this.adaptiveGraphicsEnabled
+                    && this.adaptiveLevel > 0) {
+                applyAdaptiveLevel(this.adaptiveLevel);
+            }
         } finally {
             EventBus.INSTANCE.getInstance().publish(new GlobalOptionsChangedEvent(sharedPreferences));
         }
@@ -663,6 +686,29 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         return (v == 256 || v == 512 || v == 1024) ? v : 512;
     }
 
+    /* BUILD 9.96: type-mismatch-safe pref reads. A
+     * stored value of the wrong type (hand-edited or
+     * migrated prefs) threw ClassCastException out of
+     * updateFromPreferences on every change -- a crash
+     * loop. Fall back to the default instead. */
+    public static boolean safePrefBoolean(
+            SharedPreferences prefs, String key, boolean def) {
+        try {
+            return prefs.getBoolean(key, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    public static String safePrefString(
+            SharedPreferences prefs, String key, String def) {
+        try {
+            return prefs.getString(key, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
     public final void updateFromPreferences(Context context, SharedPreferences sharedPreferences) {
         int i;
         int iCoerceIn;
@@ -673,7 +719,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         updateNotificationSoundDefault(sharedPreferences, NotificationType.Private);
         updateNotificationSoundDefault(sharedPreferences, NotificationType.Group);
         updateNotificationSoundDefault(sharedPreferences, NotificationType.LocalChat);
-        if (!sharedPreferences.getBoolean("system_defaults_set", false)) {
+        if (!safePrefBoolean(sharedPreferences, "system_defaults_set", false)) {
             SharedPreferences.Editor edit = sharedPreferences.edit();
             long totalMemory = INSTANCE.getTotalMemory();
             int availableProcessors = Runtime.getRuntime().availableProcessors();
@@ -689,65 +735,69 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             edit.apply();
         }
         int prevTheme = this.themeResourceId;
-        String themeName = Strings.nullToEmpty(sharedPreferences.getString("theme", "grey"));
+        String themeName = Strings.nullToEmpty(safePrefString(sharedPreferences, "theme", "grey"));
         i = themeResourceIdForName(themeName);
         this.themeResourceId = i;
-        this.legacyUserNames = sharedPreferences.getBoolean("legacyUserNames", false);
-        this.showGroupChatBubbles = sharedPreferences.getBoolean("show_group_chat_bubbles", false);
-        this.showGroupTitles = sharedPreferences.getBoolean("show_group_titles", true);
-        this.showTimestamps = sharedPreferences.getBoolean("chatTimestamps", true);
-        this.chatFontScale = parseChatFontScale(sharedPreferences.getString("chat_font_size", "100"));
-        this.onlineNotificationsInChat = sharedPreferences.getBoolean("online_notifications_in_chat", false);
-        this.highQualityTextures = sharedPreferences.getBoolean("high_quality_textures", false);
-        this.compressedTextures = sharedPreferences.getBoolean("compressed_textures", true);
+        this.legacyUserNames = safePrefBoolean(sharedPreferences, "legacyUserNames", false);
+        this.showGroupChatBubbles = safePrefBoolean(sharedPreferences, "show_group_chat_bubbles", false);
+        this.showGroupTitles = safePrefBoolean(sharedPreferences, "show_group_titles", true);
+        this.showTimestamps = safePrefBoolean(sharedPreferences, "chatTimestamps", true);
+        this.chatFontScale = parseChatFontScale(safePrefString(sharedPreferences, "chat_font_size", "100"));
+        this.onlineNotificationsInChat = safePrefBoolean(sharedPreferences, "online_notifications_in_chat", false);
+        this.highQualityTextures = safePrefBoolean(sharedPreferences, "high_quality_textures", false);
+        this.compressedTextures = safePrefBoolean(sharedPreferences, "compressed_textures", true);
         this.textureCompressionAstc = "astc".equals(
-                sharedPreferences.getString("gl_texture_compression", "etc2"));
-        this.textureSizeCap = parseTextureSizeCap(sharedPreferences.getString("gl_texture_size", "512"));
+                safePrefString(sharedPreferences, "gl_texture_compression", "etc2"));
+        this.textureSizeCap = parseTextureSizeCap(safePrefString(sharedPreferences, "gl_texture_size", "512"));
         // BUILD 7.1: the materials toggle (3D performance
         // options, key gl_materials, default OFF since build
         // 7.6). When OFF, SLObjectInfo's application pass
         // returns the raw params untouched and the renderer's
         // material stage stays dark: rendering is builds
         // <= 7.0 exactly.
-        this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);
-        this.fullbrightEnabled = sharedPreferences.getBoolean("gl_fullbright", true);
+        this.materialsEnabled = safePrefBoolean(sharedPreferences, "gl_materials", false);
+        this.fullbrightEnabled = safePrefBoolean(sharedPreferences, "gl_fullbright", true);
+        this.dynamicLightingEnabled = safePrefBoolean(sharedPreferences, "gl_dynamic_lighting", false);
+        this.shadowsEnabled = safePrefBoolean(sharedPreferences, "gl_shadows", false);
+        this.dynamicLightCap = this.dynamicLightingEnabled ? 6 : 0;
+        this.shadowMapSize = this.shadowsEnabled ? 1024 : 0;
         this.glowStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapGlowStrength(
-                parseIntOrDefault(sharedPreferences.getString("gl_glow_strength", "2"), 2));
+                parseIntOrDefault(safePrefString(sharedPreferences, "gl_glow_strength", "2"), 2));
         this.glowStrength = com.lumiyaviewer.lumiya.ui.render.RenderSettings.glowStrengthValue(this.glowStrengthLevel);
         this.glowSurfaceGain = com.lumiyaviewer.lumiya.ui.render.RenderSettings.glowSurfaceGain(this.glowStrengthLevel);
-        this.avatarPhysicsEnabled = sharedPreferences.getBoolean("avatar_physics", true);
+        this.avatarPhysicsEnabled = safePrefBoolean(sharedPreferences, "avatar_physics", true);
         this.avatarPhysicsStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapPhysicsStrength(
-                parseIntOrDefault(sharedPreferences.getString("avatar_physics_strength", "2"), 2));
+                parseIntOrDefault(safePrefString(sharedPreferences, "avatar_physics_strength", "2"), 2));
         this.avatarPhysicsStrength = com.lumiyaviewer.lumiya.ui.render.RenderSettings.physicsStrengthValue(this.avatarPhysicsStrengthLevel);
         // BUILD 9.45: dynamic LOD kill switch (see the
         // field). Default ON.
-        this.dynamicLodEnabled = sharedPreferences.getBoolean("gl_dynamic_lod", true);
+        this.dynamicLodEnabled = safePrefBoolean(sharedPreferences, "gl_dynamic_lod", true);
         // BUILD 8.0-diag: the master web-media toggle (see
         // the field). Default ON, Firestorm parity.
-        this.mediaEnabled = sharedPreferences.getBoolean("enableMedia", true);
+        this.mediaEnabled = safePrefBoolean(sharedPreferences, "enableMedia", true);
         // BUILD 9.0-diag: the voice indicator pref (see the
         // field). Default ON, Firestorm parity.
-        this.voiceIndicatorEnabled = sharedPreferences.getBoolean("voiceVisualizerEnabled", true);
-        this.keepWifiOn = sharedPreferences.getBoolean("keep_wifi_on", true);
-        this.cloudSyncEnabled = sharedPreferences.getBoolean("sync_to_gdrive", false);
-        this.voiceEnabled = sharedPreferences.getBoolean("enableVoice", false);
-        this.worldSoundEnabled = sharedPreferences.getBoolean("world_sound_enabled", true);
-        this.worldSoundVolume = parseVolumePercent(sharedPreferences.getString("world_sound_volume", "100"));
-        this.mediaVolume = parseVolumePercent(sharedPreferences.getString("media_volume", "100"));
-        this.masterSoundEnabled = sharedPreferences.getBoolean("master_sound_enabled", true);
-        this.masterSoundVolume = parseVolumePercent(sharedPreferences.getString("master_sound_volume", "100"));
-        this.musicEnabled = sharedPreferences.getBoolean("music_enabled", true);
-        this.ambientSoundEnabled = sharedPreferences.getBoolean("ambient_sound_enabled", true);
-        this.ambientSoundVolume = parseVolumePercent(sharedPreferences.getString("ambient_sound_volume", "100"));
-        this.interfaceSoundEnabled = sharedPreferences.getBoolean("soundOnNotify", true);
+        this.voiceIndicatorEnabled = safePrefBoolean(sharedPreferences, "voiceVisualizerEnabled", true);
+        this.keepWifiOn = safePrefBoolean(sharedPreferences, "keep_wifi_on", true);
+        this.cloudSyncEnabled = safePrefBoolean(sharedPreferences, "sync_to_gdrive", false);
+        this.voiceEnabled = safePrefBoolean(sharedPreferences, "enableVoice", false);
+        this.worldSoundEnabled = safePrefBoolean(sharedPreferences, "world_sound_enabled", true);
+        this.worldSoundVolume = parseVolumePercent(safePrefString(sharedPreferences, "world_sound_volume", "100"));
+        this.mediaVolume = parseVolumePercent(safePrefString(sharedPreferences, "media_volume", "100"));
+        this.masterSoundEnabled = safePrefBoolean(sharedPreferences, "master_sound_enabled", true);
+        this.masterSoundVolume = parseVolumePercent(safePrefString(sharedPreferences, "master_sound_volume", "100"));
+        this.musicEnabled = safePrefBoolean(sharedPreferences, "music_enabled", true);
+        this.ambientSoundEnabled = safePrefBoolean(sharedPreferences, "ambient_sound_enabled", true);
+        this.ambientSoundVolume = parseVolumePercent(safePrefString(sharedPreferences, "ambient_sound_volume", "100"));
+        this.interfaceSoundEnabled = safePrefBoolean(sharedPreferences, "soundOnNotify", true);
         try {
-            iCoerceIn = RangesKt.coerceIn(Integer.parseInt(sharedPreferences.getString("max_particle_count", "4096")), 0, 8192);
+            iCoerceIn = RangesKt.coerceIn(Integer.parseInt(safePrefString(sharedPreferences, "max_particle_count", "4096")), 0, 8192);
         } catch (Exception e) {
             iCoerceIn = 4096;
         }
         this.maxParticleCount = iCoerceIn;
         try {
-            v = Integer.parseInt(sharedPreferences.getString("max_texture_downloads", "32"));
+            v = Integer.parseInt(safePrefString(sharedPreferences, "max_texture_downloads", "32"));
             if (v < 1) {
                 v = 1;
             }
@@ -766,10 +816,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             this.maxTextureDownloads = newMaxDownloads;
             TextureCache.INSTANCE.getInstance().setMaxTextureDownloads(this.maxTextureDownloads);
         }
-        this.terrainTextures = sharedPreferences.getBoolean("terrain_textures", true);
+        this.terrainTextures = safePrefBoolean(sharedPreferences, "terrain_textures", true);
         int memLimitMb = 2048;
         try {
-            memLimitMb = Integer.parseInt(sharedPreferences.getString("texture_memory_limit", "2048"));
+            memLimitMb = Integer.parseInt(safePrefString(sharedPreferences, "texture_memory_limit", "2048"));
         } catch (Exception e4) {
         }
         if (memLimitMb != 0 && memLimitMb < 2048) {
@@ -780,20 +830,20 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             memLimitMb = 2048;
         }
         try {
-            String string = sharedPreferences.getString("mesh_rendering", "high");
+            String string = safePrefString(sharedPreferences, "mesh_rendering", "high");
             Intrinsics.checkNotNull(string);
             this.meshRendering = MeshRendering.valueOf(string);
         } catch (Exception e6) {
         }
         TextureMemoryTracker.setMemoryLimit(memLimitMb == 0 ? 68719476736L : ((long) memLimitMb) * 1024 * 1024);
-        this.RLVEnabled = sharedPreferences.getBoolean("rlv_enabled", false);
-        this.autoReconnect = sharedPreferences.getBoolean("auto_reconnect", true);
+        this.RLVEnabled = safePrefBoolean(sharedPreferences, "rlv_enabled", false);
+        this.autoReconnect = safePrefBoolean(sharedPreferences, "auto_reconnect", true);
         try {
-            this.maxReconnectAttempts = Integer.parseInt(sharedPreferences.getString("reconnect_attempts", "10"));
+            this.maxReconnectAttempts = Integer.parseInt(safePrefString(sharedPreferences, "reconnect_attempts", "10"));
         } catch (Exception e7) {
         }
         updateCacheDir(context, sharedPreferences);
-        String string2 = sharedPreferences.getString("hover_text", "huds");
+        String string2 = safePrefString(sharedPreferences, "hover_text", "huds");
         String hoverText = string2 != null ? string2 : "huds";
         if (Intrinsics.areEqual(hoverText, "all")) {
             this.hoverTextEnableHUDs = true;
@@ -805,15 +855,15 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             this.hoverTextEnableHUDs = true;
             this.hoverTextEnableObjects = false;
         }
-        this.adaptiveGraphicsEnabled = sharedPreferences.getBoolean("gl_adaptive_graphics", false);
-        this.advancedRendering = sharedPreferences.getBoolean("advanced_rendering", true);
-        this.useFXAA = sharedPreferences.getBoolean("fxaa_enable", true);
-        this.renderClouds = sharedPreferences.getBoolean("clouds_enable", true);
-        String envMode = sharedPreferences.getString(
+        this.adaptiveGraphicsEnabled = safePrefBoolean(sharedPreferences, "gl_adaptive_graphics", false);
+        this.advancedRendering = safePrefBoolean(sharedPreferences, "advanced_rendering", true);
+        this.useFXAA = safePrefBoolean(sharedPreferences, "fxaa_enable", true);
+        this.renderClouds = safePrefBoolean(sharedPreferences, "clouds_enable", true);
+        String envMode = safePrefString(sharedPreferences, 
                 "environment_mode", "region");
         this.environmentMode = envMode == null
                 ? "region" : envMode;
-        String string3 = sharedPreferences.getString("render_time_of_day", "sim");
+        String string3 = safePrefString(sharedPreferences, "render_time_of_day", "sim");
         if (string3 == null) {
             string3 = "sim";
         }
@@ -887,17 +937,23 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * the live fields only (prefs untouched, so restore is a plain
      * updateFromPreferences re-read). Idempotent: the activity
      * re-applies each poll while floored in case a pref change
-     * reload overwrote the floor. Avatar count unchanged. */
+     * reload overwrote the floor. Visible avatars graded by activity (9.94). */
     /** BUILD 9.88 graded level profile. Caller re-reads prefs
      * first so caps apply to user values, never compound.
-     * Avatar count untouched at every level. */
+     * Visible avatars graded 3-16 by activity (9.94); LOD untouched. */
     public final void applyAdaptiveLevel(int level) {
         this.adaptiveLevel = level;
         this.adaptiveFloored = level > 0;
         if (level <= 0) return;
-        this.dynamicLodEnabled = true;
+        /* BUILD 9.94: dynamicLodEnabled deliberately NOT forced;
+         * prefs were re-read just before this call, so the
+         * user's LOD choice governs at every level. */
         this.compressedTextures = true;
         if (level >= 1) {
+            /* BUILD 9.95: shadows step to a 512 map at
+             * level 1, off from level 2; dynamic lighting
+             * caps at 3 lights at level 2, off from 3. */
+            if (this.shadowMapSize > 512) this.shadowMapSize = 512;
             this.renderClouds = false;
             this.maxParticleCount = Math.min(this.maxParticleCount, 2048);
             if (this.meshRendering == MeshRendering.high)
@@ -908,6 +964,8 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             }
         }
         if (level >= 2) {
+            this.shadowMapSize = 0;
+            if (this.dynamicLightCap > 3) this.dynamicLightCap = 3;
             this.textureSizeCap = Math.min(this.textureSizeCap, 512);
             this.materialsEnabled = false;
             this.glowStrengthLevel = 0;
@@ -918,6 +976,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             this.useFXAA = false;
         }
         if (level >= 3) {
+            this.dynamicLightCap = 0;
             this.highQualityTextures = false;
             this.textureSizeCap = Math.min(this.textureSizeCap, 256);
             this.avatarPhysicsEnabled = false;

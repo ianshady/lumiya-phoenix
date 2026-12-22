@@ -1,5 +1,9 @@
 attribute vec4 vPosition;
 uniform mat4 uMVPMatrix;
+// BUILD 9.95: sun shadow receiver matrix (bias*ortho*
+// light view); identity-equivalent when shadows off
+// (fragment factor is gated by uShadowEnabled).
+uniform highp mat4 uShadowMatrix;
 uniform mat4 uObjWorldMatrix;
 uniform mat4 uTexMatrix;
 uniform vec4 uObjCoordScale;
@@ -18,6 +22,11 @@ uniform lowp vec3 LightAmbientColor;
 uniform lowp vec3 LightDiffuseColor;
 
 varying lowp vec4 vLightColor;
+// BUILD 9.95: separable direct-sun diffuse component
+// (post-clamp) so the fragment shadow factor can
+// attenuate sun only, never ambient/fullbright.
+varying lowp vec3 vSunColor;
+varying highp vec4 vShadowCoord;
 
 varying lowp vec4 vBaseColor;
 varying mediump vec3 vWorldNormal;
@@ -27,14 +36,24 @@ varying mediump vec2 vTexCoordRaw;
 void main() {
     vec4 worldPos = uObjWorldMatrix * (vPosition * uObjCoordScale);
     gl_Position = uMVPMatrix * worldPos;
+    vShadowCoord = uShadowMatrix * worldPos;
     vWorldPosition = worldPos.xyz;
     vBaseColor = vColor;
     vTexCoordRaw = vTexCoord;
     vTexCoordOut = vec2 (uTexMatrix * vec4 (vTexCoord, 0.0, 1.0));
 
-    vec3 worldNormal = normalize (vec3 (uObjWorldMatrix * vec4 (vNormal, 0.0)));
-    lowp vec3 lightColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0)
-							+ LightAmbientColor;
+    // BUILD 9.99 wedge: uObjWorldMatrix is rotation +
+    // translation only; object scale rides uObjCoordScale
+    // (position above). The normal transform must be the
+    // inverse-transpose (Firestorm normal_matrix), i.e.
+    // divide by scale before rotating -- rotation-only
+    // skewed diagonal/corner normals toward the long axis
+    // on non-uniformly scaled furniture, splitting quad
+    // shading along the triangulation diagonal.
+    vec3 worldNormal = normalize (vec3 (uObjWorldMatrix * vec4 (vNormal / max(uObjCoordScale.xyz, vec3(0.0001)), 0.0)));
+    lowp vec3 sunColor = LightDiffuseColor * max (dot (worldNormal, normalize (-LightDiffuseDir)), 0.0);
+    lowp vec3 lightColor = sunColor + LightAmbientColor;
+    vSunColor = min (lightColor, 1.0) - min (LightAmbientColor, 1.0);
 
     vWorldNormal = worldNormal;
     vLightColor = vColor * vec4 (min (lightColor, 1.0), 1.0);

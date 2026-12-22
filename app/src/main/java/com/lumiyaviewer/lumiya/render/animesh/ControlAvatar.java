@@ -135,13 +135,21 @@ public final class ControlAvatar {
     // unchanged; refreshRiggedMeshes polls for it.
     // Integer.MIN_VALUE = no reconciliation yet.
     private volatile int lastReconciledAttachmentID = Integer.MIN_VALUE;
+    // BUILD 9.98: standalone-placed state the last applied
+    // reconciliation was computed for (pelvis-zero parity now
+    // engages there too, so a placed<->nested/attached flip
+    // must re-reconcile even at an unchanged attachmentID).
+    private volatile boolean lastReconciledStandalonePlaced;
     // BUILD 9.17: whether the last applied reconciliation
     // engaged the pelvis-zero parity rule (rig view).
     private volatile boolean pelvisZeroEngaged;
-
     // Per-volume signaled-animation versions last consumed by
-    // updateAnimations(), keyed by the volume's local ID.
-    private final Map<Integer, Integer> seenSignaledVersions = new HashMap<>();
+    // updateAnimations(), keyed by the volume's UUID.
+    // BUILD 9.98: was keyed by local ID -- a replacement volume
+    // reusing the local ID at the same version (both commonly
+    // 1) was never diffed. UUID identity cannot collide that
+    // way; entries are pruned to the live linkset each poll.
+    private final Map<UUID, Integer> seenSignaledVersions = new HashMap<>();
 
     // GL state (render thread only).
     private GLLoadableBuffer jointMatrixBuffer;
@@ -270,20 +278,69 @@ public final class ControlAvatar {
     }
 
     /**
-     * Firestorm LLControlAvatar::getAnimatedVolumes membership: the
-     * root volume always belongs to its control avatar; a child
-     * volume belongs only when it carries the animated flag itself.
-     * BUILD 53: this per-volume test now governs ONLY the
-     * animation-signal set (getAnimatedVolumes). Skinning routing
-     * (ControlAvatars.forObject) and the override fold
-     * (refreshRiggedMeshes) are linkset-wide and no longer consult
-     * it -- the pre-53 fold's use of it is the leading explanation
-     * for the never-build pelvis linkset's empty polls (26 rigged
-     * prims, members=0: rigged children that did not carry their
-     * own flag bit were never collected).
+     * Firestorm LLControlAvatar::getAnimatedVolumes membership.
+     * BUILD 9.98: Firestorm's test is child_volp->isAnimatedObject()
+     * (llcontrolavatar.cpp) and LLVOVolume::isAnimatedObject()
+     * ROOT-WALKS to the root volume's extended-mesh flags
+     * (llvovolume.cpp) -- so with a flagged root EVERY linkset
+     * child is an animated volume, flagged itself or not. The
+     * pre-9.98 own-flag read missed ObjectAnimation whose sender
+     * is an unflagged child prim (script in a child): stored,
+     * never polled, T-pose forever. Device shape confirmed in
+     * Nessa's 9.97 scans: Dungeon Monsters - Hellbeast,
+     * placed root extendedMeshFlags=1, all 5 mesh children
+     * flags=0.
+     * Scope: this governs ONLY the animation-signal set
+     * (getAnimatedVolumes / maybeUpdateAnimations /
+     * updateAnimations union). Skinning routing
+     * (ControlAvatars.forObject, DrawableAttachments,
+     * DrawableObject) and the override fold
+     * (refreshRiggedMeshes) were already linkset-wide since
+     * build 53 and do not consult managesPrim -- widening here
+     * does not widen skinning routing beyond Firestorm.
+     * Membership is scoped to THIS linkset (root-prim identity),
+     * so an unrelated flagged prim is not admitted.
      */
     public boolean managesPrim(SLObjectInfo obj) {
-        return obj == this.rootObject || obj.isAnimatedObject();
+        if (obj == null) {
+            return false;
+        }
+        if (obj == this.rootObject) {
+            return true;
+        }
+        if (obj.getRootPrim() != this.rootObject) {
+            return false;
+        }
+        return this.rootObject.isAnimatedObject()
+                || obj.isAnimatedObject();
+    }
+
+    /** BUILD 9.98: placed/standalone for pelvis-zero parity:
+     * root parentID 0 AND no avatar ancestor. Distinct from
+     * isStandalone() alone (parentID 0 but tree-parented under
+     * an avatar is worn, not placed) and from nested-under-a-
+     * prim (parentID != 0, no avatar: neither). */
+    public boolean isStandalonePlaced() {
+        return isStandalone() && !isAttached();
+    }
+
+    /** BUILD 9.99: winning pelvis_offset for placed placement
+     * (see composeModelMatrix standalone tail). Zero unless
+     * standalone and the current skeleton carries a finite
+     * fold winner. */
+    private float placedPelvisOffset() {
+        if (!isStandalone()) {
+            return 0.0f;
+        }
+        AvatarSkeleton skel = this.skeleton;
+        if (skel == null) {
+            skel = getSkeleton();
+        }
+        if (skel == null) {
+            return 0.0f;
+        }
+        float p = skel.getPelvisOffset();
+        return Float.isFinite(p) ? p : 0.0f;
     }
 
     /** Standalone = the root volume is not attached to an avatar. */
@@ -345,7 +402,12 @@ public final class ControlAvatar {
     private List<SLObjectInfo> getAnimatedVolumes(List<SLObjectInfo> linkset) {
         List<SLObjectInfo> out = new ArrayList<>();
         for (SLObjectInfo obj : linkset) {
-            if (obj == this.rootObject || obj.isAnimatedObject()) {
+            // BUILD 9.98: root-flagged => all linkset children
+            // (see managesPrim). Linkset is collected from this
+            // root, so membership needs no per-prim root walk.
+            if (obj == this.rootObject
+                    || this.rootObject.isAnimatedObject()
+                    || obj.isAnimatedObject()) {
                 out.add(obj);
             }
         }
@@ -441,7 +503,8 @@ public final class ControlAvatar {
             this.riggedMeshes = found;
             this.riggedMeshesVersion.incrementAndGet();
             requestReconcile();
-        } else if (this.rootObject.getAttachmentID() != this.lastReconciledAttachmentID
+        } else if ((this.rootObject.getAttachmentID() != this.lastReconciledAttachmentID
+                || isStandalonePlaced() != this.lastReconciledStandalonePlaced)
                 && this.riggedMeshesVersion.get() == this.lastReconciledVersion) {
             // BUILD 9.17: the attachment point changed under an
             // unchanged rigged set (re-worn at another point, or
@@ -564,9 +627,13 @@ public final class ControlAvatar {
         // failure leaves the fold exactly as 9.16 built it.
         boolean pelvisZero = false;
         try {
+            // BUILD 9.98: caller distinguishes placed/standalone
+            // (parentID 0, no avatar ancestor) from worn HUD /
+            // Avatar Center (attached, point-checked inside) and
+            // from nested-under-a-prim (neither: no engage).
             pelvisZero = applyPelvisZeroParity(translations,
                     this.rootObject.getAttachmentID(),
-                    isAttached(), members.size());
+                    isAttached(), isStandalonePlaced(), members.size());
         } catch (Throwable t) {
             Debug.Printf("Animesh: pelvis-zero parity skipped (%s)",
                     String.valueOf(t));
@@ -584,6 +651,7 @@ public final class ControlAvatar {
         this.updatedSkeleton.set(built);
         this.lastReconciledVersion = version;
         this.lastReconciledAttachmentID = this.rootObject.getAttachmentID();
+        this.lastReconciledStandalonePlaced = isStandalonePlaced();
         this.pelvisZeroEngaged = pelvisZero;
         this.lastReconciledJointCount = translations.jointTranslations.size();
         Debug.Printf("Animesh: control skeleton reconciled for %s (%d rigged meshes, %d joint overrides)",
@@ -629,11 +697,16 @@ public final class ControlAvatar {
      * commissioned for 9.17; no seating value is invented.
      *
      * Gates (section-24 discipline): attached bone-point
-     * animesh only -- standalone, Avatar Center (point 40,
-     * parked) and HUD points are excluded even though
-     * Firestorm zeroes there too (standalone/centre residuals
-     * recorded in the build notes; widening needs its own
-     * evidence). Override-present is a strict no-op (Kathryn
+     * animesh (9.17) and, since BUILD 9.98, placed/standalone
+     * animesh -- root parentID 0 with no avatar ancestor,
+     * distinguished by the caller (isStandalonePlaced). The
+     * standalone widening is the placed-float route: without
+     * it a no-mPelvis fold seats +1.067 m above its Firestorm
+     * placement, coherently, forever. Avatar Center (point
+     * 40, parked) and HUD points stay excluded even though
+     * Firestorm zeroes there too, as does a linkset nested
+     * under another prim (neither attached nor standalone).
+     * Override-present is a strict no-op (Kathryn
      * byte-for-byte unaffected). Every carried joint entry is
      * verified finite before engaging; an unverifiable fold
      * does not engage. The write lands only in this pass's
@@ -647,22 +720,45 @@ public final class ControlAvatar {
      *
      * @return true when the zero was written.
      */
+    /** Legacy 4-arg form: standalone not asserted, so only
+     * the attached bone-point gate can engage (9.17 shape,
+     * kept for the fence tests). Production uses the 5-arg
+     * form with the caller's placed/standalone verdict. */
     public static boolean applyPelvisZeroParity(
             MeshJointTranslations translations,
             int attachmentID, boolean attached, int memberCount) {
-        if (!attached || memberCount <= 0) {
+        return applyPelvisZeroParity(translations, attachmentID,
+                attached, false, memberCount);
+    }
+
+    public static boolean applyPelvisZeroParity(
+            MeshJointTranslations translations,
+            int attachmentID, boolean attached,
+            boolean standalonePlaced, int memberCount) {
+        if (memberCount <= 0 || (!attached && !standalonePlaced)) {
             return false;
         }
-        if (attachmentID < 0
-                || attachmentID >= SLAttachmentPoint.attachmentPoints.length) {
-            return false;
-        }
-        SLAttachmentPoint point =
-                SLAttachmentPoint.attachmentPoints[attachmentID];
-        if (point == null || point.getIsHUD()
-                || point.getBone() == null) {
-            // HUD points and the boneless Avatar Center are
-            // excluded (centre parked).
+        if (attached) {
+            if (attachmentID < 0
+                    || attachmentID >= SLAttachmentPoint.attachmentPoints.length) {
+                return false;
+            }
+            SLAttachmentPoint point =
+                    SLAttachmentPoint.attachmentPoints[attachmentID];
+            if (point == null || point.getIsHUD()
+                    || point.getBone() == null) {
+                // HUD points and the boneless Avatar Center are
+                // excluded (centre parked).
+                return false;
+            }
+        } else if (attachmentID == 40
+                || (attachmentID >= 0
+                    && attachmentID < SLAttachmentPoint.attachmentPoints.length
+                    && SLAttachmentPoint.attachmentPoints[attachmentID] != null
+                    && SLAttachmentPoint.attachmentPoints[attachmentID].getIsHUD())) {
+            // Belt: a standalone claim carrying a HUD/Centre
+            // point id is inconsistent state; centre stays
+            // parked and HUD stays excluded regardless.
             return false;
         }
         if (translations.jointTranslations.containsKey(
@@ -735,10 +831,20 @@ public final class ControlAvatar {
 
     /**
      * Diff the linkset's currently-signaled animation set against the
-     * running sequence infos, applying the same start / resequence /
-     * restart / stop transitions AvatarVisualState applies for real
-     * avatars (minus the avatar-only stand suppression and default
-     * standing animation). Anything no longer signaled is stopped —
+     * running sequence infos. BUILD 9.98: a sequence-ID change
+     * while tracked/live RESTARTS the clock (Firestorm
+     * processAnimationStateChanges: "signaled but not playing, or
+     * different sequence id, start motion", llvoavatar.cpp).
+     * The pre-9.98 resequence kept runningSince forever: a
+     * script-cycled non-looping asset played once, eased out to
+     * bind (T-pose + float), and every later restart arrived
+     * already past its length -- never contributing again. This
+     * is CAV-scoped: AvatarVisualState/avatar resequence
+     * semantics are deliberately unchanged. Same-seq resend is
+     * no restart (finished + still signaled stays bind; the
+     * viewer does not invent looping), and a stop+start
+     * coalesced between draw polls is a seq diff, so it
+     * restarts too. Anything no longer signaled is stopped —
      * the ObjectAnimation message carries the full current set, as in
      * Firestorm's mSignaledAnimations handling.
      */
@@ -770,9 +876,11 @@ public final class ControlAvatar {
                     this.animations.put(uuid, new AvatarAnimationState(info, this.animationDataReady));
                     changed = true;
                 } else if (seqID != existing.sequenceID) {
-                    AnimationSequenceInfo info = existing.sequenceID != 0
-                            ? AnimationSequenceInfo.resequence(existing, seqID)
-                            : AnimationSequenceInfo.restartSequence(now, seqID, existing);
+                    // BUILD 9.98: restart on any seq diff, live
+                    // or stopping (restartSequence eases the
+                    // previous live sequence out from now).
+                    AnimationSequenceInfo info =
+                            AnimationSequenceInfo.restartSequence(now, seqID, existing);
                     this.sequenceInfos.put(uuid, info);
                     AvatarAnimationState state = this.animations.get(uuid);
                     if (state != null) {
@@ -859,14 +967,24 @@ public final class ControlAvatar {
     /** Consume any per-volume signaled-set changes. */
     private void maybeUpdateAnimations(List<SLObjectInfo> linkset) {
         boolean changed = false;
-        for (SLObjectInfo volume : getAnimatedVolumes(linkset)) {
+        List<SLObjectInfo> volumes = getAnimatedVolumes(linkset);
+        Set<UUID> live = new HashSet<>();
+        for (SLObjectInfo volume : volumes) {
+            UUID id = volume.getId();
+            if (id == null) {
+                changed = true;
+                continue;
+            }
+            live.add(id);
             int version = volume.getObjectAnimationVersion();
-            Integer seen = this.seenSignaledVersions.get(Integer.valueOf(volume.getLocalID()));
+            Integer seen = this.seenSignaledVersions.get(id);
             if (seen == null || seen.intValue() != version) {
-                this.seenSignaledVersions.put(Integer.valueOf(volume.getLocalID()), Integer.valueOf(version));
+                this.seenSignaledVersions.put(id, Integer.valueOf(version));
                 changed = true;
             }
         }
+        // Prune departed volumes so the map stays linkset-sized.
+        this.seenSignaledVersions.keySet().retainAll(live);
         if (changed) {
             updateAnimations();
         }
@@ -904,11 +1022,77 @@ public final class ControlAvatar {
      * an unprimed animate() samples nothing and would silently
      * produce bind pose even with a live stream.
      */
+    /**
+     * BUILD 9.99 -- animation pelvis POS key replace parity,
+     * CAV-scoped. Firestorm's blender treats joint position as
+     * one value: while a pelvis POS channel is claimed, the
+     * pelvis local IS the blended key (no pelvis_fix motion
+     * runs on a control avatar, llcontrolavatar.cpp:56).
+     * Phoenix's inherited producer exempts mPelvis from the
+     * base subtraction every other joint gets
+     * (AnimationData.animate: key - basePosition, mPelvis
+     * skipped), so animPos carries the absolute key; root
+     * composition then adds it on top of usePosition
+     * (SLSkeletonBone.updateGlobalPos root branch). On a
+     * wearer the model pelvisTerm absorbs that; on a CAV
+     * nothing does: pelvis-zero (machine, 9.98) seats at
+     * 0 + key, but an admitted mPelvis override P (full-rig
+     * character, pelvis-zero strict no-op) renders at P + key
+     * -- a coherent ~P float while the idle claims pelvis,
+     * device-reported 2026-12-21. Correction, exactly the
+     * producer algebra non-pelvis joints already get:
+     * animPos -= W * basePosition, where W is the stored
+     * claim weight (sum of posFactors). Full claim then
+     * composes local = base + (key - base) = key; pelvis-zero
+     * base is (0,0,0), so that path is bit-identical; no
+     * claim is a no-op. Applied only here, in CAV
+     * composeSkeleton -- the avatar producer and wearer
+     * pelvisTerm algebra are untouched.
+     *
+     * @return true when a claimed pelvis channel was corrected.
+     */
+    public static boolean applyCavPelvisKeyParity(float[] animOffsets,
+            int pelvisAnimatedIndex,
+            float baseX, float baseY, float baseZ) {
+        if (animOffsets == null || pelvisAnimatedIndex < 0
+                || (pelvisAnimatedIndex * 4) + 3 >= animOffsets.length) {
+            return false;
+        }
+        int i = pelvisAnimatedIndex * 4;
+        float w = animOffsets[i + 3];
+        if (!(w > 0.0f) || !Float.isFinite(w)
+                || !Float.isFinite(baseX) || !Float.isFinite(baseY)
+                || !Float.isFinite(baseZ)) {
+            return false;
+        }
+        animOffsets[i] -= w * baseX;
+        animOffsets[i + 1] -= w * baseY;
+        animOffsets[i + 2] -= w * baseZ;
+        return true;
+    }
+
     private void composeSkeleton(AvatarSkeleton skel, AvatarAnimationList animList) {
         if (animList != null) {
             animList.needAnimate(System.currentTimeMillis());
         }
         this.animationSkeletonData.animate(skel, animList != null ? animList : NO_ANIMATIONS);
+        // BUILD 9.99: pelvis key replace parity (above). Base
+        // position is the fold's mPelvis override, pelvis-zero,
+        // or template -- whichever this skeleton carries.
+        try {
+            SLSkeletonBone pelvis = skel.getBones()
+                    .get(SLSkeletonBoneID.mPelvis);
+            if (pelvis != null) {
+                LLVector3 base = pelvis.getBasePosition();
+                applyCavPelvisKeyParity(
+                        this.animationSkeletonData.getAnimOffsets(),
+                        SLSkeletonBoneID.mPelvis.getAnimatedIndex(),
+                        base.getX(), base.getY(), base.getZ());
+            }
+        } catch (Throwable t) {
+            Debug.Printf("Animesh: pelvis key parity skipped (%s)",
+                    String.valueOf(t));
+        }
         skel.UpdateGlobalPositions(this.animationSkeletonData);
         this.jointMatrixUpdated = true;
         this.composedSkeleton = skel;
@@ -1138,7 +1322,12 @@ public final class ControlAvatar {
                         float[] unshift = new float[]{
                                 ext[0] - this.fixupPosX, ext[1] - this.fixupPosY, ext[2] - this.fixupPosZ,
                                 ext[3] - this.fixupPosX, ext[4] - this.fixupPosY, ext[5] - this.fixupPosZ};
-                        float[] off = pointToBoxOffset(world[12], world[13], world[14], unshift);
+                        // BUILD 9.99: Firestorm's vol_pos is
+                        // getRenderPosition, which carries the
+                        // pelvis fixup; measure against the same
+                        // point the model is placed at.
+                        float[] off = pointToBoxOffset(world[12], world[13],
+                                world[14] + placedPelvisOffset(), unshift);
                         float dist = (float) Math.sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
                         if (dist > MAX_LEGAL_OFFSET && dist > 0.0f) {
                             float t = (dist - MAX_LEGAL_OFFSET) / dist;
@@ -1434,7 +1623,18 @@ public final class ControlAvatar {
             Matrix.multiplyMM(composed, 0, rotM, 0, bindM, 0);
             rotM = composed;
         }
-        Matrix.translateM(out, 0, world[12] + this.fixupPosX, world[13] + this.fixupPosY, world[14] + this.fixupPosZ);
+        // BUILD 9.99: placed pelvis_offset parity. Firestorm
+        // places a standalone CAV at getRenderPosition, which
+        // adds the winning mesh pelvis_offset to the skeleton
+        // origin z (llviewerobject.cpp:4963-4973 ->
+        // llcontrolavatar.cpp:207,246). Phoenix folded the
+        // winner correctly and never applied it to its own
+        // CAV: float = -pelvis_offset, static and animated.
+        // Gated isStandalone() so the HUD-worn fall-through
+        // to this tail keeps its exact prior placement
+        // (Firestorm's attached branch carries no fixup).
+        Matrix.translateM(out, 0, world[12] + this.fixupPosX, world[13] + this.fixupPosY,
+                world[14] + this.fixupPosZ + placedPelvisOffset());
         Matrix.multiplyMM(this.scratchMatrix, 0, out, 0, rotM, 0);
         System.arraycopy(this.scratchMatrix, 0, out, 0, 16);
         Matrix.scaleM(out, 0, this.scaleFixup, this.scaleFixup, this.scaleFixup);

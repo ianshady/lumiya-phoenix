@@ -47,12 +47,16 @@ public class Build981SeamsTest {
     }
 
     @Test public void glowBlurCapsLongAxis() {
+        // BUILD 9.94: cap scales with surface (long/3, 320..512)
+        // so 50% render scale actually cuts blur vs 75%.
         int[] land = GlowPass.blurSize(1170, 540);
-        assertEquals(512, land[0]);
-        assertTrue(land[1] >= 235 && land[1] <= 237);
+        assertEquals(390, land[0]);
+        assertTrue(land[1] >= 179 && land[1] <= 181);
         int[] port = GlowPass.blurSize(540, 1170);
-        assertEquals(512, port[1]);
-        assertTrue(port[0] >= 235 && port[0] <= 237);
+        assertEquals(390, port[1]);
+        assertTrue(port[0] >= 179 && port[0] <= 181);
+        int[] hi = GlowPass.blurSize(810, 1755);
+        assertEquals(512, hi[1]);
         // portrait pixels now ~= landscape (was 4.7x)
         assertTrue(Math.abs(port[0]*port[1] - land[0]*land[1])
             < land[0]*land[1] / 10);

@@ -246,10 +246,14 @@ public class MaterialApplicationTest {
         assertFalse("synthesis is not a legacy material", fm.fromLegacy);
         assertEquals(0.75f, fm.specularIntensity, 0.0f);
         assertEquals(0.75f, fm.envIntensity, 0.0f);
-        assertEquals(0.75f, fm.specularColor[0], 0.0f);
-        assertEquals(0.75f, fm.specularColor[1], 0.0f);
-        assertEquals(0.75f, fm.specularColor[2], 0.0f);
-        assertEquals(51.0f, fm.specularExponent, 0.0f);
+        // BUILD 9.102: linearized tint pow(0.75, 2.2)
+        // and Firestorm-LUT exponent 368*0.75^2 = 207
+        // (was raw 0.75 tint, fixed exponent 51).
+        float lin = (float) Math.pow(0.75, 2.2);
+        assertEquals(lin, fm.specularColor[0], 0.0001f);
+        assertEquals(lin, fm.specularColor[1], 0.0001f);
+        assertEquals(lin, fm.specularColor[2], 0.0001f);
+        assertEquals(207.0f, fm.specularExponent, 0.001f);
 
         // shiny level 1 -> 0.25; level 0 -> no record at all.
         PrimDrawParams raw1 = new PrimDrawParams(new PrimVolumeParams(),

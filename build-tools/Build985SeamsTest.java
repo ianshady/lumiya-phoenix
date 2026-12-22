@@ -29,7 +29,7 @@ public class Build985SeamsTest {
         String rs = read(JAVA + "ui/render/RenderSettings.java");
         assertTrue(rs.contains(
             "getBoolean(\"gl_zerofg_generation\", false)"));
-        assertTrue(rs.contains("generation imposes no frame cap")); // 9.89 uncapped
+        assertTrue(rs.contains("generation is display-paced")); // 9.92 heat fix
     }
 
     @Test

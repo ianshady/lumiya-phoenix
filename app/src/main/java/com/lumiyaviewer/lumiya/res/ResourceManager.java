@@ -124,6 +124,40 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         }
     }
 
+    /* BUILD 9.99: complete every pending request with the
+     * ordinary failure and drop it from requestMap. A
+     * request whose producer died with the old session
+     * (circuit close, dropped UDP queue, overwritten
+     * transfer) otherwise stays in requestMap for the
+     * process lifetime: every later request for those
+     * params joins the dead request and never loads, even
+     * across relogins while the app process lives. Holders
+     * clear their requested flag on the null delivery and
+     * re-request against the new session. Completion is
+     * once-only (ResourceRequest), so a producer that
+     * later finishes cannot double-deliver. */
+    public final void cancelAllPending() {
+        java.util.List<ResourceRequest<ResourceParams, ResourceType>>
+                pending;
+        synchronized (this.lock) {
+            pending = new java.util.ArrayList<>(
+                    this.requestMap.asMap().values());
+            this.requestMap.invalidateAll();
+        }
+        for (ResourceRequest<ResourceParams, ResourceType> request
+                : pending) {
+            try {
+                request.cancelRequest();
+            } catch (Throwable ignored) {
+            }
+            try {
+                request.completeRequest(null);
+            } catch (Throwable ignored) {
+            }
+        }
+        collectReferences();
+    }
+
     public void CompleteRequest(ResourceParams params, ResourceType result, Set<? extends ResourceConsumer> consumers) {
         ArrayList arrayList;
         Intrinsics.checkNotNullParameter(consumers, "consumers");

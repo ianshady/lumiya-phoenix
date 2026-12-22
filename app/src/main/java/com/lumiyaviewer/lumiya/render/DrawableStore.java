@@ -63,7 +63,7 @@ public final class DrawableStore {
         CacheBuilder<Object, Object> avatarBuilder =
                 ResourceMemoryCache.strongCacheEnabled()
                         ? CacheBuilder.newBuilder()
-                                .maximumSize(avatarCountLimit + 4L)
+                                .maximumSize(Math.min(avatarCountLimit + 4L, 68L))
                         : CacheBuilder.newBuilder()
                                 .weakKeys().weakValues();
         LoadingCache loadingCacheBuild = avatarBuilder.build(new CacheLoader<SLObjectAvatarInfo, DrawableAvatar>() { // from class: com.lumiyaviewer.lumiya.render.DrawableStore$drawableAvatarCache$1

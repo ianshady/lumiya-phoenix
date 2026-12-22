@@ -309,6 +309,7 @@ public abstract class LLSDNode {
         @Metadata(d1 = {"\u0000<\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0010\u000e\n\u0002\b\u0002\n\u0002\u0010\b\n\u0000\n\u0002\u0010\f\n\u0000\n\u0002\u0010\u0012\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0010\u000b\n\u0002\b\n\n\u0002\u0010\u0002\n\u0000\b\u0002\u0018\u00002\u00020\u0001B\r\u0012\u0006\u0010\u0002\u001a\u00020\u0003¢\u0006\u0002\u0010\u0004J\b\u0010\u0007\u001a\u00020\bH\u0002J\u0010\u0010\t\u001a\u00020\n2\u0006\u0010\u000b\u001a\u00020\u0003H\u0002J\u0006\u0010\f\u001a\u00020\rJ\b\u0010\u000e\u001a\u00020\rH\u0002J\b\u0010\u000f\u001a\u00020\rH\u0002J\u0010\u0010\u0010\u001a\u00020\r2\u0006\u0010\u0011\u001a\u00020\u0012H\u0002J\b\u0010\u0013\u001a\u00020\u0003H\u0002J\b\u0010\u0014\u001a\u00020\rH\u0002J\b\u0010\u0015\u001a\u00020\u0003H\u0002J\b\u0010\u0016\u001a\u00020\u0003H\u0002J\b\u0010\u0017\u001a\u00020\u0003H\u0002J\b\u0010\u0018\u001a\u00020\rH\u0002J\b\u0010\u0019\u001a\u00020\u0003H\u0002J\u0006\u0010\u001a\u001a\u00020\rJ\b\u0010\u001b\u001a\u00020\bH\u0002J\b\u0010\u001c\u001a\u00020\u001dH\u0002R\u000e\u0010\u0005\u001a\u00020\u0006X\u0082\u000e¢\u0006\u0002\n\u0000R\u000e\u0010\u0002\u001a\u00020\u0003X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u001e"}, d2 = {"Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNode$Companion$NotationParser;", "", "text", "", "(Ljava/lang/String;)V", "pos", "", "consume", "", "hexDecode", "", "hex", "parse", "Lcom/lumiyaviewer/lumiya/slproto/llsd/LLSDNode;", "parseArray", "parseBinaryNotation", "parseBoolWord", VrSettingsProviderContract.SETTING_VALUE_KEY, "", "parseDoubleQuoted", "parseMap", "parseNumberWord", "parseQuotedAfterTag", "parseSingleQuoted", "parseSizedString", "parseUuidLiteral", "parseValue", "peek", "skipWs", "", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
         private static final class NotationParser {
             private int pos;
+            private int depth996;
             private final String text;
 
             public NotationParser(String text) {
@@ -609,6 +610,11 @@ public abstract class LLSDNode {
             }
 
             private final LLSDNode parseMap() {
+                if (++this.depth996 > 64) {
+                    throw new IllegalStateException(
+                            "LLSD notation nesting too deep");
+                }
+                try {
                 consume();
                 HashMap map = new HashMap();
                 skipWs();
@@ -634,9 +640,17 @@ public abstract class LLSDNode {
                     consume();
                 }
                 return new LLSDMap(map);
+                } finally {
+                    this.depth996--;
+                }
             }
 
             private final LLSDNode parseArray() {
+                if (++this.depth996 > 64) {
+                    throw new IllegalStateException(
+                            "LLSD notation nesting too deep");
+                }
+                try {
                 consume();
                 LLSDArray arr = new LLSDArray();
                 skipWs();
@@ -652,14 +666,31 @@ public abstract class LLSDNode {
                     consume();
                 }
                 return arr;
+                } finally {
+                    this.depth996--;
+                }
             }
         }
 
-        private final LLSDNode parseArrayBody(DataInputStream dataInputStream) throws IOException, LLSDXMLException {
-            int readInt = dataInputStream.readInt();
+        /* BUILD 9.96: binary LLSD bounds -- depth cap,
+         * length/count validation (negative or huge
+         * lengths allocated blindly before). */
+        private static int readBoundedLength996(
+                DataInputStream in, int max)
+                throws IOException, LLSDXMLException {
+            int len = in.readInt();
+            if (len < 0 || len > max) {
+                throw new LLSDXMLException(
+                        "LLSD length out of bounds: " + len);
+            }
+            return len;
+        }
+
+        private final LLSDNode parseArrayBody(DataInputStream dataInputStream, int depth) throws IOException, LLSDXMLException {
+            int readInt = readBoundedLength996(dataInputStream, 4000000);
             LLSDArray llsdArray = new LLSDArray();
             for (int i = 0; i < readInt; i++) {
-                llsdArray.add(fromBinary(dataInputStream));
+                llsdArray.add(fromBinaryDepth996(dataInputStream, depth + 1));
             }
             if (dataInputStream.readByte() != 93) {
                 throw new LLSDXMLException("Array terminator expected");
@@ -669,7 +700,14 @@ public abstract class LLSDNode {
 
         @JvmStatic
         public final LLSDNode fromBinary(DataInputStream dataInputStream) throws LLSDXMLException {
+            return fromBinaryDepth996(dataInputStream, 0);
+        }
+
+        private final LLSDNode fromBinaryDepth996(DataInputStream dataInputStream, int depth) throws LLSDXMLException {
             Intrinsics.checkNotNullParameter(dataInputStream, "dataInputStream");
+            if (depth > 64) {
+                throw new LLSDXMLException("LLSD nesting too deep");
+            }
             while (true) {
                 try {
                     byte readByte = dataInputStream.readByte();
@@ -689,9 +727,9 @@ public abstract class LLSDNode {
                         case 73:
                             return new LLSDLong(dataInputStream.readLong());
                         case 91:
-                            return parseArrayBody(dataInputStream);
+                            return parseArrayBody(dataInputStream, depth);
                         case 98:
-                            byte[] bytes = new byte[dataInputStream.readInt()];
+                            byte[] bytes = new byte[readBoundedLength996(dataInputStream, 67108864)];
                             dataInputStream.readFully(bytes);
                             return new LLSDBinary(bytes);
                         case 100:
@@ -699,7 +737,7 @@ public abstract class LLSDNode {
                         case 105:
                             return new LLSDInt(dataInputStream.readInt());
                         case 108:
-                            int readInt2 = dataInputStream.readInt();
+                            int readInt2 = readBoundedLength996(dataInputStream, 1048576);
                             if (readInt2 == 0) {
                                 return new LLSDURI("");
                             }
@@ -709,7 +747,7 @@ public abstract class LLSDNode {
                         case 114:
                             return new LLSDDouble(dataInputStream.readDouble());
                         case 115:
-                            int readInt3 = dataInputStream.readInt();
+                            int readInt3 = readBoundedLength996(dataInputStream, 16777216);
                             if (readInt3 == 0) {
                                 return new LLSDString("");
                             }
@@ -719,16 +757,16 @@ public abstract class LLSDNode {
                         case 117:
                             return new LLSDUUID(new UUID(dataInputStream.readLong(), dataInputStream.readLong()));
                         case 123:
-                            int readInt4 = dataInputStream.readInt();
-                            HashMap hashMap = new HashMap(readInt4);
+                            int readInt4 = readBoundedLength996(dataInputStream, 1000000);
+                            HashMap hashMap = new HashMap();
                             for (int i = 0; i < readInt4; i++) {
                                 int keyTag = dataInputStream.readByte();
                                 if (keyTag != 107 && keyTag != 115) {
                                     throw new LLSDXMLException("Map key expected");
                                 }
-                                byte[] bytes4 = new byte[dataInputStream.readInt()];
+                                byte[] bytes4 = new byte[readBoundedLength996(dataInputStream, 1048576)];
                                 dataInputStream.readFully(bytes4);
-                                hashMap.put(SLMessage.INSTANCE.stringFromVariableUTF(bytes4), fromBinary(dataInputStream));
+                                hashMap.put(SLMessage.INSTANCE.stringFromVariableUTF(bytes4), fromBinaryDepth996(dataInputStream, depth + 1));
                             }
                             LLSDMap llsdMap = new LLSDMap(hashMap);
                             if (dataInputStream.readByte() != 125) {

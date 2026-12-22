@@ -149,12 +149,14 @@ public final class MatrixStack {
 
     public final void glPushAndLoadMatrixf(float[] floats, int offset) {
         Intrinsics.checkNotNullParameter(floats, "floats");
+        preflightAdjust(1); // BUILD 9.96: was bypassed
         System.arraycopy(floats, offset, this.mMatrix, this.mTop + 16, 16);
         this.mTop += 16;
     }
 
     public final void glPushAndMultMatrixf(float[] floats, int offset) {
         Intrinsics.checkNotNullParameter(floats, "floats");
+        preflightAdjust(1); // BUILD 9.96: was bypassed
         Matrix.multiplyMM(this.mMatrix, this.mTop + 16, this.mMatrix, this.mTop, floats, offset);
         this.mTop += 16;
     }

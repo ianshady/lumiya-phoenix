@@ -121,6 +121,56 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
 
     /* JADX INFO: renamed from: scrollToBottomRunnable$delegate, reason: from kotlin metadata */
     private final Lazy scrollToBottomRunnable = LazyKt.lazy(new ChatFragment$scrollToBottomRunnable$2(this));
+    /* BUILD 9.96: per-chatter drafts (see ChatPanelView).
+     * The single input kept its text across target
+     * changes, so an IM draft could be sent to local
+     * chat after pause/reopen/tab switch. */
+    private final java.util.HashMap<
+            com.lumiyaviewer.lumiya.slproto.users.ChatterID,
+            String> drafts996 = new java.util.HashMap<>();
+    private com.lumiyaviewer.lumiya.slproto.users.ChatterID
+            draftOwner996;
+    private boolean restoringDraft996;
+
+    private EditText input996() {
+        View view = getView();
+        return view == null ? null
+                : (EditText) view.findViewById(
+                        R.id.sendMessageText);
+    }
+
+    private void saveDraft996() {
+        EditText input = input996();
+        if (input == null || this.draftOwner996 == null) {
+            return;
+        }
+        String text = input.getText().toString();
+        if (text.length() == 0) {
+            this.drafts996.remove(this.draftOwner996);
+        } else {
+            this.drafts996.put(this.draftOwner996, text);
+        }
+    }
+
+    private void restoreDraft996(
+            com.lumiyaviewer.lumiya.slproto.users.ChatterID
+                    owner) {
+        this.draftOwner996 = owner;
+        EditText input = input996();
+        if (input == null) {
+            return;
+        }
+        String draft = owner == null ? null
+                : this.drafts996.get(owner);
+        this.restoringDraft996 = true;
+        try {
+            input.setText(draft == null ? "" : draft);
+            input.setSelection(input.getText().length());
+        } finally {
+            this.restoringDraft996 = false;
+        }
+    }
+
     private final TextWatcher textWatcher = new TextWatcher() { // from class: com.lumiyaviewer.lumiya.ui.chat.ChatFragment$textWatcher$1
         @Override // android.text.TextWatcher
         public void afterTextChanged(Editable editable) {
@@ -132,6 +182,9 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
 
         @Override // android.text.TextWatcher
         public void onTextChanged(CharSequence charSequence, int i, int i2, int i3) {
+            if (ChatFragment.this.restoringDraft996) {
+                return;
+            }
             if ((charSequence != null ? charSequence.length() : 0) == 0) {
                 ChatFragment.this.setTypingNotify(false);
             } else {
@@ -286,6 +339,7 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
         UserManager userManager = getUserManager();
         if (userManager != null && (activeAgentCircuit = userManager.getActiveAgentCircuit()) != null) {
             activeAgentCircuit.SendChatMessage(chatterID, charSequence);
+            this.drafts996.remove(chatterID);
             ((TextView) view.findViewById(R.id.sendMessageText)).setText("");
         }
         scrollToBottom(false);
@@ -536,6 +590,17 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
         EditText editText = (EditText) inflate.findViewById(R.id.sendMessageText);
         editText.setOnKeyListener(this);
         editText.addTextChangedListener(this.textWatcher);
+        /* BUILD 9.96: show only this chatter's draft. */
+        this.restoringDraft996 = true;
+        try {
+            String draft996 = getChatterID() == null ? null
+                    : this.drafts996.get(getChatterID());
+            editText.setText(draft996 == null ? "" : draft996);
+            editText.setSelection(editText.getText().length());
+        } finally {
+            this.restoringDraft996 = false;
+        }
+        this.draftOwner996 = getChatterID();
         editText.setVisibility(this.vrMode ? 8 : 0);
         inflate.findViewById(R.id.sendMessageButton).setVisibility(this.vrMode ? 8 : 0);
         inflate.findViewById(R.id.chat_vr_mode_controls).setVisibility(this.vrMode ? 0 : 8);
@@ -599,6 +664,7 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
 
     @Override // com.lumiyaviewer.lumiya.ui.common.StateAwareFragment, androidx.fragment.app.Fragment
     public void onPause() {
+        saveDraft996();
         ChatterID markDisplayedChatterID = this.markDisplayedChatterID;
         if (markDisplayedChatterID != null) {
             UserManager userManager = markDisplayedChatterID.getUserManager();
@@ -741,6 +807,14 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
     public void onResume() {
         UserManager userManager;
         super.onResume();
+        /* BUILD 9.96: if the target changed while paused
+         * (or saved view state restored another draft),
+         * re-attribute before anything can be sent. */
+        if (!Objects.equal(this.draftOwner996,
+                getChatterID())) {
+            saveDraft996();
+            restoreDraft996(getChatterID());
+        }
         /* BUILD 9.48: chat font size may have changed in
          * Settings (a separate activity, so no live event
          * reaches this fragment); rebind visible rows and
@@ -765,6 +839,10 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
 
     @Override // com.lumiyaviewer.lumiya.ui.common.ChatterFragment
     protected void onShowUser(ChatterID chatterID) {
+        if (!Objects.equal(this.draftOwner996, chatterID)) {
+            saveDraft996();
+            restoreDraft996(chatterID);
+        }
         UserManager userManager;
         UserManager userManager2;
         Debug.Printf("ChatFragment: displaying for user %s", chatterID);

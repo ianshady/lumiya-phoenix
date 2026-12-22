@@ -99,7 +99,7 @@ public final class UIThreadExecutor implements Executor {
                 this$0.lock.unlock();
                 try {
                     runnable.run();
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Debug.Warning(e);
                 } finally {
                     this$0.lock.lock();
@@ -173,7 +173,7 @@ public final class UIThreadExecutor implements Executor {
                     this.lock.unlock();
                     try {
                         runnable.run();
-                    } catch (Exception e) {
+                    } catch (Throwable e) {
                         Debug.Warning(e);
                     }
                     this.lock.lock();

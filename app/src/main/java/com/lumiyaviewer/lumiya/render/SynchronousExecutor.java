@@ -27,7 +27,7 @@ public final class SynchronousExecutor implements Executor {
             }
             try {
                 task.run();
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Debug.Warning(e);
             }
         }

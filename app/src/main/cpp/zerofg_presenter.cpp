@@ -1020,6 +1020,14 @@ void generationDims(Presenter& p, uint32_t w, uint32_t h,
                     uint32_t& gw, uint32_t& gh) {
     uint64_t cap = p.thermalStatus.load() >= 2 ? 450000ull : 750000ull;
     uint64_t px = (uint64_t)w * h;
+    // BUILD 9.94: generation budget scales with render pixels
+    // below the 75%-scale point (~1.42 Mpx -> 750k). A flat
+    // 750k cap meant lowering render scale to 50% (~0.63 Mpx)
+    // barely cheapened generation, defeating the FPS lever.
+    // Floor 300k keeps generated frames usable; px<=cap below
+    // still presents generation at full render size.
+    uint64_t scaled = px * 53ull / 100ull;
+    if (scaled < cap) cap = scaled < 300000ull ? 300000ull : scaled;
     if (px <= cap) { gw = w; gh = h; return; }
     double scale = std::sqrt((double)cap / (double)px);
     gw = std::max(64u, (uint32_t)(w * scale) & ~1u);

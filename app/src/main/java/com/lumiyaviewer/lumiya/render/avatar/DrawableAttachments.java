@@ -309,7 +309,8 @@ public final class DrawableAttachments {
                     for (DrawableObject obj : ordinary) {
                         drawFlags |= obj.DrawRigged30(renderContext, 1);
                     }
-                    if ((drawFlags & 2) != 0 && !renderContext.glowSourcePass) {
+                    if ((drawFlags & 2) != 0 && !renderContext.glowSourcePass
+                        && !renderContext.shadowCasterPass) {
                         renderContext.setupRiggedMeshProgram(false);
                         // BUILD 9.37 (LaraX sheer onion layer,
                         // round-8 audits): Firestorm runs the
@@ -357,14 +358,15 @@ public final class DrawableAttachments {
                             // NEVER the wearer palette (build 51).
                             // The prim is NOT added to cavDrawn, so
                             // pass 2 cannot draw it a second time.
-                            obj.Draw(renderContext, 3);
+                            obj.Draw(renderContext, renderContext.shadowCasterPass ? 1 : 3);
                         } else {
                             cavFlags |= flags;
                             cavDrawn.add(obj);
                             cavDrawnCavs.add(cav);
                         }
                     }
-                    if ((cavFlags & 2) != 0 && !renderContext.glowSourcePass) {
+                    if ((cavFlags & 2) != 0 && !renderContext.glowSourcePass
+                        && !renderContext.shadowCasterPass) {
                         for (int ci = 0; ci < cavDrawn.size(); ci++) {
                             cavDrawnCavs.get(ci).drawPrim(renderContext, cavDrawn.get(ci), 2);
                         }
@@ -402,7 +404,8 @@ public final class DrawableAttachments {
                 for (DrawableObject obj20 : ordinary) {
                     drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);
                 }
-                if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass) {
+                if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass
+                        && !renderContext.shadowCasterPass) {
                     GLES20.glDepthFunc(515);
                     for (DrawableObject obj20b : ordinary) {
                         obj20b.DrawRigged(renderContext, avatarSkeleton, 2);
@@ -418,14 +421,15 @@ public final class DrawableAttachments {
                         ControlAvatar cav20 = wornCavs.get(wi20);
                         int flags20 = cav20.drawPrim(renderContext, obj20c, 1);
                         if (flags20 < 0) {
-                            obj20c.Draw(renderContext, 3);
+                            obj20c.Draw(renderContext, renderContext.shadowCasterPass ? 1 : 3);
                         } else {
                             cavFlags20 |= flags20;
                             cavDrawn20.add(obj20c);
                             cavDrawnCavs20.add(cav20);
                         }
                     }
-                    if ((cavFlags20 & 2) != 0 && !renderContext.glowSourcePass) {
+                    if ((cavFlags20 & 2) != 0 && !renderContext.glowSourcePass
+                        && !renderContext.shadowCasterPass) {
                         for (int ci20 = 0; ci20 < cavDrawn20.size(); ci20++) {
                             cavDrawnCavs20.get(ci20).drawPrim(renderContext, cavDrawn20.get(ci20), 2);
                         }
@@ -458,7 +462,7 @@ public final class DrawableAttachments {
                     // build lifecycle (see the GL30 partition).
                     if (cav != null) {
                         if (cav.drawPrim(renderContext, obj3, 1) < 0) {
-                            obj3.Draw(renderContext, 3);
+                            obj3.Draw(renderContext, renderContext.shadowCasterPass ? 1 : 3);
                         } else {
                         }
                     } else {
@@ -482,7 +486,11 @@ public final class DrawableAttachments {
                         hasNewRigged = true;
                     } else if (!renderContext.glowSourcePass
                             || drawableObject.hasGlowFace()) {
-                        drawableObject.Draw(renderContext, 3);
+                        /* BUILD 9.95: non-rigged worn casters
+                         * take pass-1 (opaque/mask) classifica-
+                         * tion; blended faces never cast solid. */
+                        drawableObject.Draw(renderContext,
+                                renderContext.shadowCasterPass ? 1 : 3);
                     }
                 }
                 renderContext.glObjWorldPopMatrix();

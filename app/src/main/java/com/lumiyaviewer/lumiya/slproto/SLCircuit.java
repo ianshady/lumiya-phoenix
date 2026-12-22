@@ -26,6 +26,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import kotlin.Metadata;
 import kotlin.Unit;
@@ -54,7 +55,10 @@ public class SLCircuit extends SLMessageHandler {
     protected final EventBus eventBus;
     private SLGridConnection gridConn;
     private Queue<Integer> handledPackets;
+    /* BUILD 9.96: CopyOnWrite -- register/unregister
+     * synchronize on the circuit but iteration did not. */
     private List<SLIdleHandler> idleHandlers;
+    private volatile boolean closed996;
     private byte lastPingID;
     private long lastPingSent;
     private long lastReceivedPacketMillis;
@@ -80,14 +84,14 @@ public class SLCircuit extends SLMessageHandler {
         Intrinsics.checkNotNullParameter(circuitInfo, "circuitInfo");
         Intrinsics.checkNotNullParameter(authReply, "authReply");
         this.eventBus = EventBus.INSTANCE.getInstance();
-        this.idleHandlers = new LinkedList();
+        this.idleHandlers = new CopyOnWriteArrayList();
         this.messageRouter = new SLMessageRouter();
         this.lastPingSent = 0L;
         this.pingSentCount = 0;
         this.lastPingID = (byte) 0;
         this.timedOut = false;
         this.messageRouter = new SLMessageRouter();
-        this.idleHandlers = new LinkedList();
+        this.idleHandlers = new CopyOnWriteArrayList();
         this.gridConn = gridConnection;
         this.circuitInfo = circuitInfo;
         this.authReply = authReply;
@@ -222,6 +226,7 @@ public class SLCircuit extends SLMessageHandler {
     }
 
     public void CloseCircuit() {
+        this.closed996 = true;
         this.selectionKey.cancel();
         try {
             this.datagramChannel.close();
@@ -270,10 +275,20 @@ public class SLCircuit extends SLMessageHandler {
     }
 
     protected final void InvokeProcessIdle() {
-        ProcessIdle();
-        Iterator<SLIdleHandler> it = this.idleHandlers.iterator();
-        while (it.hasNext()) {
-            it.next().ProcessIdle();
+        /* BUILD 9.96: per-handler guard -- one throwing
+         * idle handler must not kill the circuit thread
+         * or starve the remaining handlers. */
+        try {
+            ProcessIdle();
+        } catch (Throwable t) {
+            Debug.Log("SLCircuit: ProcessIdle threw: " + t);
+        }
+        for (SLIdleHandler handler : this.idleHandlers) {
+            try {
+                handler.ProcessIdle();
+            } catch (Throwable t) {
+                Debug.Log("SLCircuit: idle handler threw: " + t);
+            }
         }
     }
 
@@ -438,8 +453,19 @@ public class SLCircuit extends SLMessageHandler {
     public final boolean ProcessTransmit() throws IOException {
         SLMessage message = this.outgoingQueue.peek();
         if (message != null) {
-            message.Pack(this.txBuffer, this.tempBuffer);
-            int var2 = message.AppendPendingAcks(this.txBuffer, this.pendingAcks);
+            int var2;
+            try {
+                message.Pack(this.txBuffer, this.tempBuffer);
+                var2 = message.AppendPendingAcks(this.txBuffer, this.pendingAcks);
+            } catch (Throwable t) {
+                /* BUILD 9.96: poison head -- a message whose
+                 * pack throws stayed at the queue head and
+                 * blocked every later send forever. Drop it. */
+                Debug.Log("SLCircuit: dropping poison outgoing message "
+                        + message.getClass().getSimpleName() + ": " + t);
+                this.outgoingQueue.remove(message);
+                return false;
+            }
             this.txBuffer.flip();
             if (this.datagramChannel.write(this.txBuffer) != 0) {
                 this.outgoingQueue.remove(message);
@@ -466,7 +492,12 @@ public class SLCircuit extends SLMessageHandler {
                 packetAck.Packets_Fields.add(packets);
                 var6++;
             }
-            packetAck.Pack(this.txBuffer, this.tempBuffer);
+            try {
+                packetAck.Pack(this.txBuffer, this.tempBuffer);
+            } catch (Throwable t) {
+                Debug.Log("SLCircuit: PacketAck pack threw: " + t);
+                return false;
+            }
             this.txBuffer.flip();
             if (this.datagramChannel.write(this.txBuffer) != 0) {
                 if (var6 >= this.pendingAcks.size()) {
@@ -500,6 +531,12 @@ public class SLCircuit extends SLMessageHandler {
 
     public final void SendMessage(SLMessage message) {
         Intrinsics.checkNotNullParameter(message, "message");
+        if (this.closed996) {
+            /* BUILD 9.96: drop sends on a closed circuit
+             * instead of queueing into a dead selector. */
+            Debug.Log("SLCircuit: SendMessage on closed circuit dropped");
+            return;
+        }
         message.setSeqNum(this.lastSeqNum.incrementAndGet());
         message.setSentTimeMillis(System.currentTimeMillis());
         message.setRetries(0);

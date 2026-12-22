@@ -1034,10 +1034,21 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 Intrinsics.checkNotNull(id2);
                 map2.put(id2, remove);
             }
-            Map<UUID, SLObjectInfo> map3 = this.forceNeedObjectNames;
-            UUID id3 = sLObjectInfo.getId();
-            Intrinsics.checkNotNull(id3);
-            map3.remove(id3);
+            /* BUILD 9.103: a timed-out force request
+             * (worn/HUD/touchable/profile) must be
+             * re-queued, not dropped -- dropping it left
+             * the row at "(loading)" until some unrelated
+             * re-request. Parcel-queue entries re-queue
+             * above; force entries stay queued here. */
+            sLObjectInfo.setNameRequested(false);
+            if (!sLObjectInfo.getNameKnown()
+                    && !sLObjectInfo.getIsDead()) {
+                UUID id3 = sLObjectInfo.getId();
+                if (id3 != null) {
+                    this.forceNeedObjectNames.put(id3,
+                            sLObjectInfo);
+                }
+            }
         }
         this.objectNamesRequested.clear();
     }
@@ -1757,6 +1768,9 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
         RequestMultipleObjects requestMultipleObjects = null;
         for (ImprovedTerseObjectUpdate.ObjectData objectData : improvedTerseObjectUpdate.ObjectData_Fields) {
+          // BUILD 9.97: per-object guard + parcel lock (see
+          // HandleObjectUpdate).
+          try { synchronized (sLParcelInfo) {
             SLObjectInfo.Companion companion = SLObjectInfo.INSTANCE;
             Intrinsics.checkNotNull(objectData);
             int localID = companion.getLocalID(objectData);
@@ -1787,6 +1801,7 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 objectData2.ID = localID;
                 requestMultipleObjects.ObjectData_Fields.add(objectData2);
             }
+          } } catch (Throwable t) { Debug.Warning(t); }
         }
         if (requestMultipleObjects != null) {
             Debug.Log("Handing cache miss for terse update: " + requestMultipleObjects.ObjectData_Fields.size() + " objects.");
@@ -1874,7 +1889,32 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     objectsManager.requestTouchableChildrenUpdate(id);
                 }
             }
-            this.objectNamesRequested.remove(objectID);
+            /* BUILD 9.103: never drop a name reply --
+             * if the object left both queues (timeout/
+             * clear) but was requested, apply to the
+             * requested instance directly. */
+            SLObjectInfo requested =
+                    this.objectNamesRequested.remove(objectID);
+            if (remove == null && remove2 == null
+                    && requested != null) {
+                requested.ApplyObjectProperties(objectData);
+                UserManager userManager4 = this.userManager;
+                if (userManager4 != null
+                        && userManager4.getObjectsManager()
+                                != null) {
+                    userManager4.getObjectsManager()
+                            .requestObjectProfileUpdate(
+                                    requested.getLocalID());
+                    SLObjectInfo parent2 =
+                            requested.getParentObject();
+                    if (parent2 != null
+                            && parent2.getId() != null) {
+                        userManager4.getObjectsManager()
+                                .requestTouchableChildrenUpdate(
+                                        parent2.getId());
+                    }
+                }
+            }
         }
         if (this.objectNamesRequested.isEmpty()) {
             this.doingObjectSelection = false;
@@ -1894,6 +1934,13 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         boolean z = false;
         boolean z2 = false;
         for (ObjectUpdate.ObjectData objectData : objectUpdate.ObjectData_Fields) {
+          // BUILD 9.97: per-object guard + parcel lock. A throw
+          // on one object must not lose the rest of the message
+          // (reliable packets are acked before handling, so the
+          // sim never resends), and Apply must not race the
+          // PrimCompute initSpatialIndex walk recomputing the
+          // same worldMatrix fields from another snapshot.
+          try { synchronized (sLParcelInfo) {
             if (objectData.PCode == 47 || objectData.PCode == 9) {
                 UUID fullID = objectData.FullID;
                 SLObjectInfo sLObjectInfo = fullID != null ? sLParcelInfo.allObjectsNearby.get(fullID) : null;
@@ -1932,6 +1979,7 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     refreshAgentAnchorIfAncestor(sLObjectInfo);
                 }
             }
+          } } catch (Throwable t) { Debug.Warning(t); }
         }
         if (z && (userManager = this.userManager) != null && (objectsManager = userManager.getObjectsManager()) != null && (subscriptionPoolMyAvatarState = objectsManager.myAvatarState()) != null) {
             subscriptionPoolMyAvatarState.requestUpdate(SubscriptionSingleKey.Value);
@@ -1993,6 +2041,42 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         routeGLTFOverride(str, (List) destination$iv$iv);
     }
 
+    /* BUILD 9.95: live light-prim changes arrive as
+     * ObjectExtraParams PARAMS_LIGHT (32). BUILD 9.98:
+     * PARAMS_EXTENDED_MESH (112, 0x70) also routes -- the
+     * animated flag delivered only on this route was dropped,
+     * so the linkset never classified animated. Other param
+     * types keep the historical no-op. Guarded: a bad
+     * block must never take the circuit down. */
+    @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
+    public void HandleObjectExtraParams(com.lumiyaviewer.lumiya.slproto.messages.ObjectExtraParams objectExtraParams) {
+        try {
+            for (com.lumiyaviewer.lumiya.slproto.messages.ObjectExtraParams.ObjectData data
+                    : objectExtraParams.ObjectData_Fields) {
+                /* BUILD 9.103 (D8): PARAMS_RENDER_MATERIAL
+                 * (128) also routes (completeness; see
+                 * SLObjectInfo.applyRenderMaterialExtraParams). */
+                if (data.ParamType != 32 && data.ParamType != 112
+                        && data.ParamType != 128) {
+                    continue;
+                }
+                SLObjectInfo info = getGridConn().parcelInfo
+                        .getObjectInfo(data.ObjectLocalID);
+                if (info != null) {
+                    if (data.ParamType == 112) {
+                        info.applyExtendedMeshExtraParams(data.ParamData, data.ParamInUse);
+                    } else if (data.ParamType == 128) {
+                        info.applyRenderMaterialExtraParams(data.ParamData, data.ParamInUse);
+                    } else {
+                        info.applyLightExtraParams(data.ParamData, data.ParamInUse);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Debug.Warning(t);
+        }
+    }
+
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
     public void HandleObjectUpdateCached(ObjectUpdateCached objectUpdateCached) {
         Intrinsics.checkNotNullParameter(objectUpdateCached, "objectUpdateCached");
@@ -2019,7 +2103,9 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         boolean z2 = false;
         boolean z3 = false;
         for (ObjectUpdateCompressed.ObjectData objectData : objectUpdateCompressed.ObjectData_Fields) {
-            try {
+            // BUILD 9.97: parcel lock vs initSpatialIndex walk;
+            // Throwable guard so one object cannot lose the rest.
+            try { synchronized (sLParcelInfo) {
                 Map<Integer, UUID> map = sLParcelInfo.uuidsNearby;
                 SLObjectInfo.Companion companion = SLObjectInfo.INSTANCE;
                 Intrinsics.checkNotNull(objectData);
@@ -2048,8 +2134,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 } else {
                     refreshAgentAnchorIfAncestor(sLObjectInfo);
                 }
-            } catch (UnsupportedObjectTypeException e) {
-            } catch (Exception e2) {
+            } } catch (UnsupportedObjectTypeException e) {
+            } catch (Throwable e2) {
                 Debug.Warning(e2);
             }
         }
@@ -2420,16 +2506,28 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
     public void ProcessWakeup() {
         super.ProcessWakeup();
-        while (true) {
+        /* BUILD 9.96: budget the caps drain (was unbounded
+         * while(true) on the selector thread, starving
+         * receive/transmit) and do NOT run ProcessIdle
+         * here -- idle belongs to the circuit thread
+         * (InvokeProcessIdle); running it on both threads
+         * raced pause/object-selection state. Leftover
+         * events re-wake the selector. */
+        for (int budget = 0; budget < 32; budget++) {
+            SLCapEventQueue.CapsEvent poll = this.capsEventQueue.poll();
+            if (poll == null) {
+                return;
+            }
             try {
-                SLCapEventQueue.CapsEvent poll = this.capsEventQueue.poll();
-                if (poll != null) {
-                    HandleCapsEvent(poll);
-                } else {
-                    ProcessIdle();
-                    return;
-                }
-            } catch (Exception e) {
+                HandleCapsEvent(poll);
+            } catch (Throwable t) {
+                Debug.Log("SLAgentCircuit: caps event threw, dropping: " + t);
+            }
+        }
+        if (!this.capsEventQueue.isEmpty()) {
+            try {
+                getSelector().wakeup();
+            } catch (Throwable ignored) {
             }
         }
     }

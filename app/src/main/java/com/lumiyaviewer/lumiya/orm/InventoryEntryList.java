@@ -86,6 +86,13 @@ public final class InventoryEntryList extends AbstractList<SLInventoryEntry> {
     }
 
     public int getSize() {
+        /* BUILD 9.96: a closed cursor reports size 0
+         * (was: cached size, so adapters kept binding
+         * recycled rows from get()==null). */
+        Cursor cursor = this.cursor;
+        if (cursor != null && cursor.isClosed()) {
+            return 0;
+        }
         return this.size;
     }
 

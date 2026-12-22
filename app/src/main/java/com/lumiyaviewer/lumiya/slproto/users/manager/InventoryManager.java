@@ -111,7 +111,7 @@ public class InventoryManager {
             @Override // com.lumiyaviewer.lumiya.react.RequestProcessor
             public boolean isRequestComplete(UUID key, SLInventoryEntry result) {
                 Intrinsics.checkNotNullParameter(key, "key");
-                return result != null && Objects.equal(result.sessionID, InventoryManager.this.currentSessionID.get());
+                return result != null && !result.fetchFailed && Objects.equal(result.sessionID, InventoryManager.this.currentSessionID.get());
             }
 
             /* JADX INFO: Access modifiers changed from: protected */

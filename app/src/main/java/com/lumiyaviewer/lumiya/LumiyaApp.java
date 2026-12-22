@@ -106,9 +106,15 @@ public final class LumiyaApp extends Application {
             }
             @Override public void onActivityStarted(
                     android.app.Activity a) {
+                /* BUILD 9.96: setActivityVisible had zero
+                 * callers, so the agent paused ~10 s after
+                 * login and never resumed, and background
+                 * state stuck after a screen cycle. */
+                GridConnectionService.setActivityVisible(a, true);
             }
             @Override public void onActivityStopped(
                     android.app.Activity a) {
+                GridConnectionService.setActivityVisible(a, false);
             }
             @Override public void onActivitySaveInstanceState(
                     android.app.Activity a,

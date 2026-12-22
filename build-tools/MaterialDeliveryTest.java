@@ -70,8 +70,9 @@ import sun.misc.Unsafe;
  * first-build params. That equality is the trap condition, and
  * every delivery below is asserted to happen DESPITE it.
  *
- * Sequence: first build with both stores empty (no records, a
- * material-less DrawablePrim built and cached); land the PBR
+ * Sequence: first build with both stores empty (legacy record
+ * absent, PBR placeholder record present since 9.103 D1, a
+ * DrawablePrim built and cached); land the PBR
  * asset and fire the GLTF poke (delivery + cache invalidation
  * + record on face 1); land the legacy asset through the real
  * RenderMaterials cap path so the store itself fires the legacy
@@ -308,8 +309,13 @@ public class MaterialDeliveryTest {
         PrimDrawParams raw = rawParams();
         PrimDrawParams first = applyMaterials(obj, raw);
         assertNull("first build: no legacy record yet", first.faceMaterial(0));
-        assertNull("first build: no PBR record yet", first.faceMaterial(1));
-        assertNull("first build: no record array at all", first.getFaceMaterials());
+        // BUILD 9.103 (D1): unresolved PBR shades with the
+        // default-PBR placeholder instead of classic forever.
+        FaceMaterial placeholder = first.faceMaterial(1);
+        assertNotNull("first build: PBR placeholder record", placeholder);
+        assertTrue("placeholder is PBR", placeholder.pbr);
+        assertEquals(1.0f, placeholder.metallicFactor, 0.0f);
+        assertEquals(1.0f, placeholder.roughnessFactor, 0.0f);
         setField(obj, SLObjectInfo.class, "primDrawParams", first);
 
         DrawableStore store = newStore();
@@ -317,7 +323,7 @@ public class MaterialDeliveryTest {
         DrawablePrim firstPrim = new DrawablePrim(first, geometry);
         assertNull("first build: built prim has no legacy draw record",
                 primRecord(firstPrim, geometry, 0));
-        assertNull("first build: built prim has no PBR draw record",
+        assertNotNull("first build: built prim has placeholder draw record",
                 primRecord(firstPrim, geometry, 1));
         store.primCache.CompleteRequest(new com.lumiyaviewer.lumiya.res.geometry.PrimCache.Key(first, 0), firstPrim, Collections.emptySet());
         assertSame("first build prim is the cached entry",

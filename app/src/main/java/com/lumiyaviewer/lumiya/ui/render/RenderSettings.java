@@ -76,6 +76,19 @@ public final class RenderSettings {
     public final int avatarPhysicsStrengthLevel;
     public final float avatarPhysicsStrength;
 
+    /* BUILD 9.96: manual avatar draw limit clamped
+     * 1..64. The settings UI is a free number field
+     * (default 5, no stated range), so the historical
+     * >16 manual values stay allowed; 0/negative/9999
+     * no longer reach the draw list or avatar cache.
+     * Adaptive grading remains 3..16 on top. */
+    /* BUILD 9.97 */ public static int clampDrawDistance(int v) {
+        return v < 10 ? 10 : (v > 512 ? 512 : v);
+    }
+    public static int clampAvatarCountLimit(int v) {
+        return v < 1 ? 1 : (v > 64 ? 64 : v);
+    }
+
     @JvmStatic
     public static final int parseIntSetting(String str, int i) {
         return INSTANCE.parseIntSetting(str, i);
@@ -83,8 +96,8 @@ public final class RenderSettings {
 
     public RenderSettings(SharedPreferences sharedPreferences) {
         Intrinsics.checkNotNullParameter(sharedPreferences, "sharedPreferences");
-        this.drawDistance = INSTANCE.parseIntSetting(sharedPreferences.getString("drawDistance", "20"), 20);
-        this.avatarCountLimit = INSTANCE.parseIntSetting(sharedPreferences.getString("avatarCountLimit", "5"), 5);
+        this.drawDistance = clampDrawDistance(INSTANCE.parseIntSetting(sharedPreferences.getString("drawDistance", "20"), 20)); /* BUILD 9.97: unclamped pref could set 1m far plane */
+        this.avatarCountLimit = clampAvatarCountLimit(INSTANCE.parseIntSetting(sharedPreferences.getString("avatarCountLimit", "5"), 5));
         this.textureSize = snapTextureSize(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_texture_size", "512"), 512));
         this.renderScale = snapRenderScale(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_render_scale", "75"), 75));
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);

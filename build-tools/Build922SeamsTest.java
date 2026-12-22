@@ -53,8 +53,10 @@ public class Build922SeamsTest {
             assertEquals("elapsed=" + elapsed, historical,
                     RenderSettings.frameSleepMs(elapsed, 30));
         }
-        // Off-tier caps pace as the default.
-        assertEquals(33L, RenderSettings.frameIntervalMs(45));
+        // BUILD 9.92: display-paced generation caps pace at
+        // round(1000/cap); off-range caps pace as the default.
+        assertEquals(22L, RenderSettings.frameIntervalMs(45));
+        assertEquals(33L, RenderSettings.frameIntervalMs(121));
     }
 
     @Test
@@ -109,10 +111,10 @@ public class Build922SeamsTest {
         String renderer = read("app/src/main/java/com/lumiyaviewer/"
                 + "lumiya/render/WorldViewRenderer.java");
         assertTrue(renderer.contains(
-                "RenderSettings.frameSleepMs(elapsed, this.frameCapFps)"));
+                "RenderSettings.frameDeadlineNs("));
         assertTrue(renderer.contains("private volatile int frameCapFps = 30;"));
         String activity = read("app/src/main/java/com/lumiyaviewer/"
                 + "lumiya/ui/render/WorldViewActivity.java");
-        assertTrue(activity.contains("setFrameCap(renderSettings.frameCap)"));
+        assertTrue(activity.contains("setFrameCap(renderSettings.effectiveFrameCap(displayRefreshHz()))"));  // BUILD 9.92 display-paced
     }
 }

@@ -28,6 +28,7 @@ import com.lumiyaviewer.lumiya.slproto.assets.SLWearable;
 import com.lumiyaviewer.lumiya.slproto.assets.SLWearableData;
 import com.lumiyaviewer.lumiya.slproto.assets.SLWearableType;
 import com.lumiyaviewer.lumiya.slproto.avatar.AvatarPhysics;
+import com.lumiyaviewer.lumiya.slproto.avatar.HoverHeight;
 import com.lumiyaviewer.lumiya.slproto.avatar.SLAvatarParams;
 import com.lumiyaviewer.lumiya.slproto.baker.BakeProcess;
 import com.lumiyaviewer.lumiya.slproto.caps.SLCaps;
@@ -113,6 +114,10 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
     private volatile int currentCofInventoryVersion;
     private final SubscriptionData<InventoryQuery, InventoryEntryList> currentOutfitFolder;
     private final Set<UUID> detachIntentItems;
+    private final Set<UUID> takeOffIntentItems;
+    private volatile boolean circuitClosed;
+    private volatile boolean cofRefetchRequested;
+    private volatile boolean wantedOutfitFolderExplicit;
     private final SubscriptionData<InventoryQuery, InventoryEntryList> findCofFolder;
     private final SLInventory inventory;
     private volatile boolean lastCofUpdateError;
@@ -152,6 +157,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         Set<UUID> setSynchronizedSet3 = Collections.synchronizedSet(new HashSet());
         Intrinsics.checkNotNullExpressionValue(setSynchronizedSet3, "synchronizedSet(...)");
         this.detachIntentItems = setSynchronizedSet3;
+        this.takeOffIntentItems = Collections.synchronizedSet(new HashSet());
         ImmutableMap<UUID, String> immutableMapOf = ImmutableMap.of();
         Intrinsics.checkNotNullExpressionValue(immutableMapOf, "of(...)");
         this.wornAttachments = immutableMapOf;
@@ -436,6 +442,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
     }
 
     private final void UpdateCOFContents() {
+        if (this.circuitClosed) {
+            return;
+        }
         final SLInventoryEntry folder;
         Map<UUID, String> immutableMap;
         Collection destination$iv$iv;
@@ -448,7 +457,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         Debug.Printf("Wearables ready %b, cofReady %b", Boolean.valueOf(wearablesReady), Boolean.valueOf(this.cofReady));
         if (wearablesReady && this.cofReady) {
             InventoryEntryList data = this.currentOutfitFolder.getData();
-            if (data != null && (folder = data.getFolderField()) != null && this.needUpdateCOF.getAndSet(false)) {
+            if (data != null && (folder = data.getFolderField()) != null && CofLinkPolicy.cofDataUsable(folder.sessionID, getAgentCircuit().getCircuitInfo().sessionID, folder.fetchFailed) && this.needUpdateCOF.getAndSet(false)) {
                 this.currentCofInventoryVersion = folder.version;
                 LinkedList killList = new LinkedList();
                 HashMap<UUID, SLWearable> addWearables = new HashMap<>();
@@ -457,8 +466,8 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 UnmodifiableIterator<SLWearable> it2 = this.wornWearables.values().iterator();
                 while (it2.hasNext()) {
                     SLWearable wearable = it2.next();
+                    wornItemIDs.add(wearable.getItemID());
                     if (!wearable.getIsFailed()) {
-                        wornItemIDs.add(wearable.getItemID());
                         addWearables.put(wearable.getItemID(), wearable);
                     }
                 }
@@ -468,7 +477,6 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 attachedNow.addAll($this$UpdateCOFContents_u24lambda_u243.wornAttachments.keySet());
                 immutableMap = $this$UpdateCOFContents_u24lambda_u243.wantedAttachments.get();
                 destination$iv$iv = new ArrayList();
-                it = attachedNow.iterator();
                 try {
                     SLParcelInfo sLParcelInfo = $this$UpdateCOFContents_u24lambda_u243.parcelInfo;
                     SLObjectAvatarInfo agentAvatar = sLParcelInfo != null ? sLParcelInfo.getAgentAvatar() : null;
@@ -480,6 +488,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                             }
                         }
                     }
+                    it = new ArrayList(attachedNow).iterator();
                     while (true) {
                         boolean wearablesReady2 = wearablesReady;
                         if (!it.hasNext()) {
@@ -530,16 +539,13 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                     Intrinsics.checkNotNull(rawEntry);
                     if (rawEntry.assetType == SLAssetType.AT_LINK.getTypeCode()) {
                         if (rawEntry.invType == SLInventoryType.IT_WEARABLE.getTypeCode()) {
-                            if (!wornItemIDs.contains(rawEntry.assetUUID)) {
+                            if (CofLinkPolicy.shouldKillWearableLink(rawEntry.assetUUID, this.takeOffIntentItems)) {
                                 UUID uuid = rawEntry.uuid;
                                 Intrinsics.checkNotNull(uuid);
                                 killList.add(uuid);
                             }
-                        } else if (rawEntry.invType == SLInventoryType.IT_OBJECT.getTypeCode()) {
-                            UUID uuid2 = rawEntry.assetUUID;
-                            Intrinsics.checkNotNull(uuid2);
-                            if (!immutableMap.containsKey(uuid2)) {
-                                Debug.Printf("Attached entry %s (%s) not found in wanted attachments", rawEntry.assetUUID, rawEntry.name);
+                        } else if (CofLinkPolicy.isAttachmentInvType(rawEntry.invType)) {
+                            if (CofLinkPolicy.shouldKillAttachmentLink(rawEntry.assetUUID, this.detachIntentItems)) {
                                 UUID uuid3 = rawEntry.uuid;
                                 Intrinsics.checkNotNull(uuid3);
                                 killList.add(uuid3);
@@ -552,7 +558,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                         if (Intrinsics.areEqual(wantedFolder.uuid, rawEntry.assetUUID)) {
                             outfitLinkMissing = false;
                             TypeIntrinsics.asMutableCollection(this.aisLinksConfirmed).remove(rawEntry.assetUUID);
-                        } else {
+                        } else if (this.wantedOutfitFolderExplicit) {
                             UUID uuid4 = rawEntry.uuid;
                             Intrinsics.checkNotNull(uuid4);
                             killList.add(uuid4);
@@ -563,6 +569,8 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 addWearables.keySet().removeAll(this.aisLinksConfirmed);
                 addAttachments.keySet().removeAll(this.aisLinksPending);
                 addAttachments.keySet().removeAll(this.aisLinksConfirmed);
+                addAttachments.keySet().removeAll(this.detachIntentItems);
+                addWearables.keySet().removeAll(this.takeOffIntentItems);
                 SLInventoryEntry pendingWantedFolder = this.wantedOutfitFolder;
                 if (outfitLinkMissing && pendingWantedFolder != null && (CollectionsKt.contains(this.aisLinksPending, pendingWantedFolder.uuid) || CollectionsKt.contains(this.aisLinksConfirmed, pendingWantedFolder.uuid))) {
                     outfitLinkMissing = false;
@@ -680,15 +688,16 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 UserManager userManager = this.userManager;
                 Intrinsics.checkNotNull(userManager);
                 userManager.wornOutfitLink().setData(SubscriptionSingleKey.Value, rawEntry.assetUUID);
-                if (this.wantedOutfitFolder == null) {
+                if (!this.wantedOutfitFolderExplicit) {
                     UserManager userManager2 = this.userManager;
                     InventoryDB database = (userManager2 == null || (inventoryManager = userManager2.getInventoryManager()) == null) ? null : inventoryManager.getDatabase();
                     UUID outfitFolderUUID = rawEntry.assetUUID;
                     if (database != null && outfitFolderUUID != null) {
-                        this.wantedOutfitFolder = database.findEntry(outfitFolderUUID);
-                        return;
+                        SLInventoryEntry found = database.findEntry(outfitFolderUUID);
+                        if (found != null) {
+                            this.wantedOutfitFolder = found;
+                        }
                     }
-                    return;
                 }
                 return;
             }
@@ -702,6 +711,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         InventoryEntryList data = this.currentOutfitFolder.getData();
         UserManager manager = this.userManager;
         InventoryDB database = (manager == null || (inventoryManager = manager.getInventoryManager()) == null) ? null : inventoryManager.getDatabase();
+        if (data == null || database == null || this.circuitClosed) {
+            return;
+        }
         if (data != null && database != null) {
             LinkedList wearableEntries = new LinkedList();
             LinkedList<SLInventoryEntry> attachmentEntries = new LinkedList();
@@ -709,7 +721,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 Intrinsics.checkNotNull(rawEntry);
                 if (rawEntry.invType == SLInventoryType.IT_WEARABLE.getTypeCode()) {
                     wearableEntries.add(rawEntry);
-                } else if (rawEntry.assetType == SLAssetType.AT_OBJECT.getTypeCode() || (rawEntry.isLink() && rawEntry.invType == SLInventoryType.IT_OBJECT.getTypeCode())) {
+                } else if (rawEntry.assetType == SLAssetType.AT_OBJECT.getTypeCode() || (rawEntry.isLink() && CofLinkPolicy.isAttachmentInvType(rawEntry.invType))) {
                     attachmentEntries.add(rawEntry);
                 }
             }
@@ -723,11 +735,36 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             if (attachmentEntries.size() != 0) {
                 Debug.Printf("AvatarAppearance: Re-attaching %d attachments from COF.", Integer.valueOf(attachmentEntries.size()));
                 HashMap attachedNames = new HashMap();
+                for (Map.Entry<UUID, String> prior : this.wantedAttachments.get().entrySet()) {
+                    if (!this.detachIntentItems.contains(prior.getKey())) {
+                        attachedNames.put(prior.getKey(), prior.getValue());
+                    }
+                }
+                ArrayList<SLInventoryEntry> resolvedEntries = new ArrayList();
+                ArrayList<SLInventoryEntry> resolvedLinks = new ArrayList();
+                for (SLInventoryEntry entry : attachmentEntries) {
+                    UUID linkedID = entry.isLink() ? entry.assetUUID : entry.uuid;
+                    if (linkedID != null && this.detachIntentItems.contains(linkedID)) {
+                        continue;
+                    }
+                    SLInventoryEntry resolved = database.resolveLink(entry);
+                    if (resolved == null && entry.isLink() && entry.assetUUID != null) {
+                        String str = entry.name;
+                        attachedNames.put(entry.assetUUID, str == null ? "" : str);
+                    }
+                    if (resolved != null) {
+                        resolvedEntries.add(resolved);
+                        resolvedLinks.add(entry);
+                        String str2 = entry.name;
+                        attachedNames.put(resolved.uuid, str2 == null ? "" : str2);
+                    }
+                }
                 UUID compoundMsgID = UUID.randomUUID();
                 Intrinsics.checkNotNullExpressionValue(compoundMsgID, "randomUUID(...)");
                 RezMultipleAttachmentsFromInv rezMultipleAttachmentsFromInv2 = null;
-                for (SLInventoryEntry entry : attachmentEntries) {
-                    SLInventoryEntry resolveLink = database.resolveLink(entry);
+                for (int resolvedIndex = 0; resolvedIndex < resolvedEntries.size(); resolvedIndex++) {
+                    SLInventoryEntry entry = resolvedLinks.get(resolvedIndex);
+                    SLInventoryEntry resolveLink = resolvedEntries.get(resolvedIndex);
                     if (resolveLink == null && entry.isLink() && entry.assetUUID != null) {
                         UUID uuid = entry.assetUUID;
                         Intrinsics.checkNotNull(uuid);
@@ -745,7 +782,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                             newMessage.AgentData_Field.AgentID = getCircuitInfoField().agentID;
                             newMessage.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
                             newMessage.HeaderData_Field.CompoundMsgID = compoundMsgID;
-                            newMessage.HeaderData_Field.TotalObjects = attachmentEntries.size();
+                            newMessage.HeaderData_Field.TotalObjects = resolvedEntries.size();
                             newMessage.HeaderData_Field.FirstDetachAll = false;
                             rezMultipleAttachmentsFromInv = newMessage;
                             rezMultipleAttachmentsFromInv2 = newMessage;
@@ -878,6 +915,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         while (it.hasNext()) {
             SLInventoryEntry listEntry = it.next();
             SLInventoryEntry resolveLink = inventoryDB.resolveLink(listEntry);
+            if (resolveLink != null && resolveLink.uuid != null && this.takeOffIntentItems.contains(resolveLink.uuid)) {
+                continue;
+            }
             if (resolveLink != null && (wearableType = SLWearableType.INSTANCE.getByCode(resolveLink.flags & 255)) != null) {
                 boolean isBodyPart = !replaceBodyParts ? wearableType.isBodyPart() : true;
                 if (!rlvController.canWearItem(wearableType)) {
@@ -902,6 +942,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                         for (UUID removeUUID : toRemove) {
                             SLWearable removed = (SLWearable) create.remove(wearableType, removeUUID);
                             if (removed != null) {
+                                if (removed.getItemID() != null) {
+                                    this.takeOffIntentItems.add(removed.getItemID());
+                                }
                                 removed.dispose();
                             }
                         }
@@ -1024,6 +1067,12 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 result[i] = round;
             }
         }
+        /* BUILD 9.99: own shape Hover (param 11001,
+         * appearanceIndex -1, dropped from the 218 like
+         * the physics params) -- captured for the local
+         * compose; Firestorm reads the same wearable
+         * weight for self. */
+        float shapeHoverWeight = 0.0f;
         UnmodifiableIterator<SLWearable> it = this.wornWearables.values().iterator();
         while (it.hasNext()) {
             SLWearable wearable = it.next();
@@ -1031,6 +1080,10 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             UnmodifiableIterator<SLWearableData.WearableParam> it2 = wearableData.params.iterator();
             while (it2.hasNext()) {
                 SLWearableData.WearableParam wearableParam = it2.next();
+                if (wearableParam.paramIndex
+                        == HoverHeight.SHAPE_HOVER_PARAM_ID) {
+                    shapeHoverWeight = wearableParam.paramValue;
+                }
                 SLAvatarParams.ParamSet paramSet2 = SLAvatarParams.paramByIDs.get(Integer.valueOf(wearableParam.paramIndex));
                 if (paramSet2 != null && paramSet2.params.size() > 0 && paramSet2.appearanceIndex >= 0) {
                     SLAvatarParams.AvatarParam avatarParam3 = paramSet2.params.get(0);
@@ -1070,6 +1123,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             }
         }
         this.agentSizeKnown = true;
+        HoverHeight.setShapeHover(
+                getCircuitInfoField().agentID,
+                shapeHoverWeight);
         return result;
     }
 
@@ -1080,7 +1136,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             Table.Cell<SLWearableType, UUID, SLWearable> next = it.next();
             SLWearable wearable = next.getValue();
             if (wearable != null) {
-                builder.add(new WornItem(next.getRowKey(), 0, next.getColumnKey(), wearable.getName(), 0, false));
+                builder.add(new WornItem(next.getRowKey(), 0, wearable.getItemID() != null ? wearable.getItemID() : next.getColumnKey(), wearable.getName(), 0, false));
             }
         }
         SLParcelInfo sLParcelInfo = this.parcelInfo;
@@ -1088,7 +1144,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         if (agentAvatar != null) {
             try {
                 for (SLObjectInfo objectInfo : agentAvatar.getTreeNode()) {
-                    builder.add(new WornItem(null, objectInfo.getAttachmentID(), objectInfo.getId(), objectInfo.getName(), objectInfo.getLocalID(), objectInfo.isTouchable()));
+                    builder.add(new WornItem(null, objectInfo.getAttachmentID(), objectInfo.getAttachedToUUID() != null ? objectInfo.getAttachedToUUID() : objectInfo.getId(), objectInfo.getName(), objectInfo.getLocalID(), objectInfo.isTouchable()));
                 }
             } catch (NoSuchElementException e) {
                 Debug.Warning(e);
@@ -1127,6 +1183,14 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         if (inventoryEntryList == null || (folder = inventoryEntryList.getFolderField()) == null || !Intrinsics.areEqual(folder.sessionID, getAgentCircuit().getCircuitInfo().sessionID)) {
             return;
         }
+        if (!CofLinkPolicy.cofDataUsable(folder.sessionID, getAgentCircuit().getCircuitInfo().sessionID, folder.fetchFailed)) {
+            if (!this.cofRefetchRequested && folder.uuid != null && this.userManager != null) {
+                this.cofRefetchRequested = true;
+                this.userManager.getInventoryManager().requestFolderUpdate(folder.uuid);
+            }
+            return;
+        }
+        this.cofRefetchRequested = false;
         Debug.Log("AvatarAppearance: COF has been fetched from inventory.");
         UpdateWearableNames();
         this.cofReady = true;
@@ -1239,6 +1303,10 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         SLInventoryEntry currentOutfitFolderEntry;
         InventoryManager inventoryManager;
         Intrinsics.checkNotNullParameter(list, "list");
+        if (replaceAll && (!this.cofReady || !CofLinkPolicy.replaceAllAllowed(outfitFolder != null, outfitFolder != null ? outfitFolder.sessionID : null, getAgentCircuit().getCircuitInfo().sessionID, outfitFolder != null && outfitFolder.fetchFailed))) {
+            Debug.Log("Outfits: replace-all refused on incomplete inventory state.");
+            return;
+        }
         UserManager manager2 = this.userManager;
         InventoryDB database2 = (manager2 == null || (inventoryManager = manager2.getInventoryManager()) == null) ? null : inventoryManager.getDatabase();
         Map<UUID, String> map = this.wantedAttachments.get();
@@ -1252,6 +1320,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         }
         if (outfitFolder != null && replaceAll && ((currentOutfitFolderEntry = this.wantedOutfitFolder) == null || !Intrinsics.areEqual(currentOutfitFolderEntry.uuid, outfitFolder.uuid))) {
             this.wantedOutfitFolder = outfitFolder;
+            this.wantedOutfitFolderExplicit = true;
         }
         UUID uuidRandomUUID = UUID.randomUUID();
         Intrinsics.checkNotNullExpressionValue(uuidRandomUUID, "randomUUID(...)");
@@ -1264,7 +1333,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             }
             SLInventoryEntry candidate = resolvedEntry;
             attachmentsChanged = attachmentsChanged;
-            if (candidate.assetType == SLAssetType.AT_OBJECT.getTypeCode() || (candidate.isLink() && candidate.invType == SLInventoryType.IT_OBJECT.getTypeCode())) {
+            if (candidate.assetType == SLAssetType.AT_OBJECT.getTypeCode() || (candidate.isLink() && CofLinkPolicy.isAttachmentInvType(candidate.invType))) {
                 attachmentEntries2.add(candidate);
             }
         }
@@ -1291,7 +1360,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             }
             RezMultipleAttachmentsFromInv newMessage2 = currentMessage2;
             RezMultipleAttachmentsFromInv.ObjectData objectData = new RezMultipleAttachmentsFromInv.ObjectData();
-            UUID itemUUID = attachmentEntry.uuid;
+            UUID itemUUID = attachmentEntry.isLink() && attachmentEntry.assetUUID != null ? attachmentEntry.assetUUID : attachmentEntry.uuid;
             it = it;
             Debug.Printf("Wearing: entry '%s' actualUUID %s", attachmentEntry.name, itemUUID);
             Intrinsics.checkNotNull(itemUUID);
@@ -1396,6 +1465,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                         compoundMsgID = compoundMsgID2;
                         keptAssetUUIDs = keptAssetUUIDs2;
                     } else {
+                        if (resolveLink.uuid != null) {
+                            this.takeOffIntentItems.remove(resolveLink.uuid);
+                        }
                         keptAssetUUIDs2.add(resolveLink.assetUUID);
                         if (create2.contains(wearableType, resolveLink.assetUUID)) {
                             pendingMessage = pendingMessage2;
@@ -1435,6 +1507,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                                 }
                                 for (UUID removeUUID : toRemove) {
                                     if (create.row(wearableType).size() > 1 && (removed = (SLWearable) create.remove(wearableType, removeUUID)) != null) {
+                                        if (removed.getItemID() != null) {
+                                            this.takeOffIntentItems.add(removed.getItemID());
+                                        }
                                         removed.dispose();
                                     }
                                 }
@@ -1479,6 +1554,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                     for (UUID removeUUID2 : toRemove2) {
                         SLWearable removed2 = (SLWearable) row.remove(removeUUID2);
                         if (removed2 != null) {
+                            if (removed2.getItemID() != null) {
+                                this.takeOffIntentItems.add(removed2.getItemID());
+                            }
                             removed2.dispose();
                         }
                         wearablesChanged = true;
@@ -1593,6 +1671,11 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         boolean hadChanges = false;
         if (!this.wornWearables.row(wearableType).isEmpty()) {
             hadChanges = true;
+            for (SLWearable worn : this.wornWearables.row(wearableType).values()) {
+                if (worn != null && worn.getItemID() != null) {
+                    this.takeOffIntentItems.add(worn.getItemID());
+                }
+            }
             HashBasedTable<SLWearableType, UUID, SLWearable> create = HashBasedTable.create(this.wornWearables);
             create.rowKeySet().remove(wearableType);
             ImmutableTable<SLWearableType, UUID, SLWearable> immutableTableCopyOf = ImmutableTable.copyOf(create);
@@ -1625,6 +1708,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             if (assetID.getLeastSignificantBits() != 0 || assetID.getMostSignificantBits() != 0) {
                 assetIDs.add(assetID);
                 SLWearableType wearableType = SLWearableType.INSTANCE.getByCode(wearableData.WearableType);
+                if (wearableData.ItemID != null) {
+                    this.takeOffIntentItems.remove(wearableData.ItemID);
+                }
                 if (wearableType != null && create.get(wearableType, assetID) == null) {
                     Intrinsics.checkNotNull(create);
                     UUID uuid = wearableData.ItemID;
@@ -1635,9 +1721,11 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         }
         Debug.Log("AvatarAppearance: AgentWearablesUpdate: wearing now: " + assetIDs.size() + " ids");
         HashSet<UUID> removedUUIDs = new HashSet();
-        for (UUID columnUUID : create.columnKeySet()) {
-            if (!assetIDs.contains(columnUUID)) {
-                removedUUIDs.add(columnUUID);
+        if (!this.multiLayerDone) {
+            for (UUID columnUUID : create.columnKeySet()) {
+                if (!assetIDs.contains(columnUUID)) {
+                    removedUUIDs.add(columnUUID);
+                }
             }
         }
         for (UUID removedUUID : removedUUIDs) {
@@ -1700,6 +1788,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
 
     @Override // com.lumiyaviewer.lumiya.slproto.modules.SLModule
     public void HandleCloseCircuit() {
+        this.circuitClosed = true;
         this.findCofFolder.unsubscribe();
         this.currentOutfitFolder.unsubscribe();
         UserManager manager = this.userManager;
@@ -1745,8 +1834,13 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         if (database != null) {
             resolvedEntry = database.resolveLink(resolvedEntry);
         }
-        if (resolvedEntry != null) {
+        if (resolvedEntry != null && canTakeItemOff(resolvedEntry)) {
+            if (resolvedEntry.uuid != null) {
+                this.takeOffIntentItems.add(resolvedEntry.uuid);
+            }
             TakeItemOff(resolvedEntry.assetUUID);
+            this.needUpdateCOF.set(true);
+            UpdateCOFContents();
         }
     }
 
@@ -1758,9 +1852,26 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         RLVController rlvController = modules.getRlvController();
         HashBasedTable<SLWearableType, UUID, SLWearable> create = HashBasedTable.create(this.wornWearables);
         for (SLWearableType wearableType : SLWearableType.INSTANCE.valuesCustom()) {
-            if (rlvController.canTakeItemOff(wearableType) && (removed = (SLWearable) create.remove(wearableType, itemUUID)) != null) {
+            if (!rlvController.canTakeItemOff(wearableType)) {
+                continue;
+            }
+            UUID columnKey = null;
+            for (Map.Entry<UUID, SLWearable> cell : create.row(wearableType).entrySet()) {
+                if (Intrinsics.areEqual(cell.getKey(), itemUUID)
+                        || (cell.getValue() != null && Intrinsics.areEqual(cell.getValue().getItemID(), itemUUID))) {
+                    columnKey = cell.getKey();
+                    break;
+                }
+            }
+            if (columnKey != null && (removed = (SLWearable) create.remove(wearableType, columnKey)) != null) {
+                if (itemUUID != null) {
+                    this.takeOffIntentItems.add(itemUUID);
+                }
+                if (removed.getItemID() != null) {
+                    this.takeOffIntentItems.add(removed.getItemID());
+                }
                 removed.dispose();
-                create.columnKeySet().remove(itemUUID);
+                create.columnKeySet().remove(columnKey);
                 hadChanges = true;
             }
         }
@@ -1820,6 +1931,10 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         UserManager manager = this.userManager;
         InventoryDB database = (manager == null || (inventoryManager = manager.getInventoryManager()) == null) ? null : inventoryManager.getDatabase();
         if (database != null) {
+            SLInventoryEntry resolvedWear = database.resolveLink(entry);
+            if (resolvedWear != null && resolvedWear.uuid != null) {
+                this.takeOffIntentItems.remove(resolvedWear.uuid);
+            }
             ImmutableList immutableListOf = ImmutableList.of(entry);
             Intrinsics.checkNotNullExpressionValue(immutableListOf, "of(...)");
             WearItemList(database, immutableListOf, replaceBodyParts);
@@ -1846,7 +1961,9 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 if (resolved == null || (itemID = resolved.uuid) == null) {
                     return;
                 }
-                if (resolved.assetType == SLAssetType.AT_OBJECT.getTypeCode()) {
+                if (CofLinkPolicy.isAttachmentInvType(resolved.invType)) {
+                    invType = resolved.invType;
+                } else if (resolved.assetType == SLAssetType.AT_OBJECT.getTypeCode()) {
                     invType = SLInventoryType.IT_OBJECT.getTypeCode();
                 } else {
                     invType = SLInventoryType.IT_WEARABLE.getTypeCode();
@@ -1898,7 +2015,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             if (entry.invType == SLInventoryType.IT_WEARABLE.getTypeCode()) {
                 return true;
             }
-            if (entry.invType == SLInventoryType.IT_OBJECT.getTypeCode()) {
+            if (CofLinkPolicy.isAttachmentInvType(entry.invType)) {
                 ImmutableMap<UUID, String> immutableMap = this.wornAttachments;
                 UUID uuid = entry.assetUUID;
                 Intrinsics.checkNotNull(uuid);
@@ -1943,7 +2060,22 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         Intrinsics.checkNotNullParameter(wornItem, "wornItem");
         SLModules modules = getAgentCircuit().getModules();
         Intrinsics.checkNotNull(modules);
-        return modules.getRlvController().canDetachItem(wornItem.getAttachedToValue(), wornItem.getItemIDValue());
+        UUID objectID = wornItem.getItemIDValue();
+        SLParcelInfo info = this.parcelInfo;
+        SLObjectAvatarInfo agentAvatar = info != null ? info.getAgentAvatar() : null;
+        if (agentAvatar != null) {
+            try {
+                for (SLObjectInfo objectInfo : agentAvatar.getTreeNode()) {
+                    if (!objectInfo.getIsDead() && objectInfo.getLocalID() == wornItem.getObjectLocalIDValue()) {
+                        objectID = objectInfo.getId();
+                        break;
+                    }
+                }
+            } catch (NoSuchElementException e) {
+                Debug.Warning(e);
+            }
+        }
+        return modules.getRlvController().canDetachItem(wornItem.getAttachedToValue(), objectID);
     }
 
     public final boolean canTakeItemOff(SLWearableType wearableType) {

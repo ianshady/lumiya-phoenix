@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableSet;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.spatial.SpatialIndex;
+import com.lumiyaviewer.lumiya.slproto.avatar.HoverHeight;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAppearance;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
@@ -361,6 +362,31 @@ public final class AvatarVisualState {
 
     public final synchronized void ApplyAvatarAppearance(AvatarAppearance avatarAppearance) {
         Intrinsics.checkNotNullParameter(avatarAppearance, "avatarAppearance");
+        /* BUILD 9.99: hover terms for other avatars.
+         * Shape Hover is visual param 252, beyond the
+         * 218-param shape array; the hover offset rides
+         * the AppearanceHover block, zeroed when absent
+         * (Firestorm llvoavatar.cpp:11328-11342). Self
+         * is authoritative locally (wearable shape +
+         * per-account preference), never from this echo. */
+        if (!this.avatarObject.getIsMyAvatarField()) {
+            if (avatarAppearance.VisualParam_Fields.size()
+                    > HoverHeight.SHAPE_HOVER_PARAM_INDEX) {
+                HoverHeight.setShapeHover(this.avatarUUID,
+                        HoverHeight.shapeWeightFromByte(
+                                avatarAppearance.VisualParam_Fields
+                                        .get(HoverHeight
+                                                .SHAPE_HOVER_PARAM_INDEX)
+                                        .ParamValue));
+            }
+            HoverHeight.setHoverOffset(this.avatarUUID,
+                    avatarAppearance.AppearanceHover_Fields
+                                    .isEmpty()
+                            ? 0.0f
+                            : avatarAppearance
+                                    .AppearanceHover_Fields
+                                    .get(0).HoverHeightZ);
+        }
         AvatarShapeParams oldParams = this.avatarShapeParams;
         this.avatarShapeParams = AvatarShapeParams.INSTANCE.create(oldParams, avatarAppearance);
         if (!Intrinsics.areEqual(this.avatarShapeParams, oldParams)) {

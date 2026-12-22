@@ -50,56 +50,57 @@ public final class ZeroFgPresenterController {
     private boolean starting;
     private boolean sessionFailed;
     private int renderScalePercent = 75;
-    // BUILD 9.88 thermal guard: poll Android thermal status while
-    // the presenter exists; moderate lowers generation resolution
-    // natively, severe suspends generation (1:1) until <= light.
+    // BUILD 9.95: payoff guard (PayoffGuard) polled every
+    // 2 s while the presenter exists. Android
+    // heat detector OFF (9.91, stays off); native status tiers
+    // (0 full / 2 reduced resolution / 3 suspended 1:1)
+    // are driven by the guard only.
     private int thermalStatus;
-    private boolean thermalSuspended;
-    private int lowPayoffPolls;
-    private long payoffCooldownUntilMs;
+    private final PayoffGuard payoffGuard = new PayoffGuard();
     private final Runnable thermalPoll = new Runnable() {
         @Override public void run() {
             ZeroFgPresenter p = presenter;
             if (p == null) return;
-            /* BUILD 9.91: heat detector OFF at Nessa's
-             * direction -- Android thermal status is no
-             * longer read, never lowers generation
-             * resolution and never suspends generation.
-             * Status stays 0 except the payoff guard
-             * below (real FPS < 15), which is unchanged. */
-            int status = thermalSuspended ? 3 : 0;
-            // BUILD 9.88 payoff guard: real rate under 15 while
-            // generating means generation is mostly heat; pause
-            // it for 60 s (thermal severe path), then retry.
+            /* BUILD 9.96: repost in finally -- a throw in
+             * the guard/toast/native status used to kill
+             * payoff polling for the session. Heat detector
+             * stays OFF; this is the payoff guard only. */
+            try {
             long nowMs = System.currentTimeMillis();
             float realFps = realPresentedFps();
-            if (activeGeneration && !thermalSuspended
-                    && nowMs >= payoffCooldownUntilMs
-                    && realFps > 1.0f && realFps < 15.0f) {
-                if (++lowPayoffPolls >= 3) {
-                    lowPayoffPolls = 0;
-                    payoffCooldownUntilMs = nowMs + 60000;
-                    thermalSuspended = true;
-                    status = 3;
+            int action = payoffGuard.sample(nowMs,
+                    activeGeneration, realFps);
+            if (action == PayoffGuard.ACTION_PAUSED) {
+                Debug.Printf("ZEROFG payoff guard: paused "
+                        + "(real %.1f FPS sustained low), "
+                        + "quiet retry at reduced cost", realFps);
+                if (payoffGuard.toastDue(nowMs)) {
                     Toast.makeText(activity,
-                            "Frame generation paused: not keeping up",
+                            "Frame generation paused: not keeping up "
+                                    + "(will retry quietly)",
                             Toast.LENGTH_LONG).show();
                 }
-            } else {
-                lowPayoffPolls = 0;
-                if (thermalSuspended && nowMs >= payoffCooldownUntilMs) {
-                    thermalSuspended = false;
-                    status = 0;
-                }
+            } else if (action
+                    == PayoffGuard.ACTION_RESUMED_REDUCED) {
+                Debug.Printf("ZEROFG payoff guard: retrying "
+                        + "at reduced generation resolution");
+            } else if (action == PayoffGuard.ACTION_BACK_TO_FULL) {
+                Debug.Printf("ZEROFG payoff guard: healthy, "
+                        + "back to full generation");
             }
+            int status = payoffGuard.status();
             if (status != thermalStatus) {
                 thermalStatus = status;
-                Debug.Printf("ZEROFG thermal status %d", status);
-                // BUILD 9.92: native push only on change, not
-                // every 2 s poll.
+                Debug.Printf("ZEROFG generation status %d", status);
                 p.setThermalStatus(status);
             }
-            uiHandler.postDelayed(this, 2000);
+            } catch (Throwable t) {
+                Debug.Printf("ZEROFG payoff poll threw: %s", t);
+            } finally {
+                if (presenter == p) {
+                    uiHandler.postDelayed(this, 2000);
+                }
+            }
         }
     };
 
@@ -127,6 +128,17 @@ public final class ZeroFgPresenterController {
             int multiplier, int renderScale, FrameLayout holder,
             WorldSurfaceView glView) {
         multiplier = RenderSettings.snapZeroFgMultiplier(multiplier);
+        /* BUILD 9.94: if a presenter already exists and the
+         * scale changed, re-apply the Vulkan fixed size instead
+         * of leaving the swapchain at the old extent. */
+        if (renderScale != this.renderScalePercent
+                && vulkanView != null) {
+            this.renderScalePercent = renderScale;
+            android.view.ViewParent parent = vulkanView.getParent();
+            if (parent instanceof FrameLayout) {
+                applyFixedSize(vulkanView, (FrameLayout) parent);
+            }
+        }
         this.renderScalePercent = renderScale;
         // BUILD 9.85: generation implies the presenter.
         prefEnabled = prefEnabled || generation;
@@ -139,6 +151,7 @@ public final class ZeroFgPresenterController {
             // attempt; a previous config's session failure must not
             // block it (x3 fail then x4 never started).
             sessionFailed = false;
+            payoffGuard.reset(System.currentTimeMillis());
         }
         if (presenter != null && (generation != activeGeneration
                 || (generation && multiplier != activeMultiplier))) {
@@ -289,15 +302,20 @@ public final class ZeroFgPresenterController {
         ZeroFgPresenter p = ZeroFgPresenter.create(surface, renderW, renderH,
                 desiredGeneration ? 6 : 3,
                 desiredGeneration ? desiredMultiplier : 0);
-        activeGeneration = desiredGeneration;
-        activeMultiplier = desiredMultiplier;
         if (p == null) {
+            /* BUILD 9.96: active* used to be set before
+             * this check, so after a create failure the
+             * session-failure trap could never clear by
+             * re-enabling the same config (desired ==
+             * active, so sessionFailed was never reset). */
             Debug.Printf("ZEROFG presenter: create failed: %s",
                     ZeroFgPresenter.lastCreateError());
             failOpen(holder, glView, true,
                     "Vulkan presenter unavailable on this device");
             return;
         }
+        activeGeneration = desiredGeneration;
+        activeMultiplier = desiredMultiplier;
         presenter = p;
         final ZeroFgPresenter owner = p;
         sink = new ZeroFgFrameSink(p, new ZeroFgFrameSink.Listener() {
@@ -324,6 +342,9 @@ public final class ZeroFgPresenterController {
                 uiHandler.post(new Runnable() {
                     @Override
                     public void run() {
+                        // BUILD 9.96: stale sink must not clear
+                        // the marker for its replacement.
+                        if (presenter != owner) return;
                         // BUILD 9.87: seed real frame must not clear
                         // the crash marker before generation init;
                         // onFirstGenerated clears it when generation
@@ -350,7 +371,7 @@ public final class ZeroFgPresenterController {
         });
         glView.setZeroFgFrameSink(sink);
         thermalStatus = 0;
-        thermalSuspended = false;
+        payoffGuard.reset(System.currentTimeMillis());
         uiHandler.removeCallbacks(thermalPoll);
         uiHandler.post(thermalPoll);
     }
@@ -392,6 +413,8 @@ public final class ZeroFgPresenterController {
 
     private void teardown(FrameLayout holder, WorldSurfaceView glView) {
         uiHandler.removeCallbacks(thermalPoll);
+        payoffGuard.reset(System.currentTimeMillis());
+        thermalStatus = 0;
         sink = null;
         if (vulkanView != null) {
             vulkanView.setVisibility(View.GONE);

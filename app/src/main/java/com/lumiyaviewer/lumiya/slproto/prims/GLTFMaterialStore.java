@@ -164,6 +164,21 @@ public final class GLTFMaterialStore {
         return localToUUID.get(Integer.valueOf(localID));
     }
 
+    /* BUILD 9.103 (D1/D3): Firestorm shades a default
+     * PBR material from first sight and keeps shading
+     * PBR if the fetch fails (llgltfmateriallist
+     * getMaterial/materialComplete); pre-9.103 an
+     * unresolved or failed base returned null, so the
+     * face fell to classic diffuse forever and any
+     * override was discarded with it. The placeholder
+     * is glTF defaults (metallic 1, roughness 1,
+     * opaque, no maps, base factor 1 -- Firestorm
+     * asset.h defaults), merged under any override;
+     * the listener poke replaces it when the real
+     * asset lands. Applies to every prim class --
+     * placed objects, worn linksets, animesh, HUD --
+     * because application is the universal
+     * SLObjectInfo.withMaterials path. */
     public final GLTFMaterial effectiveMaterial(UUID objectUUID, int face, UUID baseAssetID) {
         Intrinsics.checkNotNullParameter(objectUUID, "objectUUID");
         ConcurrentHashMap<Integer, GLTFMaterial> concurrentHashMap = overrides.get(objectUUID);
@@ -176,7 +191,67 @@ public final class GLTFMaterialStore {
             return override != null ? base.mergedWith(override) : base;
         }
         ensureFetch(baseAssetID);
-        return null;
+        GLTFMaterial placeholder = new GLTFMaterial();
+        return override != null
+                ? placeholder.mergedWith(override)
+                : placeholder;
+    }
+
+    /* BUILD 9.103 (D7): registration clearing. When an
+     * object's ID set empties, drop its localID binding
+     * so a recycled localID cannot hit a stale UUID in
+     * applyOverrideLLSD. Overrides themselves are kept
+     * (Firestorm caches them per region). */
+    public final void unregisterObject(int localID,
+                                       UUID objectUUID) {
+        if (localID != 0 && objectUUID != null) {
+            localToUUID.remove(Integer.valueOf(localID),
+                    objectUUID);
+        }
+    }
+
+    /* BUILD 9.103: read-only store state for the Dev
+     * scan. None of these trigger a fetch. */
+    public final String stateSummary() {
+        return "resolved=" + resolved.size()
+                + " failed=" + failed.size()
+                + " inFlight=" + inFlight.size()
+                + " listeners=" + listeners.size()
+                + " overrides=" + overrides.size()
+                + " pendingOverrides="
+                + pendingOverrides.size();
+    }
+    public final boolean isResolved(UUID assetID) {
+        return assetID != null && resolved.containsKey(assetID);
+    }
+    public final boolean isInFlight(UUID assetID) {
+        return assetID != null && inFlight.contains(assetID);
+    }
+    public final String overrideFaces(UUID objectUUID) {
+        ConcurrentHashMap<Integer, GLTFMaterial> m =
+                objectUUID != null ? overrides.get(objectUUID)
+                        : null;
+        return m == null ? "none" : m.keySet().toString();
+    }
+    public final String pendingOverrideFaces(int localID) {
+        ConcurrentHashMap<Integer, GLTFMaterial> m =
+                pendingOverrides.get(Integer.valueOf(localID));
+        return m == null ? "none" : m.keySet().toString();
+    }
+
+    /** BUILD 9.103 rig seam (SLMaterialStore twin):
+     * clear all state. Production never calls this. */
+    public final void installForTest() {
+        resolved.clear();
+        failed.clear();
+        inFlight.clear();
+        overrides.clear();
+        pendingOverrides.clear();
+        localToUUID.clear();
+        listeners.clear();
+        synchronized (failedOrder) {
+            failedOrder.clear();
+        }
     }
 
     public final boolean isFailed(UUID assetID) {

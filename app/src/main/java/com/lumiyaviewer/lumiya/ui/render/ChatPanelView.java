@@ -136,6 +136,47 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             }
         }
     };
+    /* BUILD 9.96: per-chatter drafts. One shared input
+     * meant a draft typed for an IM stayed in the box
+     * when the panel reopened on local chat (or tabs
+     * switched) and could be sent to the wrong target.
+     * Drafts are saved per chatter and restored only
+     * for that chatter; reopening returns to the last
+     * tab once the active list arrives. */
+    private final HashMap<ChatterID, String> drafts996 =
+            new HashMap<>();
+    private ChatterID lastChatterID996;
+    private ChatterID pendingRestore996;
+    private boolean restoringDraft996;
+
+    private void saveDraft996(ChatterID owner) {
+        if (owner == null || this.binding == null) {
+            return;
+        }
+        String text = this.binding.chatPanelInput
+                .getText().toString();
+        if (text.length() == 0) {
+            this.drafts996.remove(owner);
+        } else {
+            this.drafts996.put(owner, text);
+        }
+    }
+
+    private void restoreDraft996(ChatterID owner) {
+        String draft = owner == null ? null
+                : this.drafts996.get(owner);
+        this.restoringDraft996 = true;
+        try {
+            this.binding.chatPanelInput.setText(
+                    draft == null ? "" : draft);
+            this.binding.chatPanelInput.setSelection(
+                    this.binding.chatPanelInput
+                            .getText().length());
+        } finally {
+            this.restoringDraft996 = false;
+        }
+    }
+
     private final ArrayList<ChatterID> tabChatters;
     private final HashMap<ChatterID, String> tabTitles;
     private final TextWatcher textWatcher;
@@ -206,6 +247,9 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
 
             @Override // android.text.TextWatcher
             public void onTextChanged(CharSequence charSequence, int i, int i2, int i3) {
+                if (ChatPanelView.this.restoringDraft996) {
+                    return;
+                }
                 ChatPanelView.this.setTypingNotify((charSequence != null ? charSequence.length() : 0) != 0);
             }
         };
@@ -712,6 +756,12 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         if (manager == null) {
             return;
         }
+        saveDraft996(this.activeChatterID);
+        if (this.lastChatterID996 != null
+                && this.lastChatterID996.getChatterType()
+                        != ChatterID.ChatterType.Local) {
+            this.pendingRestore996 = this.lastChatterID996;
+        }
         setVisibility(0);
         /* BUILD 9.48: chat font size for the panel input;
          * rows rebind through selectChatter below and tab
@@ -773,6 +823,12 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
     }
 
     public final void hidePanel() {
+        saveDraft996(this.activeChatterID);
+        if (this.activeChatterID != null) {
+            this.lastChatterID996 = this.activeChatterID;
+        }
+        this.pendingRestore996 = null;
+        restoreDraft996(null);
         UserManager userManager;
         ChatterList chatterList;
         ActiveChattersManager activeChattersManager;
@@ -809,6 +865,10 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
 
     @Override // android.view.ViewGroup, android.view.View
     protected void onDetachedFromWindow() {
+        saveDraft996(this.activeChatterID);
+        if (this.activeChatterID != null) {
+            this.lastChatterID996 = this.activeChatterID;
+        }
         setTypingNotify(false);
         ChatRecyclerAdapter chatRecyclerAdapter = this.adapter;
         if (chatRecyclerAdapter != null) {
@@ -883,6 +943,17 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
                 Intrinsics.checkNotNull(chatterID2);
                 map2.put(chatterID2, newTitle);
                 changed = true;
+            }
+        }
+        if (this.pendingRestore996 != null) {
+            ChatterID pending = this.pendingRestore996;
+            this.pendingRestore996 = null;
+            if (this.tabChatters.contains(pending)) {
+                selectChatter(pending);
+                rebuildTabs();
+                updateInputHint();
+                updateUnreadFlash();
+                return;
             }
         }
         if (!changed) {
@@ -1067,6 +1138,15 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         if (Intrinsics.areEqual(chatterID, this.activeChatterID) && this.adapter != null) {
             return;
         }
+        if (this.pendingRestore996 != null
+                && !Intrinsics.areEqual(chatterID,
+                        this.pendingRestore996)) {
+            this.pendingRestore996 = null;
+        }
+        if (!Intrinsics.areEqual(chatterID,
+                this.activeChatterID)) {
+            saveDraft996(this.activeChatterID);
+        }
         setTypingNotify(false);
         ChatRecyclerAdapter chatRecyclerAdapter = this.adapter;
         if (chatRecyclerAdapter != null) {
@@ -1095,6 +1175,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             manager.getChatterList().getActiveChattersManager().addDisplayedChatter(chatterID);
         }
         this.binding.chatPanelTyping.setChatterID(chatterID);
+        restoreDraft996(chatterID);
         updateInputHint();
         updateVisibleRange();
         refreshTabStyles();
@@ -1106,6 +1187,19 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
         ChatterID local;
         if (chatterID.getChatterType() == ChatterID.ChatterType.Local || (manager = this.userManager) == null) {
             return;
+        }
+        this.drafts996.remove(chatterID);
+        if (Intrinsics.areEqual(this.lastChatterID996,
+                chatterID)) {
+            this.lastChatterID996 = null;
+        }
+        if (Intrinsics.areEqual(this.pendingRestore996,
+                chatterID)) {
+            this.pendingRestore996 = null;
+        }
+        if (Intrinsics.areEqual(this.activeChatterID,
+                chatterID)) {
+            restoreDraft996(null);
         }
         manager.getChatterList().getActiveChattersManager().markChatterInactive(chatterID, false);
         if (this.tabChatters.remove(chatterID)) {
@@ -1150,6 +1244,7 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             return;
         }
         circuit.SendChatMessage(chatterID, text);
+        this.drafts996.remove(chatterID);
         this.binding.chatPanelInput.setText("");
         scrollToBottom(false);
     }

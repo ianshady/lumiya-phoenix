@@ -72,9 +72,10 @@ public class Build977GlowSeamsTest {
     }
 
     @Test public void haloSizingAndGain() {
-        // Blur target capped at 512 wide, aspect preserved.
+        // Blur target capped, aspect preserved. BUILD 9.94:
+        // cap scales with surface (long/3, 320..512).
         assertArrayEquals(new int[]{512, 288}, GlowPass.blurSize(1920, 1080));
-        assertArrayEquals(new int[]{512, 512}, GlowPass.blurSize(1080, 1080));
+        assertArrayEquals(new int[]{360, 360}, GlowPass.blurSize(1080, 1080));
         assertArrayEquals(new int[]{320, 240}, GlowPass.blurSize(320, 240));
         assertArrayEquals(new int[]{512, 1}, GlowPass.blurSize(4000, 10));
         // Selector strength -> composite gain (2x Firestorm

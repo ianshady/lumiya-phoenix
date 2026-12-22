@@ -60,6 +60,11 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
     private final class TextureFetchRequest extends ResourceRequest<DrawableTextureParams, File> implements Startable, SLTextureFetchRequest.TextureFetchCompleteListener, Runnable, HasPriority {
         private final File compressedFile;
         private volatile boolean fetchAttempted;
+        /* BUILD 9.99: refresh epoch at request creation; a
+         * fetch that started before a manual refresh must
+         * not commit its pre-refresh .jp2 after the refresh
+         * deleted it, nor cooldown the refresh re-fetch. */
+        private final long fetchEpoch;
         private volatile SLTextureFetchRequest fetchRequest;
         private volatile Future<?> fetchTask;
         private final SLTextureFetcher fetcher;
@@ -93,6 +98,8 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
             this.this$0 = this$0;
             this.compressedFile = compressedFile;
             this.fetcher = fetcher;
+            this.fetchEpoch = TextureCache.refreshEpoch(
+                    params.getUuid());
         }
 
         @Override // com.lumiyaviewer.lumiya.slproto.modules.texfetcher.SLTextureFetchRequest.TextureFetchCompleteListener
@@ -125,29 +132,32 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
 
         @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
         public void completeRequest(File result) {
+            /* BUILD 9.99: never deliver an unusable entry as
+             * success (zero-byte / error-page / torn commit
+             * from any producer); evict it and fail so the
+             * holder re-requests and re-fetches. */
+            if (result != null && result.exists()
+                    && !TextureCache.isUsableCompressedFile(result)) {
+                TextureCache.deleteQuietly(result);
+                result = null;
+            }
             if (result == null || !result.exists()) {
-                ConcurrentHashMap concurrentHashMap = this.this$0.fetchCooldownUntil;
-                String string = getParams$app_debug().getUuid().toString();
-                Intrinsics.checkNotNullExpressionValue(string, "toString(...)");
-                concurrentHashMap.put(string, Long.valueOf(System.currentTimeMillis() + MinimapFragment.MAP_LOAD_TIMEOUT_MS));
-                if (this.fetchAttempted) {
-                    String key = getParams$app_debug().getUuid().toString();
-                    Intrinsics.checkNotNullExpressionValue(key, "toString(...)");
-                    Integer num = (Integer) this.this$0.fetchFailureStreak.get(key);
-                    if (num == null) {
-                        num = 0;
-                    }
-                    int streak = num.intValue() + 1;
-                    this.this$0.fetchFailureStreak.put(key, Integer.valueOf(streak));
-                    if (streak >= 3) {
-                        this.this$0.settledFailed.put(key, Long.valueOf(System.currentTimeMillis() + 60000));
-                        Debug.Printf("TextureCompressedCache: %s settled-failed after %d fetch failures", key, Integer.valueOf(streak));
-                    }
+                /* A pre-refresh completion must not cooldown
+                 * the refresh's own re-fetch. */
+                if (TextureCache.refreshEpoch(
+                        getParams$app_debug().getUuid())
+                        == this.fetchEpoch) {
+                    this.this$0.recordFailure(
+                            getParams$app_debug().getUuid(),
+                            this.fetchAttempted);
                 }
             } else {
                 this.this$0.fetchCooldownUntil.remove(getParams$app_debug().getUuid().toString());
                 this.this$0.fetchFailureStreak.remove(getParams$app_debug().getUuid().toString());
                 this.this$0.settledFailed.remove(getParams$app_debug().getUuid().toString());
+                TextureCache.touchCacheFile(result);
+                TextureCache.INSTANCE.getInstance()
+                        .maybeEvictDiskCache(false);
             }
             this.this$0.downloadExecutor.completeRequest(this);
             super.completeRequest(result);
@@ -178,34 +188,39 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         /* JADX WARN: Unreachable blocks removed: 2, instructions: 4 */
         @Override // java.lang.Runnable
         public void run() {
-            Iterator it;
-            String capURL;
-            boolean committed;
-            Throwable th = null;
-            Exception eShared = null;
             SLTextureFetcher currentFetcher = this.fetcher;
             if (currentFetcher == null) {
                 completeRequest((File) null);
                 return;
             }
-            String capURL2 = currentFetcher.getCapURL();
-            String appearanceService = currentFetcher.getAgentAppearanceService();
+            String capURL = currentFetcher.getCapURL();
+            String appearanceService =
+                    currentFetcher.getAgentAppearanceService();
             DrawableTextureParams params = getParams$app_debug();
-            int i = 2;
-            ArrayList httpUrls = new ArrayList(2);
+            ArrayList<URL> httpUrls = new ArrayList<>(2);
             UUID avatarUUID = params.getAvatarUUID();
-            AvatarTextureFaceIndex faceIndex = params.getAvatarFaceIndex();
-            if (appearanceService != null && avatarUUID != null && faceIndex != null) {
-                String serviceBase = KtTextDefaults.endsWith$default(appearanceService, "/", false, 2, (Object) null) ? appearanceService : appearanceService + '/';
+            AvatarTextureFaceIndex faceIndex =
+                    params.getAvatarFaceIndex();
+            if (appearanceService != null && avatarUUID != null
+                    && faceIndex != null) {
+                String serviceBase = KtTextDefaults
+                        .endsWith$default(appearanceService, "/",
+                                false, 2, (Object) null)
+                        ? appearanceService
+                        : appearanceService + '/';
                 try {
-                    httpUrls.add(new URL(serviceBase + "texture/" + avatarUUID + '/' + faceIndex.getBakedTextureName() + '/' + params.getUuid()));
+                    httpUrls.add(new URL(serviceBase + "texture/"
+                            + avatarUUID + '/'
+                            + faceIndex.getBakedTextureName() + '/'
+                            + params.getUuid()));
                 } catch (MalformedURLException e) {
                     Debug.Warning(e);
                 }
             }
-            if (capURL2 != null) {
+            if (capURL != null) {
                 try {
-                    httpUrls.add(new URL(capURL2 + "/?texture_id=" + params.getUuid()));
+                    httpUrls.add(new URL(capURL
+                            + "/?texture_id=" + params.getUuid()));
                 } catch (MalformedURLException e2) {
                     Debug.Warning(e2);
                 }
@@ -215,128 +230,113 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 return;
             }
             this.fetchAttempted = true;
-            File partFile = new File(this.compressedFile.getAbsolutePath() + ".part");
+            /* BUILD 9.99: unique .part per request. The shared
+             * fixed ".part" let concurrent requests for one
+             * UUID under different params (and the UDP path,
+             * same name) interleave writes and commit the
+             * mixture as a plausible-header corrupt .jp2. */
+            File partFile = new File(
+                    this.compressedFile.getAbsolutePath() + ".part-"
+                            + TextureCache.uniqueTmpSuffix());
             File tempOutputDir = partFile.getParentFile();
-            Intrinsics.checkNotNull(tempOutputDir);
-            boolean createResult = tempOutputDir.mkdirs();
-            Debug.Printf("TextureFetchRequest: tempOutputDir = %s, createResult = %b, exists = %b", tempOutputDir, Boolean.valueOf(createResult), Boolean.valueOf(tempOutputDir.exists()));
-            Iterator it2 = httpUrls.iterator();
-            while (it2.hasNext()) {
-                URL url = (URL) it2.next();
-                if (!Thread.currentThread().isInterrupted()) {
-                    Debug.Log("TextureFetchRequest: Fetching texture " + params.getUuid() + ", url = " + url);
-                    int attempt = 0;
-                    while (true) {
-                        if (attempt >= i) {
-                            i = 2;
-                            break;
-                        }
-                        if (Thread.currentThread().isInterrupted()) {
-                            i = 2;
-                            break;
-                        }
-                        boolean success = false;
-                        SLTextureFetcher currentFetcher2 = currentFetcher;
-                        {
-                            Debug.Printf("TextureFetchRequest: getting connection", new Object[0]);
-                            OkHttpClient okHttpClient = SLHTTPSConnection.INSTANCE.getOkHttpClient();
-                            Request.Builder builder = new Request.Builder();
-                            Intrinsics.checkNotNull(url);
-                            it = it2;
-                            try {
-                                Response response = okHttpClient.newCall(builder.url(url).header(HttpHeaders.ACCEPT, "image/x-j2c").build()).execute();
-                                try {
-                                    if (!response.isSuccessful()) {
-                                        throw new IOException("Response code " + response.code());
-                                    }
-                                    ResponseBody responseBodyBody = response.body();
-                                    Intrinsics.checkNotNull(responseBodyBody);
-                                    InputStream input = responseBodyBody.byteStream();
-                                    BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(new FileOutputStream(partFile));
-                                    try {
-                                        BufferedOutputStream output = bufferedOutputStream;
-                                        capURL = capURL2;
-                                        try {
-                                            ByteStreams.copy(input, output);
-                                            try {
-                                                CloseableKt.closeFinally(bufferedOutputStream, null);
-                                                success = true;
-                                                {
-                                                    response.close();
-                                                }
-                                                if (success) {
-                                                    synchronized (this.this$0.lock) {
-                                                        committed = partFile.renameTo(this.compressedFile);
-                                                        Unit unit = Unit.INSTANCE;
-                                                    }
-                                                    if (committed) {
-                                                        completeRequest(this.compressedFile);
-                                                        return;
-                                                    }
-                                                    Debug.Log("TextureFetchRequest: cannot commit texture cache file " + this.compressedFile);
-                                                }
-                                                partFile.delete();
-                                                attempt++;
-                                                currentFetcher = currentFetcher2;
-                                                it2 = it;
-                                                capURL2 = capURL;
-                                                i = 2;
-                                            } catch (Throwable th2) {
-                                                th = th2;
-                                            }
-                                        } catch (Throwable th3) {
-                                            th = th3;
-                                            try {
-                                                throw th;
-                                            } catch (Throwable th4) {
-                                                CloseableKt.closeFinally(bufferedOutputStream, th);
-                                                throw th4;
-                                            }
-                                        }
-                                    } catch (Throwable th5) {
-                                        capURL = capURL2;
-                                        th = th5;
-                                    }
-                                } catch (Throwable th6) {
-                                    th = th6;
-                                    capURL = capURL2;
-                                }
-                                response.close();
-                                if (th instanceof IOException) {
-                                    throw (IOException) th;
-                                }
-                                throw new RuntimeException(th);
-                            } catch (IOException e4) {
-                                eShared = e4;
-                                capURL = capURL2;
-                                Debug.Warning(eShared);
-                                if (success) {
-                                    synchronized (this.this$0.lock) {
-                                        committed = partFile.renameTo(this.compressedFile);
-                                        Unit unit2 = Unit.INSTANCE;
-                                        if (committed) {
-                                            completeRequest(this.compressedFile);
-                                            return;
-                                        }
-                                        Debug.Log("TextureFetchRequest: cannot commit texture cache file " + this.compressedFile);
-                                    }
-                                }
-                                partFile.delete();
-                                attempt++;
-                                currentFetcher = currentFetcher2;
-                                it2 = it;
-                                capURL2 = capURL;
-                                i = 2;
-                            }
-                        }
+            if (tempOutputDir != null) {
+                tempOutputDir.mkdirs();
+            }
+            for (URL url : httpUrls) {
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        break;
                     }
-                } else {
+                    Debug.Log("TextureFetchRequest: Fetching texture "
+                            + params.getUuid() + ", url = " + url);
+                    try {
+                        OkHttpClient okHttpClient =
+                                SLHTTPSConnection.INSTANCE
+                                        .getOkHttpClient();
+                        Response response = okHttpClient.newCall(
+                                new Request.Builder().url(url)
+                                        .header(HttpHeaders.ACCEPT,
+                                                "image/x-j2c")
+                                        .build()).execute();
+                        try {
+                            if (!response.isSuccessful()) {
+                                throw new IOException(
+                                        "Response code "
+                                                + response.code());
+                            }
+                            ResponseBody body = response.body();
+                            Intrinsics.checkNotNull(body);
+                            long contentLength = body.contentLength();
+                            InputStream input = body.byteStream();
+                            BufferedOutputStream output =
+                                    new BufferedOutputStream(
+                                            new FileOutputStream(
+                                                    partFile));
+                            try {
+                                ByteStreams.copy(input, output);
+                            } finally {
+                                output.close();
+                            }
+                            /* BUILD 9.99: validate before commit.
+                             * A 200 error page, an empty body, or
+                             * a truncated chunked body used to be
+                             * renamed into the cache as-is and
+                             * served on every later request. */
+                            if (partFile.length() <= 0
+                                    || (contentLength > 0
+                                        && partFile.length()
+                                                != contentLength)
+                                    || !TextureCache.isPlausibleJpeg2000(partFile)) {
+                                Debug.Log("TextureFetchRequest: "
+                                        + "rejecting unusable "
+                                        + "texture body for "
+                                        + params.getUuid());
+                                partFile.delete();
+                                continue;
+                            }
+                        } finally {
+                            response.close();
+                        }
+                        if (TextureCache.refreshEpoch(
+                                params.getUuid()) != this.fetchEpoch) {
+                            /* Refresh deleted the entry while
+                             * this fetch ran; do not resurrect
+                             * the pre-refresh .jp2. */
+                            partFile.delete();
+                            completeRequest((File) null);
+                            return;
+                        }
+                        boolean committed;
+                        synchronized (this.this$0.lock) {
+                            committed = partFile.renameTo(
+                                    this.compressedFile);
+                        }
+                        if (committed) {
+                            completeRequest(this.compressedFile);
+                            return;
+                        }
+                        Debug.Log("TextureFetchRequest: cannot "
+                                + "commit texture cache file "
+                                + this.compressedFile);
+                        partFile.delete();
+                    } catch (IOException e) {
+                        Debug.Warning(e);
+                        partFile.delete();
+                        /* A full disk is one cause; recycle
+                         * oldest entries so the retry / UDP
+                         * fallback has room. */
+                        TextureCache.INSTANCE.getInstance()
+                                .maybeEvictDiskCache(false);
+                    }
+                }
+                if (Thread.currentThread().isInterrupted()) {
                     break;
                 }
             }
             Future<?> future = this.fetchTask;
             if (!(future != null && future.isCancelled())) {
-                Debug.Log("TextureFetchRequest: HTTP fetch unsuccessful. Trying UDP.");
+                Debug.Log("TextureFetchRequest: HTTP fetch "
+                        + "unsuccessful. Trying UDP.");
                 this.this$0.downloadExecutor.queueRequest(this);
             }
         }
@@ -372,22 +372,34 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
 
     @Override // com.lumiyaviewer.lumiya.res.ResourceManager
     public void RequestResource(DrawableTextureParams params, ResourceConsumer consumer) {
-        Object obj;
-        Object existingFile;
         Intrinsics.checkNotNullParameter(params, "params");
         Intrinsics.checkNotNullParameter(consumer, "consumer");
         File oldFile = TextureCache.INSTANCE.getInstance().getTextureCompressedFileOld(params);
         File newFile = TextureCache.INSTANCE.getInstance().getTextureCompressedFile(params);
+        /* BUILD 9.99: validate before serving, sharded path
+         * first. Existence alone used to be enough, and the
+         * legacy path shadowed the sharded one, so a
+         * zero-byte / error-page / torn legacy entry was
+         * served forever and hid any good sharded entry.
+         * Unusable entries are deleted here so this request
+         * re-fetches instead of failing on poison. */
+        File existingFile = null;
         synchronized (this.lock) {
-            if (oldFile.exists()) {
-                obj = oldFile;
+            if (TextureCache.isUsableCompressedFile(newFile)) {
+                existingFile = newFile;
             } else {
-                obj = newFile.exists() ? newFile : null;
+                if (newFile.exists()) {
+                    newFile.delete();
+                }
+                if (TextureCache.isUsableCompressedFile(oldFile)) {
+                    existingFile = oldFile;
+                } else if (oldFile.exists()) {
+                    oldFile.delete();
+                }
             }
-            existingFile = obj;
-            Unit unit = Unit.INSTANCE;
         }
         if (existingFile != null) {
+            TextureCache.touchCacheFile(existingFile);
             consumer.OnResourceReady(existingFile, false);
             return;
         }
@@ -408,6 +420,41 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
             this.fetchCooldownUntil.remove(params.getUuid().toString());
         }
         super.RequestResource(params, consumer);
+    }
+
+    /* BUILD 9.99: shared failure bookkeeping (10 s cooldown;
+     * settled-failure 60 s after 3 counted failures).
+     * In-memory only and cleared on session change, so it
+     * can never stick across logins. */
+    private void recordFailure(java.util.UUID uuid,
+            boolean countStreak) {
+        String key = uuid.toString();
+        this.fetchCooldownUntil.put(key, Long.valueOf(
+                System.currentTimeMillis()
+                        + MinimapFragment.MAP_LOAD_TIMEOUT_MS));
+        if (countStreak) {
+            Integer num = this.fetchFailureStreak.get(key);
+            int streak = (num == null ? 0 : num.intValue()) + 1;
+            this.fetchFailureStreak.put(key,
+                    Integer.valueOf(streak));
+            if (streak >= 3) {
+                this.settledFailed.put(key, Long.valueOf(
+                        System.currentTimeMillis() + 60000));
+                Debug.Printf("TextureCompressedCache: %s "
+                        + "settled-failed after %d failures",
+                        key, Integer.valueOf(streak));
+            }
+        }
+    }
+
+    /* BUILD 9.99: a decode failure of a freshly fetched
+     * entry feeds the same cooldown as a fetch failure, so
+     * evict-and-refetch self-heal cannot hammer the network
+     * on a genuinely bad asset. */
+    public final void noteDecodeFailure(java.util.UUID uuid) {
+        if (uuid != null) {
+            recordFailure(uuid, true);
+        }
     }
 
     /* BUILD 39 (release line): drop the fetch-failure bookkeeping for one

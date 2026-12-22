@@ -29,9 +29,13 @@ import java.util.UUID;
  *      level {0,1,2,3} -> specular intensity
  *      {0, 0.25, 0.5, 0.75} in a grey specular colour, and
  *      mEnvIntensity = the same value) -- pbr == false,
- *      fromLegacy == false. The Blinn exponent for the
- *      synthesis is LLMaterial's own default
- *      (DEFAULT_SPECULAR_LIGHT_EXPONENT, 0.2 * 255 = 51).
+ *      fromLegacy == false. BUILD 9.102: the Blinn
+ *      exponent follows Firestorm's specular LUT,
+ *      368 * intensity^2 (23/92/207), not the fixed
+ *      LLMaterial default 51, and the grey tint is
+ *      linearized (pow(intensity, 2.2)); the broad, hot
+ *      fixed-51 lobe amplified facet contrast on dark
+ *      shiny fronts (kitchen cabinets).
  *
  * The per-map UV matrices are composed at application time
  * (the draw uploads them verbatim): for PBR, each map's own
@@ -161,20 +165,48 @@ public final class FaceMaterial {
      * faceMatrix is the TE face's own UV matrix; the
      * material's per-map transforms compose over it.
      */
-    public static FaceMaterial fromLegacy(SLMaterial m, float[] faceMatrix) {
+    public static FaceMaterial fromLegacy(SLMaterial m, int shinyLevel) {
+        /* BUILD 9.100: Firestorm llface.cpp generates
+         * diffuse/normal/specular UV channels from
+         * independent transforms -- the TE diffuse
+         * transform is NOT composed into legacy map
+         * matrices. Composing it tiled/rotated normal
+         * and specular maps into a regular grid on
+         * non-identity TE faces (kitchen cabinets). */
         float[] normalMatrix = null;
         if (m.normalID != null) {
-            normalMatrix = composeUV(
-                    uvMatrix(m.normalRepeatX, m.normalRepeatY,
-                            m.normalOffsetX, m.normalOffsetY, m.normalRotation),
-                    faceMatrix);
+            normalMatrix = uvMatrix(m.normalRepeatX,
+                    m.normalRepeatY, m.normalOffsetX,
+                    m.normalOffsetY, m.normalRotation);
         }
         float[] specularMatrix = null;
+        float[] specColor;
+        float specExponent;
+        float envIntensity;
         if (m.specularID != null) {
-            specularMatrix = composeUV(
-                    uvMatrix(m.specularRepeatX, m.specularRepeatY,
-                            m.specularOffsetX, m.specularOffsetY, m.specularRotation),
-                    faceMatrix);
+            specularMatrix = uvMatrix(m.specularRepeatX,
+                    m.specularRepeatY, m.specularOffsetX,
+                    m.specularOffsetY, m.specularRotation);
+            specColor = new float[]{m.specularColorR,
+                    m.specularColorG, m.specularColorB};
+            specExponent = m.specularExponent;
+            envIntensity = m.envIntensity / 255.0f;
+        } else {
+            /* Firestorm llvovolume.cpp: shiny synthesis
+             * stands unless a specular map exists;
+             * normal-only legacy materials keep it
+             * (often zero) instead of authored/default
+             * white specular + env. */
+            float intensity = 0.25f
+                    * Math.max(0, Math.min(3, shinyLevel));
+            /* BUILD 9.102: same Firestorm-LUT synthesis
+             * as fromShiny (was exponent intensity*255
+             * with a raw tint). Legacy materials WITH a
+             * specular map above are untouched. */
+            float lin = (float) Math.pow(intensity, 2.2);
+            specColor = new float[]{lin, lin, lin};
+            specExponent = 368.0f * intensity * intensity;
+            envIntensity = intensity;
         }
         return new FaceMaterial(false, true,
                 0.0f, 1.0f,
@@ -183,16 +215,20 @@ public final class FaceMaterial {
                 m.diffuseAlphaMode, m.alphaMaskCutoff / 255.0f, false,
                 m.normalID, normalMatrix, 1.0f,
                 m.specularID, specularMatrix,
-                new float[]{m.specularColorR, m.specularColorG, m.specularColorB},
-                m.specularExponent, m.envIntensity / 255.0f, 0.0f);
+                specColor, specExponent, envIntensity, 0.0f);
     }
 
     /**
      * The shiny-byte synthesis (Firestorm's fallback for a
      * face with no material at all): specular intensity from
      * the {0, 0.25, 0.5, 0.75} table in a grey specular
-     * colour, envIntensity = the same value, exponent =
-     * LLMaterial's default (51). Callers pass shinyLevel in
+     * colour, envIntensity = the same value. BUILD 9.102:
+     * exponent = Firestorm's specular LUT value
+     * 368 * intensity^2 (shiny 1/2/3 -> 23/92/207; was a
+     * fixed 51 for all levels, much broader than Firestorm
+     * at shiny 2/3) and the tint is linearized with
+     * pow(intensity, 2.2) (Firestorm linearizes spec.rgb;
+     * the raw tint was hotter). Callers pass shinyLevel in
      * 0..3; level 0 yields null (no specular at all,
      * Firestorm's rule).
      */
@@ -201,13 +237,15 @@ public final class FaceMaterial {
             return null;
         }
         float intensity = 0.25f * shinyLevel;
+        float lin = (float) Math.pow(intensity, 2.2);
         return new FaceMaterial(false, false,
                 0.0f, 1.0f,
                 null, null,
                 null, null, null,
                 GLTFMaterial.ALPHA_MODE_OPAQUE, 0.5f, false,
                 null, null, 1.0f,
-                null, null, new float[]{intensity, intensity, intensity},
-                51.0f, intensity, intensity);
+                null, null, new float[]{lin, lin, lin},
+                368.0f * intensity * intensity,
+                intensity, intensity);
     }
 }

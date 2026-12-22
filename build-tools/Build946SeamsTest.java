@@ -402,12 +402,23 @@ public class Build946SeamsTest {
         // The one new setting: FPS counter, OFF by default, on
         // the 3D settings page.
         expectedMain.put(FpsOverlay.KEY_ENABLED, "false");
+        // BUILD 9.77: avatar physics toggle (default ON) +
+        // strength selector (default 2) on the 3D root page,
+        // not advanced-dependent.
+        expectedMain.put("avatar_physics", "true");
+        expectedMain.put("avatar_physics_strength", "2");
         assertEquals(expectedMain, main);
 
         Map<String, String> perf = keyDefaults(readRes("xml/preferences_3d_perf.xml"));
         Map<String, String> expectedPerf = new LinkedHashMap<>();
         expectedPerf.put("gl_frame_cap", "30");
+        expectedPerf.put("gl_adaptive_graphics", "false");  // BUILD 9.86 default off
         expectedPerf.put("gl_render_scale", "75");
+        // BUILD 9.92: presenter + generation moved to the new
+        // Experimental category, both OFF by default
+        // (multiplier selector removed in 9.88).
+        expectedPerf.put("gl_zerofg_presenter", "false");
+        expectedPerf.put("gl_zerofg_generation", "false");
         expectedPerf.put("avatarCountLimit", "5");
         expectedPerf.put("mesh_rendering", "high");
         expectedPerf.put("gl_dynamic_lod", "true");
@@ -415,9 +426,14 @@ public class Build946SeamsTest {
         expectedPerf.put("hover_text", "huds");
         expectedPerf.put("terrain_textures", "true");
         expectedPerf.put("gl_materials", "false");
+        expectedPerf.put("gl_dynamic_lighting", "false"); // 9.95
+        expectedPerf.put("gl_shadows", "false"); // 9.95
         expectedPerf.put("high_quality_textures", "false");
         expectedPerf.put("gl_texture_size", "512");
         expectedPerf.put("compressed_textures", "true");
+        // BUILD 9.75: texture compression selector, ETC2 default
+        // preserves 9.47-9.74 behaviour.
+        expectedPerf.put("gl_texture_compression", "etc2");
         expectedPerf.put("texture_memory_limit", "2048");
         expectedPerf.put("max_texture_downloads", "32");
         assertEquals("same keys/defaults, tidied order",

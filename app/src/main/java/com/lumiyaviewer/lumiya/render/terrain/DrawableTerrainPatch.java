@@ -51,6 +51,17 @@ public final class DrawableTerrainPatch implements ResourceConsumer {
         ensureTextureRequested();
     }
 
+    /* BUILD 9.96: shadow-caster cull -- patch centre
+     * (origin + 8,8) within radius + patch half-diagonal
+     * in the ground plane. */
+    public boolean shadowCasterNear(float cx, float cy,
+            float radius) {
+        float dx = (this.objWorldMatrix[12] + 8.0f) - cx;
+        float dy = (this.objWorldMatrix[13] + 8.0f) - cy;
+        float reach = radius + 12.0f;
+        return dx * dx + dy * dy <= reach * reach;
+    }
+
     private void ensureTextureRequested() {
         if (!this.textureRequested
                 && this.glTerrainTextureCache != null
@@ -87,6 +98,14 @@ public final class DrawableTerrainPatch implements ResourceConsumer {
             if (resource instanceof GLLoadedTexture) {
                 this.texture = (GLLoadedTexture) resource;
                 return;
+            }
+            /* BUILD 9.99: a failed texture load must clear
+             * the requested flag or this patch never retries
+             * (a poisoned terrain layer stayed blank for the
+             * patch lifetime). The next draw re-requests;
+             * fetch cooldown bounds the retry rate. */
+            if (resource == null) {
+                this.textureRequested = false;
             }
             return;
         }

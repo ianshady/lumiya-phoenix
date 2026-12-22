@@ -122,7 +122,7 @@ public class Build934SeamsTest {
         map.put("AlphaMaskCutoff", new LLSDInt(cutoffByte));
         SLMaterial m = SLMaterial.fromLLSD(new LLSDMap(map));
         return FaceMaterial.fromLegacy(m,
-                FaceMaterial.uvMatrix(1f, 1f, 0f, 0f, 0f));
+                0);
     }
 
     static FaceMaterial gltf(int mode, float cutoff) {
@@ -372,9 +372,10 @@ public class Build934SeamsTest {
         assertTrue("selection outline cut unchanged",
                 prim30.contains("texel.a < 0.1"));
         String prim = read("app/src/main/assets/shaders/prim.fsh");
-        assertTrue("HUD/world/GL20 shader floor unchanged",
-                prim.contains("max(0.1, uAlphaCutoff)"));
-        assertFalse(prim.contains("0.004"));
+        // BUILD 9.79 pin update: HUD pass-3 floor is
+        // staged 0.1 exactly; pass 2 stages 0.004.
+        assertTrue("HUD floor staged 0.1, pass2 0.004 (9.79)",
+                prim.contains("uAlphaFloor > 0.0 ? uAlphaFloor : 0.1"));
         String policy = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "render/glres/textures/AlphaMaskPolicy.java");
         assertTrue("HUD never mask-qualifies (9.29 fence)",

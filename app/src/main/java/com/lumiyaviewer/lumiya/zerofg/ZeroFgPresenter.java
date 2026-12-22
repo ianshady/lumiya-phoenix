@@ -1,6 +1,7 @@
 package com.lumiyaviewer.lumiya.zerofg;
 
 import android.view.Surface;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * ZeroFG Phase 1 presenter bridge (clean 9.82 line, default OFF).
@@ -96,6 +97,12 @@ public final class ZeroFgPresenter implements AutoCloseable {
     }
 
     private long handle;
+    /* BUILD 9.96: handle use-after-close guard. Uses
+     * take the read lock, close() the write lock, so a
+     * native call can never race nativeDestroy on the
+     * same handle (was: check-then-call vs close). */
+    private final ReentrantReadWriteLock handleLock =
+            new ReentrantReadWriteLock();
 
     private ZeroFgPresenter(long handle) {
         this.handle = handle;
@@ -160,8 +167,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * Call detach before the old Surface is invalidated where possible.
      */
     public int setSurface(Surface surface) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeSetSurface(handle, surface);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeSetSurface(handle, surface);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -169,8 +181,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * lazily before the next submit; pass the holder's new size.
      */
     public int resizeSurface(int width, int height) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeResizeSurface(handle, width, height);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeResizeSurface(handle, width, height);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -179,8 +196,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * slot textures afterwards. Safest on the render thread.
      */
     public int resizeRender(int width, int height) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeResizeRender(handle, width, height);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeResizeRender(handle, width, height);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -189,8 +211,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * flip it without a rebuild if a driver disagrees.
      */
     public int setFlipY(boolean flipY) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeSetFlipY(handle, flipY);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeSetFlipY(handle, flipY);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -199,16 +226,26 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * display is already terminated and destroying would be unsafe.
      */
     public int invalidateEglCache(boolean destroyThem) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeInvalidateEglCache(handle, destroyThem);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeInvalidateEglCache(handle, destroyThem);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /** Idempotent. Stops + joins the presenter thread, frees native. */
     @Override
     public void close() {
-        long h = handle;
-        handle = 0;
-        if (h != 0) nativeDestroy(h);
+        handleLock.writeLock().lock();
+        try {
+            long h = handle;
+            handle = 0;
+            if (h != 0) nativeDestroy(h);
+        } finally {
+            handleLock.writeLock().unlock();
+        }
     }
 
     // ---- per-frame (render thread) ----------------------------------
@@ -220,8 +257,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * (ERR_NO_SLOT: skip this frame, do not render).
      */
     public int acquireSlot(int timeoutMs) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeAcquireSlot(handle, timeoutMs);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeAcquireSlot(handle, timeoutMs);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -230,8 +272,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * Attach the texture to an FBO afterwards (per-slot FBOs preferred).
      */
     public int bindSlotTexture(int slot, int texId) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeBindSlotTexture(handle, slot, texId);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeBindSlotTexture(handle, slot, texId);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -240,8 +287,13 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * failure (then either glFinish and submit with fd -1, or abort).
      */
     public int createFenceFd() {
-        if (handle == 0) return -1;
-        return nativeCreateFenceFd(handle);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return -1;
+            return nativeCreateFenceFd(handle);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -259,23 +311,38 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * stats for presented-vs-real accounting.
      */
     public int submitFrame(int slot, int fenceFd, long seq, int timeoutMs) {
-        if (handle == 0) {
-            // Still honour fd ownership so callers never leak/double-close.
-            if (fenceFd >= 0) nativeCloseFd(fenceFd);
-            return ERR_WRONG_STATE;
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) {
+                // Still honour fd ownership so callers never leak/double-close.
+                if (fenceFd >= 0) nativeCloseFd(fenceFd);
+                return ERR_WRONG_STATE;
+            }
+            return nativeSubmitFrame(handle, slot, fenceFd, seq, timeoutMs);
+        } finally {
+            handleLock.readLock().unlock();
         }
-        return nativeSubmitFrame(handle, slot, fenceFd, seq, timeoutMs);
     }
 
     /** Return an acquired slot without presenting (render abandoned). */
     public int abortSlot(int slot) {
-        if (handle == 0) return ERR_WRONG_STATE;
-        return nativeAbortSlot(handle, slot);
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return ERR_WRONG_STATE;
+            return nativeAbortSlot(handle, slot);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /** Diagnostic only: native AHardwareBuffer* for a slot. Never release it. */
     public long slotAhbPtr(int slot) {
-        return handle == 0 ? 0 : nativeSlotAhbPtr(handle, slot);
+        handleLock.readLock().lock();
+        try {
+            return handle == 0 ? 0 : nativeSlotAhbPtr(handle, slot);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     // ---- polling ----------------------------------------------------
@@ -322,9 +389,14 @@ public final class ZeroFgPresenter implements AutoCloseable {
     }
 
     public Stats stats() {
-        long[] v = handle == 0 ? null : nativeStats(handle);
-        if (v == null || v.length < 14) v = new long[17];
-        return new Stats(v);
+        handleLock.readLock().lock();
+        try {
+            long[] v = handle == 0 ? null : nativeStats(handle);
+            if (v == null || v.length < 14) v = new long[17];
+            return new Stats(v);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /**
@@ -339,28 +411,53 @@ public final class ZeroFgPresenter implements AutoCloseable {
      * tier (ReallyZero Auto -&gt; Compat) on the presenter thread.
      */
     public void fallbackGeneration() {
-        if (handle != 0) nativeFallbackGeneration(handle);
+        handleLock.readLock().lock();
+        try {
+            if (handle != 0) nativeFallbackGeneration(handle);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     public void disableGeneration() {
-        if (handle != 0) nativeDisableGeneration(handle);
+        handleLock.readLock().lock();
+        try {
+            if (handle != 0) nativeDisableGeneration(handle);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
     /** BUILD 9.88: Android thermal status (0 none .. 3 severe+).
      * Moderate lowers generation resolution; severe suspends
      * generation to 1:1 until the phone cools. */
     public void setThermalStatus(int status) {
-        if (handle != 0) nativeSetThermalStatus(handle, status);
+        handleLock.readLock().lock();
+        try {
+            if (handle != 0) nativeSetThermalStatus(handle, status);
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     /** True when unrecoverable: destroy and fall back for the session. */
     public boolean hasFailed() {
-        return handle == 0 || stats().state == STATE_FAILED;
+        handleLock.readLock().lock();
+        try {
+            return handle == 0 || stats().state == STATE_FAILED;
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     public String lastError() {
-        if (handle == 0) return "presenter closed";
-        String e = nativeLastError(handle);
-        return e != null ? e : "";
+        handleLock.readLock().lock();
+        try {
+            if (handle == 0) return "presenter closed";
+            String e = nativeLastError(handle);
+            return e != null ? e : "";
+        } finally {
+            handleLock.readLock().unlock();
+        }
     }
 
     // ---- native -----------------------------------------------------
