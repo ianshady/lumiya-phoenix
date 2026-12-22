@@ -16,6 +16,7 @@ public final class PrimComputeExecutor extends WeakExecutor {
     public static final Companion INSTANCE = new Companion(null);
     private boolean isPaused;
     private long pausedSinceMs;
+    private long lastTrickleMs;
     private final ReentrantLock pauseLock;
     private final Condition unpaused;
 
@@ -73,9 +74,24 @@ public final class PrimComputeExecutor extends WeakExecutor {
              * finger/fling cannot empty the world while
              * culling (own thread since 9.81) removes
              * the old set. */
-            if (this.pausedSinceMs > 0
-                    && System.currentTimeMillis() - this.pausedSinceMs > 1500L) {
-                this.pausedSinceMs = System.currentTimeMillis();
+            long nowMs = System.currentTimeMillis();
+            long pausedForMs = this.pausedSinceMs > 0
+                    ? nowMs - this.pausedSinceMs : 0L;
+            /* BUILD 9.104: a pause that outlives a normal
+             * gesture (stuck interacting/flinging, or a
+             * long walk/turn through a club) must not hold
+             * construction at one task per 1.5 s while
+             * culling empties the world. After 4 s paused,
+             * open a 600 ms construction burst every 2 s;
+             * responsiveness still wins most of the time,
+             * but the backlog drains. */
+            if (pausedForMs > 4000L
+                    && (pausedForMs % 2000L) < 600L) {
+                break;
+            }
+            if (pausedForMs > 1500L
+                    && nowMs - this.lastTrickleMs > 1500L) {
+                this.lastTrickleMs = nowMs;
                 break;
             }
             try {
@@ -94,11 +110,28 @@ public final class PrimComputeExecutor extends WeakExecutor {
         this.pauseLock.unlock();
     }
 
+    /* BUILD 9.104: dev-scan visibility. */
+    public final boolean isPausedNow() {
+        this.pauseLock.lock();
+        try { return this.isPaused; }
+        finally { this.pauseLock.unlock(); }
+    }
+
+    public final long pausedForMs() {
+        this.pauseLock.lock();
+        try {
+            return this.isPaused && this.pausedSinceMs > 0
+                ? System.currentTimeMillis() - this.pausedSinceMs
+                : 0L;
+        } finally { this.pauseLock.unlock(); }
+    }
+
     public final void pause() {
         this.pauseLock.lock();
         try {
             if (!this.isPaused) {
                 this.pausedSinceMs = System.currentTimeMillis();
+                this.lastTrickleMs = this.pausedSinceMs;
             }
             this.isPaused = true;
         } finally {
@@ -111,6 +144,7 @@ public final class PrimComputeExecutor extends WeakExecutor {
         try {
             this.isPaused = false;
             this.pausedSinceMs = 0;
+            this.lastTrickleMs = 0;
             this.unpaused.signalAll();
         } finally {
             this.pauseLock.unlock();

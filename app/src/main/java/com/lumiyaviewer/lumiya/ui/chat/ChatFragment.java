@@ -581,7 +581,47 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
         this.layoutManager = layoutManager;
         layoutManager.setStackFromEnd(true);
         RecyclerView recyclerView = (RecyclerView) inflate.findViewById(R.id.chatLogView);
-        recyclerView.setHasFixedSize(true);
+        /* BUILD 9.104: bottom line clipped until rotation.
+         * The chat list height changes with keyboard/panel
+         * resizes, so fixed-size was wrong; and a resize
+         * left the last item half below the fold with no
+         * re-scroll (rotation forced the relayout that
+         * fixed it). Re-anchor to the bottom after any
+         * height change when already at/near the bottom. */
+        recyclerView.setHasFixedSize(false);
+        recyclerView.addOnLayoutChangeListener(
+                new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int left,
+                    int top, int right, int bottom, int oldLeft,
+                    int oldTop, int oldRight, int oldBottom) {
+                if (bottom - top == oldBottom - oldTop
+                        || oldBottom - oldTop == 0) {
+                    return;
+                }
+                ChatRecyclerAdapter ad = ChatFragment.this.adapter;
+                ChatLayoutManager lm = ChatFragment.this.layoutManager;
+                if (ad == null || lm == null
+                        || ad.getItemCount() == 0) {
+                    return;
+                }
+                int last = ad.getItemCount() - 1;
+                if (ChatFragment.this.scrollToBottomNeeded
+                        || lm.findLastVisibleItemPosition() >= last - 1) {
+                    final RecyclerView rv = (RecyclerView) v;
+                    rv.post(new Runnable() {
+                        @Override public void run() {
+                            ChatRecyclerAdapter ad2 =
+                                    ChatFragment.this.adapter;
+                            if (ad2 != null
+                                    && ad2.getItemCount() > 0) {
+                                rv.scrollToPosition(
+                                        ad2.getItemCount() - 1);
+                            }
+                        }
+                    });
+                }
+            }
+        });
         recyclerView.addOnScrollListener(this.scrollListener);
         recyclerView.setLayoutManager(layoutManager);
         inflate.findViewById(R.id.sendMessageButton).setOnClickListener(this);

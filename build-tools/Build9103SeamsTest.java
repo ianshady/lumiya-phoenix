@@ -241,30 +241,10 @@ public class Build9103SeamsTest {
     }
 
     @Test public void devScanRestoredAndFixed() throws Exception {
-        Class.forName(
-            "com.lumiyaviewer.lumiya.ui.render.DevScan");
-        String dev = src("ui/render/DevScan.java");
-        assertTrue(dev.contains("getDefaultTexture"));
-        assertFalse("NPE route restored",
-            dev.contains("GetFace(-1)"));
-        assertTrue(dev.contains("lumiya-dev-scans.txt"));
-        assertTrue(dev.contains("Download/Lumiya"));
-        // Typed role-labelled texture collection; the
-        // reflective dump must not note UUIDs.
-        assertTrue(dev.contains("noteTexture("));
-        assertTrue(dev.contains("-diffuse"));
-        assertTrue(dev.contains("RenderMaterialIDs=null"));
-        assertTrue(dev.contains("appliedTier"));
-        assertTrue(dev.contains("decodedOrdinal"));
-        assertTrue(dev.contains("pickedExempt"));
-        assertTrue(dev.contains("normalSource"));
-        assertTrue(dev.contains("extraParamsCensus"));
-        assertTrue(dev.contains("lastDeliveryRoute"));
-        assertTrue(dev.contains("materialsEnabled"));
+        /* BUILD 9.104 clean supersedes: dev tool removed. */
         String wva = src("ui/render/WorldViewActivity.java");
-        assertTrue(wva.contains("setupDevScanButton"));
-        assertTrue(wva.contains("devScanSessionContext"));
-        assertTrue(wva.contains("build: 9.103"));
+        assertFalse(wva.contains("setupDevScanButton"));
+        assertFalse(wva.contains("DevScan"));
     }
 
     @Test public void lodRecordingFields() throws Exception {

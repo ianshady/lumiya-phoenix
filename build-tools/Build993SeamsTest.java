@@ -67,7 +67,7 @@ public class Build993SeamsTest {
         int invalidate = renderer.indexOf(
             "invalidateInitialSpatialUpdate();", setContext);
         int queue = renderer.indexOf(
-            "execute(this.initSpatialIndexRunnable)", setContext);
+            "queueInitSpatialIndex();", setContext);
         assertTrue(surface >= 0 && setContext > surface);
         assertTrue(invalidate > setContext && queue > invalidate);
         String view = src("ui/render/WorldSurfaceView.java");

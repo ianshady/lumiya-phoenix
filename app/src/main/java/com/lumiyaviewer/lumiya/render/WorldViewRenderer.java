@@ -179,6 +179,24 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
      * from marking a newer surface/circuit done. */
     private volatile SpatialObjectIndex initialUpdateCompletedFor;
     private volatile int initialUpdateGeneration;
+    /* BUILD 9.104: sky-only self-heal. Init used to be
+     * queued once, on the single pausable PrimCompute
+     * geometry thread, behind the whole construction
+     * backlog; if parcelInfo/renderContext was not ready
+     * at a queue point, or a still-current check failed,
+     * nothing ever retried and the new index stayed gated
+     * off (sky + particles + HUD at 119 FPS, chat alive,
+     * persisting across relogin). Now init runs on the
+     * index's spatial thread and onFinishFrame re-queues
+     * it (throttled, one in flight) until the current
+     * index reports complete. activeInstance lets the
+     * dev scan capture this state. */
+    public static volatile WorldViewRenderer activeInstance;
+    private final java.util.concurrent.atomic.AtomicBoolean
+            initialUpdateInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile long lastInitialUpdateQueueMs;
+    private volatile long lastDrawListWatchdogMs;
     private boolean isFlinging;
     private boolean isInteracting;
     private volatile boolean isResponsiveMode;
@@ -332,7 +350,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             Intrinsics.checkNotNull(caps);
             rc.setMeshCapURL$app_debug(caps.getMeshFetchURL());
             if (this.parcelInfo != null) {
-                PrimComputeExecutor.INSTANCE.getInstance().execute(this.initSpatialIndexRunnable);
+                queueInitSpatialIndex();
             }
         }
     }
@@ -605,7 +623,37 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         == spatialObjectIndex;
     }
 
+    /* BUILD 9.104: queue init on the spatial thread;
+     * watchdog in onFinishFrame retries until complete. */
+    private final void queueInitSpatialIndex() {
+        RenderContext rc = this.renderContext.get();
+        if (rc == null || this.parcelInfo == null) {
+            return;
+        }
+        SpatialObjectIndex idx =
+                rc.getDrawableStore().spatialObjectIndex;
+        if (idx == null
+                || this.initialUpdateCompletedFor == idx
+                || idx.isInitialUpdateCompleted()) {
+            if (idx != null && idx.isInitialUpdateCompleted()) {
+                this.initialUpdateCompletedFor = idx;
+            }
+            return;
+        }
+        if (!this.initialUpdateInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        this.lastInitialUpdateQueueMs = System.currentTimeMillis();
+        try {
+            idx.executeOnSpatialThread(this.initSpatialIndexRunnable);
+        } catch (Throwable t) {
+            this.initialUpdateInFlight.set(false);
+            Debug.Warning(t);
+        }
+    }
+
     private final void initSpatialIndex() {
+      try {
         SLParcelInfo pi = this.parcelInfo;
         RenderContext rc = this.renderContext.get();
         if (pi == null || rc == null) {
@@ -648,6 +696,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 generation, pi, rc, spatialObjectIndex)) {
             this.initialUpdateCompletedFor = spatialObjectIndex;
         }
+      } finally {
+        this.initialUpdateInFlight.set(false);
+      }
     }
 
     @Override // android.opengl.GLSurfaceView.Renderer
@@ -1833,6 +1884,24 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         if (this.drawListUpdateFrameCount > 0) {
             this.drawListUpdateFrameCount--;
         }
+        /* BUILD 9.104 watchdog: never let a surface/circuit
+         * sit sky-only because its one init queueing was
+         * lost, gated, or stranded behind geometry work;
+         * and periodically re-request a frustum re-walk so
+         * a consumed/latched draw-list request cannot leave
+         * the world vanished while standing still. */
+        long nowMs = System.currentTimeMillis();
+        SpatialObjectIndex idx =
+                rc.getDrawableStore().spatialObjectIndex;
+        if (idx != null && !idx.isInitialUpdateCompleted()) {
+            if (nowMs - this.lastInitialUpdateQueueMs > 500L) {
+                queueInitSpatialIndex();
+            }
+        } else if (idx != null
+                && nowMs - this.lastDrawListWatchdogMs > 3000L) {
+            this.lastDrawListWatchdogMs = nowMs;
+            idx.requestDrawListRebuild();
+        }
     }
 
     /* JADX WARN: Code duplicated, block: B:65:0x022d  */
@@ -2447,6 +2516,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             rc.setMeshCapURL$app_debug(caps.getMeshFetchURL());
         }
         this.renderContext.set(rc);
+        activeInstance = this; /* BUILD 9.104 dev scan */
         /* BUILD 9.93: every surface creation installs a new
          * spatial index, including preserved-context returns
          * from chat/main menu that never passed through
@@ -2455,7 +2525,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         this.hoverTextEnableHUDs = GlobalOptions.INSTANCE.getInstance().hoverTextEnableHUDs;
         this.hoverTextEnableObjects = GlobalOptions.INSTANCE.getInstance().hoverTextEnableObjects;
         this.stateHandler.sendEmptyMessage(3);
-        PrimComputeExecutor.INSTANCE.getInstance().execute(this.initSpatialIndexRunnable);
+        queueInitSpatialIndex();
         this.firstFrameTime = System.currentTimeMillis();
     }
 

@@ -167,7 +167,7 @@ public final class SLURLLinkifier {
                 // carries its own label; consume it instead of leaving
                 // " Name]" as plain text after a raw-looking link.
                 String bracketLabel = null;
-                if (parsed.getKind() != Kind.SKIP && matchStart > cursor
+                if (matchStart > cursor
                         && text.charAt(matchStart - 1) == '['
                         && matchEnd < text.length() && text.charAt(matchEnd) == ' ') {
                     int close = text.indexOf(']', matchEnd + 1);
@@ -181,7 +181,11 @@ public final class SLURLLinkifier {
                 Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
                 out.append((CharSequence) strSubstring2);
                 if (parsed.getKind() == Kind.SKIP) {
-                    out.append((CharSequence) url);
+                    // BUILD 9.104: unhandled app SLURL types
+                    // (object/inventory/experience/...) in bracket
+                    // form carry their own label; show it instead
+                    // of the raw URL. Bare unknown URLs stay raw.
+                    out.append((CharSequence) (bracketLabel != null ? bracketLabel : url));
                 } else {
                     String label = bracketLabel != null ? bracketLabel : parsed.getLabel();
                     if (label == null) {
@@ -194,6 +198,13 @@ public final class SLURLLinkifier {
                         if ((parsed.getKind() == Kind.PROFILE || parsed.getKind() == Kind.OPEN_IM)
                                 && parsed.getUuid() != null) {
                             label = resolveAgentLabel(parsed.getUuid(), userManager);
+                        } else if (parsed.getKind() == Kind.GROUP_PROFILE) {
+                            // BUILD 9.104: never the raw URL.
+                            label = "Group profile";
+                        } else if (parsed.getKind() == Kind.PARCEL_INFO) {
+                            label = "Parcel info";
+                        } else if (parsed.getKind() == Kind.CHAT_SEND) {
+                            label = parsed.getChatText() != null ? parsed.getChatText() : url;
                         } else {
                             label = url;
                         }

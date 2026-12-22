@@ -331,10 +331,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * run/ground-sit stack; visible only while something
      * is picked (see updateObjectPanel). */
     private android.widget.ImageButton deselectButton;
-    /* BUILD 9.103: dev scan button restored at Nessa's
-     * direction (9.97 tool, removed 9.98, restored
-     * 9.101, removed clean 9.102, restored 9.103), left of Deselect. */
-    private android.widget.Button devScanButton;
+    /* BUILD 9.104 clean: dev scan tool removed; the
+     * 9.103 dev build release was withdrawn at Nessa's
+     * direction ("You cant release the dev build"). */
     /* BUILD 9.15: Reset Skeleton for the picked avatar
      * (Firestorm other-avatar menu parity), built in code
      * into the object-controls panel beside the chat
@@ -1682,7 +1681,6 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // joins the bottom control row here (its visibility
         // is driven by updateObjectPanel from then on).
         setupDeselectButton();
-        setupDevScanButton();
         setupResetSkeletonButton();
         setupHoverPanel();
         setupMediaOverlay();
@@ -2459,155 +2457,6 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
 
 
 
-    /* BUILD 9.103: dev scan button restored (9.97/9.101 shape):
-     * code-built like Deselect (frozen resources), inserted
-     * immediately LEFT of Deselect in the bottom row.
-     * Visible in-world with a pick and also with no pick
-     * (world-stops capture). */
-    private void setupDevScanButton() {
-        if (this.deselectButton == null) return;
-        android.view.ViewGroup row = (android.view.ViewGroup)
-                this.deselectButton.getParent();
-        if (row == null) return;
-        android.widget.Button button = new android.widget.Button(this);
-        android.util.TypedValue themeValue = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(R.attr.buttonShapeMoveControl,
-                themeValue, true) && themeValue.resourceId != 0) {
-            button.setBackgroundResource(themeValue.resourceId);
-        }
-        button.setText("Dev");
-        button.setContentDescription("Dev scan selected");
-        button.setFocusable(false);
-        button.setAllCaps(false);
-        int size = (int) TypedValue.applyDimension(1, 56.0f,
-                getResources().getDisplayMetrics());
-        android.widget.LinearLayout.LayoutParams lp =
-                new android.widget.LinearLayout.LayoutParams(size, size);
-        lp.gravity = android.view.Gravity.BOTTOM;
-        button.setLayoutParams(lp);
-        button.setVisibility(View.GONE);
-        button.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { onDevScanButton(); }
-        });
-        row.addView(button, row.indexOfChild(this.deselectButton));
-        this.devScanButton = button;
-    }
-
-    /* BUILD 9.103: run a dev scan of the picked object/
-     * avatar (or rendering state with no pick) and append
-     * it to the one dev-scans file. Off UI/render threads,
-     * exception-isolated, double-tap capped. */
-    private void onDevScanButton() {
-        final SLObjectInfo picked = this.pickedObject;
-        if (!DevScan.tryBeginScan(System.currentTimeMillis())) return;
-        final String session = devScanSessionContext();
-        final android.content.Context appCtx = getApplicationContext();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                String msg;
-                try {
-                    String text = DevScan.buildScan(picked, session);
-                    String path = DevScan.appendToFile(appCtx, text);
-                    msg = "Dev scan saved: " + path;
-                } catch (Throwable t) {
-                    msg = "Dev scan failed: " + t;
-                }
-                final String toast = msg;
-                WorldViewActivity.this.runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        Toast.makeText(WorldViewActivity.this, toast,
-                                Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-        }, "dev-scan").start();
-    }
-
-    private String devScanSessionContext() {
-        StringBuilder sb = new StringBuilder();
-        try {
-            sb.append("build: 9.103\n");
-            android.content.SharedPreferences prefs =
-                    androidx.preference.PreferenceManager
-                            .getDefaultSharedPreferences(this);
-            String[] keys = {"advanced_rendering", "gl_materials",
-                    "high_quality_textures", "compressed_textures",
-                    "gl_texture_compression", "gl_texture_size",
-                    "gl_adaptive_graphics", "gl_shadows",
-                    "gl_dynamic_lighting", "gl_zerofg_presenter",
-                    "gl_zerofg_generation", "drawDistance",
-                    "gl_render_scale", "avatarCountLimit",
-                    "gl_fullbright", "gl_glow_strength",
-                    "gl_dynamic_lod", "fxaa_enable",
-                    "terrain_textures", "mesh_rendering"};
-            for (String k : keys) {
-                sb.append("setting ").append(k).append("=")
-                  .append(prefs.contains(k)
-                          ? prefs.getAll().get(k) : "<absent>")
-                  .append("\n");
-            }
-            try {
-                // BUILD 9.103: shading-side gate
-                // (RenderContext.materialsEnabled +
-                // hasGL20) beside pref/global values;
-                // divergence was D4.
-                java.lang.reflect.Field rf =
-                        this.mGLView.getClass()
-                                .getDeclaredField("renderer");
-                rf.setAccessible(true);
-                Object renderer = rf.get(this.mGLView);
-                java.lang.reflect.Field cf = renderer.getClass()
-                        .getDeclaredField("renderContext");
-                cf.setAccessible(true);
-                Object rcRef = cf.get(renderer);
-                Object rc = rcRef == null ? null
-                        : ((java.util.concurrent.atomic
-                                .AtomicReference<?>) rcRef).get();
-                if (rc != null) {
-                    java.lang.reflect.Field mf = rc.getClass()
-                            .getField("materialsEnabled");
-                    sb.append("renderContext.materialsEnabled=")
-                      .append(mf.get(rc)).append("\n");
-                    try {
-                        java.lang.reflect.Method hg = rc.getClass()
-                                .getMethod("getHasGL20");
-                        sb.append("renderContext.hasGL20=")
-                          .append(hg.invoke(rc)).append("\n");
-                    } catch (Throwable ignored) {}
-                } else {
-                    sb.append("renderContext=null\n");
-                }
-            } catch (Throwable t) {
-                sb.append("renderContext: <error ")
-                  .append(t).append(">\n");
-            }
-            if (this.pickedIntersectInfo != null
-                    && this.pickedIntersectInfo.intersectInfo != null) {
-                com.lumiyaviewer.lumiya.render.picking.IntersectInfo ii =
-                        this.pickedIntersectInfo.intersectInfo;
-                sb.append("pickedFace: faceID=").append(ii.faceID)
-                  .append(" faceKnown=").append(ii.faceKnown)
-                  .append(" u=").append(ii.u).append(" v=").append(ii.v)
-                  .append(" pickDepth=")
-                  .append(this.pickedIntersectInfo.pickDepth)
-                  .append("\n");
-            }
-            SLAgentCircuit circuit = this.agentCircuit.getData();
-            if (circuit != null) {
-                sb.append("circuit: ").append(circuit).append("\n");
-            }
-            MyAvatarState state = this.myAvatarState.getData();
-            if (state != null) {
-                sb.append("myAvatarState: sitting=")
-                  .append(state.getIsSittingValue())
-                  .append(" flying=").append(state.getIsFlying())
-                  .append("\n");
-            }
-        } catch (Throwable t) {
-            sb.append("session context error: ").append(t).append("\n");
-        }
-        return sb.toString();
-    }
 
 
     /* BUILD 9.3-diag (scope E): the Deselect press --
@@ -3292,7 +3141,6 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         gateView951(b.buttonGroundSit, otherGated, invisible);
         gateView951(b.buttonStandUp, otherGated, invisible);
         gateView951(this.deselectButton, otherGated, invisible);
-        gateView951(this.devScanButton, otherGated, invisible);
         if (chat) {
             b.gesturePanelView.setVisibility(View.GONE);
             b.volumePanelView.setVisibility(View.GONE);
@@ -4682,11 +4530,6 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (this.deselectButton != null) {
             this.deselectButton.setVisibility(
                     deselectButtonVisible(hasPicked, hasCircuit, this.isDragging)
-                            ? 0 : 8);
-        }
-        if (this.devScanButton != null) {
-            this.devScanButton.setVisibility(
-                    DevScan.devButtonVisible(hasPicked, hasCircuit, this.isDragging)
                             ? 0 : 8);
         }
         if (groundSitting) {

@@ -280,12 +280,11 @@ public class Build998SeamsTest {
      * scan defects fixed. Presence pins replace the
      * 9.102 absence ones. */
     @Test public void devToolsRestored() throws Exception {
-        assertNotNull(Class.forName(
-            "com.lumiyaviewer.lumiya.ui.render.DevScan"));
+        /* BUILD 9.104 clean supersedes: dev tool removed,
+         * 9.103 dev release withdrawn. */
         String wva = src("ui/render/WorldViewActivity.java");
-        assertTrue(wva.contains("setupDevScanButton"));
-        assertTrue(wva.contains("devScanSessionContext"));
-        assertTrue(wva.contains("build: 9.103"));
+        assertFalse(wva.contains("setupDevScanButton"));
+        assertFalse(wva.contains("DevScan"));
     }
 
     @Test public void sourcePins() throws Exception {
@@ -296,7 +295,7 @@ public class Build998SeamsTest {
         assertTrue("avatar resequence semantics untouched",
             avatar.contains("resequence(existing"));
         String wva = src("ui/render/WorldViewActivity.java");
-        assertTrue("dev tools restored 9.103",
+        assertFalse("dev tools removed clean 9.104",
             wva.contains("devScanSessionContext"));
     }
 }

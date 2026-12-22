@@ -604,10 +604,25 @@ public abstract class SLChatEvent implements View.OnLongClickListener {
             sourceName = this.sourceField.getSourceName(userManager);
         }
         String text = getText(context, userManager);
+        // BUILD 9.104: plain-text surfaces (3D chat bubbles,
+        // notifications, last-message rows) never ran the body
+        // through SLURLLinkifier, so agent SLURLs showed raw
+        // ("secondlife:///app/agent/<uuid>/about: ...") in bubbles
+        // while the chat window rendered the name. Linkify here
+        // too, same as bindViewHolder; toString() consumers get
+        // the rendered label, span consumers get tappable links.
+        CharSequence body = text;
+        if (text != null && text.length() != 0) {
+            try {
+                body = SLURLLinkifier.INSTANCE.processBody(text, this.agentUUIDField, userManager).getBody();
+            } catch (Exception e) {
+                body = text;
+            }
+        }
         SpannableStringBuilder spannableStringBuilder = new SpannableStringBuilder();
         String str3 = sourceName;
         if (str3 == null || str3.length() == 0) {
-            return text;
+            return body;
         }
         spannableStringBuilder.append((CharSequence) sourceName);
         String str4 = text;
@@ -617,7 +632,7 @@ public abstract class SLChatEvent implements View.OnLongClickListener {
             } else {
                 spannableStringBuilder.append((CharSequence) str);
             }
-            spannableStringBuilder.append((CharSequence) text);
+            spannableStringBuilder.append(body);
         }
         spannableStringBuilder.setSpan(new StyleSpan(1), 0, sourceName.length(), 33);
         return spannableStringBuilder;

@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.103** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.104** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.103** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.104** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -125,11 +125,6 @@ like stock.
   about 56 m), both default **off** and both stepped down or off by
   Adaptive at higher levels. Built and rig-verified; device verdict
   pending.
-- **Dev scan** — A Dev button on object/avatar selection (and with no
-  pick) appends a read-only diagnostic scan to
-  `Downloads/Lumiya/lumiya-dev-scans.txt` on the device only; nothing is
-  uploaded. It records per-face material data, effective material kind
-  and maps, drawable alpha/LOD state, and delivery provenance.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -419,6 +414,16 @@ parsed and dropped. Phoenix implements it:
 
 ## Known issues
 
+- World vanishing / sky-only: after walking through a sim, objects can
+  stop rezzing and vanish when turning, and a relogin can return to a
+  sky-only world. 9.104 hardens the spatial-init and construction
+  routes above, but the carrier is not yet device-convicted; reports
+  with location, settings, and whether it recovers standing still are
+  welcome.
+- Some PBR kitchen cabinets show a faceted triangle pattern; the
+  material IDs are absent from the held object parameters in scans so
+  far, and the carrier is not yet convicted.
+
 - Progressive sluggishness after ~30 minutes in crowded areas (UI
   switching lag, eventual crash) was reported on both the S24 and
   Galaxy A54 classes. 9.80 bounds five code-proven unbounded growth
@@ -470,12 +475,15 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.103** is the current release. Since 9.93: Adaptive grades
+**Build 9.104** is the current release. It is the clean build: the
+9.103 release shipped with a developer diagnostic tool by mistake and
+has been withdrawn (release and tag deleted); 9.104 contains no dev
+tools. Since 9.93: Adaptive grades
 visible avatars 16→3 and no longer controls LOD (9.94); dynamic
 lighting and sun shadows, default off and Adaptive-controlled, plus a
 frame-generation guard that stops flapping (9.95); a deep-dive pass
 fixing 24 convicted defects including the agent pausing after login
-(9.96); floating-object and world-stops routes plus the Dev scan tool
+(9.96); floating-object and world-stops routes
 (9.97); placed-animesh animation looping and placement —
 device-confirmed: animations work and one item sits properly — with
 the character pelvis seam addressed next (9.98–9.99); kitchen
@@ -484,8 +492,17 @@ shading/LOD/shiny changes that left the PBR cabinets' facets unchanged
 (device-confirmed on self; others-see pending), texture-cache
 self-healing with 768 MiB recycling, and attachments no longer deleted
 from Current Outfit across relogins (9.99); and PBR application
-hardening with a fixed Dev scan for the cabinets (9.103, see the PBR
-bullet above). Apart from the confirmations named, these are built
+hardening (9.103, withdrawn as above). 9.104 also linkifies SLURLs in
+chat bubbles and other plain-text surfaces (agent links show the
+resident name, group/parcel/chat links get readable labels), re-anchors
+chat to its bottom line after keyboard/panel resizes, and hardens
+world rezzing: spatial-index initialisation now runs on the spatial
+thread with a retry watchdog instead of queueing once behind geometry
+construction, draw-list rebuilds are re-requested periodically, and a
+long construction pause opens periodic bursts so walking/turning
+cannot hold rezzing at a trickle. Rig-verified; device verdicts
+pending — vanishing/sky-only and the PBR cabinets are not claimed
+fixed (see Known issues). Apart from the confirmations named, these are built
 and rig-verified with device verdicts pending — the kitchen,
 hover-others, cache, attachments and world-stops are not claimed
 fixed. Builds 9.90 and 9.91 remain marked not recommended.

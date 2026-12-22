@@ -95,7 +95,17 @@ public final class FadingTextViewLog {
             if (Strings.isNullOrEmpty(charSequence)) {
                 return;
             }
-            String str = chatMessageEvent.getIsPrivate() ? "[IM] " + charSequence : charSequence;
+            // BUILD 9.104: keep the linkified spans (agent SLURLs
+            // render as names, tappable to profile) instead of
+            // flattening to a raw-URL string.
+            CharSequence str;
+            if (chatMessageEvent.getIsPrivate()) {
+                android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("[IM] ");
+                sb.append(plainTextMessage);
+                str = sb;
+            } else {
+                str = plainTextMessage;
+            }
             if (chatMessageEvent.getIsNewMessage()) {
                 DisplayMetrics displayMetrics = this.context.getResources().getDisplayMetrics();
                 int applyDimension = (int) TypedValue.applyDimension(1, 10.0f, displayMetrics);
@@ -126,7 +136,13 @@ public final class FadingTextViewLog {
                 }
             }
             if (textView != null) {
-                textView.setText(str);
+                boolean hasLinks = str instanceof android.text.Spanned
+                        && ((android.text.Spanned) str).getSpans(0, str.length(),
+                                android.text.style.ClickableSpan.class).length > 0;
+                textView.setMovementMethod(hasLinks
+                        ? com.lumiyaviewer.lumiya.ui.chat.SLURLLinkifier.INSTANCE.getMovementMethod()
+                        : null);
+                textView.setText(str, TextView.BufferType.SPANNABLE);
             }
         }
     }

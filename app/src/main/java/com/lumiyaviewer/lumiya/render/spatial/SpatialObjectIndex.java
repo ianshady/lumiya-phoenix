@@ -302,6 +302,33 @@ public final class SpatialObjectIndex {
         }
     }
 
+    /* BUILD 9.104: initial spatial init runs on this
+     * index's own spatial thread, not the single pausable
+     * PrimCompute geometry thread where it queued behind
+     * the whole construction backlog (sky-only at 119 FPS
+     * after relogin, chat alive). */
+    public final void executeOnSpatialThread(Runnable runnable) {
+        this.spatialExecutor.execute(runnable);
+    }
+
+    public final boolean isInitialUpdateCompleted() {
+        return this.initialUpdateCompleted;
+    }
+
+    public final boolean isIndexDisabled() {
+        return this.indexDisabled;
+    }
+
+    /* BUILD 9.104: watchdog rebuild request -- re-walk
+     * the frustum even if a request was consumed while
+     * gated or a walk latched a partial tree. */
+    public final void requestDrawListRebuild() {
+        if (this.initialUpdateCompleted && !this.indexDisabled) {
+            this.frustrumChanged.set(true);
+            this.drawListUpdateRequested.set(true);
+        }
+    }
+
     public final void completeInitialUpdate() {
         this.initialUpdateCompleted = true;
         if (this.indexDisabled) {
