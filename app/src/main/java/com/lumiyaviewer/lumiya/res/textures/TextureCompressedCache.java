@@ -76,11 +76,13 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         final TextureFetchRequest request;
         final boolean http;
         final long sequence;
+        final long parkedAtMs;
         DeferredFetch(TextureFetchRequest r, boolean http,
                 long seq) {
             this.request = r;
             this.http = http;
             this.sequence = seq;
+            this.parkedAtMs = System.currentTimeMillis();
         }
     }
     private final Object deferredLock = new Object();
@@ -99,6 +101,51 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
     private final java.util.concurrent.atomic.AtomicLong
             deferredStaleDropped =
             new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            deferredAgedAdmittedTotal =
+            new java.util.concurrent.atomic.AtomicLong();
+    /* BUILD 9.116 admission-stall floor (Sandness:
+     * 1027 parked, zero admitted). Latched at/over
+     * cap+32MiB denies even close bucket; if the
+     * estimate cannot fall (protected/young files,
+     * accounting drift) and nothing completes, no
+     * drain trigger ever fires -- zero-admitted
+     * deadlock. Two bounds break it without opening
+     * the floodgates: the 1 s adaptive tick drains
+     * periodically, and entries parked over
+     * AGED_ADMIT_MS admit as a trickle of at most
+     * AGED_ADMIT_PER_DRAIN per drain (priority order,
+     * stale still dropped, bypass unchanged). Cache
+     * cap/eviction still bound total bytes; aged
+     * admits are counted so scans see the floor
+     * working instead of a silent stall. */
+    /* BUILD 9.117: 60 s -> 20 s. Sandness _32 parked
+     * 625 with oldest 27 s and agedAdmitted=0 -- the
+     * floor existed but had not fired yet, so the
+     * stall read as zero-admitted again. 20 s still
+     * leaves admission/eviction first move; the
+     * per-drain bound (4, drain on the 1 s tick)
+     * still caps aged inflow, and the download cap
+     * still gates execution of admitted work. */
+    public static final long AGED_ADMIT_MS = 20_000L;
+    public static final int AGED_ADMIT_PER_DRAIN = 4;
+    public static boolean agedAdmit(long parkedAgeMs,
+            int agedAdmittedThisDrain) {
+        return parkedAgeMs >= AGED_ADMIT_MS
+                && agedAdmittedThisDrain
+                        < AGED_ADMIT_PER_DRAIN;
+    }
+    public final long deferredOldestAgeMs() {
+        long now = System.currentTimeMillis();
+        long oldest = 0L;
+        synchronized (this.deferredLock) {
+            for (DeferredFetch d : this.deferredFetches) {
+                oldest = Math.max(oldest,
+                        now - d.parkedAtMs);
+            }
+        }
+        return oldest;
+    }
 
     /* BUILD 9.112 admission seam. bypassClass =
      * Baked/Sculpt/selected (user-intent textures never
@@ -232,9 +279,13 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                  * admissible -> leave the queue parked
                  * without sorting on every completion. */
                 boolean anyActionable = false;
+                long drainNowMs =
+                        System.currentTimeMillis();
                 for (DeferredFetch d : snapshot) {
                     if (d.request.isStaleDemand()
-                            || admitFetchNow(d.request)) {
+                            || admitFetchNow(d.request)
+                            || agedAdmit(drainNowMs
+                                    - d.parkedAtMs, 0)) {
                         anyActionable = true;
                         break;
                     }
@@ -256,10 +307,21 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                     }
                 });
                 boolean progressed = false;
+                int agedAdmitted = 0;
                 for (DeferredFetch d : snapshot) {
                     boolean stale = d.request.isStaleDemand();
-                    if (!stale && !admitFetchNow(d.request)) {
+                    boolean aged = !stale
+                            && agedAdmit(drainNowMs
+                                    - d.parkedAtMs,
+                                    agedAdmitted);
+                    if (!stale && !aged
+                            && !admitFetchNow(d.request)) {
                         continue;
+                    }
+                    if (aged && !admitFetchNow(d.request)) {
+                        agedAdmitted++;
+                        this.deferredAgedAdmittedTotal
+                                .incrementAndGet();
                     }
                     synchronized (this.deferredLock) {
                         if (!this.deferredFetches.remove(d)) {
@@ -915,6 +977,8 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 + " downloadCapUser=" + this.userDownloadCap
                 + " httpPoolCore=" + httpPoolCore()
                 + " httpPoolMax=" + httpPoolMax()
+                + " httpPoolActive=" + httpPoolActive()
+                + " httpPoolQueued=" + httpPoolQueued()
                 + " emergencyLatched="
                 + TextureCache.emergencyLatched()
                 + " cachePressureUntilMs="
@@ -927,12 +991,39 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 + " deferredAdmittedTotal="
                 + this.deferredAdmittedTotal.get()
                 + " deferredStaleDropped="
-                + this.deferredStaleDropped.get();
+                + this.deferredStaleDropped.get()
+                + " deferredAgedAdmittedTotal="
+                + this.deferredAgedAdmittedTotal.get()
+                + " deferredOldestAgeMs="
+                + deferredOldestAgeMs();
     }
     private static int httpPoolCore() {
         try {
             return HTTPFetchExecutor.INSTANCE.getInstance()
                     .getCorePoolSize();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+    /* BUILD 9.117: HTTP execution visibility. Scan
+     * _33 read downloadGateActive=0 as a download
+     * stall, but that gate is the UDP path; HTTP
+     * fetches run on this pool and its active/queued
+     * counts were not printed, so a real HTTP stall
+     * and a healthy HTTP drain were indistinguishable
+     * in the scan. */
+    private static int httpPoolActive() {
+        try {
+            return HTTPFetchExecutor.INSTANCE.getInstance()
+                    .getActiveCount();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+    private static int httpPoolQueued() {
+        try {
+            return HTTPFetchExecutor.INSTANCE.getInstance()
+                    .getQueue().size();
         } catch (Throwable t) {
             return -1;
         }
@@ -954,7 +1045,7 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
      * bypass in StartingExecutor. Recomputed on every
      * fetch completion and cap change. */
     public static int effectiveDownloadCap(int userCap,
-            int decodeDepth) { return effectiveDownloadCap(userCap, decodeDepth, TextureCache.emergencyLatched(), TextureCache.cachePressureActive()); }
+            int decodeDepth) { return effectiveDownloadCap(userCap, decodeDepth, TextureCache.emergencyLatched(), TextureCache.cachePressureActive(), TextureCache.thermalShedLevel()); }
     public static int effectiveDownloadCap(int userCap,
             int decodeDepth, boolean latched) {
         return effectiveDownloadCap(userCap, decodeDepth,
@@ -970,10 +1061,37 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
     public static int effectiveDownloadCap(int userCap,
             int decodeDepth, boolean latched,
             boolean pressure) {
+        return effectiveDownloadCap(userCap, decodeDepth,
+                latched, pressure, 0);
+    }
+    /* BUILD 9.116 thermal fetch shed: severe floor
+     * (>=3) caps inflow at 8, critical (4) at 4 --
+     * same shape as the latched/pressure squeezes,
+     * selected/baked/sculpt keep bypass priority in
+     * the gate. Shed never blocks commits or cache
+     * hits; recovery recomputes through the existing
+     * applyDownloadBackpressure funnel. */
+    public static int effectiveDownloadCap(int userCap,
+            int decodeDepth, boolean latched,
+            boolean pressure, int thermalShedLevel) {
         int cap = userCap;
-        if (latched) cap = Math.min(cap, 4);
+        /* BUILD 9.117 throughput floor: latched cap
+         * 4 -> 8 and decode-depth>128 cap 4 -> 8.
+         * Scan _33: admission drained (aged admits
+         * 1254) but 270 compressed fetches sat pending,
+         * oldest 107 s, behind a 4-16 squeezed cap --
+         * admission without execution throughput is
+         * grey time. 8 is still a 16x squeeze from the
+         * 128 user cap; admission deferral, the cache
+         * cap and eviction still bound total bytes.
+         * Thermal critical (4) keeps 4: heat wins. */
+        if (latched) cap = Math.min(cap, 8);
         else if (pressure) cap = Math.min(cap, 16);
-        if (decodeDepth > 128) cap = Math.min(cap, 4);
+        if (thermalShedLevel >= 4) cap = Math.min(cap, 4);
+        else if (thermalShedLevel >= 3) {
+            cap = Math.min(cap, 8);
+        }
+        if (decodeDepth > 128) cap = Math.min(cap, 8);
         else if (decodeDepth > 64) cap = Math.min(cap, 8);
         else if (decodeDepth > 32) cap = Math.min(cap, 16);
         else if (decodeDepth > 16) cap = Math.min(cap, 32);

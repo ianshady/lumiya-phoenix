@@ -284,10 +284,18 @@ public class Build953SeamsTest {
         // ES1 keeps the single combined pass-3 loop.
         assertTrue("es1 pass3 loop kept", tail.contains(
                 "obj3.DrawRigged(renderContext, avatarSkeleton, 3);"));
-        // Non-rigged worn attachments: pass 3 both tiers,
-        // latent fault noted, out of scope (unchanged).
-        assertTrue("non-rigged pass3 kept", tail.contains(
-                "drawableObject.Draw(renderContext,\n                                renderContext.shadowCasterPass ? 1 : 3);")); // 9.95 caster pass-1; scene pass 3
+        // BUILD 9.110 pin update: non-rigged worn
+        // attachments now draw pass 1 + blended pass 2
+        // (descending root render order, LEQUAL scoped);
+        // the single pass-3 shape remains only for
+        // shadow-caster (pass 1) / glow-source branches.
+        assertTrue("non-rigged pass1", tail.contains(
+                "nonRiggedFlags |= drawableObject.Draw(\n                    renderContext, 1);"));
+        assertTrue("non-rigged pass2", tail.contains(
+                "drawableObject.Draw(renderContext, 2);"));
+        assertTrue("non-rigged caster/glow single-pass kept",
+                tail.contains(
+                "drawableObject.Draw(renderContext,\n                        renderContext.shadowCasterPass\n                                ? 1 : 3);"));
     }
 
     @Test public void controlAvatarGl20DrawPrim() throws Exception {

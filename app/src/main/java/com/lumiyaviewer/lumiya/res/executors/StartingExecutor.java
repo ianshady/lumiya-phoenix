@@ -52,6 +52,18 @@ public class StartingExecutor {
         long promotion = Math.min(4L, waitMs / 45_000L);
         return (int) Math.max(3L, priority - promotion);
     }
+    /* BUILD 9.116: bypass eligibility by EFFECTIVE
+     * priority. The full-gate bypass tested raw
+     * priority, so an unseen request aged to effective
+     * 3 (180 s, the 9.115-dev oldest-pending shape)
+     * still could not bypass and competed only for
+     * the base slots against fresh close/medium work
+     * -- head-of-line ageing with no exit. Aged work
+     * now bypasses on the same bound (+4) as selected. */
+    public static boolean bypassEligible(int priority,
+            long waitMs) {
+        return effectivePriority(priority, waitMs) <= 3;
+    }
 
     public StartingExecutor() {
         this(0, 1, null);
@@ -113,11 +125,12 @@ public class StartingExecutor {
                             ? ((HasPriority) w.startable)
                                     .getPriority()
                             : 5;
-                    if (full && prio > 3) {
-                        continue;
-                    }
                     int eff = effectivePriority(prio,
                             now - w.enqueuedAtMs);
+                    if (full && !bypassEligible(prio,
+                            now - w.enqueuedAtMs)) {
+                        continue;
+                    }
                     if (best == null || eff < bestEff
                             || (eff == bestEff
                                 && w.sequence

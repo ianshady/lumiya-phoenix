@@ -10,7 +10,13 @@ import com.lumiyaviewer.lumiya.render.avatar.AvatarDistancePolicy.Result;
  * Pure policy tests; device verdict pending. The
  * regression fence is case 1: the 9.111-dev ElvenMyst
  * scan rendered 9/7/6 full at limit 5 through the
- * unbounded 12 m near exemption. */
+ * unbounded 12 m near exemption. BUILD 9.114
+ * INVERSION: Nessa ruled near avatars must never be
+ * trim-demoted into the naked simplified tier, so
+ * within 20 m full overflow is intentional again --
+ * bounded by the 20 m radius, with the hard limit
+ * intact for far avatars. Near cases below assert
+ * the 9.114 outcomes. */
 public class Build9112AvatarSeamsTest {
     private static final int FULL =
             AvatarDistancePolicy.TIER_FULL;
@@ -76,9 +82,24 @@ public class Build9112AvatarSeamsTest {
                     limit, simplified, complexity,
                     AvatarDistancePolicy
                             .AGGREGATE_COMPLEXITY_BUDGET);
+            /* BUILD 9.114: near (<=20 m) avatars are
+             * always full, so full may exceed the
+             * limit by the protected set alone; the
+             * far full set keeps the hard limit. */
+            int protectedCount = 0;
+            for (int i = 0; i < self.length; i++) {
+                if (AvatarDistancePolicy.isTrimProtected(
+                        self[i], picked[i], wasFull[i],
+                        dist[i])) {
+                    protectedCount++;
+                }
+            }
             assertTrue("hard limit: full " + r.fullCount
                     + " > limit " + limit,
-                    r.fullCount <= Math.max(1, limit));
+                    r.fullCount <= (simplified
+                            ? Math.max(Math.max(1, limit),
+                                    protectedCount)
+                            : Math.max(1, limit)));
             assertTrue(r.simplifiedCount
                     <= AvatarDistancePolicy
                             .SIMPLIFIED_EXTRA_CAP);
@@ -88,33 +109,30 @@ public class Build9112AvatarSeamsTest {
         }
     }
 
-    /* Case 1: scan replay. Self + 9 others, mixed
-     * distance-to-self, light: exactly 5 full (self +
-     * the four <=6 m by closeness), 5 simplified. */
+    /* Case 1: scan replay, 9.114 inversion. All
+     * distances <=20 m, so all 10 are full at limit
+     * 5 (near overflow intentional, no naked
+     * simplified near); far hard limit is case 3/6
+     * territory and Build9114 case 3. */
     @Test public void scanReplayHardLimit() {
         B b = new B(10);
         float[] d = {0f, 2f, 4f, 7f, 9f, 11f, 3f, 13f,
                 20f, 5f};
         for (int i = 0; i < 10; i++) b.dist(i, d[i]);
         Result r = b.go(5);
-        assertEquals(5, r.fullCount);
-        assertEquals(5, r.simplifiedCount);
+        assertEquals(10, r.fullCount);
+        assertEquals(0, r.simplifiedCount);
         assertEquals(0, r.namesOnlyCount);
-        for (int i : new int[]{0, 1, 6, 2, 9}) {
-            assertEquals("full idx " + i, FULL, r.tiers[i]);
-        }
-        // Variants at the scan's 8 and 6 candidates.
         for (int n : new int[]{8, 6}) {
             B v = new B(n);
             for (int i = 1; i < n; i++) v.dist(i, 3f + i);
             Result vr = v.go(5);
-            assertEquals(5, vr.fullCount);
-            assertEquals(n - 5, vr.simplifiedCount);
+            assertEquals(n, vr.fullCount);
+            assertEquals(0, vr.simplifiedCount);
         }
-        // Everyone inside the old 12 m guard: still 5.
         B near = new B(10);
         for (int i = 1; i < 10; i++) near.dist(i, 8f + i * 0.4f);
-        assertEquals(5, near.go(5).fullCount);
+        assertEquals(10, near.go(5).fullCount);
     }
 
     /* Case 2: self counts toward the limit. */
@@ -132,32 +150,37 @@ public class Build9112AvatarSeamsTest {
         assertEquals(FULL, r.tiers[9]);
         assertEquals(2, r.ranks[9]);
         assertEquals(5, r.fullCount);
+        /* BUILD 9.114: picked is trim-protected at
+         * any distance, full even at limit 1. */
         Result one = new B(10).picked(9).go(1);
-        assertEquals(1, one.fullCount);
+        assertEquals(2, one.fullCount);
         assertEquals(FULL, one.tiers[0]);
-        assertEquals(SIMP, one.tiers[9]);
+        assertEquals(FULL, one.tiers[9]);
     }
 
-    /* Case 4: near priority is bounded; overflow near
-     * avatars keep a simplified drawable. */
+    /* Case 4: 9.114 inversion -- near overflow
+     * avatars are full, never simplified-naked. */
     @Test public void nearPriorityBounded() {
         B b = new B(9);
         for (int i = 1; i < 9; i++) b.dist(i, 0.5f * i);
         Result r = b.go(5);
-        assertEquals(5, r.fullCount);
-        for (int i = 1; i <= 4; i++) {
+        assertEquals(9, r.fullCount);
+        for (int i = 1; i < 9; i++) {
             assertEquals(FULL, r.tiers[i]);
         }
-        for (int i = 5; i < 9; i++) {
-            assertEquals(SIMP, r.tiers[i]);
-        }
+        assertEquals(0, r.simplifiedCount);
         assertEquals(0, r.namesOnlyCount);
     }
 
     /* Case 5: per-avatar complexity leg + protection. */
     @Test public void perAvatarLeg() {
-        // Heavy at 8 m: simplified, slot passes on.
-        Result r = new B(3).dist(1, 8f).cx(1, HEAVY).go(2);
+        // BUILD 9.114: heavy at 8 m is inside the
+        // 20 m no-trim radius: full. Heavy far
+        // (30 m): simplified, slot passes on.
+        Result nearHeavy = new B(3).dist(1, 8f)
+                .cx(1, HEAVY).go(2);
+        assertEquals(FULL, nearHeavy.tiers[1]);
+        Result r = new B(3).cx(1, HEAVY).go(2);
         assertEquals(SIMP, r.tiers[1]);
         assertEquals(FULL, r.tiers[2]);
         // Same heavy at 5 m / picked / self: full.
@@ -169,15 +192,15 @@ public class Build9112AvatarSeamsTest {
                 .go(1).tiers[0]);
         assertEquals(900_000L, AvatarDistancePolicy
                 .AGGREGATE_COMPLEXITY_BUDGET);
-        /* BUILD 9.113 intentional change: budget
-         * near-protection radius 6.0 -> 4.0 (bounded
-         * nearest-1 set); band-2 / per-avatar radii
-         * stay 6.0, priority-band asserts unchanged. */
-        assertEquals(4.0f, AvatarDistancePolicy
+        /* BUILD 9.114 intentional change: trim
+         * protection radius 20.0 uncapped (9.113:
+         * 4.0 bounded nearest-1); band-2 radius
+         * stays 6.0, priority bands unchanged. */
+        assertEquals(20.0f, AvatarDistancePolicy
                 .BUDGET_PROTECT_M, 0.001f);
         assertEquals(6.0f, AvatarDistancePolicy
                 .NEAR_PRIORITY_M, 0.001f);
-        assertEquals(6.0f, AvatarDistancePolicy
+        assertEquals(20.0f, AvatarDistancePolicy
                 .PER_AVATAR_PROTECT_M, 0.001f);
         assertEquals(2, AvatarDistancePolicy
                 .priorityBand(false, false, 6f));
@@ -186,9 +209,9 @@ public class Build9112AvatarSeamsTest {
         assertEquals(4, AvatarDistancePolicy
                 .priorityBand(false, false, 12.1f));
         assertTrue(AvatarDistancePolicy
-                .isPerAvatarProtected(false, false, 6f));
+                .isPerAvatarProtected(false, false, 20f));
         assertFalse(AvatarDistancePolicy
-                .isPerAvatarProtected(false, false, 6.1f));
+                .isPerAvatarProtected(false, false, 20.1f));
     }
 
     /* Case 6: aggregate budget demotes lowest raw
@@ -276,18 +299,19 @@ public class Build9112AvatarSeamsTest {
         assertEquals(25, r.namesOnlyCount);
         assertEquals(FULL, r.tiers[39]);
         assertEquals(FULL, r.tiers[38]);
-        // Crowd of near avatars: far avatar is names
-        // before any near avatar loses its drawable.
+        // BUILD 9.114: crowd of near avatars all
+        // full; the one far avatar is simplified,
+        // never the reverse.
         B crowd = new B(22);
         for (int i = 1; i <= 20; i++) {
             crowd.dist(i, 0.25f * i);
         }
         crowd.dist(21, 60f);
         Result cr = crowd.go(3);
-        assertEquals(3, cr.fullCount);
-        assertEquals(12, cr.simplifiedCount);
-        assertEquals(NAMES, cr.tiers[21]);
-        assertEquals(SIMP, cr.tiers[14]);
+        assertEquals(21, cr.fullCount);
+        assertEquals(1, cr.simplifiedCount);
+        assertEquals(SIMP, cr.tiers[21]);
+        assertEquals(FULL, cr.tiers[14]);
     }
 
     /* Case 10: toggles. Simplified off: over-limit
@@ -324,8 +348,10 @@ public class Build9112AvatarSeamsTest {
         // fallback in distSelf; bands still allocate.
         B b = new B(6).noSelf();
         for (int i = 0; i < 6; i++) b.dist(i, 2f + i);
+        /* BUILD 9.114: all within 20 m of the
+         * fallback centre, all full at limit 2. */
         Result r = b.go(2);
-        assertEquals(2, r.fullCount);
+        assertEquals(6, r.fullCount);
         assertEquals(FULL, r.tiers[0]);
         assertEquals(FULL, r.tiers[1]);
         // Limit 0 / negative treated as 1, self full.

@@ -83,6 +83,110 @@ public final class GLTFMaterialStore {
      * double-count. Jitter is positive-only: a timer
      * firing before the gate opens would be lost. */
     private static volatile long circuitGeneration;
+    /* BUILD 9.114: bounded terminal clear on selection /
+     * new delivery. A status-exhausted material could
+     * sit failed for the whole session when its re-ask
+     * timer was lost (below); a pick or a delivery that
+     * newly registers the ID is fresh demand and clears
+     * the terminal state at once, at most once per
+     * interval per ID so pick/redelivery churn cannot
+     * hammer the asset pool. reaskCycles is kept, so
+     * the TTL backoff memory survives the clear. */
+    public static final long SELECTION_CLEAR_MIN_MS = 15000L;
+    private static final ConcurrentHashMap<UUID,Long>
+            lastBoundedClearAt = new ConcurrentHashMap<>();
+    public static boolean selectionClearAllowed(
+            long lastClearMs, long nowMs) {
+        return lastClearMs <= 0L
+                || nowMs - lastClearMs
+                        >= SELECTION_CLEAR_MIN_MS;
+    }
+    /* BUILD 9.116: the bounded-clear interval scales
+     * with re-ask cycles. A status-exhausted material
+     * (9.115-dev: failed=1 status-exhausted while 154
+     * resolved) re-exhausted on every fresh delivery:
+     * clear every 15 s reset retries to zero, so each
+     * clear bought a full 6-attempt cycle against an
+     * asset the pool keeps refusing. Now the clear
+     * interval doubles per cycle (15 s -> 240 s cap)
+     * and a clear seeds retries at MAX_RETRIES, so it
+     * buys exactly one probe attempt; a refusal goes
+     * terminal at once and the TTL re-ask (already
+     * exponential) owns the long cadence. First-cycle
+     * behaviour is unchanged. */
+    public static long selectionClearMinMs(int cycle) {
+        int shift = Math.min(Math.max(cycle, 0), 4);
+        return SELECTION_CLEAR_MIN_MS << shift;
+    }
+    public static boolean selectionClearAllowed(
+            long lastClearMs, long nowMs, int cycle) {
+        return lastClearMs <= 0L
+                || nowMs - lastClearMs
+                        >= selectionClearMinMs(cycle);
+    }
+    public static int retriesAfterBoundedClear() {
+        return MAX_RETRIES;
+    }
+    /* BUILD 9.114 re-ask timer fire decision. The
+     * 9.112 timer returned silently when the TTL gate
+     * was not yet due at fire time (failedAt refreshed
+     * by a re-failure after the timer was armed), and
+     * nothing ever re-armed it: the material stayed
+     * status-exhausted until a new delivery happened
+     * to call ensureFetch after expiry. Now a not-due
+     * fire reschedules for the remaining TTL; a fire
+     * with no live listeners still drops (a later
+     * delivery/selection re-asks through the bounded
+     * clear above). 0=drop, 1=fetch, 2=reschedule. */
+    public static int reaskFireAction(boolean stillFailed,
+            boolean hasLiveListeners, boolean due) {
+        if (!stillFailed || !hasLiveListeners) return 0;
+        return due ? 1 : 2;
+    }
+    public static long reaskRemainingMs(long failedAtMs,
+            int cycle, long nowMs) {
+        if (failedAtMs <= 0L) return 0L;
+        return Math.max(0L,
+                failedTtlMs(cycle) - (nowMs - failedAtMs));
+    }
+    /* Clear terminal failure for IDs under fresh
+     * demand (selection pick / newly registered
+     * delivery), bounded per ID; refetches cleared
+     * IDs. Returns how many were cleared. */
+    public final int clearFailedBounded(
+            Collection<UUID> assetIDs) {
+        if (assetIDs == null) return 0;
+        int cleared = 0;
+        long now = System.currentTimeMillis();
+        for (UUID id : assetIDs) {
+            if (isZeroOrOverrideNull(id)
+                    || resolved.containsKey(id)
+                    || !failed.contains(id)) {
+                continue;
+            }
+            Long last = lastBoundedClearAt.get(id);
+            if (!selectionClearAllowed(
+                    last == null ? 0L : last.longValue(),
+                    now,
+                    reaskCycles.getOrDefault(id, 0))) {
+                continue;
+            }
+            lastBoundedClearAt.put(id, Long.valueOf(now));
+            failed.remove(id);
+            failedReason.remove(id);
+            failedAt.remove(id);
+            /* BUILD 9.116: one probe, not a fresh
+             * 6-attempt cycle (see above). */
+            retries.put(id, Integer.valueOf(
+                    retriesAfterBoundedClear()));
+            synchronized (failedOrder) {
+                failedOrder.remove(id);
+            }
+            cleared++;
+            ensureFetch(id);
+        }
+        return cleared;
+    }
     public static long reaskDelayMs(int cycle,double jitterFraction){
         long ttl=failedTtlMs(cycle);
         double j=Math.max(0.0,Math.min(1.0,jitterFraction));
@@ -115,19 +219,46 @@ public final class GLTFMaterialStore {
         return liveListenerCountFor(id)>0;
     }
     static void scheduleFailedReask(final UUID assetID){
-        final long gen=circuitGeneration;
         int cycle=reaskCycles.getOrDefault(assetID,0);
         double jitter=java.util.concurrent.ThreadLocalRandom
                 .current().nextDouble();
+        scheduleFailedReaskIn(assetID,
+                reaskDelayMs(cycle,jitter));
+    }
+    static void scheduleFailedReaskIn(final UUID assetID,
+            long delayMs){
+        final long gen=circuitGeneration;
         try{
             retryExecutor.schedule(new Runnable(){
                 @Override public void run(){
                     if(gen!=circuitGeneration) return;
-                    if(!failed.contains(assetID)) return;
-                    if(!INSTANCE.hasLiveListeners(assetID)) return;
-                    INSTANCE.ensureFetch(assetID);
+                    Long at=failedAt.get(assetID);
+                    int cycle=reaskCycles
+                            .getOrDefault(assetID,0);
+                    long now=System.currentTimeMillis();
+                    boolean due=at==null
+                            || failedReaskDue(
+                                    at.longValue(),cycle,now);
+                    int action=reaskFireAction(
+                            failed.contains(assetID),
+                            INSTANCE.hasLiveListeners(assetID),
+                            due);
+                    if(action==1){
+                        INSTANCE.ensureFetch(assetID);
+                    }else if(action==2){
+                        /* BUILD 9.114: not due yet (a
+                         * re-failure refreshed failedAt
+                         * after this timer was armed) --
+                         * reschedule for the remainder
+                         * instead of losing the re-ask. */
+                        scheduleFailedReaskIn(assetID,
+                                reaskRemainingMs(
+                                        at==null?0L
+                                                :at.longValue(),
+                                        cycle,now)+50L);
+                    }
                 }
-            },reaskDelayMs(cycle,jitter),
+            },Math.max(0L,delayMs),
                     java.util.concurrent.TimeUnit.MILLISECONDS);
         }catch(Exception ignored){
             // ensureFetch gate remains as backstop.
@@ -222,11 +353,21 @@ public final class GLTFMaterialStore {
                 failedReason.remove(evicted); failedAt.remove(evicted); reaskCycles.remove(evicted);
             }
         }
-        /* BUILD 9.112: arm the TTL re-ask on first add
-         * only; a re-failure re-enters here as a first
-         * add (ensureFetch cleared the entry), so it
-         * re-arms with the next cycle's delay. */
-        if (firstAdd && failed.contains(assetID)) {
+        /* BUILD 9.112: arm the TTL re-ask on first add;
+         * a re-failure re-enters here as a first add
+         * (ensureFetch cleared the entry), so it
+         * re-arms with the next cycle's delay.
+         * BUILD 9.114: arm on EVERY add, not only the
+         * first. A re-add while already failed (late
+         * callback / watchdog double-failure) refreshed
+         * failedAt above but armed no timer, and the
+         * previously armed timer then fired into a
+         * not-due gate and was lost -- status-exhausted
+         * for the session. Duplicate timers are safe:
+         * the fire decision re-checks failed/due/
+         * listeners, and ensureFetch is in-flight
+         * guarded. */
+        if (failed.contains(assetID)) {
             scheduleFailedReask(assetID);
         }
     }
@@ -332,6 +473,7 @@ public final class GLTFMaterialStore {
         }
         retries.clear();
         reaskCycles.clear();
+        lastBoundedClearAt.clear();
         for (UUID id : new ArrayList<>(listeners.keySet())) {
             hasLiveListeners(id);
         }
@@ -367,6 +509,13 @@ public final class GLTFMaterialStore {
             Collection<UUID> addedIDs) {
         bindObject(localID, objectUUID);
         if (listener == null || addedIDs == null) return;
+        /* BUILD 9.114: a delivery that newly registers
+         * an ID is fresh demand -- clear a terminal
+         * failure for it at once (bounded per ID)
+         * instead of waiting out the TTL gate in
+         * ensureFetch below. Unchanged sets keep the
+         * TTL gate via requestMaterials. */
+        clearFailedBounded(addedIDs);
         for (UUID id : addedIDs) {
             if (!isZeroOrOverrideNull(id)) {
                 if (!resolved.containsKey(id)) {
@@ -595,6 +744,7 @@ public final class GLTFMaterialStore {
          * boards; generation bump kills armed timers. */
         failedAt.clear();
         reaskCycles.clear();
+        lastBoundedClearAt.clear();
         circuitGeneration++;
         overrides.clear();
         pendingOverrides.clear();
@@ -833,12 +983,23 @@ public final class GLTFMaterialStore {
             reaskCycles.remove(assetID);
             Debug.Printf("GLTF: material %s resolved: baseColorTex=%s alphaMode=%d doubleSided=%s", assetID, material.getBaseColorTexture(), Integer.valueOf(material.getAlphaMode()), Boolean.valueOf(material.getDoubleSided()));
             resolved.put(assetID, material);
-            notifyListeners(assetID);
+            notifyListeners(assetID, true);
         }
     }
 
     /* JADX INFO: Access modifiers changed from: private */
     public final void notifyListeners(UUID assetID) {
+        notifyListeners(assetID, false);
+    }
+
+    /* BUILD 9.114 degradation hunt (legacy twin):
+     * clearAfterNotify on the resolved path -- a
+     * resolved material never re-notifies (overrides
+     * notify via listenerFor directly), so retaining
+     * refs only grows the session-long census.
+     * Failure notify retains refs for re-ask. */
+    private void notifyListeners(UUID assetID,
+            boolean clearAfterNotify) {
         Set<WeakReference<MaterialListener>> set = listeners.get(assetID);
         if (set == null) {
             return;
@@ -846,9 +1007,10 @@ public final class GLTFMaterialStore {
         ArrayList dead = new ArrayList();
         for (WeakReference<MaterialListener> weakReference : set) {
             MaterialListener listener = weakReference.get();
-            if (listener == null) {
+            if (listener == null || clearAfterNotify) {
                 dead.add(weakReference);
-            } else {
+            }
+            if (listener != null) {
                 try {
                     listener.onGLTFMaterialChanged();
                 } catch (Exception e) {

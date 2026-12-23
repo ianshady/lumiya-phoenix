@@ -123,10 +123,13 @@ public class Build937SeamsTest {
         // it and before the program clear. BUILD 9.53 pin
         // update: the GL20-only tier now mirrors this
         // two-pass structure with its own LEQUAL/LESS pair
-        // (GLES20) around ordinary rigged pass 2, so the
-        // file carries four calls in two scoped pairs --
+        // (GLES20) around ordinary rigged pass 2. BUILD
+        // 9.110 pin update: non-rigged worn alpha gets the
+        // same scoped LEQUAL/LESS pair around its new
+        // pass 2 (GL20 + GLES10 fallback spellings), so
+        // the file carries eight calls in scoped pairs --
         // asserted below; no other depth-func state.
-        assertEquals("glDepthFunc call count", 4,
+        assertEquals("glDepthFunc call count", 8,
                 src.split("glDepthFunc\\(", -1).length - 1);
         int gl20 = src.indexOf("else if (renderContext.getHasGL20())");
         int gl20Set = src.indexOf("GLES20.glDepthFunc(515)", gl20);
@@ -149,11 +152,19 @@ public class Build937SeamsTest {
         // call anywhere in the attachment draw.
         assertFalse("depth write never toggled",
                 src.contains("glDepthMask"));
-        // Pass-2 order isolated: same unsorted ordinary list,
-        // no sort introduced this build.
-        assertTrue(src.contains("for (DrawableObject obj2 : ordinary)"));
-        assertFalse("no pass-2 sort this build",
-                src.contains("Collections.sort") || src.contains(".sort("));
+        // BUILD 9.109 pin update: rigged blended pass 2
+        // submits in descending order (Firestorm
+        // render-order parity), superseding the 9.37
+        // unsorted pin. BUILD 9.110 pin update: the order
+        // key is now descending per-root render order
+        // (pass2OrderByRoot, stable within root; the
+        // 9.109 list reversal reversed a HashMap-key
+        // order), so a comparator sort exists for that
+        // key -- pinned here; riggedPass2Order remains.
+        assertTrue(src.contains("riggedPass2Order("));
+        assertTrue(src.contains("pass2OrderByRoot("));
+        assertTrue(src.contains(
+                "obj2.DrawRigged30(renderContext, 2)"));
     }
 
     @Test public void hudAndMipmapFences() throws Exception {
@@ -161,15 +172,29 @@ public class Build937SeamsTest {
         int clear = src.indexOf("clearRiggedMeshProgram()");
         // HUD / non-rigged pass 3 is after the restore and
         // carries no depth-func state of its own.
-        int hud = src.indexOf("drawableObject.Draw(renderContext,\n                                renderContext.shadowCasterPass ? 1 : 3)"); // 9.95 caster pass-1; scene HUD pass 3 unchanged
-        assertTrue("HUD pass-3 draw present after rigged passes",
+        // BUILD 9.110 pin update: non-rigged worn prims
+        // draw pass 1 + blended pass 2 in the scene; the
+        // single pass-3 shape remains only for the
+        // shadow-caster/glow-source branches (caster
+        // pass 1). HUD attachments never enter this list.
+        int hud = src.indexOf("drawableObject.Draw(renderContext,\n                        renderContext.shadowCasterPass\n                                ? 1 : 3);");
+        assertTrue("non-rigged caster/glow draw present after rigged passes",
                 hud > clear);
-        // BUILD 9.53: the GL20 LEQUAL pair sits between the
-        // GL30 clear and the HUD/non-rigged pass, scoped and
-        // restored inside the GL20 branch (pinned above);
-        // at/after the HUD pass itself still no depth func.
-        assertFalse("no depth func at/after HUD pass",
-                src.substring(hud).contains("glDepthFunc"));
+        // After that draw, the only depth-func calls are
+        // the 9.110 non-rigged pass-2 scoped LEQUAL/LESS
+        // pair (GL20 + GLES10 spellings = 4 textual
+        // calls), LEQUAL before the pass-2 draw and LESS
+        // restored after it.
+        String afterHud = src.substring(hud);
+        assertEquals("depth funcs after non-rigged draw", 4,
+                afterHud.split("glDepthFunc\\(", -1).length - 1);
+        int nrLequal = afterHud.indexOf("glDepthFunc(515)");
+        int nrDraw2 = afterHud.indexOf(
+                "drawableObject.Draw(renderContext, 2);");
+        int nrLess = afterHud.indexOf("glDepthFunc(513)", nrDraw2);
+        assertTrue("non-rigged LEQUAL < pass2 < LESS",
+                nrLequal >= 0 && nrDraw2 > nrLequal
+                        && nrLess > nrDraw2);
         // 9.29 mipmap fence: generation site and policy remain.
         String tex = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "render/glres/textures/GLLoadedTexture.java");

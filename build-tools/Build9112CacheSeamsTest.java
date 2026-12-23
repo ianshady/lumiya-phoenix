@@ -97,7 +97,7 @@ public class Build9112CacheSeamsTest {
     }
 
     /* Desk case 2: wiring, not just seam. Files aged
-     * 90 s sit in the 60 s emergency pool but inside
+     * 180 s sit in the 150 s emergency pool (9.117) but inside
      * the 5 min hard floor. */
     @Test public void latchedWiringDeletes()
             throws Exception {
@@ -107,7 +107,7 @@ public class Build9112CacheSeamsTest {
          * clears. */
         TextureCache.clearDiskEvictHistoryForTest();
         TextureCache.emergencyLatched = true;
-        File dir = fixture(10, 1000, 90_000L);
+        File dir = fixture(10, 1000, 180_000L);
         TextureDiskCacheEvictor.Result r =
                 TextureCache.runEvictPass(
                         Arrays.asList(dir), "byte",
@@ -121,7 +121,7 @@ public class Build9112CacheSeamsTest {
          * reproduction), and ending over cap now SETS
          * the latch. */
         TextureCache.clearDiskEvictHistoryForTest();
-        File dir2 = fixture(10, 1000, 90_000L);
+        File dir2 = fixture(10, 1000, 180_000L);
         TextureDiskCacheEvictor.Result r2 =
                 TextureCache.runEvictPass(
                         Arrays.asList(dir2), "byte",
@@ -137,7 +137,7 @@ public class Build9112CacheSeamsTest {
          * does nothing. */
         TextureCache.clearDiskEvictHistoryForTest();
         TextureCache.emergencyLatched = true;
-        File dir3 = fixture(97, 100, 90_000L);
+        File dir3 = fixture(97, 100, 180_000L);
         TextureDiskCacheEvictor.Result r3 =
                 TextureCache.runEvictPass(
                         Arrays.asList(dir3), "byte",
@@ -146,7 +146,7 @@ public class Build9112CacheSeamsTest {
         assertTrue(r3.bytesAfter <= 9000L);
 
         TextureCache.clearDiskEvictHistoryForTest();
-        File dir4 = fixture(97, 100, 90_000L);
+        File dir4 = fixture(97, 100, 180_000L);
         TextureDiskCacheEvictor.Result r4 =
                 TextureCache.runEvictPass(
                         Arrays.asList(dir4), "byte",
@@ -161,7 +161,8 @@ public class Build9112CacheSeamsTest {
      * effective cap is 4 and resizing the HTTP pool
      * to it sticks in both directions. */
     @Test public void httpPoolSqueeze() {
-        assertEquals(4, TextureCompressedCache
+        /* 9.117 intentional: latched floor 4 -> 8. */
+        assertEquals(8, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, true));
         assertEquals(128, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, false));
@@ -173,15 +174,15 @@ public class Build9112CacheSeamsTest {
             TextureCompressedCache.resizeHttpPool(
                     TextureCompressedCache
                             .effectiveDownloadCap(128, 0, true));
-            assertEquals(4, pool.getCorePoolSize());
-            assertEquals(4, pool.getMaximumPoolSize());
+            assertEquals(8, pool.getCorePoolSize());
+            assertEquals(8, pool.getMaximumPoolSize());
             /* Settings touch to 128 while latched still
              * computes effective 4 (setMaxTextureDownloads
              * applies effective, never the raw cap). */
             TextureCompressedCache.resizeHttpPool(
                     TextureCompressedCache
                             .effectiveDownloadCap(128, 0, true));
-            assertEquals(4, pool.getMaximumPoolSize());
+            assertEquals(8, pool.getMaximumPoolSize());
             TextureCompressedCache.resizeHttpPool(128);
             assertEquals(128, pool.getCorePoolSize());
             assertEquals(128, pool.getMaximumPoolSize());
@@ -229,17 +230,18 @@ public class Build9112CacheSeamsTest {
     @Test public void retryAndCumulative() {
         long now = 1_000_000L;
         assertTrue(TextureCache.evictRetryDelayMs(
-                now + 214_000L, now, true) <= 65_000L);
+                now + 214_000L, now, true) <= 160_000L); /* 9.117 clamp */
         assertEquals(214_000L, TextureCache
                 .evictRetryDelayMs(now + 214_000L, now, false));
         assertEquals(214_000L, TextureCache
                 .evictRetryDelayMs(now + 214_000L, now));
         long last = now;
+        /* 9.117: latched eligibility clamp 160 s. */
         assertTrue(TextureCache.shouldRunEvict("byte",
-                true, 0, last + 61_000L, last + 214_000L,
+                true, 0, last + 161_000L, last + 214_000L,
                 last, true));
         assertFalse(TextureCache.shouldRunEvict("byte",
-                true, 0, last + 61_000L, last + 214_000L,
+                true, 0, last + 161_000L, last + 214_000L,
                 last, false));
         /* Need reached only at third file. */
         List<long[]> eligible = Arrays.asList(

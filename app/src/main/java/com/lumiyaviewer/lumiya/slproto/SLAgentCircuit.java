@@ -76,6 +76,7 @@ import com.lumiyaviewer.lumiya.slproto.messages.ObjectBuy;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectDeGrab;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectGrab;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectProperties;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectDeselect;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectSelect;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCached;
@@ -287,6 +288,38 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             new java.util.concurrent.atomic.AtomicLong();
     private final Set<Integer> pbrSelectionAwaiting =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /* BUILD 9.114: first compressed-route reply time
+     * per awaited probe ID, plus the two counters that
+     * make the compressed route readable in scans
+     * (compressed replies seen, ObjectSelect parity
+     * sends). See the classification note at
+     * pbrCompressedReplySettles. */
+    private final Map<Integer, Long> pbrCompressedReplyAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSelectionCompressedReplies =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSelectionObjectSelects =
+            new java.util.concurrent.atomic.AtomicLong();
+    /* BUILD 9.115: sim-side selection bookkeeping.
+     * Phoenix sent ObjectSelect (name batches, 9.114
+     * probe) and never ObjectDeselect, so the sim's
+     * selection set only grew (Firestorm LLSelectMgr
+     * deselects on selection change/clear; FSAreaSearch
+     * deselects its transient property selects).
+     * simSelectedLocalIDs = every localID we have told
+     * the sim is selected and not yet deselected;
+     * pickedLocalID = the user's current pick, held
+     * selected until the pick changes/clears and exempt
+     * from transient deselects. */
+    private final java.util.Set<Integer>
+            simSelectedLocalIDs =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile int pickedLocalID;
+    private final java.util.concurrent.atomic.AtomicLong
+            objectDeselects =
+            new java.util.concurrent.atomic.AtomicLong();
     /* BUILD 9.110 zero-yield circuit breaker counters,
      * kept for scan continuity. BUILD 9.113 (P3): the
      * background sweep they bounded is deleted, so
@@ -1130,6 +1163,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             Debug.Log("ObjectSelect: Sending ObjectSelect for " + objectSelect.ObjectData_Fields.size() + " objects, " + getGridConn().parcelInfo.objectNamesQueue.size() + " remains.");
             objectSelect.setReliable(true);
             SendMessage(objectSelect);
+            for (ObjectSelect.ObjectData sent
+                    : objectSelect.ObjectData_Fields) {
+                if (sent.ObjectLocalID != 0) {
+                    this.simSelectedLocalIDs.add(
+                            Integer.valueOf(
+                                    sent.ObjectLocalID));
+                }
+            }
             this.lastObjectSelection = now;
             this.doingObjectSelection = true;
         }
@@ -1155,6 +1196,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             }
             SLObjectInfo obj = this.objectNamesRequested.remove(id);
             this.objectNamesSentAt.remove(id);
+            /* BUILD 9.115: the transient name select ends
+             * here (answered, dropped or re-queued -- a
+             * re-queue re-selects in its next batch). */
+            if (obj != null) {
+                deselectTransient(java.util.Collections
+                        .singletonList(Integer.valueOf(
+                                obj.getLocalID())));
+            }
             if (obj == null || obj.getNameKnown()
                     || obj.getIsDead()) {
                 this.objectNameAttempts.remove(id);
@@ -2047,6 +2096,25 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 }
             }
         }
+        /* BUILD 9.115: answered transient selects end
+         * (the held pick is exempt). */
+        {
+            java.util.List<Integer> answered =
+                    new java.util.ArrayList<>();
+            for (ObjectProperties.ObjectData answeredData
+                    : objectProperties.ObjectData_Fields) {
+                SLObjectInfo known =
+                        answeredData.ObjectID == null ? null
+                        : getGridConn()
+                        .parcelInfo.allObjectsNearby
+                        .get(answeredData.ObjectID);
+                if (known != null) {
+                    answered.add(Integer.valueOf(
+                            known.getLocalID()));
+                }
+            }
+            deselectTransient(answered);
+        }
         /* BUILD 9.106: first reply unblocks the next
          * batch; unanswered IDs expire/re-queue via the
          * timeout instead of stalling everyone. */
@@ -2201,7 +2269,33 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
      * for awaited IDs, full route only for
      * answered-no-128 (a compressed redelivery without
      * 128 stays awaiting; the full reply or the 30 s
-     * timeout decides). Counters/summary fields are kept
+     * timeout decides). BUILD 9.114: P5 as shipped made
+     * every 9.113 probe read as unanswered (39/39
+     * timeouts, zero replies either way) while the same
+     * RequestMultipleObjects send had drawn replies in
+     * the sweeps -- the sim answers a cache-miss request
+     * on the compressed route, whose extra-params block
+     * is the same wire shape Firestorm unpacks there
+     * (llviewerobject processUpdateMessage compressed
+     * branch), and no full-route reply follows. A
+     * compressed no-128 delivery is therefore an answer,
+     * settled after a short grace so a full/128 reply
+     * racing behind it still wins; only a probe with no
+     * delivery at all times out. The request shape
+     * itself was already Firestorm parity
+     * (LLViewerObject::requestObjectUpdate /
+     * LLViewerRegion::requestCacheMisses: AgentID,
+     * SessionID, CacheMissType 0, local ID, reliable;
+     * Firestorm has no extra-params/render-material
+     * request message -- 128 arrives unsolicited in
+     * ObjectUpdate/ObjectUpdateCompressed ExtraParams
+     * or as an ObjectExtraParams push, and
+     * RequestObjectPropertiesFamily carries no extra
+     * params). 9.114 adds the one Firestorm selection
+     * element Phoenix lacked: a single-prim ObjectSelect
+     * for the picked prim (LLSelectMgr::selectObject
+     * shape), sent with the probe. Counters/summary
+     * fields are kept
      * so scans stay comparable: background candidates/
      * queued/suppressed now stay 0. Whether the sim
      * serialises 128 for a cabinet prim is still NOT
@@ -2237,6 +2331,21 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         if (replyHas128) return PBR_STATE_LANDED;
         return fullRoute ? PBR_STATE_TERMINAL
                 : PBR_STATE_AWAITING;
+    }
+
+    /* BUILD 9.114: compressed-reply grace. A compressed
+     * delivery without 128 settles the probe as
+     * answered-no-128 once this long has passed with no
+     * full/128 reply -- long enough for a racing full
+     * reply to land, short enough that the scan reads
+     * answered instead of timing out at 30 s. */
+    public static final long PBR_COMPRESSED_REPLY_GRACE_MS =
+            4000L;
+    public static boolean pbrCompressedReplySettles(
+            long compressedReplyAtMs, long nowMs) {
+        return compressedReplyAtMs > 0L
+                && nowMs - compressedReplyAtMs
+                        >= PBR_COMPRESSED_REPLY_GRACE_MS;
     }
 
     public static boolean pbrBreakerShouldOpen(
@@ -2316,12 +2425,123 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         this.pbrSelectionReplies128.set(0L);
         this.pbrSelectionRepliesNo128.set(0L);
         this.pbrSelectionAwaiting.clear();
+        this.pbrCompressedReplyAt.clear();
+        this.pbrSelectionCompressedReplies.set(0L);
+        this.pbrSelectionObjectSelects.set(0L);
         this.pbrAnsweredSinceLanded.set(0);
         this.pbrSuppressedByBreaker.set(0L);
         this.pbrSuppressedQueueCap.set(0L);
         this.pbrPrunedTerminal.set(0L);
         this.pbrBreakerOpen = false;
         this.pbrLastSelectionProbeMs = 0L;
+        /* BUILD 9.115: new circuit/region -- the old
+         * sim-side selection is gone with it; forget
+         * locally without sending. */
+        this.simSelectedLocalIDs.clear();
+        this.pickedLocalID = 0;
+        this.objectDeselects.set(0L);
+    }
+
+    /* BUILD 9.115: RegionHandshakeReply flags,
+     * Firestorm llviewerregion.cpp parity.
+     * 0x4 REGION_HANDSHAKE_SUPPORTS_SELF_APPEARANCE:
+     * Phoenix runs its own appearance/bake pipeline
+     * (AgentSetAppearance), so this is truthful.
+     * 0x2: object cache empty -- Phoenix has NO VO
+     * cache at all, so the cache is always empty and
+     * the sim need not send cache probes; truthful.
+     * 0x1 (VOCache culling / send all cacheable) is
+     * deliberately NOT set: Firestorm sets it only
+     * when RequestFullRegionCache && ObjectCacheEnabled,
+     * neither of which Phoenix has -- setting it would
+     * claim a cache/culling behaviour we do not have. */
+    public static int regionHandshakeFlags() {
+        return 0x4 | 0x2;
+    }
+
+    /* BUILD 9.115: send ObjectDeselect for the given
+     * localIDs that are still sim-selected (chunked,
+     * reliable, AgentID/SessionID -- LLSelectMgr
+     * deselect shape). IDs not in the set are skipped,
+     * so callers may pass answered/expired lists
+     * unfiltered. Returns how many were deselected. */
+    private int sendObjectDeselect(
+            java.util.Collection<Integer> localIDs) {
+        java.util.List<Integer> todo =
+                new java.util.ArrayList<>();
+        for (Integer id : localIDs) {
+            if (id != null && id.intValue() != 0
+                    && this.simSelectedLocalIDs.remove(id)) {
+                todo.add(id);
+            }
+        }
+        for (int from = 0; from < todo.size(); from += 32) {
+            ObjectDeselect deselect = new ObjectDeselect();
+            deselect.AgentData_Field.AgentID =
+                    getCircuitInfo().agentID;
+            deselect.AgentData_Field.SessionID =
+                    getCircuitInfo().sessionID;
+            int to = Math.min(from + 32, todo.size());
+            for (int k = from; k < to; k++) {
+                ObjectDeselect.ObjectData data =
+                        new ObjectDeselect.ObjectData();
+                data.ObjectLocalID =
+                        todo.get(k).intValue();
+                deselect.ObjectData_Fields.add(data);
+            }
+            deselect.setReliable(true);
+            SendMessage(deselect);
+            this.objectDeselects.addAndGet(to - from);
+        }
+        return todo.size();
+    }
+
+    /* BUILD 9.115: end transient (name-batch) selects,
+     * never the user's held pick. */
+    private void deselectTransient(
+            java.util.Collection<Integer> localIDs) {
+        java.util.List<Integer> filtered =
+                new java.util.ArrayList<>();
+        for (Integer id : localIDs) {
+            if (id != null
+                    && id.intValue() != this.pickedLocalID) {
+                filtered.add(id);
+            }
+        }
+        if (!filtered.isEmpty()) {
+            sendObjectDeselect(filtered);
+        }
+    }
+
+    /* BUILD 9.115: the user's pick changed (0 = cleared
+     * / avatar). Firestorm deselects the previous
+     * selection when a new one replaces it or it is
+     * cleared (LLSelectMgr::deselectAll /
+     * deselectObjectOnly); Phoenix held every probed
+     * pick sim-selected forever. Idempotent: repeat
+     * calls with the same ID (per-frame callers) are
+     * no-ops. Selecting the new pick stays with the
+     * existing name/probe paths. */
+    public final void noteUserPickedLocalID(int localID) {
+        int previous = this.pickedLocalID;
+        if (previous == localID) {
+            return;
+        }
+        this.pickedLocalID = localID;
+        if (previous != 0) {
+            sendObjectDeselect(java.util.Collections
+                    .singletonList(
+                            Integer.valueOf(previous)));
+        }
+    }
+
+    /* Dev-scan seams (read-only). */
+    public final int simSelectedCount() {
+        return this.simSelectedLocalIDs.size();
+    }
+
+    public final long objectDeselectCount() {
+        return this.objectDeselects.get();
     }
 
     public static String pbrRecoveryStateName(int state) {
@@ -2361,6 +2581,10 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 + this.pbrSelectionReplies128.get()
                 + " selectionRepliesNo128="
                 + this.pbrSelectionRepliesNo128.get()
+                + " selectionCompressedReplies="
+                + this.pbrSelectionCompressedReplies.get()
+                + " selectionObjectSelects="
+                + this.pbrSelectionObjectSelects.get()
                 + " tracked=" + this.pbrRecoveryState.size()
                 + " breakerOpen=" + this.pbrBreakerOpen
                 + " answeredSinceLanded="
@@ -2370,7 +2594,12 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 + " suppressedQueueCap="
                 + this.pbrSuppressedQueueCap.get()
                 + " prunedTerminal="
-                + this.pbrPrunedTerminal.get();
+                + this.pbrPrunedTerminal.get()
+                + " simSelected="
+                + this.simSelectedLocalIDs.size()
+                + " objectDeselects="
+                + this.objectDeselects.get()
+                + " pickedLocalID=" + this.pickedLocalID;
     }
 
     public final String pbrRecoveryStateFor(int localID) {
@@ -2440,6 +2669,7 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     this.pbrRecoveryRetryAt.remove(localID);
                     this.pbrSelectionAwaiting.remove(
                             Integer.valueOf(localID));
+                    this.pbrCompressedReplyAt.remove(localID);
                     this.pbrPrunedTerminal.incrementAndGet();
                 }
             } else if (state == PBR_STATE_ANSWERED_NO128) {
@@ -2450,7 +2680,32 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             } else if (state == PBR_STATE_AWAITING) {
                 Long sentAt =
                         this.pbrRecoverySentAt.get(localID);
-                if (sentAt != null && now - sentAt.longValue()
+                Long compressedAt =
+                        this.pbrCompressedReplyAt.get(localID);
+                if (compressedAt != null
+                        && pbrCompressedReplySettles(
+                                compressedAt.longValue(),
+                                now)) {
+                    /* BUILD 9.114: the sim answered on
+                     * the compressed route without 128
+                     * and no full/128 reply followed
+                     * inside the grace -- that is an
+                     * answered-no-128 verdict, not a
+                     * no-reply timeout. */
+                    this.pbrCompressedReplyAt.remove(localID);
+                    this.pbrRecoveryState.put(localID,
+                            PBR_STATE_TERMINAL);
+                    if (this.pbrSelectionAwaiting.remove(
+                            Integer.valueOf(localID))) {
+                        this.pbrSelectionRepliesNo128
+                                .incrementAndGet();
+                    }
+                    this.pbrRecoveryRepliesNo128
+                            .incrementAndGet();
+                    onPbrAnsweredNo128();
+                } else if (sentAt != null
+                        && compressedAt == null
+                        && now - sentAt.longValue()
                         >= PBR_RECOVERY_REPLY_TIMEOUT_MS) {
                     /* P5: no full reply inside the window
                      * decides as timeout-terminal. No
@@ -2463,6 +2718,7 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                             PBR_STATE_TERMINAL);
                     this.pbrSelectionAwaiting.remove(
                             Integer.valueOf(localID));
+                    this.pbrCompressedReplyAt.remove(localID);
                 }
             }
         }
@@ -2491,12 +2747,25 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             int next = pbrRecoveryStateAfterReply(
                     has128, fullRoute);
             if (next == PBR_STATE_AWAITING) {
-                /* Compressed redelivery without 128 ahead
-                 * of the full reply: stay awaiting, keep
-                 * the selection attribution, count
-                 * nothing. */
+                /* Compressed delivery without 128: stay
+                 * awaiting through the grace (a full/128
+                 * reply racing behind it still wins), but
+                 * record the first such reply -- BUILD
+                 * 9.114, the timer settles it as
+                 * answered-no-128 after the grace instead
+                 * of letting it read as a 30 s no-reply
+                 * timeout. Counted once per awaited ID. */
+                if (this.pbrCompressedReplyAt.putIfAbsent(
+                        Integer.valueOf(localID),
+                        Long.valueOf(
+                                System.currentTimeMillis()))
+                        == null) {
+                    this.pbrSelectionCompressedReplies
+                            .incrementAndGet();
+                }
                 return;
             }
+            this.pbrCompressedReplyAt.remove(localID);
             this.pbrRecoveryState.put(localID, next);
             this.pbrRecoveryRetryAt.remove(localID);
             boolean selectionReply =
@@ -2540,10 +2809,6 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         try {
             if (root == null || root.isAvatar()) return;
             long now = System.currentTimeMillis();
-            if (!pbrSelectionProbeAllowed(
-                    this.pbrLastSelectionProbeMs, now)) {
-                return;
-            }
             java.util.List<SLObjectInfo> tree =
                     new java.util.ArrayList<>();
             tree.add(root);
@@ -2554,6 +2819,43 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     tree.add(it.next());
                 }
             } catch (Throwable ignored) {
+            }
+            /* BUILD 9.114: a pick is fresh demand for the
+             * linkset's held glTF materials -- clear any
+             * terminal (status-exhausted) failure at once,
+             * bounded per ID in the store, even when the
+             * 128 probe below is cooldown-gated or has
+             * nothing to ask (the green-tail case: 128
+             * held, glTF fetch failed). Cap the ID list
+             * so a huge linkset stays one small pass. */
+            try {
+                java.util.List<UUID> heldIDs =
+                        new java.util.ArrayList<>();
+                for (SLObjectInfo info
+                        : pbrPickedFirst(picked, tree)) {
+                    if (info == null || info.isAvatar()) {
+                        continue;
+                    }
+                    for (UUID id
+                            : info.heldRenderMaterialIDs()) {
+                        if (heldIDs.size() >= 64) break;
+                        if (id != null
+                                && !heldIDs.contains(id)) {
+                            heldIDs.add(id);
+                        }
+                    }
+                    if (heldIDs.size() >= 64) break;
+                }
+                if (!heldIDs.isEmpty()) {
+                    com.lumiyaviewer.lumiya.slproto.prims
+                            .GLTFMaterialStore.INSTANCE
+                            .clearFailedBounded(heldIDs);
+                }
+            } catch (Throwable ignored) {
+            }
+            if (!pbrSelectionProbeAllowed(
+                    this.pbrLastSelectionProbeMs, now)) {
+                return;
             }
             java.util.List<Integer> ids =
                     new java.util.ArrayList<>();
@@ -2585,6 +2887,38 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 this.pbrRecoverySelectionRequests
                         .incrementAndGet();
                 this.pbrLastSelectionProbeMs = now;
+                /* BUILD 9.114 Firestorm selection parity:
+                 * LLSelectMgr::selectObject sends a
+                 * single-prim ObjectSelect (AgentID,
+                 * SessionID, ObjectLocalID, reliable) for
+                 * the picked prim; Phoenix's pick sent
+                 * none (its ObjectSelect traffic is the
+                 * name queue only). Sent with the probe,
+                 * bounded by the same 60 s cooldown, so
+                 * the sim sees the same selection shape
+                 * Firestorm presents. The cache-miss
+                 * batch below is unchanged -- it already
+                 * matched requestObjectUpdate. */
+                if (picked != null && !picked.isAvatar()
+                        && picked.getLocalID() != 0) {
+                    ObjectSelect select = new ObjectSelect();
+                    select.AgentData_Field.AgentID =
+                            getCircuitInfo().agentID;
+                    select.AgentData_Field.SessionID =
+                            getCircuitInfo().sessionID;
+                    ObjectSelect.ObjectData selectData =
+                            new ObjectSelect.ObjectData();
+                    selectData.ObjectLocalID =
+                            picked.getLocalID();
+                    select.ObjectData_Fields.add(selectData);
+                    select.setReliable(true);
+                    SendMessage(select);
+                    this.simSelectedLocalIDs.add(
+                            Integer.valueOf(
+                                    picked.getLocalID()));
+                    this.pbrSelectionObjectSelects
+                            .incrementAndGet();
+                }
                 sendPbrRecoveryBatch(ids, true);
                 ensurePbrRecoveryTimer();
             }
@@ -2621,6 +2955,7 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             this.pbrRecoveryState.put(localID,
                     PBR_STATE_AWAITING);
             this.pbrRecoveryRetryAt.remove(localID);
+            this.pbrCompressedReplyAt.remove(localID);
         }
         /* Attribution before the send: a fast reply on
          * the circuit thread must not race the add. */
@@ -2684,6 +3019,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                         if (st != null && st.intValue()
                                 == PBR_STATE_AWAITING
                                 && data.ParamInUse) {
+                            this.pbrCompressedReplyAt.remove(
+                                    data.ObjectLocalID);
                             this.pbrRecoveryState.put(
                                     data.ObjectLocalID,
                                     PBR_STATE_LANDED);
@@ -2877,7 +3214,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         RegionHandshakeReply regionHandshakeReply = new RegionHandshakeReply();
         regionHandshakeReply.AgentData_Field.AgentID = getCircuitInfo().agentID;
         regionHandshakeReply.AgentData_Field.SessionID = getCircuitInfo().sessionID;
-        regionHandshakeReply.RegionInfo_Field.Flags = 0;
+        regionHandshakeReply.RegionInfo_Field.Flags =
+                regionHandshakeFlags();
         if (getGridConn().parcelInfo != null) {
             getGridConn().parcelInfo.terrainData.ApplyRegionInfo(regionHandshake.RegionInfo_Field);
         }

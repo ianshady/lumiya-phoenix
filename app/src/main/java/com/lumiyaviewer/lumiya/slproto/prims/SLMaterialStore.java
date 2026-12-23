@@ -479,7 +479,34 @@ public final class SLMaterialStore {
         failedAt.put(id, System.currentTimeMillis() - ageMs);
     }
 
-    public final void registerAddedObject(MaterialListener listener, Collection<UUID> ids){ if(listener==null||ids==null)return; for(UUID id:ids){ if(id==null)continue; Set<WeakReference<MaterialListener>> set=listeners.computeIfAbsent(id,k->ConcurrentHashMap.newKeySet()); synchronized(set){set.add(new WeakReference<>(listener));} ensureFetch(id);} }
+    /* BUILD 9.114 degradation hunt (convicted): legacy
+     * registration added a listener ref even for an
+     * already-resolved material, and resolve-notify
+     * kept the refs -- resolved materials are never
+     * evicted and never re-notify, so liveListeners
+     * grew session-long (10-12k in scans) and every
+     * liveness/prune/notify pass walked them. Mirror
+     * the glTF store's 9.80 rule: no listener for a
+     * resolved ID (fetch gate still runs), and
+     * resolve-notify drops the set (failure notify
+     * retains it: a TTL re-ask may still resolve). */
+    public final void registerAddedObject(
+            MaterialListener listener, Collection<UUID> ids) {
+        if (listener == null || ids == null) return;
+        for (UUID id : ids) {
+            if (id == null) continue;
+            if (!resolved.containsKey(id)) {
+                Set<WeakReference<MaterialListener>> set =
+                        listeners.computeIfAbsent(id,
+                                k -> ConcurrentHashMap
+                                        .newKeySet());
+                synchronized (set) {
+                    set.add(new WeakReference<>(listener));
+                }
+            }
+            ensureFetch(id);
+        }
+    }
     public final void registerObject(MaterialListener listener, Collection<UUID> materialIDs) {
         if (listener == null || materialIDs == null) {
             return;
@@ -487,6 +514,12 @@ public final class SLMaterialStore {
         for (UUID id : materialIDs) {
             if (id == null || (id.getMostSignificantBits() == 0
                     && id.getLeastSignificantBits() == 0)) {
+                continue;
+            }
+            /* BUILD 9.114: resolved-skip (see
+             * registerAddedObject). */
+            if (resolved.containsKey(id)) {
+                ensureFetch(id);
                 continue;
             }
             Set<WeakReference<MaterialListener>> set = listeners.computeIfAbsent(id,
@@ -676,7 +709,7 @@ public final class SLMaterialStore {
             inFlight.remove(id);
             if (addFailed(id, "executor-rejected")) {
                 notifyListeners(
-                        Collections.singleton(id));
+                        Collections.singleton(id), false);
                 scheduleTtlReask(id);
             }
         }
@@ -760,7 +793,7 @@ public final class SLMaterialStore {
                     unanswered.add(id);
                 }
             }
-            notifyListeners(got);
+            notifyListeners(got, true);
             if (!unanswered.isEmpty()) {
                 /* BUILD 9.110: a valid envelope that omits
                  * IDs is the sim's answer ("I don't know
@@ -801,7 +834,7 @@ public final class SLMaterialStore {
                 }
             }
             if (!got.isEmpty()) {
-                notifyListeners(got);
+                notifyListeners(got, true);
             }
             Set<UUID> retry = new HashSet<>(batch);
             retry.removeAll(got);
@@ -874,7 +907,7 @@ public final class SLMaterialStore {
                 }
             }
             if (!toNotify.isEmpty()) {
-                notifyListeners(toNotify);
+                notifyListeners(toNotify, false);
             }
             for (UUID id : newlyFailed) {
                 scheduleTtlReask(id);
@@ -889,7 +922,13 @@ public final class SLMaterialStore {
         }
     }
 
-    private void notifyListeners(Set<UUID> ids) {
+    /* BUILD 9.114: clearAfterNotify on the resolved
+     * path -- a resolved material never re-notifies,
+     * so retaining refs only grows the session-long
+     * listener census. Failure notify retains refs
+     * for the TTL re-ask resolve. */
+    private void notifyListeners(Set<UUID> ids,
+            boolean clearAfterNotify) {
         Set<MaterialListener> toNotify = new HashSet<>();
         for (UUID id : ids) {
             Set<WeakReference<MaterialListener>> set = listeners.get(id);
@@ -900,9 +939,10 @@ public final class SLMaterialStore {
                 Iterator<WeakReference<MaterialListener>> it = set.iterator();
                 while (it.hasNext()) {
                     MaterialListener l = it.next().get();
-                    if (l == null) {
+                    if (l == null || clearAfterNotify) {
                         it.remove();
-                    } else {
+                    }
+                    if (l != null) {
                         toNotify.add(l);
                     }
                 }

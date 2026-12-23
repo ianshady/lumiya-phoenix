@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.113** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.117** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.113** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.117** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -47,7 +47,8 @@ like stock.
   the Materials toggle applies live. Materials are controlled by their own
   toggle, separate from Advanced rendering, and default **off**. The
   kitchen-cabinet case that prompted the hardening (PBR IDs absent in held
-  params) is built and rig-verified; its device verdict is pending.
+  params) was fixed by the 9.115 blend-pool parity — developer verdict:
+  cabinets fixed.
 - **Texture size tiers and render scale** — 3D performance settings for texture
   size (256 / 512 / 1024, default 512) and render scale (100% / 85% / 75% /
   67% / 50%, default 75%), so the world view can be tuned to the phone.
@@ -420,9 +421,12 @@ parsed and dropped. Phoenix implements it:
   routes above, but the carrier is not yet device-convicted; reports
   with location, settings, and whether it recovers standing still are
   welcome.
-- Some PBR kitchen cabinets show a faceted triangle pattern; the
-  material IDs are absent from the held object parameters in scans so
-  far, and the carrier is not yet convicted.
+- Some PBR surfaces whose material block is not delivered to Phoenix
+  render through a legacy/shiny fallback instead of true PBR. The
+  faceted kitchen cabinets were fixed by the 9.115 blend-pool parity
+  (developer verdict: cabinets fixed); a marble countertop whose glTF
+  base colour is still not delivered renders pale neutral rather than
+  marble, verdict pending.
 
 - Progressive sluggishness after ~30 minutes in crowded areas (UI
   switching lag, eventual crash) was reported on both the S24 and
@@ -475,8 +479,19 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.113** is the current release. It is a clean build with no
-dev tools (verified in the shipped dex). Since 9.104: texture
+**Build 9.117** is the current release. It is a clean build with no
+dev tools (verified in the shipped dex). Since 9.113: near-avatar
+trim protection — nobody within 20 m is simplified (9.114); legacy
+blend-pool parity that fixed the faceted PBR kitchen cabinets
+(developer verdict: cabinets fixed), handshake/ObjectDeselect parity
+(9.115); countertop shiny-fallback desaturation, parallel decode,
+fetch-admission deadlock fix and spatial rebuild coalescing (9.116);
+and in 9.117 the fallback widened to absent-material-block faces,
+fetch/cache throughput and eviction fixes, and an opt-in Thermal
+protection toggle (default off, Adaptive-only, never sheds mesh
+detail or Materials). Apart from the cabinets verdict, these are
+built and rig-verified with device verdicts pending.
+Build 9.113 before it, since 9.104: texture
 fetch/cache stranded-request and visible-texture unload fixes (9.105);
 materials/PBR/name fixes (9.106); a PrimCompute list-cycle wedge that
 froze geometry construction — world vanishing and worn clothes not
@@ -493,8 +508,7 @@ parse overrun misread TextureAnim data as material IDs — legacy
 failures went to zero in the developer's crowd scan), TextureAnim
 endian correction, cache-thrash braking, a complexity budget that can
 demote, and removal of the zero-yield PBR background sweep. The
-developer verdict on the 9.113 crowd run was positive; the PBR
-kitchen cabinets are still not claimed fixed (see Known issues).
+developer verdict on the 9.113 crowd run was positive.
 Build 9.104 before it is the clean build: the
 9.103 release shipped with a developer diagnostic tool by mistake and
 has been withdrawn (release and tag deleted); 9.104 contains no dev

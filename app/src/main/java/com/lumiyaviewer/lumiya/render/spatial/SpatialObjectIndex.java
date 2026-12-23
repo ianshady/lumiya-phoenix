@@ -59,6 +59,40 @@ public final class SpatialObjectIndex {
      * remains pausable on PrimCompute. */
     private final WeakExecutor spatialExecutor =
             new WeakExecutor("SpatialIndex", 1);
+    /* BUILD 9.114 degradation hunt: task-run counters
+     * so a scan can separate "spatial thread busy
+     * rebuilding in a quiet scene" (rebuilds/walks
+     * climbing at frame rate = frustum churn) from
+     * ordinary object-update throughput. The dev
+     * scan's rendering-state dump prints every field
+     * here; performance section repeats them. */
+    public volatile long drawListRebuilds;
+    public volatile long treeWalks;
+    public volatile long objectsUpdateRuns;
+    public volatile long terrainUpdateRuns;
+    public volatile long lastDrawListRebuildMs;
+    /* BUILD 9.116 spatial churn bound (Sandness:
+     * rebuild churn + GC/native pressure under severe
+     * thermals even at 50%/256). Frustum-only rebuild
+     * dispatch coalesces to at most one per
+     * REBUILD_MIN_INTERVAL_MS; the request flag stays
+     * set while throttled so the next frame retries
+     * (no lost rebuild, vanishing fences intact).
+     * Forced rebuilds (watchdog, avatar-limit change,
+     * picked-object change, initial update) bypass
+     * the interval. Each rebuild allocates a fresh
+     * DrawList, so bounding dispatch bounds that GC
+     * churn directly. */
+    public static final long REBUILD_MIN_INTERVAL_MS = 50L;
+    private volatile long lastRebuildDispatchMs;
+    private volatile boolean forcedRebuildPending;
+    public volatile long rebuildsCoalesced;
+    public static boolean rebuildDue(long nowMs,
+            long lastDispatchMs, boolean forced) {
+        return forced || lastDispatchMs <= 0L
+                || nowMs - lastDispatchMs
+                        >= REBUILD_MIN_INTERVAL_MS;
+    }
     private final DrawListTerrainEntry[][] terrain;
     private final Map<Integer, TerrainData> terrainDirty;
     private final Object terrainLock;
@@ -108,6 +142,7 @@ public final class SpatialObjectIndex {
         DrawListTerrainEntry drawListTerrainEntry;
         Intrinsics.checkNotNullParameter(this$0, "this$0");
         boolean z2 = false;
+        this$0.terrainUpdateRuns++;
         while (this$0.initialUpdateCompleted && !this$0.indexDisabled) {
             synchronized (this$0.terrainLock) {
                 Iterator<Map.Entry<Integer, TerrainData>> it = this$0.terrainDirty.entrySet().iterator();
@@ -194,6 +229,7 @@ public final class SpatialObjectIndex {
                         FrustrumPlanes fp = SpatialObjectIndex.this.frustrumPlanes;
                         FrustrumInfo fi = SpatialObjectIndex.this.frustrumInfo;
                         if (fp != null && fi != null) {
+                            SpatialObjectIndex.this.treeWalks++;
                             SpatialObjectIndex.this.spatialTree.walkTree(fp, fi);
                             walked = true;
                         } else {
@@ -222,6 +258,7 @@ public final class SpatialObjectIndex {
                         FrustrumPlanes fp2 = SpatialObjectIndex.this.frustrumPlanes;
                         FrustrumInfo fi2 = SpatialObjectIndex.this.frustrumInfo;
                         if (fp2 != null && fi2 != null) {
+                            SpatialObjectIndex.this.treeWalks++;
                             SpatialObjectIndex.this.spatialTree.walkTree(fp2, fi2);
                             walked = true;
                         }
@@ -233,6 +270,8 @@ public final class SpatialObjectIndex {
                 if (walked || SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
                     try {
                         SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
+                    SpatialObjectIndex.this.drawListRebuilds++;
+                    SpatialObjectIndex.this.lastDrawListRebuildMs = System.currentTimeMillis();
                     } catch (Throwable t) {
                         SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                     }
@@ -249,6 +288,7 @@ public final class SpatialObjectIndex {
 
         @Override // java.lang.Runnable
         public void run() {
+            SpatialObjectIndex.this.objectsUpdateRuns++;
             int i;
             Object drawListObjectEntryArr;
             Object drawListObjectEntries;
@@ -343,6 +383,7 @@ public final class SpatialObjectIndex {
      * gated or a walk latched a partial tree. */
     public final void requestDrawListRebuild() {
         if (this.initialUpdateCompleted && !this.indexDisabled) {
+            this.forcedRebuildPending = true;
             this.frustrumChanged.set(true);
             this.drawListUpdateRequested.set(true);
         }
@@ -395,6 +436,7 @@ public final class SpatialObjectIndex {
          * walk and the change is invisible. */
         if (avatarCountLimit == this.avatarCountLimit) return;
         this.avatarCountLimit = avatarCountLimit;
+        this.forcedRebuildPending = true;
         this.spatialTree.setDrawListChanged();
         if (this.initialUpdateCompleted && !this.indexDisabled) {
             this.drawListUpdateRequested.set(true);
@@ -408,6 +450,7 @@ public final class SpatialObjectIndex {
     public final void setPickedObject(SLObjectInfo objectInfo) {
         if (this.spatialTree.setPickedObject(objectInfo)
                 && this.initialUpdateCompleted && !this.indexDisabled) {
+            this.forcedRebuildPending = true;
             this.drawListUpdateRequested.set(true);
         }
     }
@@ -434,9 +477,20 @@ public final class SpatialObjectIndex {
     }
 
     public final boolean updateDrawListIfNeeded() {
+        if (!this.drawListUpdateRequested.get()) {
+            return false;
+        }
+        long nowMs = System.currentTimeMillis();
+        if (!rebuildDue(nowMs, this.lastRebuildDispatchMs,
+                this.forcedRebuildPending)) {
+            this.rebuildsCoalesced++;
+            return false;
+        }
         if (!this.drawListUpdateRequested.getAndSet(false)) {
             return false;
         }
+        this.forcedRebuildPending = false;
+        this.lastRebuildDispatchMs = nowMs;
         this.spatialExecutor.execute(this.drawListUpdateTask);
         return true;
     }

@@ -49,9 +49,10 @@ public final class DrawList {
     public int avatarSimplifiedCount;
     public int avatarNamesOnlyCount;
     /* BUILD 9.112 scan counters: known complexity of
-     * the full set, the budget-protected part of it
-     * (BUILD 9.113: the bounded floor -- self /
-     * picked / nearest-1 -- not everyone within 6 m),
+     * the full set, the trim-protected part of it
+     * (BUILD 9.114: self / picked / everyone within
+     * 20 m of self, uncapped -- the floor neither
+     * budget nor count limit can shed),
      * and how many the 900k aggregate budget demoted
      * at the last resort (SpatialTree restores the
      * demoted count across the 1 Hz throttle, since
@@ -86,20 +87,23 @@ public final class DrawList {
 
     /**
      * BUILD 9.108: Firestorm avatar ranking, hardened
-     * in 9.112. Candidates are allocated by
+     * in 9.112, near-trim removed in 9.114.
+     * Candidates are allocated by
      * AvatarDistancePolicy.assignTiers: priority bands
      * (self, picked, <=6 m of self, <=12 m of self,
-     * pixel area with incumbent hysteresis), a HARD
-     * full count limit (self counts, no near/picked
-     * exemption -- 9.111 scan showed limit 5 rendering
-     * 9 full through the old 12 m guard), per-avatar
-     * complexity slot-passing (<=6 m protected), and
-     * the 900k aggregate complexity budget (BUILD
-     * 9.113: protection bounded to self / picked /
-     * nearest-1 within 4 m, so a dense near crowd no
-     * longer saturates protection and disarms it).
-     * Simplified is the system-body
-     * middle tier (extra cap), then names-only.
+     * pixel area with incumbent hysteresis) order the
+     * far slots. BUILD 9.114 (Nessa): no trim within
+     * 20 m of self (incumbents 22 m) -- near avatars
+     * are always full, never complexity slot-skipped,
+     * budget-demoted, count-overflowed or simplified
+     * (simplified draws the system body only, i.e.
+     * naked for mesh-body outfits). The HARD full
+     * count limit (self counts) bounds the FAR full
+     * set exactly as 9.112; per-avatar complexity
+     * slot-passing and the 900k aggregate budget
+     * victimise far avatars only. Simplified is the
+     * far system-body middle tier (extra cap), then
+     * names-only.
      * Resort is throttled to 1 Hz unless an area moved
      * >10%, the candidate set changed, or forceResort
      * (limit or picked avatar changed, SpatialTree);
@@ -209,7 +213,7 @@ public final class DrawList {
                 if (tier == AvatarDistancePolicy.TIER_FULL) {
                     long c = Math.max(0L, complexity[i]);
                     this.avatarComplexitySum += c;
-                    /* BUILD 9.113: budget protection is
+                    /* BUILD 9.114: trim protection is
                      * a set computed at resort time and
                      * cannot be re-derived per avatar
                      * between resorts; use the stored
@@ -274,8 +278,9 @@ public final class DrawList {
             int i = order[r];
             DrawListAvatarEntry e =
                     this.avatarCandidates.get(i);
-            /* BUILD 9.113: store the resort's budget
-             * set on the entry (non-resort finalize and
+            /* BUILD 9.114: store the resort's trim-
+             * protection set on the entry (non-resort
+             * finalize and
              * the dev scan read it from there). */
             e.lastBudgetProtected =
                     result.budgetProtected[i];

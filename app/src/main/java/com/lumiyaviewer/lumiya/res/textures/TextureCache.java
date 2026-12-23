@@ -43,6 +43,17 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     private final ExecutorService decompressorExecutor;
     private final AtomicBoolean isLowMemory;
     private final StartingExecutor memoryAwareExecutor;
+    /* BUILD 9.116: raw-hit loads get their own gate.
+     * They run on LoaderExecutor (file read, no J2K),
+     * but queued in the decode gate behind cold
+     * decodes: the 9.115-dev login scan held 641
+     * gate-waiting / 973 decoded-pending with the
+     * oldest ageing 59 s -> 191 s, warm-cache faces
+     * grey behind work they never use. Same priority/
+     * stale discipline, separate slots; the raw-load
+     * fallthrough decompress phase re-queues to the
+     * decode gate as before. Memory pause pauses both. */
+    private final StartingExecutor rawLoadExecutor;
     private final TextureCompressedCache textureCompressedCache;
     private File textureTempDir;
 
@@ -850,7 +861,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         if (delay < 5_000L) {
             return 5_000L;
         }
-        return Math.min(delay, latched ? 65_000L : 300_000L);
+        /* BUILD 9.117: latched clamp 65 s -> 160 s,
+         * matching the 150 s emergency floor; waking
+         * at 65 s re-walked into files that cannot be
+         * eligible yet. */
+        return Math.min(delay, latched ? 160_000L : 300_000L);
     }
 
     /* BUILD 9.112: zero-delete suppression expiry,
@@ -861,8 +876,10 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         long eligibleAt = nextEligibleMs > 0L
                 ? nextEligibleMs : lastEvictMs + 61_000L;
         if (latched) {
+            /* BUILD 9.117: clamp follows the 150 s
+             * emergency floor (was 60 s). */
             eligibleAt = Math.min(eligibleAt,
-                    lastEvictMs + 60_000L);
+                    lastEvictMs + 160_000L);
         }
         return eligibleAt;
     }
@@ -939,7 +956,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      * overlaps decoded pending rather than summing to it. */
     /* BUILD 9.108 seams (rig-proven). */
     public static int decodeThreadsForCores(int cores) {
-        int n = cores / 3;
+        /* BUILD 9.116: cores/3 gave the 8-core S24 two
+         * decode threads against a 973-deep login
+         * backlog at 100%/1024 (oldest 191 s). Firestorm
+         * runs a multi-thread image-decode pool; mobile
+         * form is cores/2 capped at 4 (8->4, 6->3,
+         * 4->2), gate slots matching. Heat is the
+         * device verdict; the cap bounds it. */
+        int n = cores / 2;
         if (n < 2) n = 2;
         if (n > 4) n = 4;
         return n;
@@ -957,6 +981,27 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         return highQualityTextures
                 && textureSizeCap > 0
                 && textureSizeCap <= 256;
+    }
+
+    /* BUILD 9.116: under a deep decode backlog the
+     * low-quality first phase is a second full J2K
+     * decode per texture (low through the gate, HQ
+     * straight to the decompressor) -- at cap 1024
+     * with hundreds waiting, grey-time doubles the
+     * queue it is meant to shorten. Skip low and
+     * decode HQ once when HQ is on and the gate
+     * backlog is deep; shallow queues keep the
+     * progressive low->HQ behaviour exactly. HQ off
+     * never skips (low is the only decode). */
+    public static final int LOW_PHASE_SKIP_BACKLOG = 64;
+    public static boolean shouldSkipLowPhase(
+            boolean highQualityTextures, int textureSizeCap,
+            int gateBacklog) {
+        return shouldSkipLowPhase(highQualityTextures,
+                textureSizeCap)
+                || (highQualityTextures
+                    && gateBacklog
+                        > LOW_PHASE_SKIP_BACKLOG);
     }
 
     public final int decodeQueueDepth() {
@@ -997,6 +1042,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 + " decodedPending=" + pendingRequestCount()
                 + " fetchPending=" + this.textureCompressedCache
                         .pendingRequestCount()
+                + " rawGateWaiting=" + this.rawLoadExecutor.waitingCount()
+                + " rawGateActive=" + this.rawLoadExecutor.activeCount()
                 + " decodeThreads=" + decodeThreadsForCores(Runtime.getRuntime().availableProcessors()) + " phaseSplit=approximate-overlap";
     }
     public final String oldestPendingSummary(int cap) {
@@ -1007,6 +1054,42 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             sb.append("\n  ").append(line);
         }
         return sb.toString();
+    }
+
+    /* BUILD 9.117 eviction trigger seam. Scan _32/_33:
+     * cache above target with eviction pending but not
+     * running. Two holes: (1) the 60 s throttle return
+     * forgot the request entirely (no pending flag, no
+     * scheduled pass) when writes slowed below the
+     * 32 MiB byte trigger -- exactly when downloads
+     * are squeezed; (2) nothing triggered on the
+     * estimate being above target, so convergence
+     * waited for writes or the 5 min timer. Now an
+     * above-target estimate is itself a trigger once
+     * the min interval has passed, and a throttled
+     * above-target request is parked pending with a
+     * scheduled delayed pass instead of forgotten.
+     * shouldRunEvict zero-delete suppression and the
+     * min-interval floor still bound walk frequency;
+     * cap/emergency rules are untouched. */
+    public static boolean evictAboveTarget(
+            long estimatedBytes, long capBytes) {
+        return capBytes > 0L && estimatedBytes
+                > (long) (capBytes
+                        * TextureDiskCacheEvictor
+                                .TARGET_FRACTION);
+    }
+    public static boolean evictTriggerDue(boolean force,
+            boolean byteTrigger, long estimatedBytes,
+            long capBytes, long nowMs, long lastEvictMs) {
+        if (force || byteTrigger) return true;
+        if (lastEvictMs <= 0L) return true;
+        if (nowMs - lastEvictMs >= DISK_EVICT_THROTTLE_MS) {
+            return true;
+        }
+        return evictAboveTarget(estimatedBytes, capBytes)
+                && nowMs - lastEvictMs
+                        >= DISK_EVICT_MIN_INTERVAL_MS;
     }
 
     public final void maybeEvictDiskCache(boolean force) {
@@ -1048,9 +1131,23 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         long now = System.currentTimeMillis();
         boolean byteTrigger = DISK_BYTES_SINCE_EVICT.get()
                 >= DISK_EVICT_BYTE_TRIGGER;
-        if (!force && !byteTrigger
-                && now - LAST_DISK_EVICT_MS.get()
-                        < DISK_EVICT_THROTTLE_MS) {
+        if (!evictTriggerDue(force, byteTrigger,
+                estimatedCacheBytes(),
+                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES,
+                now, LAST_DISK_EVICT_MS.get())) {
+            /* BUILD 9.117: above target but inside the
+             * min interval -- park pending + schedule,
+             * never forget (pending-not-running hole). */
+            if (evictAboveTarget(estimatedCacheBytes(),
+                    TextureDiskCacheEvictor
+                            .DEFAULT_CAP_BYTES)) {
+                DISK_EVICT_PENDING.set(true);
+                long waitMs = DISK_EVICT_MIN_INTERVAL_MS
+                        - (now - LAST_DISK_EVICT_MS.get())
+                        + 100L;
+                scheduleDiskEvictDelayed(
+                        Math.max(100L, waitMs));
+            }
             return;
         }
         /* BUILD 9.110: zero-delete over-cap suppression
@@ -1185,6 +1282,24 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                                     "pending");
                         } else {
                             DISK_EVICT_PENDING.set(true);
+                            /* BUILD 9.117: schedule the
+                             * eligibility wake here too;
+                             * relying on the retry thread
+                             * alone left pending set with
+                             * nothing running when the
+                             * shared CAS was held by a
+                             * delayed pass that woke to a
+                             * cleared flag. */
+                            long eligibleAt =
+                                    evictEligibleAtMs(
+                                            lastDiskEvictNextEligibleMs,
+                                            LAST_DISK_EVICT_MS.get(),
+                                            emergencyLatched);
+                            scheduleDiskEvictDelayed(
+                                    Math.max(100L,
+                                            eligibleAt
+                                                    - System.currentTimeMillis()
+                                                    + 100L));
                         }
                     }
                 }
@@ -1276,16 +1391,27 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             @Override
             public void run() {
                 try {
+                    /* BUILD 9.117: above-target estimate
+                     * also wakes the backstop, and the
+                     * backstop ticks every 60 s (the
+                     * walk itself stays gated by
+                     * shouldRunEvict/min-interval). */
                     if (DISK_BYTES_SINCE_EVICT.get() > 0L
                             || lastDiskEvictOverCap
                             || emergencyLatched
-                            || DISK_EVICT_PENDING.get()) {
-                        maybeEvictDiskCache(true, 0L, "timer");
+                            || DISK_EVICT_PENDING.get()
+                            || evictAboveTarget(
+                                    estimatedCacheBytes(),
+                                    TextureDiskCacheEvictor
+                                            .DEFAULT_CAP_BYTES)) {
+                        /* Non-force: evictTriggerDue
+                         * bounds walk frequency. */
+                        maybeEvictDiskCache(false, 0L, "timer");
                     }
                 } catch (Throwable ignored) {
                 }
             }
-        }, 5L, 5L, java.util.concurrent.TimeUnit.MINUTES);
+        }, 60L, 60L, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     private TextureCache() {
@@ -1317,6 +1443,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 new PriorityBlockingQueue());
         this.memoryAwareExecutor =
                 new StartingExecutor(decodeThreads);
+        this.rawLoadExecutor =
+                new StartingExecutor(decodeThreads);
     }
 
 
@@ -1330,6 +1458,58 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
     public final StartingExecutor getMemoryAwareExecutor() {
         return this.memoryAwareExecutor;
+    }
+    public final StartingExecutor getRawLoadExecutor() {
+        return this.rawLoadExecutor;
+    }
+
+    /* BUILD 9.116 thermal load shed (Serena: severe
+     * thermals + decode backlog + cache thrash).
+     * Level mirrors AdaptiveGraphics thermal floor
+     * 0..4, set from the 1 s adaptive tick. Decode/raw
+     * gate slots shrink (floor>=3 half, floor 4 one),
+     * low phase is skipped from floor 2, and fetch
+     * admission caps ride TextureCompressedCache's
+     * thermal term. Recovery restores full slots;
+     * raising a gate admits waiting work at once
+     * (StartingExecutor.setMaxConcurrentTasks).
+     * Cache cap/eviction rules are unchanged -- shed
+     * slows inflow, it never deletes. */
+    private static volatile int thermalShedLevel;
+    public static int thermalShedLevel() {
+        return thermalShedLevel;
+    }
+    public static int thermalGateSlots(int decodeThreads,
+            int shedLevel) {
+        if (shedLevel >= 4) return 1;
+        if (shedLevel >= 3) {
+            return Math.max(1, decodeThreads / 2);
+        }
+        return Math.max(1, decodeThreads);
+    }
+    /* BUILD 9.116: periodic deferred-admission drain
+     * from the 1 s adaptive tick, so parked fetches
+     * re-check/age-admit even when nothing completes. */
+    public final void drainDeferredFetches() {
+        try {
+            this.textureCompressedCache.drainDeferred();
+        } catch (Throwable ignored) {
+        }
+    }
+    public final void setThermalShedLevel(int level) {
+        int clamped = Math.max(0, Math.min(4, level));
+        if (clamped == thermalShedLevel) return;
+        thermalShedLevel = clamped;
+        int slots = thermalGateSlots(
+                decodeThreadsForCores(Runtime.getRuntime()
+                        .availableProcessors()), clamped);
+        this.memoryAwareExecutor.setMaxConcurrentTasks(slots);
+        this.rawLoadExecutor.setMaxConcurrentTasks(slots);
+        try {
+            this.textureCompressedCache
+                    .applyDownloadBackpressure();
+        } catch (Throwable ignored) {
+        }
     }
 
     /* JADX INFO: compiled from: TextureCache.kt */
@@ -1528,7 +1708,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 completeRequest(null);
                 return;
             }
-            if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone && !shouldSkipLowPhase(GlobalOptions.INSTANCE.getInstance().highQualityTextures, GlobalOptions.INSTANCE.getInstance().textureSizeCap)) {
+            if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone && !shouldSkipLowPhase(GlobalOptions.INSTANCE.getInstance().highQualityTextures, GlobalOptions.INSTANCE.getInstance().textureSizeCap, this.this$0.getMemoryAwareExecutor().waitingCount() + (thermalShedLevel() >= 2 ? LOW_PHASE_SKIP_BACKLOG + 1 : 0))) {
                 OpenJPEG result = decompress(file, this.this$0.getResourceFile(params, false), false);
                 if (result == null) {
                     if (!maybeRetryAfterEvict()) {
@@ -1580,6 +1760,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
          * run() then decompresses instead of re-reading raw. */
         private volatile File compressedFile;
         private volatile boolean retriedAfterEvict;
+        /* BUILD 9.116: which gate admitted the current
+         * phase (raw gate for the raw read, decode gate
+         * for the fallthrough decompress); run()'s
+         * finally releases exactly that gate. */
+        private volatile StartingExecutor admittedGate;
         final /* synthetic */ TextureCache this$0;
 
         /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
@@ -1595,6 +1780,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
         public void cancelRequest() {
             this.this$0.getMemoryAwareExecutor().cancelRequest(this);
+            this.this$0.getRawLoadExecutor().cancelRequest(this);
             LoaderExecutor.INSTANCE.getInstance().remove(this);
             this.this$0.getTextureCompressedCache().CancelRequest(this);
             super.cancelRequest();
@@ -1604,7 +1790,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public void execute() {
             try {
                 if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
-                    this.this$0.getMemoryAwareExecutor().queueRequest(this);
+                    /* BUILD 9.116: raw read queues on the
+                     * raw gate, not behind J2K decodes. */
+                    this.admittedGate =
+                            this.this$0.getRawLoadExecutor();
+                    this.admittedGate.queueRequest(this);
                 } else {
                     LoaderExecutor.INSTANCE.getInstance().execute(this);
                 }
@@ -1626,8 +1816,9 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 try {
                     if (getParams$app_debug().getTextureClass()
                             == TextureClass.Prim) {
-                        this.this$0.getMemoryAwareExecutor()
-                                .queueRequest(this);
+                        this.admittedGate = this.this$0
+                                .getMemoryAwareExecutor();
+                        this.admittedGate.queueRequest(this);
                     } else {
                         this.this$0.getDecompressorExecutor()
                                 .submit(this);
@@ -1661,6 +1852,12 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
         @Override // java.lang.Runnable
         public void run() {
+            /* BUILD 9.116: capture the admitting gate at
+             * phase entry; a fallthrough re-queue inside
+             * the body replaces admittedGate for the next
+             * phase and must not make this phase release
+             * the decode gate's slot. */
+            StartingExecutor phaseGate = this.admittedGate;
             try {
                 File source = this.compressedFile;
                 if (source != null) {
@@ -1711,7 +1908,9 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             } catch (Throwable t) {
                 try { completeRequest(null); } catch (Throwable ignored) {}
             } finally {
-                this.this$0.getMemoryAwareExecutor().completeRequest(this);
+                if (phaseGate != null) {
+                    phaseGate.completeRequest(this);
+                }
             }
         }
 
@@ -1723,8 +1922,10 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         @Override
         public void onStartFailed(Throwable t) {
             Debug.Warning(t);
-            this.this$0.getMemoryAwareExecutor()
-                    .completeRequest(this);
+            StartingExecutor gate = this.admittedGate;
+            if (gate != null) {
+                gate.completeRequest(this);
+            }
             completeRequest(null);
         }
 
@@ -2149,8 +2350,10 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         if (this.isLowMemory.getAndSet(isLow) != isLow) {
             if (isLow) {
                 this.memoryAwareExecutor.pause();
+                this.rawLoadExecutor.pause();
             } else {
                 this.memoryAwareExecutor.unpause();
+                this.rawLoadExecutor.unpause();
             }
         }
     }

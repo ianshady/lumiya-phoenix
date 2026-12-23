@@ -90,7 +90,7 @@ public class Build9113CacheSeamsTest {
         for (int i = 0; i < 10; i++) {
             sparse(dir, String.format(
                     "00000000-0000-0000-0000-%012d.jp2", i),
-                    1000L, now - 90_000L);
+                    1000L, now - 180_000L);
         }
         TextureDiskCacheEvictor.Result r =
                 TextureCache.runEvictPass(
@@ -106,7 +106,7 @@ public class Build9113CacheSeamsTest {
         assertFalse(TextureCache.cachePressureActive());
     }
 
-    /* Desk case 2: fresh pool only (61-300 s), latched
+    /* Desk case 2: fresh pool only (151-300 s, 9.117 floor), latched
      * deletes to <=0.90xcap with pass1=0; unlatched
      * moderate overage keeps the pass-3 severity gate. */
     @Test public void evictorFreshPoolTo090()
@@ -118,10 +118,10 @@ public class Build9113CacheSeamsTest {
         for (int i = 0; i < 14; i++) {
             sparse(dir, String.format(
                     "11111111-0000-0000-0000-%012d.jp2", i),
-                    10 * MIB, now - 120_000L + i * 1000L);
+                    10 * MIB, now - 180_000L + i * 1000L);
         }
         File temp = sparse(dir, "x.part-1", 10 * MIB,
-                now - 120_000L);
+                now - 180_000L);
         TextureDiskCacheEvictor.Result r =
                 TextureDiskCacheEvictor.evictIfNeeded(
                         Arrays.asList(dir), cap, now,
@@ -142,7 +142,7 @@ public class Build9113CacheSeamsTest {
         for (int i = 0; i < 11; i++) {
             sparse(dir2, String.format(
                     "22222222-0000-0000-0000-%012d.jp2", i),
-                    10 * MIB, now - 120_000L + i * 1000L);
+                    10 * MIB, now - 180_000L + i * 1000L);
         }
         TextureDiskCacheEvictor.Result r2 =
                 TextureDiskCacheEvictor.evictIfNeeded(
@@ -274,10 +274,10 @@ public class Build9113CacheSeamsTest {
                 .evictMinIntervalMs(true, CAP, CAP));
         long last = 1_000_000L;
         assertTrue(TextureCache.shouldRunEvict("byte",
-                true, 0, last + 61_000L, last + 214_000L,
+                true, 0, last + 161_000L, last + 214_000L,
                 last, true));
         assertFalse(TextureCache.shouldRunEvict("byte",
-                true, 0, last + 61_000L, last + 214_000L,
+                true, 0, last + 161_000L, last + 214_000L,
                 last, false));
     }
 
@@ -327,9 +327,10 @@ public class Build9113CacheSeamsTest {
     @Test public void downloadCapWithPressure() {
         assertEquals(16, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, false, true));
-        assertEquals(4, TextureCompressedCache
+        /* 9.117 intentional: latched floor 4 -> 8. */
+        assertEquals(8, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, true, true));
-        assertEquals(4, TextureCompressedCache
+        assertEquals(8, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, true, false));
         assertEquals(128, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, false,
@@ -414,7 +415,7 @@ public class Build9113CacheSeamsTest {
         for (int i = 0; i < 10; i++) {
             sparse(dir, String.format(
                     "33333333-0000-0000-0000-%012d.jp2", i),
-                    1000L, now - 90_000L);
+                    1000L, now - 180_000L);
         }
         TextureDiskCacheEvictor.Result r =
                 TextureCache.runEvictPass(

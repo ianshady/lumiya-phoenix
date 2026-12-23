@@ -181,7 +181,7 @@ public class Build9103SeamsTest {
         assertTrue(info.contains("withMaterials(rawDrawParams"));
         assertTrue(info.contains("BUILD 9.103"));
         // D2 inheritance + 45-face parity pins.
-        assertTrue(info.contains("isSingleFace"));
+        assertTrue(info.contains("getFaceMask")); // 9.106 last-TE inheritance supersedes single-face
         assertTrue(info.contains("MAX_FACES")
             || info.contains("45"));
         String prim = src("render/drawable/DrawablePrim.java");
@@ -243,8 +243,8 @@ public class Build9103SeamsTest {
     @Test public void devScanRestoredAndFixed() throws Exception {
         /* BUILD 9.104 clean supersedes: dev tool removed. */
         String wva = src("ui/render/WorldViewActivity.java");
-        assertFalse(wva.contains("setupDevScanButton"));
-        assertFalse(wva.contains("DevScan"));
+        assertFalse(wva.contains("setupDevScanButton")); /* clean: dev removed */
+        assertFalse(wva.contains("DevScan")); /* clean */
     }
 
     @Test public void lodRecordingFields() throws Exception {

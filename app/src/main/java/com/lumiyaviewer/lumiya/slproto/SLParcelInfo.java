@@ -581,6 +581,9 @@ public class SLParcelInfo {
                 /* BUILD 9.110: legacy twin -- drop the dead
                  * object's legacy-material registrations. */
                 obj.unregisterLegacyMaterials();
+                /* BUILD 9.114: glTF listener refs too (the
+                 * binding drop above never touched them). */
+                obj.unregisterGLTFMaterials();
                 if (obj.getParentID() == 0) {
                     this.rootObjects.remove(Integer.valueOf(localID));
                 } else {
@@ -676,6 +679,14 @@ public class SLParcelInfo {
                 existingDrawListEntry.requestEntryRemoval();
             }
             sLObjectInfo.clearDrawListEntry();
+            /* BUILD 9.114 degradation hunt (convicted):
+             * reset dropped every object without dropping
+             * its material-listener registrations; weak
+             * refs survived until GC, inflating the
+             * session listener census and keeping TTL
+             * re-ask liveness alive for dead IDs. */
+            sLObjectInfo.unregisterLegacyMaterials();
+            sLObjectInfo.unregisterGLTFMaterials();
         }
         this.allObjectsNearby.clear();
         this.rootObjects.clear();

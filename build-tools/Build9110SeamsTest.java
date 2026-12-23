@@ -58,7 +58,7 @@ public class Build9110SeamsTest {
         for (int i = 0; i < 14; i++) {
             // i=0 oldest.
             files.add(writeSparse(base, "f" + i + ".raw",
-                10 * MIB, now - 120_000L + i * 1000L));
+                10 * MIB, now - 180_000L + i * 1000L));
         }
         File temp = writeSparse(base, "x.part-1",
             10 * MIB, now - 30_000L);
@@ -98,7 +98,9 @@ public class Build9110SeamsTest {
         assertEquals((long)(prodCap*0.90), TextureDiskCacheEvictor
             .emergencyTargetBytes(
                 prodCap + 40 * MIB, prodCap));
-        assertEquals(60_000L,
+        /* 9.117 intentional: floor 60 s -> 150 s,
+         * past the 120 s touch age-gate. */
+        assertEquals(150_000L,
             TextureDiskCacheEvictor.EMERGENCY_FLOOR_MS);
     }
 
@@ -111,7 +113,7 @@ public class Build9110SeamsTest {
             .toFile();
         long now = System.currentTimeMillis();
         long cap = 100 * MIB;
-        long oldest = now - 120_000L;
+        long oldest = now - 180_000L;
         for (int i = 0; i < 11; i++) {
             writeSparse(base, "f" + i + ".raw", 10 * MIB,
                 oldest + i * 1000L);
@@ -149,7 +151,8 @@ public class Build9110SeamsTest {
         assertEquals(40 * MIB, r.blockedBytes);
         /* 9.112 cumulative eligibility: blocked 40MiB needs
          * 4x10MiB files, 4th eligible oldest+3s+60s floor. */
-        assertEquals(oldest + 63_000L, r.nextEligibleMs);
+        /* 9.117: 150 s floor -> oldest+3s+150s. */
+        assertEquals(oldest + 153_000L, r.nextEligibleMs);
     }
 
     /* Regressions: pass 2 ordinary overage still stops
@@ -233,7 +236,7 @@ public class Build9110SeamsTest {
         File base = Files.createTempDirectory("ev9110f")
             .toFile();
         writeSparse(base, "f0.raw", 10 * MIB,
-            now - 120_000L);
+            now - 180_000L);
         TextureDiskCacheEvictor.Result r =
             TextureDiskCacheEvictor.evictIfNeeded(
                 Arrays.asList(base), 100 * MIB,
@@ -336,10 +339,11 @@ public class Build9110SeamsTest {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
         UUID cId = UUID.randomUUID();
-        store.installForTest((url, req) -> envelope(
-            a, new LLSDMap(new LLSDMap.LLSDMapEntry[0]),
-            b, new LLSDMap(new LLSDMap.LLSDMapEntry[0]),
-            cId, new LLSDMap(new LLSDMap.LLSDMapEntry[0])));
+        /* BUILD 9.114: empty envelope (terminal
+         * failure, refs retained) -- resolving here
+         * would clear listener refs on notify and
+         * make the census assertions racy. */
+        store.installForTest((url, req) -> envelope());
         store.postThrottleMsForTest(0L);
         store.coalesceWindowMsForTest(0L);
         SLMaterialStore.MaterialListener l1 = () -> {};

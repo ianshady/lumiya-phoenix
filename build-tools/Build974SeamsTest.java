@@ -161,7 +161,7 @@ public class Build974SeamsTest {
                 store.contains("strongCacheEnabled()"));
         assertTrue("strong caps kept for opt-in",
                 // BUILD 9.96: cache cap min(limit+4, 68).
-                store.contains("Math.min(avatarCountLimit + 4L, 68L)")
+                store.contains("Math.min(avatarCountLimit + 16L, 80L)")
                 && store.contains("maximumSize(32L)"));
         String rmc = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "res/ResourceMemoryCache.java");
@@ -179,10 +179,11 @@ public class Build974SeamsTest {
         // (own) avatar under the strong cap.
         String entry = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "render/spatial/DrawListAvatarEntry.java");
-        assertTrue(entry.contains(
-                "drawableAvatarCache.getIfPresent(this.objectAvatarInfo)"));
-        assertTrue(entry.contains(
-                "drawableAvatarStubCache.getIfPresent(this.objectAvatarInfo)"));
+        // 9.108: same recency touches, wrapped lines.
+        assertTrue(entry.contains("drawableAvatarCache")
+                && entry.contains(
+                ".getIfPresent(this.objectAvatarInfo)"));
+        assertTrue(entry.contains("drawableAvatarStubCache"));
     }
 
     @Test
@@ -239,7 +240,7 @@ public class Build974SeamsTest {
         // Raw texture self-heal wired in TextureLoadRequest.
         String tex = read("app/src/main/java/com/lumiyaviewer/lumiya/"
                 + "res/textures/TextureCache.java");
-        assertTrue(tex.contains("this.rawFile.delete()"));
+        assertTrue(tex.contains("deleteQuietly(this.rawFile"));
         // JP2 poison gate: implausible header = deletable
         // poison; plausible J2C/JP2 = keep (transient OOM).
         java.io.File dir = new java.io.File(

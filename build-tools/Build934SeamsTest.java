@@ -170,8 +170,17 @@ public class Build934SeamsTest {
                 mask(p, OPAQUE, true, false, false, legacy(1, 0), 2, true));
         assertEquals("glTF BLEND + alpha tex", 2,
                 mask(p, OPAQUE, true, false, false, gltf(2, 0.5f), 2, true));
-        assertEquals("legacy BLEND + no-alpha tex", 2,
-                mask(p, OPAQUE, false, false, false, legacy(1, 0), 2, true));
+        // BUILD 9.115 intentional pin change: legacy
+        // BLEND with no alpha to blend is Firestorm
+        // POOL_MATERIALS (opaque, depth-write), not
+        // POOL_ALPHA -- the cabinet triangle shape.
+        // glTF BLEND stays blended unconditionally.
+        assertEquals("legacy BLEND + no-alpha tex", 1,
+                mask(p, OPAQUE, false, false, false, legacy(1, 0), 1, true));
+        assertEquals("legacy BLEND + alpha-255 tex", 1,
+                mask(p, OPAQUE, true, true, true, legacy(1, 0), 1, true));
+        assertEquals("glTF BLEND + no-alpha tex", 2,
+                mask(p, OPAQUE, false, false, false, gltf(2, 0.5f), 2, true));
         // No material: Firestorm alpha-texture rule stands,
         // except an all-255 alpha channel is not an alpha
         // layer (opaque skin guarantee with no/unresolved

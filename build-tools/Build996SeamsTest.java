@@ -76,7 +76,7 @@ public class Build996SeamsTest {
                 .AdaptiveGraphics.avatarLimitFor(64, 4));
     }
     @Test public void avatarCacheCap() throws Exception {
-        pin("render/DrawableStore.java", "Math.min(avatarCountLimit + 4L, 68L)");
+        pin("render/DrawableStore.java", "Math.min(avatarCountLimit + 16L, 80L)");
     }
 
     /* ---- 2: SLMessage header hardening ---- */

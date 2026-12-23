@@ -47,6 +47,25 @@ import java.util.UUID;
  * concession, not Firestorm parity; Firestorm's
  * complexity exemption is self / friends /
  * always-render, with no near-radius exemption.
+ *
+ * BUILD 9.114: Nessa's ruling after the 9.113 crowd
+ * run -- the complexity trim must not happen to near
+ * avatars, because the simplified tier it demotes
+ * into draws the system body only (every worn
+ * linkset skipped, DrawableAvatar.drawParts), and a
+ * modern outfit's mesh body and clothes ARE worn
+ * linksets: simplified near = naked system body.
+ * Firestorm can jellydoll at any distance because
+ * its jellydoll is a solid-colour featureless body
+ * (isTooComplex is distance-blind; exemptions self /
+ * friends / always-render); Phoenix simplified shows
+ * the real system body, so Phoenix needs the
+ * distance gate Firestorm does not. No complexity
+ * trim, budget demotion, count-limit overflow or
+ * simplified assignment within
+ * COMPLEXITY_DEMOTE_MIN_DIST_M of self; demotion
+ * only beyond it. The hard count limit still bounds
+ * the FAR full set exactly as 9.112/9.113.
  */
 public final class AvatarDistancePolicy {
 
@@ -80,51 +99,89 @@ public final class AvatarDistancePolicy {
      *  the full set (Phoenix mobile addition; Firestorm
      *  has only the per-avatar leg above). 900k in
      *  complexityEstimate units = 6x the per-avatar
-     *  ceiling. BUILD 9.113: the budget-protected
-     *  floor (self / picked / nearest-1 within
-     *  BUDGET_PROTECT_M of self) may exceed it; the
-     *  excess is reported via protectedComplexitySum,
-     *  never compensated by demoting the floor. */
+     *  ceiling. BUILD 9.114: the trim-protected
+     *  floor (self / picked / everyone within 20 m)
+     * may exceed it; the excess is reported via
+     * protectedComplexitySum, never compensated by
+     * demoting the floor. Only far avatars are
+     * budget victims. */
     public static final long AGGREGATE_COMPLEXITY_BUDGET
             = 900_000L;
 
-    /** BUILD 9.113: band-2 priority radius (distance
-     *  to self). Was BUDGET_PROTECT_M's second job in
-     *  9.112; priority only, no demotion exemption. */
+    /** Band-2 priority radius (distance to self):
+     *  ordering only. BUILD 9.114 demotion exemption
+     *  is the separate 20 m isTrimProtected radius. */
     public static final float NEAR_PRIORITY_M = 6.0f;
 
-    /** BUILD 9.113: per-avatar leg protection radius
-     *  (distance to self, unchanged 9.112 value): a
-     *  heavy avatar this close still gets a full slot
-     *  and is never slot-skipped into a jellydoll for
-     *  standing close. Does NOT exempt from the
-     *  aggregate budget (see BUDGET_PROTECT_M). */
-    public static final float PER_AVATAR_PROTECT_M = 6.0f;
+    /** BUILD 9.114: minimum distance from self at
+     *  which ANY avatar trim may apply -- per-avatar
+     *  complexity slot-skip, aggregate-budget
+     *  demotion, count-limit overflow into the
+     *  simplified (system-body-only, i.e. naked for
+     *  mesh-body outfits) tier. Inside this radius an
+     *  avatar is always full however heavy and
+     *  however many stand there (Nessa: near avatars
+     *  must not render naked; distance increased
+     *  from the 9.113 4 m / 6 m legs). 20 m matches
+     *  Phoenix's existing near gates (physics max,
+     *  full-rate animation band) and covers the
+     *  conversation / club-floor radius where a
+     *  stripped body is legible; beyond it the trim
+     *  still bounds the far crowd inside a 96 m draw
+     *  distance. Self and picked are protected at
+     *  any distance. */
+    public static final float COMPLEXITY_DEMOTE_MIN_DIST_M
+            = 20.0f;
 
-    /** BUILD 9.113: aggregate-budget near-protection
-     *  eligibility (distance to self; was 6.0 in
-     *  9.112). The ~3.2 m beside-me case is inside
-     *  with margin for bbox-centre/hover offsets;
-     *  beyond 4 m is not "beside me". Eligibility
-     *  alone protects nobody: at most
-     *  BUDGET_PROTECT_NEAR_MAX avatars are protected
-     *  this way, however many stand inside it. */
-    public static final float BUDGET_PROTECT_M = 4.0f;
+    /** BUILD 9.114: exit radius for an incumbent
+     *  (wasFull) avatar: protection entered at
+     *  COMPLEXITY_DEMOTE_MIN_DIST_M is kept until
+     *  22 m, so +-2 m of drift at the boundary does
+     *  not flicker an avatar between full and
+     *  simplified-naked at the 1 Hz resort (Schmitt
+     *  trigger, same shape as 9.113's 4.0/4.5 m).
+     *  A simplified incumbent re-enters protection
+     *  at 20 m. */
+    public static final float COMPLEXITY_DEMOTE_EXIT_DIST_M
+            = 22.0f;
 
-    /** BUILD 9.113: cap on near budget protection.
-     *  Must be 1: at Adaptive's minimum limit 3,
-     *  self + 2 protected would again saturate the
-     *  full set and disarm the budget exactly when
-     *  FPS is worst. Picked does not consume this
-     *  slot, so the floor is self + picked + 1. */
-    public static final int BUDGET_PROTECT_NEAR_MAX = 1;
+    /** BUILD 9.114: per-avatar leg protection radius,
+     *  raised 6 m -&gt; COMPLEXITY_DEMOTE_MIN_DIST_M
+     *  (was the 9.112/9.113 value): a heavy avatar
+     *  this close is never slot-skipped. Since 9.114
+     *  the same radius also exempts from the
+     *  aggregate budget and the count limit -- see
+     *  isTrimProtected, the single predicate. */
+    public static final float PER_AVATAR_PROTECT_M
+            = COMPLEXITY_DEMOTE_MIN_DIST_M;
 
-    /** BUILD 9.113: incumbent (was-full) eligibility
-     *  radius for near budget protection: an incumbent
-     *  stays eligible to 4.5 m vs 4.0 m entry, so
-     *  +-0.5 m of drift at the boundary does not
-     *  toggle eligibility (Schmitt trigger). */
-    public static final float BUDGET_PROTECT_EXIT_M = 4.5f;
+    /** BUILD 9.114: aggregate-budget protection
+     *  radius, raised 4 m (9.113) -&gt;
+     *  COMPLEXITY_DEMOTE_MIN_DIST_M and uncapped:
+     *  EVERY avatar inside it is budget-protected,
+     *  not just the nearest one. The 9.113 bounded
+     *  set (self + picked + nearest-1 within 4 m)
+     *  armed the budget by demoting the 2nd-nearest
+     *  avatar beside her into the naked simplified
+     *  tier; Nessa's 9.114 ruling removes that trade.
+     *  The budget now sheds only far avatars, and
+     *  the protected floor may exceed it by however
+     *  much the near crowd weighs (reported via
+     *  protectedComplexitySum, never compensated by
+     *  demoting near). */
+    public static final float BUDGET_PROTECT_M
+            = COMPLEXITY_DEMOTE_MIN_DIST_M;
+
+    /** BUILD 9.114: near budget-protection cap
+     *  REMOVED (9.113: 1). -1 = uncapped. Retained
+     *  as a named constant because the dev scan
+     *  header prints it; nothing reads it as a cap. */
+    public static final int BUDGET_PROTECT_NEAR_MAX = -1;
+
+    /** BUILD 9.114: incumbent exit radius, raised
+     *  4.5 m (9.113) -&gt; COMPLEXITY_DEMOTE_EXIT_DIST_M. */
+    public static final float BUDGET_PROTECT_EXIT_M
+            = COMPLEXITY_DEMOTE_EXIT_DIST_M;
 
     /** BUILD 9.113: incumbent effective-distance
      *  factor for near-protection ranking and band-2
@@ -298,12 +355,17 @@ public final class AvatarDistancePolicy {
         public final int[] tiers;
         /** 1-based priority rank per candidate. */
         public final int[] ranks;
-        /** BUILD 9.113: aggregate-budget protection
-         *  set per candidate (self / picked / nearest-1
-         *  within BUDGET_PROTECT_M). Computed at
-         *  resort time; DrawList stores it per entry
-         *  because it cannot be re-derived per avatar
-         *  between resorts. */
+        /** BUILD 9.114: trim-protection set per
+         *  candidate (self / picked / within
+         *  COMPLEXITY_DEMOTE_MIN_DIST_M of self, exit
+         *  22 m for incumbents; 9.113 bounded it to
+         *  self + picked + nearest-1 within 4 m).
+         *  Protected avatars are always full (when
+         *  the simplified tier is enabled) and never
+         *  complexity/budget/count trimmed. Computed
+         *  at resort time; DrawList stores it per
+         *  entry because it cannot be re-derived per
+         *  avatar between resorts. */
         public final boolean[] budgetProtected;
         /** BUILD 9.113: per candidate, held a full
          *  slot pre-budget and was removed by the
@@ -315,11 +377,13 @@ public final class AvatarDistancePolicy {
         /** Known complexity summed over the full set,
          *  after any budget demotion. */
         public long fullComplexitySum;
-        /** BUILD 9.113: complexity of budget-protected
-         *  full avatars (self / picked / nearest-1);
-         *  the floor the budget cannot shed. (9.112
-         *  summed everyone within 6 m, which in a
-         *  dense crowd was the whole full set.) */
+        /** BUILD 9.114: complexity of trim-protected
+         *  full avatars (self / picked / everyone
+         *  within 20 m); the floor neither the budget
+         *  nor the count limit can shed. It may
+         *  exceed the aggregate budget in a dense
+         *  near crowd -- that is Nessa's 9.114 trade,
+         *  reported here, not hidden. */
         public long protectedComplexitySum;
         public int budgetDemotedCount;
 
@@ -333,9 +397,10 @@ public final class AvatarDistancePolicy {
 
     /** Priority band: 0 self, 1 picked, 2 within
      *  NEAR_PRIORITY_M of self, 3 within the 12 m
-     *  band of self, 4 everyone else. Bands order the
-     *  bounded slots; no band exempts from the count
-     *  or (BUILD 9.113) from the aggregate budget. */
+     *  band of self, 4 everyone else. Bands order
+     *  the far slots and simplified claim; BUILD
+     *  9.114 trim exemption is isTrimProtected
+     *  (20 m), not a band. */
     public static int priorityBand(boolean self,
             boolean picked, float distSelfM) {
         if (self) return 0;
@@ -345,84 +410,104 @@ public final class AvatarDistancePolicy {
         return 4;
     }
 
-    /** BUILD 9.113 (was isDemotionProtected):
-     *  per-avatar leg protection only -- exempt from
-     *  complexity slot-skipping during full-slot fill
-     *  (the Firestorm isTooComplex exemption shape),
-     *  never from the hard count limit and no longer
-     *  from the aggregate budget, whose protection is
-     *  the bounded set in assignTiers. No friend
-     *  flag: the only caller passed false, and
-     *  Firestorm parity would be complexity-leg
-     *  exemption only anyway. */
+    /** Per-avatar leg protection: exempt from
+     *  complexity slot-skipping during full-slot
+     *  fill. BUILD 9.114 radius is
+     *  COMPLEXITY_DEMOTE_MIN_DIST_M (20 m, was 6 m);
+     *  entry radius only -- assignTiers uses
+     *  isTrimProtected, which adds incumbent exit
+     *  hysteresis. No friend flag: the only caller
+     *  passed false, and Firestorm parity would be
+     *  complexity-leg exemption only anyway. */
     public static boolean isPerAvatarProtected(boolean self,
             boolean picked, float distSelfM) {
         return self || picked
                 || distSelfM <= PER_AVATAR_PROTECT_M;
     }
 
+    /** BUILD 9.114: the single trim-protection
+     *  predicate. Self / picked at any distance, or
+     *  within COMPLEXITY_DEMOTE_MIN_DIST_M of self
+     *  (incumbents, wasFull last resort, to the
+     *  22 m exit radius). A protected avatar is
+     *  never complexity slot-skipped, never
+     *  aggregate-budget demoted, never count-limit
+     *  overflowed, and never assigned the simplified
+     *  tier -- inside 20 m there is no naked system
+     *  body, however heavy the outfit or however
+     *  floored Adaptive is. Unknown distance
+     *  (Float.MAX_VALUE) is far, hence demotable,
+     *  matching the existing dist() convention. */
+    public static boolean isTrimProtected(boolean self,
+            boolean picked, boolean wasFull,
+            float distSelfM) {
+        if (self || picked) return true;
+        float radius = wasFull
+                ? COMPLEXITY_DEMOTE_EXIT_DIST_M
+                : COMPLEXITY_DEMOTE_MIN_DIST_M;
+        return distSelfM <= radius;
+    }
+
     /**
      * BUILD 9.112: one pure allocation replaces the
-     * sequential tierFor. Invariant:
-     * fullCount &lt;= max(1, fullLimit), self full and
-     * counted, simplifiedCount &lt;= SIMPLIFIED_EXTRA_CAP.
+     * sequential tierFor. BUILD 9.114 invariants:
+     * every trim-protected avatar (self / picked /
+     * within COMPLEXITY_DEMOTE_MIN_DIST_M of self,
+     * incumbents to the 22 m exit radius) is FULL
+     * whenever the simplified tier is enabled --
+     * no complexity slot-skip, no budget demotion,
+     * no count-limit overflow, never simplified --
+     * so fullCount may exceed fullLimit by the near
+     * crowd alone: fullCount &lt;= max(limit,
+     * protectedCount). The FAR full set keeps the
+     * 9.112 hard limit exactly: far avatars fill
+     * only the slots the protected set leaves
+     * (max(0, limit - protectedCount)), are the
+     * only complexity/budget victims, and are the
+     * only simplified assignees
+     * (simplifiedCount &lt;= SIMPLIFIED_EXTRA_CAP).
+     * With simplified off the legacy toggle promise
+     * is unchanged: hard limit for everyone,
+     * over-limit names-only, both complexity legs
+     * inert. (Names-only draws no body, so the
+     * naked-simplified harm Nessa ruled on does not
+     * arise on that path.)
      *
-     * Priority: band, then band 2 closest-to-self first
-     * (BUILD 9.113: effective distance, incumbents
-     * x NEAR_HYSTERESIS_FACTOR, so a marginally closer
-     * challenger does not slot-flap an incumbent; band
-     * membership stays raw-distance), then score area;
+     * Priority: band, then band 2 closest-to-self
+     * first (effective distance, incumbents
+     * x NEAR_HYSTERESIS_FACTOR), then score area;
      * bands 3-4 score area (caller hysteresis-boosts
-     * incumbents), ties by candidate index. distSelfM
-     * is distance to the self avatar (caller falls
-     * back to camera distance when self is not a
-     * candidate); camera distance still drives pixel
-     * area/throttling elsewhere. wasFull is last
-     * resort's full set (null/short reads false).
+     * incumbents), ties by candidate index. Bands
+     * order the far slots / simplified claim; they
+     * no longer decide whether a near avatar is
+     * full. distSelfM is distance to the self
+     * avatar (caller falls back to camera distance
+     * when self is not a candidate); camera distance
+     * still drives pixel area/throttling elsewhere.
+     * wasFull is last resort's full set (null/short
+     * reads false) and drives the 20/22 m Schmitt
+     * trigger plus victim stickiness.
      *
-     * BUILD 9.113 budget protection is a bounded set,
-     * computed before full-slot fill: self and picked
-     * always, plus at most BUDGET_PROTECT_NEAR_MAX
-     * other avatar -- the nearest non-self, non-picked
-     * candidate within BUDGET_PROTECT_M of self
-     * (incumbents eligible to BUDGET_PROTECT_EXIT_M
-     * and ranked by effective distance; tie score
-     * area descending, then index). Picked does not
-     * consume the near slot. Everyone else is
-     * budget-demotable however close they stand, so
-     * at limit 5 at least 3 full avatars are demotable
-     * and at Adaptive's floor limit 3 at least 1: the
-     * budget can always shed down to the floor.
+     * Far full slots fill in priority order,
+     * skipping (slot passes on) candidates over the
+     * per-avatar ceiling when both complexity legs
+     * are on. Then the aggregate budget demotes
+     * lowest victim key first (raw pixel area
+     * x hysteresisBoost(wasFull) -- sticky victim;
+     * tie: highest complexity, then lowest
+     * priority) until the full-set sum fits or only
+     * protected / zero-complexity avatars remain;
+     * the protected near floor may exceed the
+     * budget and is reported, never shed. No
+     * backfill in the same resort. Simplified slots
+     * go to remaining FAR candidates in priority
+     * order; rest names-only. Complexity 0 (unbuilt
+     * candidate) counts 0 and is never
+     * budget-demoted: demoting it sheds nothing.
      *
-     * Full slots fill in priority order, skipping (slot
-     * passes on) candidates over the per-avatar
-     * ceiling who are not per-avatar protected
-     * (self / picked / within PER_AVATAR_PROTECT_M,
-     * unchanged) when both complexity legs are on.
-     * Then the aggregate budget demotes lowest victim
-     * key first (raw pixel area x hysteresisBoost(
-     * wasFull), so last resort's victim is re-demoted
-     * in preference to a survivor unless areas move
-     * >25% -- sticky victim; tie: highest complexity,
-     * then lowest priority) until the full-set sum
-     * fits or only budget-protected / zero-complexity
-     * avatars remain; no backfill in the same resort,
-     * so full &lt; limit under budget pressure is the
-     * budget working, not a limit regression.
-     * Simplified slots
-     * go to the remaining candidates in priority order,
-     * so picked / beside-me avatars hold first claim
-     * and keep a real drawable. Rest names-only.
-     * With simplified off both complexity legs are
-     * inert and over-limit avatars are names-only
-     * (legacy toggle promise), but the hard count
-     * still applies. Complexity 0 (unbuilt candidate)
-     * counts 0 and is never budget-demoted: demoting
-     * it sheds nothing.
-     *
-     * All arrays parallel, length n; null/short arrays
-     * read as false/0 so the render thread cannot
-     * crash on a malformed candidate set.
+     * All arrays parallel, length n; null/short
+     * arrays read as false/0 so the render thread
+     * cannot crash on a malformed candidate set.
      */
     public static Result assignTiers(
             boolean[] self, boolean[] picked,
@@ -477,56 +562,42 @@ public final class AvatarDistancePolicy {
             result.tiers[order[r]] = TIER_NAMES_ONLY;
         }
 
-        /* BUILD 9.113: bounded budget-protection set.
-         * Self / picked always; then at most
-         * BUDGET_PROTECT_NEAR_MAX nearest other
-         * candidate inside the eligibility radius
-         * (incumbents to the exit radius, ranked by
-         * effective distance; tie score area
-         * descending, then index). Picked does not
-         * consume the near slot. */
+        /* BUILD 9.114: trim-protection set, uncapped
+         * within COMPLEXITY_DEMOTE_MIN_DIST_M (exit
+         * 22 m for incumbents). Replaces the 9.113
+         * bounded self + picked + nearest-1 set,
+         * whose budget victims were the 2nd-nearest
+         * avatar beside her, demoted into the naked
+         * simplified tier. */
         for (int i = 0; i < n; i++) {
-            result.budgetProtected[i] = flag(self, i)
-                    || flag(picked, i);
-        }
-        Integer[] nearOrder = new Integer[n];
-        int nearCount = 0;
-        for (int i = 0; i < n; i++) {
-            if (flag(self, i) || flag(picked, i)) {
-                continue;
-            }
-            float eligibility = flag(wasFull, i)
-                    ? BUDGET_PROTECT_EXIT_M
-                    : BUDGET_PROTECT_M;
-            if (dist(distSelfM, i) <= eligibility) {
-                nearOrder[nearCount++] = i;
-            }
-        }
-        java.util.Arrays.sort(nearOrder, 0, nearCount,
-                new java.util.Comparator<Integer>() {
-            @Override public int compare(Integer a,
-                    Integer b) {
-                int c = Double.compare(
-                        effectiveDist(distF, wasFullF, a),
-                        effectiveDist(distF, wasFullF, b));
-                if (c != 0) return c;
-                c = Double.compare(area(scoreF, b),
-                        area(scoreF, a));
-                return c != 0 ? c
-                        : Integer.compare(a, b);
-            }
-        });
-        for (int k = 0; k < nearCount
-                && k < BUDGET_PROTECT_NEAR_MAX; k++) {
-            result.budgetProtected[nearOrder[k]] = true;
+            result.budgetProtected[i] = isTrimProtected(
+                    flag(self, i), flag(picked, i),
+                    flag(wasFull, i), dist(distSelfM, i));
         }
 
-        /* Full slots, complexity slot-passing
-         * (per-avatar leg protection, unchanged). */
+        /* Full admission, two passes when the
+         * simplified tier is enabled: every protected
+         * (near / self / picked) avatar is full
+         * first, however many there are and however
+         * heavy; far avatars then fill only the
+         * slots left under the hard limit, with
+         * per-avatar complexity slot-passing. With
+         * simplified off, one legacy pass: hard limit
+         * for everyone, over-limit names-only. */
         boolean[] full = new boolean[n];
         int fullUsed = 0;
+        if (simplifiedEnabled) {
+            for (int r = 0; r < n; r++) {
+                int i = order[r];
+                if (result.budgetProtected[i]) {
+                    full[i] = true;
+                    fullUsed++;
+                }
+            }
+        }
         for (int r = 0; r < n && fullUsed < limit; r++) {
             int i = order[r];
+            if (full[i]) continue;
             if (legsOn
                     && complexityAt(complexity, i)
                             > COMPLEXITY_LIMIT
@@ -570,8 +641,12 @@ public final class AvatarDistancePolicy {
             }
         }
 
-        /* Simplified slots in priority order, then
-         * names-only. Counts/sums from final tiers. */
+        /* Simplified slots in priority order, FAR
+         * candidates only (a protected avatar is
+         * full above; the explicit guard keeps the
+         * no-naked-near invariant even if admission
+         * changes), then names-only. Counts/sums
+         * from final tiers. */
         int simplifiedUsed = 0;
         for (int r = 0; r < n; r++) {
             int i = order[r];
@@ -585,6 +660,7 @@ public final class AvatarDistancePolicy {
                             += complexityAt(complexity, i);
                 }
             } else if (simplifiedEnabled
+                    && !result.budgetProtected[i]
                     && simplifiedUsed
                             < SIMPLIFIED_EXTRA_CAP) {
                 result.tiers[i] = TIER_SIMPLIFIED;

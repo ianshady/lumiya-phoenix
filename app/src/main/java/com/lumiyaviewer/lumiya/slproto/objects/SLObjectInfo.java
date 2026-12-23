@@ -310,6 +310,24 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 && !censusHas128(census);
     }
 
+    /* BUILD 9.114: held glTF material IDs (copy), for
+     * the selection clear of terminal glTF failures in
+     * SLAgentCircuit. Empty when no 128 block is held
+     * (cabinets) -- the probe path handles those. */
+    public final java.util.List<UUID> heldRenderMaterialIDs() {
+        PrimDrawParams current = this.rawDrawParams != null
+                ? this.rawDrawParams : this.primDrawParams;
+        if (current == null
+                || current.getVolumeParams() == null
+                || current.getVolumeParams().RenderMaterialIDs
+                        == null) {
+            return java.util.Collections.emptyList();
+        }
+        return new java.util.ArrayList<>(
+                current.getVolumeParams()
+                        .RenderMaterialIDs.values());
+    }
+
     public final boolean needsRenderMaterialRecoveryForSelection() {
         PrimDrawParams current = this.rawDrawParams != null
                 ? this.rawDrawParams : this.primDrawParams;
@@ -388,6 +406,96 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return source < 0 ? null
                 : map.get(Integer.valueOf(source));
     }
+    /* BUILD 9.116: empty-128 fallback (countertop red).
+     * The 9.115-dev scans convicted the shape: census
+     * [128:1], RenderMaterialIDs=map{} (count 0), no
+     * legacy material, shiny=1, diffuse jp2 212 bytes
+     * (blank solid), authored TE tint (127,43,43) muted
+     * red. Firestorm renders marble because a glTF
+     * material's baseColor replaces TE colour outright
+     * (llface.cpp, see gltfFace); the sim serialises no
+     * 128 IDs for these prims to Phoenix on any route
+     * tried (33/33 replies, 0 with a block), so the
+     * legacy tint -- a placeholder the PBR material
+     * would have replaced -- is all that showed. An
+     * empty-but-present 128 block is the held signal
+     * that a render material exists server-side while
+     * its IDs are withheld. Fallback, gated narrowly
+     * (empty 128 + shiny + no legacy material ID +
+     * Materials on): desaturate the tint to its max
+     * channel, preserving value and alpha exactly, so
+     * the blank diffuse reads pale neutral under the
+     * shiny synthesis instead of red. This does NOT
+     * recover the marble baseColor texture/factor --
+     * that data is not held -- and authored legacy
+     * colour on prims with no 128 block, a legacy
+     * material, or shiny 0 is untouched. Materials
+     * OFF keeps the raw TE (legacy appearance). */
+    public static boolean empty128FallbackFace(
+            boolean empty128Present, int shinyLevel,
+            boolean hasLegacyMaterialID,
+            boolean materialsOn) {
+        return empty128Present && materialsOn
+                && shinyLevel > 0 && !hasLegacyMaterialID;
+    }
+    /* BUILD 9.117: widen to ABSENT 128. The 9.116-dev
+     * scans (_32/_33) showed the counter prims arrive
+     * with extraParamsCensus=[] and
+     * RenderMaterialIDs=null -- no 128 block at all, not
+     * the empty [128:1] the 9.116 gate required -- so
+     * the base stayed red while the top went grey.
+     * Absent-128 is a far weaker signal than empty-128
+     * (most authored legacy prims have no 128), so the
+     * absent leg carries guardrails the empty leg does
+     * not need: shiny, no legacy material, Materials
+     * on, glow 0, opaque, and a MUTED strongly
+     * chromatic tint (max-min >= 48, max >= 2*min,
+     * max <= 200; counter fixture actual (127,43,43)
+     * passes, vivid authored red (255,0,0) and pale
+     * tints do not). Diffuse content cannot gate this:
+     * the TE rewrite runs before decode, and the
+     * counter diffuse (8b5fec65-8d8d-9dc5-cda8-
+     * 8fdf2716e361, 128px, loaded, alphaOpaque=false
+     * in scan _33) is not a proven blank texture --
+     * hardcoding that UUID would fix one kitchen,
+     * not the class. Honest tradeoff: an
+     * authored muted burgundy/olive/navy shiny face
+     * with no legacy material WILL desaturate while
+     * Materials is on; Materials off is exact raw TE.
+     * That is the price of the counter base without
+     * the withheld glTF baseColor, which is still not
+     * held and still not recovered by this. */
+    public static boolean absent128FallbackFace(
+            int shinyLevel, boolean hasLegacyMaterialID,
+            boolean materialsOn, float glow,
+            int storedRGBA) {
+        if (!materialsOn || shinyLevel <= 0
+                || hasLegacyMaterialID || glow > 0.0f) {
+            return false;
+        }
+        int r = 255 - (storedRGBA & 255);
+        int g = 255 - ((storedRGBA >> 8) & 255);
+        int b = 255 - ((storedRGBA >> 16) & 255);
+        int a = 255 - ((storedRGBA >> 24) & 255);
+        int max = Math.max(r, Math.max(g, b));
+        int min = Math.min(r, Math.min(g, b));
+        return a >= 250 && max - min >= 48
+                && max >= 2 * min && max <= 200;
+    }
+    /* Stored RGBA (inverted bytes, low=R) -> neutral:
+     * actual R=G=B=max(actual RGB), alpha byte exact.
+     * Countertop fixture: stored 0x00d4d480, actual
+     * (127,43,43,255) -> actual (127,127,127,255),
+     * stored 0x00808080. Already-neutral and white
+     * tints are identity. */
+    public static int empty128FallbackTintRGBA(int stored) {
+        int r = 255 - (stored & 255);
+        int g = 255 - ((stored >> 8) & 255);
+        int b = 255 - ((stored >> 16) & 255);
+        int v = 255 - Math.max(r, Math.max(g, b));
+        return (stored & 0xff000000) | (v << 16)
+                | (v << 8) | v;
+    }
     /* BUILD 9.106: Materials-toggle sweep registry.
      * Objects holding PBR IDs register weakly; a toggle
      * flip (RenderContext per-frame sampling, so Adaptive
@@ -449,6 +557,18 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                     this, old);
         }
         this.registeredLegacyMaterialIDs = SetsKt.emptySet();
+    }
+    /* BUILD 9.114: glTF twin of the above, for the
+     * region-reset drop path (killObject only dropped
+     * the localID binding; listener refs survived
+     * until GC and kept re-ask liveness alive). */
+    public final void unregisterGLTFMaterials() {
+        Set<UUID> old = this.registeredMaterialIDs;
+        if (old != null && !old.isEmpty()) {
+            GLTFMaterialStore.INSTANCE.unregisterObject(
+                    this, old);
+        }
+        this.registeredMaterialIDs = SetsKt.emptySet();
     }
     // BUILD 8.0-diag (web media, Phase 0): the ObjectMedia
     // entries for this object, one per TE face, as last
@@ -1760,7 +1880,19 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if ((i & 2) != 0) {
             byteBuffer.position(byteBuffer.position() + 1);
         } else if ((i & 1) != 0) {
-            byteBuffer.position((byteBuffer.get() & 255) + byteBuffer.position());
+            /* BUILD 9.115: scratchpad is U32 size + that
+             * many bytes (Firestorm llviewerobject.cpp
+             * ScratchPadSize/PartData). Phoenix skipped a
+             * U8 length and no data, misaligning every
+             * field after it (hover, particles, extra
+             * params incl. 128, TE) on any prim carrying
+             * scratchpad data. Clamp to the buffer so a
+             * corrupt size cannot throw here. */
+            int scratchSize = byteBuffer.getInt();
+            int skip = Math.max(0, Math.min(scratchSize,
+                    byteBuffer.remaining()));
+            byteBuffer.position(
+                    byteBuffer.position() + skip);
         }
         if ((i & 4) != 0) {
             int iPosition = byteBuffer.position();
@@ -1782,12 +1914,19 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 str = null;
             }
             byteBuffer.position(i2 + iPosition + 1);
+            /* BUILD 9.115: the 4-byte hover colour follows
+             * the string unconditionally (Firestorm
+             * unpacks it even for empty text). Phoenix
+             * consumed it only for non-empty text, so an
+             * empty-text prim misaligned everything after
+             * (particles, extra params incl. 128, TE). */
+            int hoverColor = byteBuffer.getInt();
             if (Strings.isNullOrEmpty(str)) {
                 hoverTextCreate = null;
             } else {
                 HoverText.Companion companion2 = HoverText.INSTANCE;
                 Intrinsics.checkNotNull(str);
-                hoverTextCreate = companion2.create(str, byteBuffer.getInt());
+                hoverTextCreate = companion2.create(str, hoverColor);
             }
             applyHoverText(hoverTextCreate);
         }
@@ -2506,6 +2645,16 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
             GLTFMaterialStore.INSTANCE.bindObject(
                     this.localID, getId());
+            /* BUILD 9.116: empty-but-present 128 (map
+             * non-null, count 0) gets the neutral-tint
+             * fallback. BUILD 9.117: absent 128 (map
+             * null) gets the guardrailed absent leg --
+             * the counter prims arrive that way.
+             * Materials off (rewriteTE false) is raw. */
+            if (rewriteTE) {
+                return withEmpty128Fallback(raw,
+                        map == null);
+            }
             return raw;
         }
         materialsSweepRegistry.add(this);
@@ -3100,6 +3249,82 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             }
             Unit unit = Unit.INSTANCE;
         }
+    }
+
+    /* BUILD 9.116: rewrite only gated faces' tint;
+     * diffuse, UV, glow, material/media bytes carry
+     * over resolved, exactly as gltfFace copies them.
+     * No gated face (or tint already neutral) returns
+     * raw object-for-object. */
+    private final PrimDrawParams withEmpty128Fallback(
+            PrimDrawParams raw, boolean absent128) {
+        SLTextureEntry textures = raw.getTextures();
+        if (textures == null) {
+            return raw;
+        }
+        SLTextureEntryFace defaultFace =
+                textures.getDefaultTexture();
+        SLTextureEntryFace[] faces = null;
+        for (int f = 0; f < SLTextureEntry.MAX_FACES; f++) {
+            SLTextureEntryFace face = textures.GetFace(f);
+            if (face == null) {
+                continue;
+            }
+            int shiny = (face.getMaterial(defaultFace)
+                    >> 6) & 3;
+            UUID legacyID = face.getMaterialID(defaultFace);
+            boolean hasLegacy = legacyID != null
+                    && !Intrinsics.areEqual(legacyID,
+                            UUIDPool.ZeroUUID);
+            int stored = face.getRGBA(defaultFace);
+            boolean gated = absent128
+                    ? absent128FallbackFace(shiny,
+                            hasLegacy, true,
+                            face.getGlow(defaultFace),
+                            stored)
+                    : empty128FallbackFace(true, shiny,
+                            hasLegacy, true);
+            if (!gated) {
+                continue;
+            }
+            int neutral = empty128FallbackTintRGBA(stored);
+            if (neutral == stored) {
+                continue;
+            }
+            if (faces == null) {
+                faces = new SLTextureEntryFace[
+                        SLTextureEntry.MAX_FACES];
+                for (int i = 0;
+                        i < SLTextureEntry.MAX_FACES; i++) {
+                    faces[i] = textures.GetFace(i);
+                }
+            }
+            MutableSLTextureEntryFace mutable =
+                    new MutableSLTextureEntryFace(-1);
+            mutable.setTextureID(
+                    face.getTextureID(defaultFace));
+            mutable.setRGBA(neutral);
+            mutable.setRepeatU(face.getRepeatU(defaultFace));
+            mutable.setRepeatV(face.getRepeatV(defaultFace));
+            mutable.setOffsetU(face.getOffsetU(defaultFace));
+            mutable.setOffsetV(face.getOffsetV(defaultFace));
+            mutable.setRotation(
+                    face.getRotation(defaultFace));
+            mutable.setGlow(face.getGlow(defaultFace));
+            mutable.setMaterial(face.getMaterial(defaultFace));
+            mutable.setMedia(face.getMedia(defaultFace));
+            faces[f] = SLTextureEntryFace.INSTANCE
+                    .create(mutable);
+        }
+        if (faces == null) {
+            return raw;
+        }
+        SLTextureEntry effective = SLTextureEntry.INSTANCE
+                .create(defaultFace, faces);
+        return Intrinsics.areEqual(effective, textures)
+                ? raw
+                : new PrimDrawParams(raw.getVolumeParams(),
+                        effective, raw.getBakes());
     }
 
     private final SLTextureEntryFace gltfFace(SLTextureEntryFace source, SLTextureEntryFace defaultFace, GLTFMaterial material) {

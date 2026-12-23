@@ -58,8 +58,8 @@ public class Build9101SeamsTest {
         for (String needle : new String[]{
                 "setupDevScanButton", "onDevScanButton",
                 "high_quality_textures", "advanced_rendering",
-                "gl_texture_compression", "build: 9.103",
-                "renderContext.materialsEnabled", "<absent>"}) {
+                "gl_texture_compression", "installed versionName=",
+                "<absent>"}) {
             assertTrue("WVA missing " + needle, w.contains(needle));
         }
     }

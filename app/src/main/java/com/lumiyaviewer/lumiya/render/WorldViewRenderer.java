@@ -1895,6 +1895,19 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     }
 
     public final void onFinishFrame() {
+        /* BUILD 9.114: close the frame timing sample
+         * with this frame's draw-list sizes before the
+         * list reference is dropped. */
+        DrawList finishedList = this.currentDrawList;
+        FrameStats.INSTANCE.frameEnd(System.nanoTime(),
+                finishedList == null ? -1
+                        : finishedList.objects.size(),
+                finishedList == null ? -1
+                        : finishedList.avatars.size(),
+                finishedList == null ? -1
+                        : finishedList.avatarStubs.size(),
+                finishedList == null ? -1
+                        : finishedList.terrain.size());
         this.currentDrawList = null;
         RenderContext rc = this.renderContext.get();
         if (rc == null) {
@@ -1957,6 +1970,10 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
              * at cap 30 the counter will read a true ~30
              * instead of the old alternating ~40. */
             long nowNs = System.nanoTime();
+            /* BUILD 9.114: frame timing stamps (see
+             * FrameStats); pace start before the cap
+             * sleep, render start after it. */
+            FrameStats.INSTANCE.paceStart(nowNs);
             long deadlineNs = RenderSettings.frameDeadlineNs(
                     this.frameDeadlineNs, nowNs, this.frameCapFps);
             long sleepNs = RenderSettings.frameSleepNs(
@@ -1969,6 +1986,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 }
             }
             this.frameDeadlineNs = deadlineNs;
+            FrameStats.INSTANCE.renderStart(System.nanoTime());
             long currentTimeMillis = System.currentTimeMillis();
             long elapsed = currentTimeMillis - this.previousFrameTime;
             this.previousFrameTime = currentTimeMillis;
@@ -2662,17 +2680,24 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
          * circuit's 60 s cooldown is the spam bound, and
          * the picked prim itself is passed so it is
          * probed first, ahead of tree order. */
-        if (objectInfo != null) {
-            try {
-                SLAgentCircuit circuit = this.agentCircuit.get();
-                if (circuit != null) {
+        try {
+            SLAgentCircuit circuit = this.agentCircuit.get();
+            if (circuit != null) {
+                /* BUILD 9.115: pick change/clear deselects
+                 * the previous sim-side selection
+                 * (idempotent for per-frame callers). */
+                circuit.noteUserPickedLocalID(
+                        objectInfo != null
+                                && !objectInfo.isAvatar()
+                                ? objectInfo.getLocalID() : 0);
+                if (objectInfo != null) {
                     SLObjectInfo root = objectInfo.getRootPrim();
                     circuit.requestRenderMaterialRecoveryForSelection(
                             root != null ? root : objectInfo,
                             objectInfo);
                 }
-            } catch (Throwable ignored) {
             }
+        } catch (Throwable ignored) {
         }
     }
 

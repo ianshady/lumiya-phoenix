@@ -691,7 +691,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             }
             Preference avatarPref = findPreference("avatarCountLimit");
             if (avatarPref != null) {
-                avatarPref.setSummary("%s full avatars to draw (you count; largest on screen first, others simplified or names only)");
+                avatarPref.setSummary("%s full avatars beyond 20 m (you count; avatars within 20 m always full, farther ones simplified or names only)");
             }
             Preference dynPref = findPreference("gl_dynamic_lighting");
             if (dynPref != null) {

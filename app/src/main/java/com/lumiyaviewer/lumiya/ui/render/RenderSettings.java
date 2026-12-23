@@ -72,6 +72,11 @@ public final class RenderSettings {
      * graphics toggle (key gl_adaptive_graphics, default OFF). */
     public final int zeroFgMultiplier;
     public final boolean adaptiveGraphicsEnabled;
+    /* BUILD 9.117: Thermal protection toggle (key
+     * gl_thermal_floor, default OFF, device-global
+     * like gl_adaptive_graphics). Opt-in only;
+     * engages solely inside Adaptive graphics. */
+    public final boolean thermalFloorEnabled;
     public final boolean avatarPhysicsEnabled;
     public final int avatarPhysicsStrengthLevel;
     public final float avatarPhysicsStrength;
@@ -110,6 +115,7 @@ public final class RenderSettings {
         this.zeroFgGenerationEnabled = sharedPreferences.getBoolean("gl_zerofg_generation", false);
         this.zeroFgMultiplier = snapZeroFgMultiplier(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_zerofg_multiplier", "2"), 2));
         this.adaptiveGraphicsEnabled = sharedPreferences.getBoolean("gl_adaptive_graphics", false);
+        this.thermalFloorEnabled = sharedPreferences.getBoolean("gl_thermal_floor", false);
         this.avatarPhysicsEnabled = sharedPreferences.getBoolean("avatar_physics", true);
         this.avatarPhysicsStrengthLevel = snapPhysicsStrength(INSTANCE.parseIntSetting(sharedPreferences.getString("avatar_physics_strength", "2"), 2));
         this.avatarPhysicsStrength = physicsStrengthValue(this.avatarPhysicsStrengthLevel);

@@ -5734,27 +5734,135 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
     }
 
+    /* BUILD 9.116: thermal status/headroom reader
+     * (PowerManager API 29/30+; unknown fails open to
+     * no floor). Polled on the existing 1 s adaptive
+     * tick, no new timer or listener. */
+    private int thermalStatusNow() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.os.PowerManager pm =
+                        (android.os.PowerManager)
+                        getSystemService(
+                                android.content.Context
+                                        .POWER_SERVICE);
+                if (pm != null) {
+                    return pm.getCurrentThermalStatus();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+    private float thermalHeadroomNow() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.os.PowerManager pm =
+                        (android.os.PowerManager)
+                        getSystemService(
+                                android.content.Context
+                                        .POWER_SERVICE);
+                if (pm != null) {
+                    return pm.getThermalHeadroom(0);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return Float.NaN;
+    }
+    private int lastThermalShedApplied = -1;
+
     private void adaptiveTick() {
         RenderSettings rs = adaptiveSettings;
         if (rs == null || mGLView == null) return;
+        long nowMs = System.currentTimeMillis();
+        /* BUILD 9.116 thermal floor: sampled whether
+         * Adaptive is on or off; severe thermals shed
+         * render scale/draw/texture through the same
+         * graded profile (visible, prefs untouched,
+         * exact restore when cool) and decode/fetch
+         * through TextureCache thermal backpressure. */
+        /* BUILD 9.117: FPS corroboration for the
+         * moderate/light thermal floor -- ratio to
+         * the Adaptive target when on, to 60 FPS when
+         * off (90 FPS healthy must not shed hard). */
+        /* BUILD 9.117 (Nessa correction): thermal
+         * floor is opt-in (Thermal protection toggle,
+         * default off) AND Adaptive-only. Either off:
+         * floor cleared at once, no shed of any kind,
+         * severe included. */
+        boolean thermalActive = rs.adaptiveGraphicsEnabled
+                && rs.thermalFloorEnabled;
+        float thermalFps = mGLView.getCurrentFps();
+        float thermalTarget = rs.adaptiveTargetFps();
+        float thermalFpsRatio = thermalFps > 0.0f
+                && thermalTarget > 0.0f
+                ? thermalFps / thermalTarget
+                : Float.NaN;
+        boolean thermalChanged;
+        if (thermalActive) {
+            thermalChanged = adaptiveGraphics
+                    .sampleThermal(thermalStatusNow(),
+                            thermalHeadroomNow(),
+                            thermalFpsRatio, nowMs);
+        } else {
+            thermalChanged =
+                    adaptiveGraphics.thermalFloor() != 0;
+            adaptiveGraphics.clearThermalFloor();
+        }
+        try {
+            com.lumiyaviewer.lumiya.res.textures
+                    .TextureCache.getInstance()
+                    .drainDeferredFetches();
+        } catch (Throwable ignored) {
+        }
+        int thermalFloor = adaptiveGraphics.thermalFloor();
+        if (thermalFloor != lastThermalShedApplied) {
+            lastThermalShedApplied = thermalFloor;
+            try {
+                com.lumiyaviewer.lumiya.res.textures
+                        .TextureCache.getInstance()
+                        .setThermalShedLevel(thermalFloor);
+            } catch (Throwable ignored) {
+            }
+            if (thermalChanged) {
+                Debug.Printf("THERMAL SHED: floor %d status %d headroom %.2f",
+                        thermalFloor,
+                        AdaptiveGraphics
+                                .publishedThermalStatus,
+                        AdaptiveGraphics
+                                .publishedThermalHeadroom);
+            }
+        }
         if (!rs.adaptiveGraphicsEnabled) {
-            if (adaptiveGraphics.forceRelease()) restoreAdaptiveGraphics();
-            AdaptiveGraphics.publish(0, rs.renderScale, rs.drawDistance,
-                    rs.textureSize, mGLView.getCurrentFps(), 0,
+            adaptiveGraphics.forceRelease();
+            /* BUILD 9.117: Adaptive off = no thermal
+             * engagement ever; exact restore. */
+            if (lastAdaptiveSignature
+                    != Integer.MIN_VALUE) {
+                restoreAdaptiveGraphics();
+            }
+            AdaptiveGraphics.publish(0, rs.renderScale,
+                    rs.drawDistance, rs.textureSize,
+                    mGLView.getCurrentFps(), 0,
                     rs.avatarCountLimit);
             return;
         }
         float target = rs.adaptiveTargetFps();
         float fps = mGLView.getCurrentFps();
         int action = adaptiveGraphics.sample(fps, target,
-                System.currentTimeMillis());
-        int lvl = adaptiveGraphics.level();
-        if (action != AdaptiveGraphics.NONE) {
+                nowMs);
+        int lvl = AdaptiveGraphics.effectiveLevel(
+                adaptiveGraphics.level(), thermalFloor,
+                true, rs.thermalFloorEnabled);
+        if (action != AdaptiveGraphics.NONE
+                || thermalChanged) {
             Debug.Printf("ADAPTIVE GRAPHICS: level %d (fps %.1f target %.0f), avatars %d",
                     lvl, fps, target,
                     AdaptiveGraphics.avatarLimitFor(rs.avatarCountLimit, lvl));
         }
-        applyAdaptiveEffective(rs, lvl, fps, target);
+        applyAdaptiveEffective(rs, lvl,
+                adaptiveGraphics.level(), fps, target);
     }
 
     /* BUILD 9.89: one idempotent apply of the effective triple,
@@ -5766,6 +5874,16 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private int lastAdaptiveSignature = Integer.MIN_VALUE;
     private void applyAdaptiveEffective(RenderSettings rs, int lvl,
             float fps, float target) {
+        applyAdaptiveEffective(rs, lvl, lvl, fps, target);
+    }
+    /* BUILD 9.117: lvl grades scale/draw/texture/
+     * avatars (FPS level possibly raised by the
+     * opt-in thermal floor); fpsLevel alone drives
+     * the GlobalOptions extras, so a thermal raise
+     * can never shed mesh rendering, Materials, or
+     * any other extra. */
+    private void applyAdaptiveEffective(RenderSettings rs, int lvl,
+            int fpsLevel, float fps, float target) {
         int scale = AdaptiveGraphics.renderScaleFor(rs.renderScale, lvl);
         int draw = AdaptiveGraphics.drawDistanceFor(rs.drawDistance, lvl);
         int tex = AdaptiveGraphics.textureCapFor(rs.textureSize, lvl);
@@ -5787,7 +5905,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         } catch (Throwable ignored) {
         }
         int avatars = AdaptiveGraphics.avatarLimitFor(userAvatars, lvl);
-        int signature = (((lvl * 131 + scale) * 131 + draw) * 131 + tex)
+        int signature = ((((lvl * 131 + fpsLevel) * 131 + scale) * 131 + draw) * 131 + tex)
                 * 131 + avatars;
         long nowMs = System.currentTimeMillis();
         if (signature == lastAdaptiveSignature
@@ -5805,7 +5923,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             getBaseContext()));
         } catch (Throwable ignored) {
         }
-        opts.applyAdaptiveLevel(lvl);
+        opts.applyAdaptiveLevel(fpsLevel);
         opts.textureSizeCap = Math.min(opts.textureSizeCap, tex);
         mGLView.setRenderScale(scale);
         mGLView.setDrawDistance(draw);

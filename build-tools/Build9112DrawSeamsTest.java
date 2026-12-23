@@ -246,9 +246,15 @@ public class Build9112DrawSeamsTest {
         assertEquals(1,
                 GLTFMaterialStore.INSTANCE.liveListenerCountFor(id));
         String state = GLTFMaterialStore.INSTANCE.gltfStateFor(id);
-        assertTrue(state, state.contains("failedAgeMs="));
-        assertTrue(state, state.contains("reaskCycle=0"));
-        assertTrue(state, state.contains("nextReaskInMs="));
+        // 9.114: newly registered delivery clearFailedBounded()s the
+        // terminal failure and refetches.
+        // 9.116 intentional: the clear buys ONE probe attempt
+        // (retries seeded at cap), so with no manager installed
+        // the probe refusal is terminal at once -- failed=true
+        // again, not a fresh 6-attempt cycle.
+        assertTrue(state, state.contains("failed=true"));
+        assertTrue(state, state.contains(
+                "failedReason=no-manager-exhausted"));
         assertTrue(GLTFMaterialStore.INSTANCE.stateSummary()
                 .contains("reaskCycleIDs="));
         // removed ID unregisters: re-ask gate sees no listener

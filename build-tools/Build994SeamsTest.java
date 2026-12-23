@@ -56,7 +56,7 @@ public class Build994SeamsTest {
         assertFalse(block.contains("\"gl_dynamic_lod\""));
         assertTrue(sf.contains("avatarLimitFor(userAvatars, lvl)"));
         assertTrue(sf.contains(
-                "avatarPref.setSummary(\"%s active avatars to draw\")"));
+                "avatarPref.setSummary(\"%s full avatars beyond 20 m (you count; avatars within 20 m always full, farther ones simplified or names only)\")"));
         assertTrue(sf.contains("pref instanceof FriendlyEditTextPreference"));
         String perf = read("../app/src/main/res/xml/preferences_3d_perf.xml");
         assertTrue(perf.contains("visible avatars (3-16)"));

@@ -161,9 +161,17 @@ public class MaterialApplicationTest {
             PrimDrawParams raw = new PrimDrawParams(volume,
                     teOf(face(0x00FFFFFF, TE_TEX, (byte) 0xC0, LEGACY_ID)));
             PrimDrawParams effective = applyMaterials(bareObject(), raw);
-            assertSame("toggle OFF: effective params are the raw params, object-for-object",
-                    raw, effective);
-            assertNull("toggle OFF: no face materials", effective.getFaceMaterials());
+            // BUILD 9.106 supersedes raw-identity: shiny
+            // synthesis is unconditional so toggle ON can
+            // re-apply without redelivery; draw shading
+            // stays gated by materialsEnabled, so OFF
+            // still renders classic. Record must be the
+            // shiny fallback, never PBR/legacy while OFF.
+            assertNotNull("toggle OFF: shiny fallback record",
+                    effective.getFaceMaterials());
+            assertNotNull(effective.faceMaterial(0));
+            assertFalse(effective.faceMaterial(0).pbr);
+            assertFalse(effective.faceMaterial(0).fromLegacy);
             System.out.println("MATAPP toggle OFF returns raw OK");
         } finally {
             setMaterialsEnabled(true);

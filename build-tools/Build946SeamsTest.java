@@ -413,6 +413,8 @@ public class Build946SeamsTest {
         Map<String, String> expectedPerf = new LinkedHashMap<>();
         expectedPerf.put("gl_frame_cap", "30");
         expectedPerf.put("gl_adaptive_graphics", "false");  // BUILD 9.86 default off
+        expectedPerf.put("gl_thermal_floor", "false");  // BUILD 9.117 Thermal protection, default off
+        expectedPerf.put("gl_thermal_floor", "false");  // BUILD 9.117 Thermal protection, default off
         expectedPerf.put("gl_render_scale", "75");
         // BUILD 9.92: presenter + generation moved to the new
         // Experimental category, both OFF by default
@@ -420,6 +422,10 @@ public class Build946SeamsTest {
         expectedPerf.put("gl_zerofg_presenter", "false");
         expectedPerf.put("gl_zerofg_generation", "false");
         expectedPerf.put("avatarCountLimit", "5");
+        // BUILD 9.108: avatar distance toggles, ON default.
+        expectedPerf.put("gl_avatar_simplified", "true");
+        expectedPerf.put("gl_avatar_complexity", "true");
+        expectedPerf.put("gl_avatar_throttle", "true");
         expectedPerf.put("mesh_rendering", "high");
         expectedPerf.put("gl_dynamic_lod", "true");
         expectedPerf.put("max_particle_count", "4096");

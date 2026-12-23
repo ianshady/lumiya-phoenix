@@ -159,6 +159,33 @@ public final class AlphaMaskPolicy {
     }
 
     /**
+     * BUILD 9.115: legacy BLEND with nothing to blend.
+     * Firestorm getPoolTypeFromTE pools a legacy
+     * DIFFUSE_ALPHA_MODE_BLEND face into POOL_ALPHA
+     * only when alpha exists (tint alpha &lt; 1 or a
+     * 4/2-component diffuse); with no alpha it falls
+     * through to POOL_MATERIALS -- opaque, depth-write
+     * on, normal/specular lit. Phoenix classified
+     * every legacy BLEND face blended, so an opaque
+     * cabinet face (alphaMode 1, normal/specular,
+     * exponent 51) drew in pass 2 with depth-write
+     * off and blend on: back/overlapping triangles
+     * showed through in bin order -- the cabinet
+     * triangle pattern. glTF BLEND is NOT covered:
+     * Firestorm alpha-pools it unconditionally.
+     * texAlpha/alphaOpaque are the holder verdicts
+     * (alphaOpaque = alpha 255 at every texel, the
+     * 9.34 no-transparency case). Tint-partial is
+     * handled by the caller before this is consulted.
+     */
+    public static boolean legacyBlendOpaque(boolean pbr,
+            boolean fromLegacy, int alphaMode,
+            boolean texAlpha, boolean alphaOpaque) {
+        return !pbr && fromLegacy && alphaMode == 1
+                && (!texAlpha || alphaOpaque);
+    }
+
+    /**
      * BUILD 9.31 (sculpt-tree round 7): whether a face's
      * material record disqualifies it from auto-masking,
      * Firestorm LLFace::canRenderAsMask exactly: a glTF/PBR

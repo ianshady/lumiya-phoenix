@@ -212,17 +212,18 @@ public class Build9108SeamsTest {
                 new long[]{light, heavy, light},
                 2, true, true);
         assertEquals(full, r.tiers[1]);
-        // INVERTED: heavy at 8 m was full under the
-        // 12 m near guard; now only band-3 priority,
-        // no demotion protection, so simplified.
+        // BUILD 9.114 INVERSION of the 9.112 pin:
+        // heavy at 8 m is inside the 20 m no-trim
+        // radius (simplified near = naked), so full;
+        // the far light avatar takes simplified.
         r = assign9108(
                 new boolean[]{true, false, false},
                 new boolean[]{false, false, false},
                 new float[]{0f, 8f, 30f},
                 new long[]{light, heavy, light},
                 2, true, true);
-        assertEquals(simp, r.tiers[1]);
-        assertEquals(full, r.tiers[2]);
+        assertEquals(full, r.tiers[1]);
+        assertEquals(simp, r.tiers[2]);
         // Heavy self / picked: demotion-protected, full
         // (but still counted -- see limit-1 picked case
         // in chatBubbleDedup). No friend flag exists
@@ -289,7 +290,9 @@ public class Build9108SeamsTest {
 
     @Test public void decodeParallelBackpressure() {
         assertEquals(2, TextureCache.decodeThreadsForCores(4));
-        assertEquals(2, TextureCache.decodeThreadsForCores(6));
+        // 9.116 intentional: cores/2 (was cores/3);
+        // 6 cores now 3, 8 cores 4 (backlog head-of-line).
+        assertEquals(3, TextureCache.decodeThreadsForCores(6));
         assertTrue(TextureCache.decodeThreadsForCores(8) >= 2);
         assertTrue(TextureCache.decodeThreadsForCores(16) <= 4);
         assertTrue(TextureCache.decodeThreadsForCores(1) >= 2);
@@ -437,10 +440,9 @@ public class Build9108SeamsTest {
          * what rendered 9 full at limit 5 in ElvenMyst.
          * Beside-me is band-2 priority + demotion
          * protection: full when within the closest
-         * limit-1, otherwise first claim on simplified
-         * (real drawable + skeleton, never the stub).
-         * Picked is band 1: full at any limit >= 2,
-         * simplified at limit 1 (self holds the slot). */
+         * BUILD 9.114: near (<=20 m) and picked
+         * avatars are always full; simplified is a
+         * far-only tier. */
         AvatarDistancePolicy.Result near = assign9108(
                 new boolean[]{true, false, false, false,
                         false, false, false, false},
@@ -450,8 +452,10 @@ public class Build9108SeamsTest {
                 new long[]{0L, 0L, 0L, 0L, 0L, 0L,
                         999999L, 0L},
                 5, true, true);
-        assertEquals(5, near.fullCount);
-        assertEquals(AvatarDistancePolicy.TIER_SIMPLIFIED,
+        /* BUILD 9.114: all within 20 m, all full;
+         * the 3.2 m heavy is never simplified-naked. */
+        assertEquals(8, near.fullCount);
+        assertEquals(AvatarDistancePolicy.TIER_FULL,
                 near.tiers[6]);
         // Same 3.2 m heavy avatar with slots to spare:
         // full, drawable + worn linksets (9.108 fence).
@@ -463,9 +467,8 @@ public class Build9108SeamsTest {
                 5, true, true);
         assertEquals(AvatarDistancePolicy.TIER_FULL,
                 beside.tiers[1]);
-        // Picked heavy far avatar: band 1, full at
-        // limit 5 even with a crowd; at limit 1 self
-        // holds the only slot and picked simplifies.
+        // Picked heavy far avatar: trim-protected,
+        // full at limit 5 and at limit 1 (9.114).
         AvatarDistancePolicy.Result picked = assign9108(
                 new boolean[]{true, false, false, false,
                         false, false, false, false, false,
@@ -487,10 +490,10 @@ public class Build9108SeamsTest {
                 new float[]{0f, 30f, 30f},
                 new long[]{0L, 999999L, 0L},
                 1, true, true);
-        assertEquals(1, pickedOne.fullCount);
+        assertEquals(2, pickedOne.fullCount);
         assertEquals(AvatarDistancePolicy.TIER_FULL,
                 pickedOne.tiers[0]);
-        assertEquals(AvatarDistancePolicy.TIER_SIMPLIFIED,
+        assertEquals(AvatarDistancePolicy.TIER_FULL,
                 pickedOne.tiers[1]);
         // glTF inFlight watchdog: periodic, not re-ask only
         // (scan: inFlight=27 stuck, retry thread WAITING).

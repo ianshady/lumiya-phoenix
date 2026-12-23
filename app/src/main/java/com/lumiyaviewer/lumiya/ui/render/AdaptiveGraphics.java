@@ -39,8 +39,152 @@ public final class AdaptiveGraphics {
     public static volatile float publishedFps;
     public static volatile float publishedTarget;
     public static volatile int publishedAvatars;
+    /* BUILD 9.116: thermal state published beside the
+     * effective level (dev scan / settings visibility).
+     * -1 status = unread/unknown, NaN headroom likewise. */
+    public static volatile int publishedThermalStatus = -1;
+    public static volatile float publishedThermalHeadroom =
+            Float.NaN;
+    public static volatile int publishedThermalFloor;
     public static void publish(int lvl,int scale,int draw,int tex,float fps,float target){publish(lvl,scale,draw,tex,fps,target,publishedAvatars);}
     public static void publish(int lvl,int scale,int draw,int tex,float fps,float target,int avatars){publishedLevel=lvl;publishedScale=scale;publishedDraw=draw;publishedTexture=tex;publishedFps=fps;publishedTarget=target;publishedAvatars=avatars;}
+
+    /* BUILD 9.116 thermal floor (Serena capture: severe
+     * thermals, 11 FPS render-bound at 100%/1024 with
+     * Adaptive off -- FPS-only Adaptive never engaged
+     * and the device throttled instead). Android
+     * thermal status 0 none .. 3 severe .. 6 shutdown;
+     * headroom 0..1+ (NaN unknown). The floor raises
+     * immediately, lowers one step at a time after
+     * sustained cooler samples, so recovery is visible
+     * but cannot flap the GL surface. Effective level
+     * is max(FPS level, thermal floor); at severe+
+     * the floor applies even with Adaptive off (prefs
+     * untouched, exact restore on cool) because the
+     * alternative is uncontrolled device throttling.
+     * Avatar grading rides the existing level profile
+     * (min 3, hard limit and near-avatar no-trim
+     * rules unchanged). */
+    public static int thermalFloorFor(int status,
+            float headroom) {
+        return thermalFloorFor(status, headroom,
+                Float.NaN);
+    }
+    /* BUILD 9.117 moderate-shed review (scan _33:
+     * status 2 moderate, headroom hot, floor 2 shed
+     * scale to 40, draw 62, avatars 6 and Materials
+     * OFF -- level 2 kills materialsEnabled -- while
+     * rendering 90 FPS at 8.4 ms; the shed was the
+     * problem, not the thermals, and Materials-off
+     * also disabled the countertop fallback).
+     * Moderate (2) now floors at 1 unless BOTH
+     * headroom >= 0.95 AND FPS corroborates distress
+     * (fpsRatio < 0.85 of target; NaN = unknown =
+     * not corroborated). Light (1) needs headroom
+     * >= 0.97 plus the same FPS corroboration.
+     * Severe (3) and critical (>=4) shed exactly as
+     * 9.116, FPS or not -- that leg exists because
+     * the device throttles uncontrolled otherwise. */
+    public static int thermalFloorFor(int status,
+            float headroom, float fpsRatio) {
+        boolean fpsDistress = !Float.isNaN(fpsRatio)
+                && fpsRatio < 0.85f;
+        if (status >= 4) return 4;
+        if (status == 3) return 3;
+        if (status == 2) {
+            return !Float.isNaN(headroom)
+                    && headroom >= 0.95f && fpsDistress
+                    ? 2 : 1;
+        }
+        if (status == 1) {
+            return !Float.isNaN(headroom)
+                    && headroom >= 0.97f && fpsDistress
+                    ? 1 : 0;
+        }
+        return 0;
+    }
+    static final int THERMAL_RELEASE_SAMPLES = 5;
+    static final long THERMAL_RELEASE_DWELL_MS = 10_000L;
+    private int thermalFloor;
+    private int thermalCoolSamples;
+    private long thermalLastChangeMs;
+    public int thermalFloor() { return thermalFloor; }
+    /** Returns true when the floor changed. */
+    public boolean sampleThermal(int status,
+            float headroom, long nowMs) {
+        return sampleThermal(status, headroom,
+                Float.NaN, nowMs);
+    }
+    public boolean sampleThermal(int status,
+            float headroom, float fpsRatio, long nowMs) {
+        publishedThermalStatus = status;
+        publishedThermalHeadroom = headroom;
+        int target = thermalFloorFor(status, headroom,
+                fpsRatio);
+        if (target > thermalFloor) {
+            thermalFloor = target;
+            thermalCoolSamples = 0;
+            thermalLastChangeMs = nowMs;
+            publishedThermalFloor = thermalFloor;
+            return true;
+        }
+        if (target < thermalFloor) {
+            if (++thermalCoolSamples
+                    >= THERMAL_RELEASE_SAMPLES
+                    && nowMs - thermalLastChangeMs
+                        >= THERMAL_RELEASE_DWELL_MS) {
+                thermalFloor--;
+                thermalCoolSamples = 0;
+                thermalLastChangeMs = nowMs;
+                publishedThermalFloor = thermalFloor;
+                return true;
+            }
+            return false;
+        }
+        thermalCoolSamples = 0;
+        publishedThermalFloor = thermalFloor;
+        return false;
+    }
+    public static int effectiveLevel(int fpsLevel,
+            int thermalFloor, boolean adaptiveEnabled) {
+        return effectiveLevel(fpsLevel, thermalFloor,
+                adaptiveEnabled, false);
+    }
+    /* BUILD 9.117 (Nessa correction, overriding
+     * 9.116): the thermal floor is Adaptive-only and
+     * opt-in. It NEVER engages with Adaptive off --
+     * severe included, removing 9.116's Adaptive-off
+     * engagement -- and never engages at all unless
+     * the separate Thermal protection toggle
+     * (gl_thermal_floor, default OFF) is on. Toggle
+     * on + Adaptive on: the floor may only raise the
+     * Adaptive level for scale/draw/texture/avatars
+     * grading and decode/fetch backpressure; the
+     * GlobalOptions extras (mesh rendering, Materials,
+     * glow, clouds, physics, terrain, FXAA, shadows,
+     * dynamic lighting, particles, hover text) ride
+     * the FPS level only, so thermal shed can never
+     * touch mesh LOD or the Materials toggle. Exact
+     * restore: toggle/Adaptive off or cool floor
+     * returns the FPS level (0 with Adaptive off)
+     * and the tick restores user settings. */
+    public static int effectiveLevel(int fpsLevel,
+            int thermalFloor, boolean adaptiveEnabled,
+            boolean thermalEnabled) {
+        if (!adaptiveEnabled) return 0;
+        int base = clamp(fpsLevel);
+        return thermalEnabled
+                ? Math.max(base, clamp(thermalFloor))
+                : base;
+    }
+    /* BUILD 9.117: immediate floor clear when the
+     * toggle or Adaptive turns off -- no hysteresis
+     * dwell on a user opt-out. */
+    public void clearThermalFloor() {
+        thermalFloor = 0;
+        thermalCoolSamples = 0;
+        publishedThermalFloor = 0;
+    }
 
     private int level;
     private int lowSamples;

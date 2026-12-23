@@ -1246,6 +1246,23 @@ public final class DrawablePrim {
                         matDraw.material.alphaMode)
                 : -1;
         if (materialClass >= 0) {
+            /* BUILD 9.115: legacy BLEND with no alpha to
+             * blend (tint 1 here, diffuse no-alpha or
+             * alpha-opaque) is Firestorm POOL_MATERIALS,
+             * not POOL_ALPHA -- opaque pass, depth-write
+             * on (AlphaMaskPolicy.legacyBlendOpaque).
+             * glTF BLEND stays blended unconditionally. */
+            if (materialClass == 1
+                    && AlphaMaskPolicy.legacyBlendOpaque(
+                            matDraw.material.pbr,
+                            matDraw.material.fromLegacy,
+                            matDraw.material.alphaMode,
+                            texAlpha,
+                            drawableFaceTexture != null
+                                    && drawableFaceTexture
+                                            .isAlphaOpaque())) {
+                return 1;
+            }
             return materialClass == 1 ? 2 : 1;
         }
         if (!texAlpha || drawableFaceTexture.isAlphaOpaque()) {

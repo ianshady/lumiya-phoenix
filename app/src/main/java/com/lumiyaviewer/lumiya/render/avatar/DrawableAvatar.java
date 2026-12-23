@@ -85,10 +85,14 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private volatile boolean isFocalAvatar;
     /* BUILD 9.108: Firestorm distance tier assigned at
      * draw-list build (AvatarDistancePolicy). Simplified
-     * draws system body only -- no worn linksets, no
-     * glow/shadow attachment passes -- at a throttled
-     * animation period. Rank/distance/complexity are
-     * the assignment inputs, kept for the dev scan. */
+     * draws system body only -- no worn linksets (mesh
+     * body and clothes included), no glow/shadow
+     * attachment passes -- at a throttled animation
+     * period. BUILD 9.114: policy assigns simplified
+     * only beyond 20 m from self (22 m incumbent exit),
+     * so this naked-system-body tier never renders a
+     * near avatar. Rank/distance/complexity are the
+     * assignment inputs, kept for the dev scan. */
     private volatile int distanceTier =
             AvatarDistancePolicy.TIER_FULL;
     private volatile int distanceRank;

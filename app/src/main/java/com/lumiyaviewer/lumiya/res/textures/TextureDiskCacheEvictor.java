@@ -68,7 +68,20 @@ public final class TextureDiskCacheEvictor {
      * 60 s floor (the pre-9.109 value) down to 0.95xcap
      * (severe) or cap. Ordinary overages keep the C3
      * fresh-set protection untouched. */
-    public static final long EMERGENCY_FLOOR_MS = 60_000L;
+    /* BUILD 9.117: 60 s -> 150 s. touchCacheFile's
+     * age gate is 120 s, so an actively-used file's
+     * mtime age cycles 0-120 s; a 60 s emergency
+     * floor made the on-screen working set pass-3
+     * eligible for half of every touch cycle --
+     * refetch-after-evict by construction (scan _33:
+     * refetch 117, 3630 files/856 MB churned in one
+     * session). 150 s puts the floor past the touch
+     * gate plus margin: a file must go genuinely
+     * unused for 150 s before emergency deletion.
+     * Cap stays enforceable -- eligibility is
+     * delayed, not exempted, and nextEligible/retry
+     * own convergence. */
+    public static final long EMERGENCY_FLOOR_MS = 150_000L;
     /* BUILD 9.113 (cache desk A): emergency target
      * 0.95 -> 0.90xcap. The 9.112 scan settled at
      * 0.95xcap every pass (pass 1 starved, pass 3
