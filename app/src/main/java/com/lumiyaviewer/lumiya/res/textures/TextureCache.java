@@ -195,12 +195,60 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     }
 
     static void deleteQuietly(File file) {
+        deleteQuietly(file, "other");
+    }
+    /* BUILD 9.107: every cache deleter counted by reason
+     * (evictor / unusable-compressed / decode-fail-evict
+     * / raw-invalid / part-reject / refresh / other),
+     * files+bytes, so a disappearance is attributable --
+     * previously only the evictor's last pass was counted
+     * and ~110 MB could vanish with deleted=0. */
+    private static final java.util.concurrent.ConcurrentHashMap<
+            String, long[]> CACHE_DELETE_REASONS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    public static void noteCacheDelete(String reason,
+            long bytes) {
+        long[] cell = CACHE_DELETE_REASONS.computeIfAbsent(
+                reason == null ? "other" : reason,
+                k -> new long[2]);
+        synchronized (cell) {
+            cell[0]++;
+            cell[1] += Math.max(0L, bytes);
+        }
+    }
+    static void deleteQuietly(File file, String reason) {
         if (file != null) {
             try {
-                file.delete();
+                long len = file.exists()
+                        ? Math.max(0L, file.length()) : 0L;
+                if (file.delete()) {
+                    noteCacheDelete(reason, len);
+                }
             } catch (Exception ignored) {
             }
         }
+    }
+    public static String cacheDeleteReasonSummary() {
+        StringBuilder sb = new StringBuilder(
+                "cacheDeletesByReason:");
+        java.util.TreeMap<String, long[]> sorted =
+                new java.util.TreeMap<>(CACHE_DELETE_REASONS);
+        for (java.util.Map.Entry<String, long[]> e
+                : sorted.entrySet()) {
+            long[] cell = e.getValue();
+            synchronized (cell) {
+                sb.append(" ").append(e.getKey())
+                  .append(" files=").append(cell[0])
+                  .append(" bytes=").append(cell[1])
+                  .append(";");
+            }
+        }
+        sb.append(" evictor files=")
+          .append(DISK_EVICT_CUMULATIVE_DELETED.get())
+          .append(" bytes=")
+          .append(DISK_EVICT_CUMULATIVE_BYTES.get())
+          .append(";");
+        return sb.toString();
     }
 
     /* BUILD 9.99: unique temp suffix per writer. Shared
@@ -223,26 +271,53 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      * after the source heals). The caller re-fetches. */
     public final void evictCompressedAndSidecars(
             DrawableTextureParams params) {
-        deleteQuietly(getTextureCompressedFile(params));
-        deleteQuietly(getTextureCompressedFileOld(params));
+        deleteQuietly(getTextureCompressedFile(params),
+                "decode-fail-evict");
+        deleteQuietly(getTextureCompressedFileOld(params),
+                "decode-fail-evict");
         deleteEtc2CacheFiles(params);
         deleteAstcCacheFiles(params);
     }
 
     /* BUILD 9.99: last-use touch for disk LRU order
-     * (TextureDiskCacheEvictor sorts by mtime). Throttled
-     * by age so a hot texture costs at most one metadata
-     * write per hour, not one per load. */
+     * (TextureDiskCacheEvictor sorts by mtime).
+     * BUILD 9.105: throttle 1 h -> 10 min, below the 15 min
+     * eviction grace (a file used 50 min ago kept its old
+     * mtime, was grace-eligible, and evicted despite recent
+     * use); future mtimes clamp to now. */
     public static void touchCacheFile(File file) {
         if (file == null) {
             return;
         }
         try {
             long now = System.currentTimeMillis();
-            if (now - file.lastModified() > 3600_000L) {
+            long mtime = file.lastModified();
+            /* BUILD 9.109: touch age-gate 10 min -> 2 min
+             * (cache desk C4: mtime lagged real use by up
+             * to ~20 min, past the 15 min grace, so a
+             * continuously-drawn texture was grace-
+             * eligible while on screen). */
+            if (mtime > now || now - mtime > 120_000L) {
                 file.setLastModified(now);
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    /* BUILD 9.105: visible/selected disk-bundle touch
+     * (jp2 both paths + raw low/HQ). Sidecars touch on
+     * their own serve path. Age-gated writes only. */
+    public final void touchDiskBundle(
+            DrawableTextureParams params) {
+        if (params == null) {
+            return;
+        }
+        try {
+            touchCacheFile(getTextureCompressedFile(params));
+            touchCacheFile(getTextureCompressedFileOld(params));
+            touchCacheFile(getResourceFile(params, false));
+            touchCacheFile(getResourceFile(params, true));
+        } catch (Throwable ignored) {
         }
     }
 
@@ -252,59 +327,965 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     private static final java.util.concurrent.atomic.AtomicBoolean
             DISK_EVICT_RUNNING =
             new java.util.concurrent.atomic.AtomicBoolean();
+    /* BUILD 9.105 eviction triggering: the cap was periodic
+     * in name only -- one pass per 5 min, the login force
+     * pass started that suppression exactly when bulk
+     * download began, sidecar writes never triggered, a
+     * pass dropped on the running-CAS was forgotten, and a
+     * seated user got no further trigger at all (823 MiB
+     * vs 768 cap on device). Now: committed-byte accounting
+     * (+32 MiB triggers regardless of throttle), 60 s
+     * throttle, pending-rerun flag, over-cap delayed retry
+     * (hard-floor residue ages out), and a 5-min timer
+     * backstop that only scans when writes/over-cap say
+     * there is something to converge. Throttle stamps at
+     * pass END; bytes written during a pass stay counted. */
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            DISK_EVICT_PENDING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicLong
+            DISK_BYTES_SINCE_EVICT =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            DISK_EVICT_TIMER_STARTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            DISK_EVICT_RETRY_SCHEDULED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    static final long DISK_EVICT_BYTE_TRIGGER =
+            32L * 1024L * 1024L;
+    static final long DISK_EVICT_THROTTLE_MS = 60_000L;
+    /* BUILD 9.107: floor interval even for byte-triggered
+     * passes (unless last pass ended over cap): the byte
+     * trigger bypassing the 60 s throttle meant a full
+     * walk per 32 MiB written during bulk load. */
+    static final long DISK_EVICT_MIN_INTERVAL_MS = 20_000L;
+    /* Dev-scan diagnostics (read-only). Legacy single-slot
+     * fields kept in sync from the atomic snapshot. */
+    public static volatile long lastDiskEvictMs;
+    public static volatile long lastDiskEvictBytesBefore;
+    public static volatile long lastDiskEvictBytesAfter;
+    public static volatile int lastDiskEvictDeleted;
+    public static volatile boolean lastDiskEvictOverCap;
+    /* BUILD 9.110: earliest eligibility from the last
+     * pass (0 = none reported); drives retry delay and
+     * zero-delete trigger suppression. */
+    public static volatile long lastDiskEvictNextEligibleMs;
+    public static volatile boolean emergencyLatched;
+    public static boolean shouldWriteDerived(boolean latched){return !latched;}
+    public static boolean emergencyLatched(){return emergencyLatched;}
 
-    /* BUILD 9.99: recycle oldest disk entries when the
-     * texture disk cache is over its cap, so new textures
-     * can always be cached (see TextureDiskCacheEvictor).
-     * Throttled and off-thread: the scan stats every cached
-     * file, which must never block a decode/fetch thread.
-     * Called after disk commits and on session change. */
-    public final void maybeEvictDiskCache(boolean force) {
+    /* BUILD 9.113 (cache desk C): pressure dwell.
+     * The latch lives ~one pass (set on estimate
+     * crossing, cleared at pass end <=0.90xcap), so
+     * every inflow brake keyed on it -- admission
+     * deferral, download squeeze, derived-write gate
+     * -- was OFF during refill, the only time it
+     * could slow refill (9.112 scan: pool 128 and
+     * deferredFetchCount=0 at every scan instant,
+     * deferral a turnstile). Pressure is distinct
+     * state: refreshed on any pass-3 deletion and on
+     * estimate re-latch, expiring by time only
+     * (~90 s after crossings stop, normal behaviour
+     * resumes with no pass required). In a sustained
+     * crowd it stays on -- that is the point. */
+    public static final long CACHE_PRESSURE_DWELL_MS =
+            90_000L;
+    public static volatile long cachePressureUntilMs;
+    public static boolean cachePressureActive(
+            long nowMs, long untilMs) {
+        return untilMs > nowMs;
+    }
+    public static boolean cachePressureActive() {
+        return cachePressureActive(
+                System.currentTimeMillis(),
+                cachePressureUntilMs);
+    }
+    static void refreshCachePressure(long nowMs) {
+        long until = nowMs + CACHE_PRESSURE_DWELL_MS;
+        if (until > cachePressureUntilMs) {
+            cachePressureUntilMs = until;
+        }
+    }
+
+    /* BUILD 9.113 derived-write gate (desk C):
+     * latched -> off for every class (9.112 behaviour,
+     * kept); pressure -> off for Prim only.
+     * Baked/Sculpt raw always writes under pressure
+     * (sculpt discard-0 raw is geometry input, 9.31
+     * fence; baked volume is small). Skipping derived
+     * never greys a face: image is in memory, GL
+     * uploads uncompressed, later load re-decodes
+     * from jp2 / re-encodes. Commits never blocked. */
+    public static boolean shouldWriteDerived(
+            boolean latched, boolean pressure,
+            TextureClass textureClass) {
+        if (latched) return false;
+        return !(pressure
+                && textureClass == TextureClass.Prim);
+    }
+
+    /* BUILD 9.113 (cache desk B): batching floor
+     * applies while latched. 9.112 bypassed the 20 s
+     * floor exactly when latched, so the estimate
+     * re-latch at cap fired a full walk (4,200-5,500
+     * files) on every 40 MB band crossing, 3-5 s
+     * apart. Latched floor is 10 s; severe escape
+     * (estimate > cap+32 MiB -> 0) and the caller's
+     * lastDiskEvictOverCap retry path keep
+     * convergence. Overshoot grows by design, churn
+     * falls. */
+    public static long evictMinIntervalMs(
+            boolean latched, long estimatedBytes,
+            long capBytes) {
+        if (capBytes > 0L && estimatedBytes
+                > capBytes + 32L * 1024L * 1024L) {
+            return 0L;
+        }
+        return latched ? 10_000L
+                : DISK_EVICT_MIN_INTERVAL_MS;
+    }
+
+    /* BUILD 9.113 refetch counter (desk D): bounded
+     * set of stems evicted this session; a jp2 commit
+     * whose stem is in it (noted from
+     * TextureCompressedCache.completeRequest) counts
+     * once and removes the stem. This is the number
+     * that proves/disproves the refetch share of
+     * refill next scan. */
+    private static final int EVICTED_STEM_CAP = 8192;
+    private static final java.util.LinkedHashSet<String>
+            EVICTED_STEMS = new java.util.LinkedHashSet<>();
+    private static final java.util.concurrent.atomic.AtomicLong
+            REFETCH_AFTER_EVICT_TOTAL =
+            new java.util.concurrent.atomic.AtomicLong();
+    static void noteEvictedStems(
+            java.util.Collection<String> stems) {
+        if (stems == null || stems.isEmpty()) return;
+        synchronized (EVICTED_STEMS) {
+            for (String stem : stems) {
+                if (stem != null) EVICTED_STEMS.add(stem);
+            }
+            while (EVICTED_STEMS.size() > EVICTED_STEM_CAP) {
+                java.util.Iterator<String> it =
+                        EVICTED_STEMS.iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+    public static void noteJp2Commit(java.util.UUID uuid) {
+        if (uuid == null) return;
+        String stem = uuid.toString()
+                .toLowerCase(java.util.Locale.US);
+        synchronized (EVICTED_STEMS) {
+            if (EVICTED_STEMS.remove(stem)) {
+                REFETCH_AFTER_EVICT_TOTAL.incrementAndGet();
+            }
+        }
+    }
+    public static long refetchAfterEvictTotal() {
+        return REFETCH_AFTER_EVICT_TOTAL.get();
+    }
+
+    /* BUILD 9.112 latch state machine (cache desk A).
+     * 9.111 set only on a pass ending over cap with
+     * emergency applied and cleared on ANY pass ending
+     * under cap: passes ending a hair under cap (the
+     * normal pass-2 outcome) cleared it through the
+     * whole emergency, and a moderate-overage
+     * zero-delete pass could never set it -- the latch
+     * was false at every instant of the 9.111 scan.
+     * Now: clear only at <=emergency target (0.95xcap
+     * in 9.112, 0.90xcap since 9.113 desk A); set on
+     * ending over
+     * cap, on any pass-3 deletion, or on crossing the
+     * emergency gate at pass start; between 0.95xcap
+     * and cap with no emergency, keep the prior state. */
+    public static boolean nextEmergencyLatched(
+            boolean prev, long bytesBefore, long bytesAfter,
+            int pass3Deleted, long capBytes) {
+        if (capBytes <= 0L) return prev;
+        if (bytesAfter <= (long) (capBytes
+                * TextureDiskCacheEvictor
+                        .EMERGENCY_TARGET_FRACTION)) {
+            return false;
+        }
+        return prev || bytesAfter > capBytes
+                || pass3Deleted > 0
+                || TextureDiskCacheEvictor
+                        .emergencyPass3Applies(
+                                bytesBefore, capBytes, false);
+    }
+
+    /* BUILD 9.112: estimate-based re-latch between
+     * passes. A pass ending at the emergency target
+     * clears
+     * the latch; without this the next excursion runs
+     * a full pass interval (~60 MB at scan inflow)
+     * before anything squeezes again. Estimate is the
+     * last pass's arithmetic bytesAfter plus committed
+     * bytes since (commits during a pass stay counted);
+     * overcounted accounting errs toward earlier latch.
+     * Clearing is pass-end only, never by estimate. */
+    public static boolean latchOnEstimate(boolean prev,
+            long estimatedBytes, long capBytes) {
+        return prev || (capBytes > 0L
+                && estimatedBytes >= capBytes);
+    }
+    public static long estimatedCacheBytes() {
+        return lastDiskEvictBytesAfter
+                + DISK_BYTES_SINCE_EVICT.get();
+    }
+
+    /* BUILD 9.112: sidecar derived-write gate (epoch
+     * AND not latched); raw uses shouldWriteDerived. */
+    public static boolean mayWriteSidecar(
+            boolean epochOk, boolean latched) {
+        return epochOk && shouldWriteDerived(latched);
+    }
+    /* BUILD 9.113: sidecars are Prim-only upload
+     * paths, so pressure gates them like Prim raw. */
+    public static boolean mayWriteSidecar(
+            boolean epochOk, boolean latched,
+            boolean pressure) {
+        return epochOk && shouldWriteDerived(
+                latched, pressure, TextureClass.Prim);
+    }
+
+    /* BUILD 9.112: derived-write accounting counts
+     * only bytes actually committed by rename -- a
+     * gated/failed/pre-existing raw file must not
+     * inflate bytesSinceEvict (and the estimate). */
+    public static long derivedCommittedBytes(
+            boolean committed, long fileLength) {
+        return committed ? Math.max(0L, fileLength) : 0L;
+    }
+
+    /* BUILD 9.107: atomic eviction history. Five
+     * independent volatiles overwritten per pass could not
+     * represent a deleting pass followed by a quiet one
+     * (~110 MB vanished, deleted=0) and could tear across
+     * passes. Immutable snapshot in an AtomicReference,
+     * ring of last 8 passes, cumulative totals. */
+    public static final class DiskEvictSnapshot {
+        public final long sequence;
+        public final String trigger;
+        public final long startedMs;
+        public final long endedMs;
+        public final int roots;
+        public final int filesScanned;
+        public final long bytesBefore;
+        public final long bytesAfter;
+        public final int deleted;
+        public final long bytesDeleted;
+        public final int failedDeletes;
+        public final boolean overCap;
+        /* BUILD 9.109: deleted-by-class + pass split. */
+        public final int[] deletedByClass;
+        public final long[] bytesDeletedByClass;
+        public final int pass1Deleted;
+        public final int pass2Deleted;
+        /* BUILD 9.110: emergency pass + blocked seam. */
+        public final int pass3Deleted;
+        public final long blockedBytes;
+        public final long nextEligibleMs;
+        /* BUILD 9.112: latch transition + delete
+         * classification, printed so a scan never has
+         * to reconstruct latch state from the rule. */
+        public final boolean latchBefore;
+        public final boolean latchAfter;
+        public final int goneDeletes;
+        public final long failedBytes;
+        /* BUILD 9.113 (cache desk D seams). */
+        public final int protectedDeleted;
+        public final int onlyCopyDeleted;
+        public final long tempBytesBefore;
+        DiskEvictSnapshot(long seq, String trigger,
+                long started, long ended, int roots,
+                TextureDiskCacheEvictor.Result r,
+                long capBytes, boolean latchBefore,
+                boolean latchAfter) {
+            this.sequence = seq;
+            this.trigger = trigger;
+            this.startedMs = started;
+            this.endedMs = ended;
+            this.roots = roots;
+            this.filesScanned = r.filesScanned;
+            this.bytesBefore = r.bytesBefore;
+            this.bytesAfter = r.bytesAfter;
+            this.deleted = r.filesDeleted;
+            this.bytesDeleted = r.bytesDeleted;
+            this.failedDeletes = r.failedDeletes;
+            this.overCap = r.bytesAfter > capBytes;
+            this.deletedByClass = r.deletedByClass;
+            this.bytesDeletedByClass = r.bytesDeletedByClass;
+            this.pass1Deleted = r.pass1Deleted;
+            this.pass2Deleted = r.pass2Deleted;
+            this.pass3Deleted = r.pass3Deleted;
+            this.blockedBytes = r.blockedBytes;
+            this.nextEligibleMs = r.nextEligibleMs;
+            this.latchBefore = latchBefore;
+            this.latchAfter = latchAfter;
+            this.goneDeletes = r.goneDeletes;
+            this.failedBytes = r.failedBytes;
+            this.protectedDeleted = r.protectedDeleted;
+            this.onlyCopyDeleted = r.onlyCopyDeleted;
+            this.tempBytesBefore = r.tempBytesBefore;
+        }
+        public String summary() {
+            return "seq=" + sequence + " trigger=" + trigger
+                    + " startedMs=" + startedMs
+                    + " endedMs=" + endedMs
+                    + " roots=" + roots
+                    + " filesScanned=" + filesScanned
+                    + " bytesBefore=" + bytesBefore
+                    + " bytesAfter(arithmetic)=" + bytesAfter
+                    + " deleted=" + deleted
+                    + " bytesDeleted=" + bytesDeleted
+                    + " failedDeletes=" + failedDeletes
+                    + " overCap=" + overCap
+                    + " deletedByClass[jp2/raw/sidecar]="
+                    + deletedByClass[0] + "/"
+                    + deletedByClass[1] + "/"
+                    + deletedByClass[2]
+                    + " bytesByClass="
+                    + bytesDeletedByClass[0] + "/"
+                    + bytesDeletedByClass[1] + "/"
+                    + bytesDeletedByClass[2]
+                    + " pass1Deleted=" + pass1Deleted
+                    + " pass2Deleted=" + pass2Deleted
+                    + " pass3Deleted=" + pass3Deleted
+                    + " blockedBytes=" + blockedBytes
+                    + " nextEligibleMs=" + nextEligibleMs
+                    + " emergencyLatchedBefore=" + latchBefore
+                    + " emergencyLatchedAfter=" + latchAfter
+                    + " goneDeletes=" + goneDeletes
+                    + " failedBytes=" + failedBytes
+                    + " protectedDeleted=" + protectedDeleted
+                    + " onlyCopyDeleted=" + onlyCopyDeleted
+                    + " tempBytesBefore=" + tempBytesBefore;
+        }
+    }
+    private static final java.util.concurrent.atomic.AtomicReference<
+            DiskEvictSnapshot> LAST_DISK_EVICT =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    private static final java.util.ArrayDeque<DiskEvictSnapshot>
+            DISK_EVICT_RING = new java.util.ArrayDeque<>();
+    private static final java.util.concurrent.atomic.AtomicLong
+            DISK_EVICT_SEQUENCE =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong
+            DISK_EVICT_PASSES =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong
+            DISK_EVICT_CUMULATIVE_DELETED =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong
+            DISK_EVICT_CUMULATIVE_BYTES =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public static DiskEvictSnapshot lastDiskEvictSnapshot() {
+        return LAST_DISK_EVICT.get();
+    }
+    static DiskEvictSnapshot recordDiskEvictPass(
+            String trigger, TextureDiskCacheEvictor.Result r,
+            int roots, long startedMs, long endedMs) {
+        return recordDiskEvictPass(trigger, r, roots,
+                startedMs, endedMs,
+                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES);
+    }
+    static DiskEvictSnapshot recordDiskEvictPass(
+            String trigger, TextureDiskCacheEvictor.Result r,
+            int roots, long startedMs, long endedMs,
+            long capBytes) {
+        boolean latchBefore = emergencyLatched;
+        boolean latchAfter = nextEmergencyLatched(
+                latchBefore, r.bytesBefore, r.bytesAfter,
+                r.pass3Deleted, capBytes);
+        DiskEvictSnapshot snap = new DiskEvictSnapshot(
+                DISK_EVICT_SEQUENCE.incrementAndGet(),
+                trigger, startedMs, endedMs, roots, r,
+                capBytes, latchBefore, latchAfter);
+        LAST_DISK_EVICT.set(snap);
+        synchronized (DISK_EVICT_RING) {
+            DISK_EVICT_RING.addLast(snap);
+            while (DISK_EVICT_RING.size() > 8) {
+                DISK_EVICT_RING.pollFirst();
+            }
+        }
+        DISK_EVICT_PASSES.incrementAndGet();
+        DISK_EVICT_CUMULATIVE_DELETED.addAndGet(r.filesDeleted);
+        DISK_EVICT_CUMULATIVE_BYTES.addAndGet(r.bytesDeleted);
+        lastDiskEvictMs = endedMs;
+        lastDiskEvictBytesBefore = r.bytesBefore;
+        lastDiskEvictBytesAfter = r.bytesAfter;
+        lastDiskEvictDeleted = r.filesDeleted;
+        lastDiskEvictOverCap = snap.overCap;
+        lastDiskEvictNextEligibleMs = r.nextEligibleMs;
+        /* BUILD 9.112: set/clear per nextEmergencyLatched
+         * (clear only at the emergency target). */
+        emergencyLatched = latchAfter;
+        /* BUILD 9.113 (desk C/D): any pass-3 deletion
+         * refreshes the pressure dwell so brakes stay
+         * on through refill; deleted stems feed the
+         * refetch counter. */
+        if (r.pass3Deleted > 0) {
+            refreshCachePressure(endedMs);
+        }
+        noteEvictedStems(r.deletedStems);
+        return snap;
+    }
+    public static void recordDiskEvictPassForTest(
+            String trigger, TextureDiskCacheEvictor.Result r,
+            int roots, long nowMs) {
+        recordDiskEvictPass(trigger, r, roots, nowMs, nowMs);
+    }
+
+    /* BUILD 9.112: the evict-thread body, extracted so
+     * the rig proves the WIRING (latch passed into the
+     * evictor), not just the seam -- 9.111's rig called
+     * the 5-arg evictor directly while production used
+     * the 4-arg latched=false overload. */
+    public static TextureDiskCacheEvictor.Result runEvictPass(
+            java.util.List<File> roots, String trigger,
+            long capBytes, long graceMs, long nowMs) {
+        TextureDiskCacheEvictor.Result result =
+                TextureDiskCacheEvictor.evictIfNeeded(
+                        roots, capBytes, nowMs, graceMs,
+                        emergencyLatched,
+                        TexturePriorityHints.protectedStems());
+        recordDiskEvictPass(trigger, result,
+                roots == null ? 0 : roots.size(), nowMs,
+                System.currentTimeMillis(), capBytes);
+        return result;
+    }
+    public static void clearDiskEvictHistoryForTest() {
+        LAST_DISK_EVICT.set(null);
+        synchronized (DISK_EVICT_RING) {
+            DISK_EVICT_RING.clear();
+        }
+        DISK_EVICT_SEQUENCE.set(0L);
+        DISK_EVICT_PASSES.set(0L);
+        DISK_EVICT_CUMULATIVE_DELETED.set(0L);
+        DISK_EVICT_CUMULATIVE_BYTES.set(0L);
+        CACHE_DELETE_REASONS.clear();
+        lastDiskEvictMs = 0L;
+        lastDiskEvictBytesBefore = 0L;
+        lastDiskEvictBytesAfter = 0L;
+        lastDiskEvictDeleted = 0;
+        lastDiskEvictOverCap = false;
+        lastDiskEvictNextEligibleMs = 0L;
+        /* BUILD 9.112: latch leaked across rig cases. */
+        emergencyLatched = false;
+        /* BUILD 9.113: pressure + refetch state too. */
+        cachePressureUntilMs = 0L;
+        synchronized (EVICTED_STEMS) {
+            EVICTED_STEMS.clear();
+        }
+        REFETCH_AFTER_EVICT_TOTAL.set(0L);
+    }
+    public static String diskEvictHistorySummary() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("diskEvictHistory passes=")
+          .append(DISK_EVICT_PASSES.get())
+          .append(" cumulativeDeleted=")
+          .append(DISK_EVICT_CUMULATIVE_DELETED.get())
+          .append(" cumulativeBytesDeleted=")
+          .append(DISK_EVICT_CUMULATIVE_BYTES.get())
+          .append(" capBytes=")
+          .append(TextureDiskCacheEvictor.DEFAULT_CAP_BYTES)
+          .append(" targetBytes=")
+          .append((long) (TextureDiskCacheEvictor
+                  .DEFAULT_CAP_BYTES
+                  * TextureDiskCacheEvictor.TARGET_FRACTION))
+          .append(" emergencyLatched=")
+          .append(emergencyLatched)
+          .append(" cachePressureUntilMs=")
+          .append(cachePressureUntilMs)
+          .append(" cachePressureActive=")
+          .append(cachePressureActive())
+          .append(" refetchAfterEvictTotal=")
+          .append(REFETCH_AFTER_EVICT_TOTAL.get())
+          .append(" estimatedCacheBytes=")
+          .append(estimatedCacheBytes())
+          .append(" bytesSinceEvict=")
+          .append(DISK_BYTES_SINCE_EVICT.get())
+          .append(" pending=").append(DISK_EVICT_PENDING.get())
+          .append(" running=").append(DISK_EVICT_RUNNING.get())
+          .append("\n");
+        synchronized (DISK_EVICT_RING) {
+            for (DiskEvictSnapshot snap : DISK_EVICT_RING) {
+                sb.append("  diskEvictPass ")
+                  .append(snap.summary()).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    /* BUILD 9.110 caller backoff seams (cache desk E2):
+     * retry when the blocked set becomes eligible, not
+     * on the fixed 61 s cadence that predated the 5 min
+     * floor; and a zero-delete over-cap pass suppresses
+     * byte/pending/timer re-walks until eligibility.
+     * Retry/force triggers are never suppressed. */
+    public static long evictRetryDelayMs(
+            long nextEligibleMs, long nowMs) {
+        return evictRetryDelayMs(nextEligibleMs, nowMs,
+                false);
+    }
+    /* BUILD 9.112: latched retry clamp [5 s, 65 s].
+     * With the 60 s emergency floor wired, a latched
+     * zero-delete pass means everything left is <60 s
+     * old / temp / failed, so eligibility is at most
+     * ~60 s out; the 300 s clamp parked the 9.111
+     * scan's next walk 214 s while inflow ran. */
+    public static long evictRetryDelayMs(
+            long nextEligibleMs, long nowMs,
+            boolean latched) {
+        if (nextEligibleMs <= 0L) {
+            return 61_000L;
+        }
+        long delay = nextEligibleMs - nowMs;
+        if (delay < 5_000L) {
+            return 5_000L;
+        }
+        return Math.min(delay, latched ? 65_000L : 300_000L);
+    }
+
+    /* BUILD 9.112: zero-delete suppression expiry,
+     * clamped to lastEvict+60 s while latched. */
+    public static long evictEligibleAtMs(
+            long nextEligibleMs, long lastEvictMs,
+            boolean latched) {
+        long eligibleAt = nextEligibleMs > 0L
+                ? nextEligibleMs : lastEvictMs + 61_000L;
+        if (latched) {
+            eligibleAt = Math.min(eligibleAt,
+                    lastEvictMs + 60_000L);
+        }
+        return eligibleAt;
+    }
+
+    public static boolean shouldRunEvict(String trigger,
+            boolean lastOverCap, int lastDeleted,
+            long nowMs, long nextEligibleMs,
+            long lastEvictMs) {
+        return shouldRunEvict(trigger, lastOverCap,
+                lastDeleted, nowMs, nextEligibleMs,
+                lastEvictMs, false);
+    }
+    public static boolean shouldRunEvict(String trigger,
+            boolean lastOverCap, int lastDeleted,
+            long nowMs, long nextEligibleMs,
+            long lastEvictMs, boolean latched) {
+        if (!lastOverCap || lastDeleted > 0) {
+            return true;
+        }
+        if (!("byte".equals(trigger)
+                || "pending".equals(trigger)
+                || "timer".equals(trigger))) {
+            return true;
+        }
+        return nowMs >= evictEligibleAtMs(nextEligibleMs,
+                lastEvictMs, latched);
+    }
+
+    /* BUILD 9.107: the evictor's exact root list, shared
+     * with the dev scanner so both measure the same
+     * trees (scanner walked one external base while the
+     * evictor walked all bases -- incomparable numbers). */
+    public final java.util.List<File> diskCacheRoots() {
+        java.util.List<File> roots = new java.util.ArrayList<>();
+        try {
+            for (File base : GlobalOptions.INSTANCE
+                    .getInstance().getAvailableCacheDirs()) {
+                if (base != null) {
+                    roots.add(new File(base, "tex2"));
+                    roots.add(new File(base, "textures"));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        roots.add(getBaseDir());
+        roots.add(getTextureTempDir());
+        /* BUILD 9.108: dedupe roots here (scanner printed
+         * all 6 roots; a naive sum double-counted to
+         * ~1.65 GB). Evictor deduped already; now the
+         * shared list itself is unique. */
+        java.util.List<File> deduped =
+                new java.util.ArrayList<>();
+        java.util.Set<String> seenRoots9108 =
+                new java.util.HashSet<>();
+        for (File root : roots) {
+            if (root == null) continue;
+            String key;
+            try {
+                key = root.getCanonicalPath();
+            } catch (Exception e) {
+                key = root.getAbsolutePath();
+            }
+            if (seenRoots9108.add(key)) {
+                deduped.add(root);
+            }
+        }
+        return deduped;
+    }
+
+    /* BUILD 9.107 F0/F2: decode queue depth + summary.
+     * Phase split is labelled approximate: gate-active
+     * work also sits on the decompressor/loader, so
+     * gateWaiting + decompressorQueued + fetchPending
+     * overlaps decoded pending rather than summing to it. */
+    /* BUILD 9.108 seams (rig-proven). */
+    public static int decodeThreadsForCores(int cores) {
+        int n = cores / 3;
+        if (n < 2) n = 2;
+        if (n > 4) n = 4;
+        return n;
+    }
+
+    /* BUILD 9.108: skip the low-quality first decode
+     * when HQ is on and the local tier is <=256: the
+     * .jp2 is already local when this runs, the HQ
+     * decode is capped small, and the intermediate only
+     * doubled J2K work on the bottleneck thread. HQ
+     * off keeps the low decode (it is the only one);
+     * larger tiers keep low+high for grey-time. */
+    public static boolean shouldSkipLowPhase(
+            boolean highQualityTextures, int textureSizeCap) {
+        return highQualityTextures
+                && textureSizeCap > 0
+                && textureSizeCap <= 256;
+    }
+
+    public final int decodeQueueDepth() {
+        int depth = this.memoryAwareExecutor.waitingCount()
+                + this.memoryAwareExecutor.activeCount();
+        if (this.decompressorExecutor instanceof
+                java.util.concurrent.ThreadPoolExecutor) {
+            depth += ((java.util.concurrent.ThreadPoolExecutor)
+                    this.decompressorExecutor).getQueue().size();
+        }
+        return depth;
+    }
+    public final String decodeQueueSummary() {
+        int decompQueued = -1;
+        int decompActive = -1;
+        if (this.decompressorExecutor instanceof
+                java.util.concurrent.ThreadPoolExecutor) {
+            java.util.concurrent.ThreadPoolExecutor tpe =
+                    (java.util.concurrent.ThreadPoolExecutor)
+                            this.decompressorExecutor;
+            decompQueued = tpe.getQueue().size();
+            decompActive = tpe.getActiveCount();
+        }
         long now = System.currentTimeMillis();
-        if (!force && now - LAST_DISK_EVICT_MS.get()
-                < 5L * 60L * 1000L) {
+        return "decodeQueue gateWaiting="
+                + this.memoryAwareExecutor.waitingCount()
+                + " gateActive="
+                + this.memoryAwareExecutor.activeCount()
+                + " gatePaused="
+                + this.memoryAwareExecutor.isPaused()
+                + " gateOldestWaitingAgeMs="
+                + this.memoryAwareExecutor
+                        .oldestWaitingAgeMs(now)
+                + " gateStaleExpired="
+                + this.memoryAwareExecutor.staleExpiredCount()
+                + " decompressorQueued=" + decompQueued
+                + " decompressorActive=" + decompActive
+                + " decodedPending=" + pendingRequestCount()
+                + " fetchPending=" + this.textureCompressedCache
+                        .pendingRequestCount()
+                + " decodeThreads=" + decodeThreadsForCores(Runtime.getRuntime().availableProcessors()) + " phaseSplit=approximate-overlap";
+    }
+    public final String oldestPendingSummary(int cap) {
+        StringBuilder sb = new StringBuilder(
+                "oldestDecodedPending:");
+        for (String line : pendingSnapshot(cap,
+                System.currentTimeMillis())) {
+            sb.append("\n  ").append(line);
+        }
+        return sb.toString();
+    }
+
+    public final void maybeEvictDiskCache(boolean force) {
+        maybeEvictDiskCache(force, 0L);
+    }
+
+    public final void maybeEvictDiskCache(boolean force,
+            long bytesWritten) {
+        maybeEvictDiskCache(force, bytesWritten,
+                force ? "force" : "byte");
+    }
+
+    private void maybeEvictDiskCache(boolean force,
+            long bytesWritten, final String trigger) {
+        if (bytesWritten > 0L) {
+            DISK_BYTES_SINCE_EVICT.addAndGet(bytesWritten);
+        }
+        /* BUILD 9.112: estimate-based re-latch. Bounds
+         * the clear-at-target excursion to ~one commit
+         * past cap instead of a full pass interval of
+         * unsqueezed inflow. Squeeze + deferred drain
+         * ride applyDownloadBackpressure. */
+        if (!emergencyLatched && lastDiskEvictMs > 0L
+                && latchOnEstimate(false,
+                        estimatedCacheBytes(),
+                        TextureDiskCacheEvictor
+                                .DEFAULT_CAP_BYTES)) {
+            emergencyLatched = true;
+            /* BUILD 9.113 (desk C): crossing also starts
+             * the pressure dwell. */
+            refreshCachePressure(System.currentTimeMillis());
+            try {
+                this.textureCompressedCache
+                        .applyDownloadBackpressure();
+            } catch (Throwable ignored) {
+            }
+        }
+        startDiskEvictTimer();
+        long now = System.currentTimeMillis();
+        boolean byteTrigger = DISK_BYTES_SINCE_EVICT.get()
+                >= DISK_EVICT_BYTE_TRIGGER;
+        if (!force && !byteTrigger
+                && now - LAST_DISK_EVICT_MS.get()
+                        < DISK_EVICT_THROTTLE_MS) {
+            return;
+        }
+        /* BUILD 9.110: zero-delete over-cap suppression
+         * (one walk per eligibility change, not per
+         * trigger). The deferred pass is scheduled at
+         * eligibility; an already-scheduled retry covers
+         * it via the shared CAS. */
+        if (!shouldRunEvict(trigger, lastDiskEvictOverCap,
+                lastDiskEvictDeleted, now,
+                lastDiskEvictNextEligibleMs,
+                LAST_DISK_EVICT_MS.get(),
+                emergencyLatched)) {
+            DISK_EVICT_PENDING.set(true);
+            long eligibleAt = evictEligibleAtMs(
+                    lastDiskEvictNextEligibleMs,
+                    LAST_DISK_EVICT_MS.get(),
+                    emergencyLatched);
+            scheduleDiskEvictDelayed(
+                    Math.max(100L, eligibleAt - now + 100L));
+            return;
+        }
+        /* BUILD 9.107 floor: byte/pending passes at most
+         * one walk per interval unless over cap;
+         * deferred pass is scheduled, not forgotten.
+         * BUILD 9.113 (desk B): floor applies while
+         * latched too (10 s; severe escape in
+         * evictMinIntervalMs, blocked convergence via
+         * lastDiskEvictOverCap above). */
+        long minIntervalMs = evictMinIntervalMs(
+                emergencyLatched, estimatedCacheBytes(),
+                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES);
+        if (("byte".equals(trigger)
+                || "pending".equals(trigger))
+                && !lastDiskEvictOverCap
+                && LAST_DISK_EVICT_MS.get() > 0L
+                && now - LAST_DISK_EVICT_MS.get()
+                        < minIntervalMs) {
+            DISK_EVICT_PENDING.set(true);
+            scheduleDiskEvictDelayed(
+                    minIntervalMs
+                            - (now - LAST_DISK_EVICT_MS.get())
+                            + 100L);
             return;
         }
         if (!DISK_EVICT_RUNNING.compareAndSet(false, true)) {
+            /* Dropped pass is no longer forgotten. */
+            DISK_EVICT_PENDING.set(true);
             return;
         }
-        LAST_DISK_EVICT_MS.set(now);
-        final java.util.List<File> roots =
-                new java.util.ArrayList<>();
+        final long bytesAtSnapshot =
+                DISK_BYTES_SINCE_EVICT.get();
+        final java.util.List<File> roots;
         try {
-            roots.add(getBaseDir());
-            roots.add(getTextureTempDir());
+            roots = diskCacheRoots();
         } catch (Exception e) {
             DISK_EVICT_RUNNING.set(false);
+            DISK_EVICT_PENDING.set(true);
             return;
         }
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
+                long startedMs = System.currentTimeMillis();
                 try {
+                    /* BUILD 9.112: latch wired into the
+                     * evictor via runEvictPass (9.111
+                     * called the latched=false overload). */
                     TextureDiskCacheEvictor.Result result =
-                            TextureDiskCacheEvictor.evictIfNeeded(
-                                    roots,
+                            runEvictPass(roots, trigger,
                                     TextureDiskCacheEvictor
                                             .DEFAULT_CAP_BYTES,
-                                    System.currentTimeMillis(),
                                     TextureDiskCacheEvictor
-                                            .DEFAULT_GRACE_MS);
-                    if (result.filesDeleted > 0) {
+                                            .DEFAULT_GRACE_MS,
+                                    startedMs);
+                    /* BUILD 9.112: every pass end (and so
+                     * every latch transition) recomputes
+                     * the download squeeze incl. the HTTP
+                     * pool and drains deferred admission;
+                     * 9.111 recomputed only on fetch
+                     * completion / cap change. */
+                    try {
+                        textureCompressedCache
+                                .applyDownloadBackpressure();
+                    } catch (Throwable ignored) {
+                    }
+                    if (result.filesDeleted > 0
+                            || lastDiskEvictOverCap) {
                         Debug.Printf("TextureDiskCache: recycled "
-                                + "%d files, %d -> %d bytes",
+                                + "%d files, %d -> %d bytes"
+                                + " overCap=%b",
                                 Integer.valueOf(result.filesDeleted),
                                 Long.valueOf(result.bytesBefore),
-                                Long.valueOf(result.bytesAfter));
+                                Long.valueOf(result.bytesAfter),
+                                Boolean.valueOf(
+                                        lastDiskEvictOverCap));
+                    }
+                    /* BUILD 9.112: latched-but-under-cap
+                     * must still converge to the
+                     * emergency target. */
+                    if (lastDiskEvictOverCap
+                            || emergencyLatched) {
+                        scheduleDiskEvictRetry();
                     }
                 } catch (Throwable ignored) {
                 } finally {
+                    LAST_DISK_EVICT_MS.set(
+                            System.currentTimeMillis());
+                    DISK_BYTES_SINCE_EVICT.addAndGet(
+                            -bytesAtSnapshot);
+                    if (DISK_BYTES_SINCE_EVICT.get() < 0L) {
+                        DISK_BYTES_SINCE_EVICT.set(0L);
+                    }
                     DISK_EVICT_RUNNING.set(false);
+                    boolean wantPending = DISK_EVICT_PENDING
+                            .getAndSet(false)
+                            || DISK_BYTES_SINCE_EVICT.get()
+                                    >= DISK_EVICT_BYTE_TRIGGER;
+                    if (wantPending) {
+                        /* BUILD 9.110: no immediate re-walk
+                         * after a zero-delete over-cap
+                         * pass; the eligibility retry (or
+                         * delayed pass) owns the next walk
+                         * and pending stays set for it. */
+                        if (shouldRunEvict("pending",
+                                lastDiskEvictOverCap,
+                                lastDiskEvictDeleted,
+                                System.currentTimeMillis(),
+                                lastDiskEvictNextEligibleMs,
+                                LAST_DISK_EVICT_MS.get(),
+                                emergencyLatched)) {
+                            maybeEvictDiskCache(true, 0L,
+                                    "pending");
+                        } else {
+                            DISK_EVICT_PENDING.set(true);
+                        }
+                    }
                 }
             }
         }, "TextureDiskEvict");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /* Deferred re-pass (min-interval floor or BUILD
+     * 9.110 zero-delete eligibility suppression). */
+    private void scheduleDiskEvictDelayed(
+            final long delayMs) {
+        if (!DISK_EVICT_RETRY_SCHEDULED
+                .compareAndSet(false, true)) {
+            return;
+        }
+        Thread retry = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(Math.max(100L, delayMs));
+                } catch (InterruptedException ignored) {
+                }
+                DISK_EVICT_RETRY_SCHEDULED.set(false);
+                if (DISK_EVICT_PENDING.getAndSet(false)
+                        || DISK_BYTES_SINCE_EVICT.get()
+                                >= DISK_EVICT_BYTE_TRIGGER) {
+                    maybeEvictDiskCache(true, 0L, "pending");
+                }
+            }
+        }, "TextureDiskEvictDelayed");
+        retry.setDaemon(true);
+        retry.start();
+    }
+
+    private void scheduleDiskEvictRetry() {
+        if (!DISK_EVICT_RETRY_SCHEDULED
+                .compareAndSet(false, true)) {
+            return;
+        }
+        /* BUILD 9.110: sleep until the blocked set is
+         * eligible (clamped 5 s..5 min), not fixed 61 s. */
+        final long delayMs = evictRetryDelayMs(
+                lastDiskEvictNextEligibleMs,
+                System.currentTimeMillis(),
+                emergencyLatched);
+        Thread retry = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException ignored) {
+                }
+                DISK_EVICT_RETRY_SCHEDULED.set(false);
+                /* The retry pass satisfies any pending
+                 * intent kept by zero-delete suppression. */
+                DISK_EVICT_PENDING.set(false);
+                maybeEvictDiskCache(true, 0L, "retry");
+            }
+        }, "TextureDiskEvictRetry");
+        retry.setDaemon(true);
+        retry.start();
+    }
+
+    /* Timer backstop: a seated user with no new commits
+     * still converges. Scans only when writes since the
+     * last pass or an over-cap end state say so. */
+    private void startDiskEvictTimer() {
+        if (!DISK_EVICT_TIMER_STARTED
+                .compareAndSet(false, true)) {
+            return;
+        }
+        java.util.concurrent.ScheduledExecutorService timer =
+                java.util.concurrent.Executors
+                        .newSingleThreadScheduledExecutor(
+                                new java.util.concurrent
+                                        .ThreadFactory() {
+                                    @Override
+                                    public Thread newThread(
+                                            Runnable r) {
+                                        Thread t = new Thread(r,
+                                                "TextureDiskEvictTimer");
+                                        t.setDaemon(true);
+                                        return t;
+                                    }
+                                });
+        timer.scheduleAtFixedRate(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (DISK_BYTES_SINCE_EVICT.get() > 0L
+                            || lastDiskEvictOverCap
+                            || emergencyLatched
+                            || DISK_EVICT_PENDING.get()) {
+                        maybeEvictDiskCache(true, 0L, "timer");
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }, 5L, 5L, java.util.concurrent.TimeUnit.MINUTES);
     }
 
     private TextureCache() {
@@ -319,8 +1300,23 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         this.cacheDirLock = new Object();
         this.isLowMemory = new AtomicBoolean(false);
         this.textureCompressedCache = new TextureCompressedCache();
-        this.decompressorExecutor = new WeakExecutor("TextureDecompressor", 1, new PriorityBlockingQueue());
-        this.memoryAwareExecutor = new StartingExecutor(0, 1, null);
+        /* BUILD 9.108: decode parallelised (Firestorm
+         * image-decode pool shape, mobile-scaled).
+         * Was 1 decompressor thread + 1-slot Prim gate
+         * against up to 128 download threads: queue age
+         * was decode-bound (176 pending, oldest 12.8 s in
+         * the 9.107 scan). Gate slots match threads so
+         * priority ordering still decides who runs;
+         * memory pause (setTextureMemoryState) still
+         * gates admission. Each request owns its OpenJPEG
+         * instance; no shared native state. */
+        int decodeThreads = decodeThreadsForCores(
+                Runtime.getRuntime().availableProcessors());
+        this.decompressorExecutor = new WeakExecutor(
+                "TextureDecompressor", decodeThreads,
+                new PriorityBlockingQueue());
+        this.memoryAwareExecutor =
+                new StartingExecutor(decodeThreads);
     }
 
 
@@ -442,10 +1438,17 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 completeRequest(null);
             } else {
                 this.compressedFile = (File) resource;
-                if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
-                    this.this$0.getMemoryAwareExecutor().queueRequest(this);
-                } else {
-                    this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
+                try {
+                    if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
+                        this.this$0.getMemoryAwareExecutor().queueRequest(this);
+                    } else {
+                        this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
+                    }
+                } catch (Throwable t) {
+                    /* BUILD 9.105: submit/queue escape stranded
+                     * the decode request + holders. */
+                    Debug.Warning(t);
+                    completeRequest(null);
                 }
             }
         }
@@ -472,18 +1475,45 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
         @Override // com.lumiyaviewer.lumiya.utils.HasPriority
         public int getPriority() {
+            /* BUILD 9.107 F1: Prim by live hint bucket
+             * (selected 3 .. unseen 7); HQ phase inherits
+             * its texture's bucket instead of flat-lowest.
+             * Sculpt 1 / Baked 2 ahead; other classes
+             * (Terrain/Asset) at medium standing 5. */
             DrawableTextureParams params = getParams$app_debug();
-            if (this.this$0.canBeLowQuality(params) && this.lowQualityDone) {
-                return 4;
-            }
             switch (WhenMappings.$EnumSwitchMapping$0[params.getTextureClass().ordinal()]) {
                 case 1:
                     return 2;
                 case 2:
                     return 1;
                 default:
-                    return 3;
+                    if (params.getTextureClass()
+                            == TextureClass.Prim) {
+                        return TexturePriorityHints
+                                .decodePriority(
+                                        params.getUuid());
+                    }
+                    return 5;
             }
+        }
+
+        @Override
+        public boolean isStaleDemand() {
+            DrawableTextureParams params = getParams$app_debug();
+            return params.getTextureClass()
+                    == TextureClass.Prim
+                    && TexturePriorityHints.staleDemandFor(
+                            params.getUuid(),
+                            startedAtMs > 0L
+                                    ? System.currentTimeMillis()
+                                            - startedAtMs
+                                    : 0L,
+                            this.lowQualityDone);
+        }
+
+        @Override
+        public void onStaleDemand() {
+            completeRequest(null);
         }
 
         @Override // java.lang.Runnable
@@ -498,7 +1528,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 completeRequest(null);
                 return;
             }
-            if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone) {
+            if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone && !shouldSkipLowPhase(GlobalOptions.INSTANCE.getInstance().highQualityTextures, GlobalOptions.INSTANCE.getInstance().textureSizeCap)) {
                 OpenJPEG result = decompress(file, this.this$0.getResourceFile(params, false), false);
                 if (result == null) {
                     if (!maybeRetryAfterEvict()) {
@@ -529,11 +1559,21 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public void start() {
             this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
         }
+
+        /* BUILD 9.105: gate start() throw completes the
+         * request (slot already freed by the executor). */
+        @Override
+        public void onStartFailed(Throwable t) {
+            Debug.Warning(t);
+            this.this$0.getMemoryAwareExecutor()
+                    .completeRequest(this);
+            completeRequest(null);
+        }
     }
 
     /* JADX INFO: compiled from: TextureCache.kt */
     @Metadata(d1 = {"\u00002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0002\b\u0004\b\u0082\u0004\u0018\u00002\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\u00012\u00020\u00042\u00020\u0005B)\u0012\u0006\u0010\u0006\u001a\u00020\u0002\u0012\u0012\u0010\u0007\u001a\u000e\u0012\u0004\u0012\u00020\u0002\u0012\u0004\u0012\u00020\u00030\b\u0012\u0006\u0010\t\u001a\u00020\n¢\u0006\u0002\u0010\u000bJ\b\u0010\f\u001a\u00020\rH\u0016J\b\u0010\u000e\u001a\u00020\rH\u0016J\b\u0010\u000f\u001a\u00020\rH\u0016J\b\u0010\u0010\u001a\u00020\rH\u0016R\u000e\u0010\t\u001a\u00020\nX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0011"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/textures/TextureCache$TextureLoadRequest;", "Lcom/lumiyaviewer/lumiya/res/ResourceRequest;", "Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;", "Lcom/lumiyaviewer/lumiya/openjpeg/OpenJPEG;", "Ljava/lang/Runnable;", "Lcom/lumiyaviewer/lumiya/res/executors/Startable;", "params", "manager", "Lcom/lumiyaviewer/lumiya/res/ResourceManager;", "rawFile", "Ljava/io/File;", "(Lcom/lumiyaviewer/lumiya/res/textures/TextureCache;Lcom/lumiyaviewer/lumiya/render/tex/DrawableTextureParams;Lcom/lumiyaviewer/lumiya/res/ResourceManager;Ljava/io/File;)V", "cancelRequest", "", "execute", "run", "start", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
-    private final class TextureLoadRequest extends ResourceRequest<DrawableTextureParams, OpenJPEG> implements Runnable, Startable, ResourceConsumer {
+    private final class TextureLoadRequest extends ResourceRequest<DrawableTextureParams, OpenJPEG> implements Runnable, Startable, ResourceConsumer, HasPriority {
         private final File rawFile;
         /* BUILD 9.99: set when the raw entry failed and this
          * request fell through to the compressed source;
@@ -562,10 +1602,15 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
         @Override // com.lumiyaviewer.lumiya.res.ResourceRequest
         public void execute() {
-            if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
-                this.this$0.getMemoryAwareExecutor().queueRequest(this);
-            } else {
-                LoaderExecutor.INSTANCE.getInstance().execute(this);
+            try {
+                if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
+                    this.this$0.getMemoryAwareExecutor().queueRequest(this);
+                } else {
+                    LoaderExecutor.INSTANCE.getInstance().execute(this);
+                }
+            } catch (Throwable t) {
+                Debug.Warning(t);
+                completeRequest(null);
             }
         }
 
@@ -578,12 +1623,18 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public void OnResourceReady(Object resource, boolean success) {
             if (resource instanceof File) {
                 this.compressedFile = (File) resource;
-                if (getParams$app_debug().getTextureClass()
-                        == TextureClass.Prim) {
-                    this.this$0.getMemoryAwareExecutor()
-                            .queueRequest(this);
-                } else {
-                    this.this$0.getDecompressorExecutor().submit(this);
+                try {
+                    if (getParams$app_debug().getTextureClass()
+                            == TextureClass.Prim) {
+                        this.this$0.getMemoryAwareExecutor()
+                                .queueRequest(this);
+                    } else {
+                        this.this$0.getDecompressorExecutor()
+                                .submit(this);
+                    }
+                } catch (Throwable t) {
+                    Debug.Warning(t);
+                    completeRequest(null);
                 }
             } else {
                 completeRequest(null);
@@ -629,6 +1680,12 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                         getParams$app_debug().getTextureClass(),
                         OpenJPEG.ImageFormat.Raw, true);
                 if (isValidDecoded(jpeg)) {
+                    /* BUILD 9.105: raw-hit serve touches mtime.
+                     * This is the warm-cache path every login;
+                     * without it the hottest raw entries carried
+                     * the oldest mtimes and disk LRU evicted
+                     * them first. */
+                    touchCacheFile(this.rawFile);
                     completeRequest(jpeg);
                     return;
                 }
@@ -643,7 +1700,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                  * this same request (re-fetching once if that
                  * entry is poisoned too) instead of completing
                  * null and depending on the holder to retry. */
-                this.rawFile.delete();
+                deleteQuietly(this.rawFile, "raw-invalid");
                 try {
                     this.this$0.getTextureCompressedCache()
                             .RequestResource(
@@ -661,6 +1718,51 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         @Override // com.lumiyaviewer.lumiya.res.executors.Startable
         public void start() {
             LoaderExecutor.INSTANCE.getInstance().execute(this);
+        }
+
+        @Override
+        public void onStartFailed(Throwable t) {
+            Debug.Warning(t);
+            this.this$0.getMemoryAwareExecutor()
+                    .completeRequest(this);
+            completeRequest(null);
+        }
+
+        /* BUILD 9.107 F1/F3: raw-hit loads carry the same
+         * hint priority + stale expiry as decompress. */
+        @Override
+        public int getPriority() {
+            DrawableTextureParams params = getParams$app_debug();
+            if (params.getTextureClass()
+                    == TextureClass.Prim) {
+                return TexturePriorityHints.decodePriority(
+                        params.getUuid());
+            }
+            if (params.getTextureClass()
+                    == TextureClass.Sculpt) return 1;
+            if (params.getTextureClass()
+                    == TextureClass.Baked) return 2;
+            return 5;
+        }
+
+        @Override
+        public boolean isStaleDemand() {
+            DrawableTextureParams params = getParams$app_debug();
+            return params.getTextureClass()
+                    == TextureClass.Prim
+                    && this.compressedFile == null
+                    && TexturePriorityHints.staleDemandFor(
+                            params.getUuid(),
+                            startedAtMs > 0L
+                                    ? System.currentTimeMillis()
+                                            - startedAtMs
+                                    : 0L,
+                            false);
+        }
+
+        @Override
+        public void onStaleDemand() {
+            completeRequest(null);
         }
     }
 
@@ -692,6 +1794,16 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      *    heals that on next use instead of sticking. */
     private OpenJPEG decompressTexture(DrawableTextureParams params,
             File source, File rawFile, boolean highQuality) {
+        /* BUILD 9.113 (desk D): baked/sculpt jp2 stems
+         * are class-free by filename; register for
+         * eviction-tier protection (60 s TTL, refreshed
+         * on each decode/admit). */
+        if (params.getTextureClass() == TextureClass.Baked
+                || params.getTextureClass()
+                        == TextureClass.Sculpt) {
+            TexturePriorityHints.noteProtectedClass(
+                    params.getUuid());
+        }
         /* Refresh epoch at decode start; the raw commit
          * below is skipped if a refresh/clear bumped it
          * while decoding. (Not ResourceRequest.epochStamp:
@@ -789,10 +1901,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
             File tmpFile = new File(rawFile.getAbsolutePath()
                     + ".tmpdec-" + uniqueTmpSuffix());
-            jpeg.SaveRaw(tmpFile);
+            if (shouldWriteDerived(emergencyLatched,
+                    cachePressureActive(),
+                    params.getTextureClass())) jpeg.SaveRaw(tmpFile);
+            boolean rawCommitted = false;
             if (tmpFile.isFile() && tmpFile.length() > 0
                     && refreshEpoch(params.getUuid()) == epoch) {
-                if (!tmpFile.renameTo(rawFile)) {
+                rawCommitted = tmpFile.renameTo(rawFile);
+                if (!rawCommitted) {
                     deleteQuietly(tmpFile);
                 }
             } else {
@@ -800,7 +1916,13 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
             Debug.Log("Decompressed texture "
                     + rawFile.getAbsolutePath());
-            maybeEvictDiskCache(false);
+            /* BUILD 9.112: count only a committed rename;
+             * gated/failed/pre-existing raw inflated the
+             * byte accounting (and the latch estimate). */
+            maybeEvictDiskCache(false,
+                    derivedCommittedBytes(rawCommitted,
+                            rawFile.isFile()
+                                    ? rawFile.length() : 0L));
         } catch (Exception e) {
             Debug.Warning(e);
         }
@@ -912,11 +2034,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
             for (File file : files) {
                 if (file.getName().startsWith(prefix)) {
-                    try {
-                        file.delete();
-                    } catch (Exception e) {
-                        Debug.Warning(e);
-                    }
+                    deleteQuietly(file, "sidecar");
                 }
             }
         }
@@ -958,11 +2076,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
             for (File file : files) {
                 if (file.getName().startsWith(prefix)) {
-                    try {
-                        file.delete();
-                    } catch (Exception e) {
-                        Debug.Warning(e);
-                    }
+                    deleteQuietly(file, "sidecar");
                 }
             }
         }

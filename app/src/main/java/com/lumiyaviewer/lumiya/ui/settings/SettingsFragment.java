@@ -691,7 +691,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             }
             Preference avatarPref = findPreference("avatarCountLimit");
             if (avatarPref != null) {
-                avatarPref.setSummary("%s active avatars to draw");
+                avatarPref.setSummary("%s full avatars to draw (you count; largest on screen first, others simplified or names only)");
             }
             Preference dynPref = findPreference("gl_dynamic_lighting");
             if (dynPref != null) {
@@ -718,7 +718,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         int userAvatars = parsePrefInt(prefs, "avatarCountLimit", 5);
         setAdaptiveSummary("avatarCountLimit", "Adaptive level " + lvl
                 + " - now " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.avatarLimitFor(userAvatars, lvl)
-                + " active avatars (your setting " + userAvatars + ")");
+                + " full avatars (your setting " + userAvatars + ")");
         boolean userDyn = prefs.getBoolean("gl_dynamic_lighting", false);
         setAdaptiveSummary("gl_dynamic_lighting", "Adaptive level " + lvl
                 + " - now " + (!userDyn ? "off (your setting off)"

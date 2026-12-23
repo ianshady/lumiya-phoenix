@@ -33,6 +33,8 @@ public final class FadingTextViewLog {
     private final int logTextColor;
     private final Handler mHandler;
     private boolean removeStaleChatsPosted;
+    /* BUILD 9.108: one bubble per message (see ChatBubbleDedup). */
+    private final ChatBubbleDedup bubbleDedup = new ChatBubbleDedup();
     private final UserManager userManager;
 
     public FadingTextViewLog(UserManager userManager, Context context, LinearLayout chatsOverlayLayout, int logTextColor, int logBackgroundColor) {
@@ -107,6 +109,27 @@ public final class FadingTextViewLog {
                 str = plainTextMessage;
             }
             if (chatMessageEvent.getIsNewMessage()) {
+                /* BUILD 9.108: duplicate delivery (same row ID, or
+                 * same sender+text inside the window from a second
+                 * DB row) shows one bubble; an already-shown ID
+                 * reuses its overlay instead of orphaning it. */
+                com.lumiyaviewer.lumiya.dao.ChatMessage cm =
+                        chatMessageEvent.getChatMessage();
+                long msgId = cm.getId() != null
+                        ? cm.getId().longValue() : -1L;
+                String sender = cm.getSenderUUID() != null
+                        ? cm.getSenderUUID().toString()
+                        : String.valueOf(cm.getSenderName());
+                ChatEventOverlay existing =
+                        this.chatEventOverlays.get(msgId);
+                if (existing != null) {
+                    textView = existing.textView;
+                } else if (!this.bubbleDedup.tryAcquire(msgId,
+                        sender, charSequence,
+                        SystemClock.uptimeMillis())) {
+                    return;
+                }
+                if (textView == null) {
                 DisplayMetrics displayMetrics = this.context.getResources().getDisplayMetrics();
                 int applyDimension = (int) TypedValue.applyDimension(1, 10.0f, displayMetrics);
                 int applyDimension2 = (int) TypedValue.applyDimension(1, 5.0f, displayMetrics);
@@ -129,6 +152,7 @@ public final class FadingTextViewLog {
                 }
                 this.chatEventOverlays.put(chatMessageEvent.getChatMessage().getId(), new ChatEventOverlay(SystemClock.uptimeMillis(), textView));
                 postRemovingStaleChats();
+                }
             } else {
                 ChatEventOverlay chatEventOverlay = this.chatEventOverlays.get(chatMessageEvent.getChatMessage().getId());
                 if (chatEventOverlay != null) {

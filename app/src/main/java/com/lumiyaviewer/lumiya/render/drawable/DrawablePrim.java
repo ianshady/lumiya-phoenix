@@ -6,6 +6,7 @@ import android.opengl.GLES20;
 import android.opengl.Matrix;
 import androidx.core.view.ViewCompat;
 import com.lumiyaviewer.lumiya.render.RenderContext;
+import com.lumiyaviewer.lumiya.render.StagedMaterialCache;
 import com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton;
 import com.lumiyaviewer.lumiya.render.avatar.AvatarTextures;
 import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
@@ -25,6 +26,7 @@ import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.TextureAnimState;
 import com.lumiyaviewer.lumiya.slproto.textures.MutableSLTextureEntryFace;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
@@ -66,6 +68,18 @@ public final class DrawablePrim {
     private final boolean singleFaceFullbright;
     private final boolean[] faceFullbright;
     private final float[] singleFaceMatrix;
+    /* BUILD 9.110: per-face TE UV components
+     * (offsetU, offsetV, repeatU, repeatV, rotation)
+     * + TE face id, retained so a TextureAnim frame
+     * can build its override matrix with TE fallback
+     * for non-animated components without mutating
+     * the pooled TE or the static FaceUVMatrices.
+     * faceTexParams is null in single-face form
+     * (singleTexParams instead) and vice versa. */
+    private final float[] faceTexParams;
+    private final int[] faceTeIds;
+    private final float[] singleTexParams;
+    private final float[] animUvScratch = new float[16];
     private final DrawableFaceTexture singleFaceTexture;
     private final DrawableGeometry volumeGeometry;
     /* BUILD 7.1 (materials): per-geometry-face material draw
@@ -88,6 +102,12 @@ public final class DrawablePrim {
     private boolean cachedTexMatrixValid;
     private final float[] cachedTexMatrix = new float[16];
     private int cachedClassicAutoMask;
+    /* BUILD 9.112 (F5): lazy geometry bind for
+     * DrawFast20 passes 1/2 -- bound on the first face
+     * that actually draws, not unconditionally per prim
+     * per pass. Pass 3 binds at entry exactly as before
+     * (9.29 HUD fence). */
+    private boolean fastGeometryBound;
     private boolean cachedClassicFullbright;
     private float cachedClassicGlow;
 
@@ -137,12 +157,18 @@ public final class DrawablePrim {
             this.FaceUVMatrices = new float[this.FaceCount * 16];
             this.faceMaterialDraws = null;
             this.singleFaceMaterialDraw = null;
+            this.faceTexParams = null;
+            this.faceTeIds = null;
+            this.singleTexParams = null;
             return;
         }
         SLTextureEntryFace textureEntryFace = textures.getDefaultTexture();
         if (textures.isSingleFace() && isFacesCombined) {
             this.isSingleFace = true;
             this.singleFaceMatrix = new float[16];
+            this.singleTexParams = new float[5];
+            this.faceTexParams = null;
+            this.faceTeIds = null;
             SLTextureEntryFace textureEntryFace2 = textures.GetFace(0);
             if (textureEntryFace2 != null) {
                 this.singleFaceColor = textureEntryFace2.getRGBA(textureEntryFace);
@@ -157,11 +183,15 @@ public final class DrawablePrim {
                 }
                 this.singleFaceTexture = drawableFaceTexture;
                 initFaceUVMatrix(textureEntryFace, textureEntryFace2, this.singleFaceMatrix, 0);
+                recordTexParams(textureEntryFace,
+                        textureEntryFace2,
+                        this.singleTexParams, 0);
             } else {
                 this.singleFaceColor = 0;
                 this.singleFaceGlow = 0.0f;
                 this.singleFaceFullbright = false;
                 this.singleFaceTexture = null;
+                this.singleTexParams[0] = Float.NaN;
             }
             this.faceFullbright = null;
             this.FaceColorsIDs = null;
@@ -184,6 +214,13 @@ public final class DrawablePrim {
         this.FaceUVMatrices = new float[this.FaceCount * 16];
         this.faceMaterialDraws = new FaceMaterialDraw[this.FaceCount];
         this.singleFaceMaterialDraw = null;
+        this.faceTexParams = new float[this.FaceCount * 5];
+        this.faceTeIds = new int[this.FaceCount];
+        this.singleTexParams = null;
+        for (int q = 0; q < this.FaceCount; q++) {
+            this.faceTexParams[q * 5] = Float.NaN;
+            this.faceTeIds[q] = drawableGeometry.getFaceID(q);
+        }
         int i = 0;
         int i2 = this.FaceCount;
         for (int j = 0; j < i2; j++) {
@@ -198,6 +235,9 @@ public final class DrawablePrim {
                     this.FaceTextures[j] = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID2, primDrawParams.getBakes()));
                 }
                 initFaceUVMatrix(textureEntryFace, textureEntryFace3, this.FaceUVMatrices, j * 16);
+                recordTexParams(textureEntryFace,
+                        textureEntryFace3,
+                        this.faceTexParams, j * 5);
             }
             FaceMaterial faceMaterial = primDrawParams.faceMaterial(drawableGeometry.getFaceID(j));
             if (faceMaterial != null) {
@@ -237,6 +277,23 @@ public final class DrawablePrim {
         }
     }
 
+    /* BUILD 9.109: holder continuity across rebuild
+     * (see DrawableFaceTexture.inheritFrom). Called by
+     * DrawableObject before the prim swap so a material
+     * poke / TE redelivery never blanks a drawing
+     * known-alpha layer for the reload window. */
+    public final int inheritHoldersFrom(DrawablePrim old) {
+        if (old == null || old == this) return 0;
+        java.util.ArrayList<DrawableFaceTexture> oldHolders =
+                new java.util.ArrayList<>();
+        java.util.ArrayList<DrawableFaceTexture> newHolders =
+                new java.util.ArrayList<>();
+        old.collectFaceTextures(oldHolders);
+        collectFaceTextures(newHolders);
+        return DrawableFaceTexture.transferHolders(
+                oldHolders, newHolders);
+    }
+
     private static void collectMaterialTextures(java.util.Collection<DrawableFaceTexture> out, FaceMaterialDraw draw) {
         if (draw.mapUnit1 != null) {
             out.add(draw.mapUnit1);
@@ -255,11 +312,83 @@ public final class DrawablePrim {
      * Returns false when the texture is not loaded yet -- the
      * holder has requested it and the face shades factor-only
      * until it lands. */
-    private static boolean bindMaterialTexture(RenderContext renderContext, int unit, DrawableFaceTexture holder) {
+    private static boolean bindMaterialTexture(RenderContext renderContext, int unit, DrawableFaceTexture holder, boolean useCache) {
+        /* BUILD 9.112 (F1): same holder already bound on
+         * this unit this frame -- its GLDraw side effects
+         * (request/touch/media) already ran and the unit
+         * still holds it; reuse the recorded result. */
+        if (useCache) {
+            int hit = renderContext.stagedMaterialCache
+                    .bindLookup(unit, holder,
+                            renderContext.frameCount);
+            if (hit >= 0) return hit == 1;
+        }
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit);
         boolean bound = holder.GLDraw(renderContext);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        if (useCache) {
+            renderContext.stagedMaterialCache.bindRecord(
+                    unit, holder, renderContext.frameCount,
+                    bound);
+        }
         return bound;
+    }
+
+    /* BUILD 9.112 (F1 narrowed): staged-state helpers.
+     * useCache is false for pass 3 (HUD, 9.29 fence) and
+     * highlight: those stage every uniform exactly as
+     * before and invalidate the cache, so a bypass write
+     * can never poison a later hit. Callers begin() the
+     * cache for the current program before the first
+     * staged value of a face. */
+    private static void stage1f(RenderContext rc, int loc,
+            int slot, float value, boolean useCache) {
+        if (!useCache || rc.stagedMaterialCache
+                .stage1f(slot, value)) {
+            GLES20.glUniform1f(loc, value);
+        }
+    }
+    private static void stage1i(RenderContext rc, int loc,
+            int slot, int value, boolean useCache) {
+        if (!useCache || rc.stagedMaterialCache
+                .stage1i(slot, value)) {
+            GLES20.glUniform1i(loc, value);
+        }
+    }
+    private static void stage3f(RenderContext rc, int loc,
+            int slot, float x, float y, float z,
+            boolean useCache) {
+        if (!useCache || rc.stagedMaterialCache
+                .stage3f(slot, x, y, z)) {
+            GLES20.glUniform3f(loc, x, y, z);
+        }
+    }
+    private static void stageMatrix(RenderContext rc, int loc,
+            int slot, float[] values, int offset,
+            boolean useCache) {
+        if (!useCache || rc.stagedMaterialCache
+                .stageMatrix(slot, values, offset)) {
+            GLES20.glUniformMatrix4fv(loc, 1, false,
+                    values, offset);
+        }
+    }
+    /* Dynamic lighting: only count-0/shadow-off is
+     * cacheable; anything else stages in full (arrays /
+     * shadow matrix included) via the program. The
+     * count/shadow derivation mirrors
+     * BasicPrimProgram.stageDynamicLighting exactly. */
+    private static void stageDynamic(RenderContext rc,
+            PrimProgram prog, boolean world,
+            boolean useCache) {
+        boolean active = world && !rc.shadowCasterPass
+                && !rc.glowSourcePass;
+        int count = active ? rc.lightCount : 0;
+        boolean shadow = active && rc.shadowEnabledThisFrame;
+        if (useCache && !rc.stagedMaterialCache
+                .stageDynamic(count, shadow)) {
+            return;
+        }
+        prog.stageDynamicLighting(rc, world);
     }
 
     /* BUILD 7.1 (materials): stage one face's material state
@@ -299,20 +428,34 @@ public final class DrawablePrim {
      * stages from (singleFaceGlow / FaceColorsIDs
      * second slot), so the scan can never disagree
      * with the source pass. */
+    /* BUILD 9.109: memoised -- GlowPass walks every
+     * draw-list object + worn prim per frame, and
+     * FaceColorsIDs/singleFaceGlow are constructor-
+     * fixed, so the answer cannot change for this
+     * prim instance. */
+    private volatile int glowFaceCache = -1;
+
     public final boolean hasGlowFace() {
+        int cached = this.glowFaceCache;
+        if (cached >= 0) return cached == 1;
+        boolean found;
         if (this.isSingleFace) {
-            return this.singleFaceGlow > 0.0f;
-        }
-        int[] colors = this.FaceColorsIDs;
-        if (colors == null) {
-            return false;
-        }
-        for (int i = 1; i < colors.length; i += 2) {
-            if (Float.intBitsToFloat(colors[i]) > 0.0f) {
-                return true;
+            found = this.singleFaceGlow > 0.0f;
+        } else {
+            found = false;
+            int[] colors = this.FaceColorsIDs;
+            if (colors != null) {
+                for (int i = 1; i < colors.length; i += 2) {
+                    if (Float.intBitsToFloat(colors[i])
+                            > 0.0f) {
+                        found = true;
+                        break;
+                    }
+                }
             }
         }
-        return false;
+        this.glowFaceCache = found ? 1 : 0;
+        return found;
     }
 
     private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask, boolean legacyEmissive, boolean fullbright, float glow) {
@@ -334,11 +477,27 @@ public final class DrawablePrim {
         if (prog.uMatMode == -1) {
             return;
         }
+        /* BUILD 9.112 (F1): pass 3 / highlight bypass the
+         * cache entirely (byte-identical staging, 9.29
+         * fence) and invalidate it; passes 1/2 stage
+         * through it. passMask in the staged values
+         * themselves (alpha floor/cutoff differ per pass)
+         * plus program+frame keying prevents a stale
+         * cutoff/floor crossing the pass boundary. */
+        boolean useCache = passMask != 3 && !highlight;
+        if (useCache) {
+            renderContext.stagedMaterialCache.begin(prog,
+                    renderContext.frameCount);
+        } else {
+            renderContext.stagedMaterialCache.invalidate();
+        }
         /* BUILD 9.63: staged for EVERY face before any arm
          * returns, like uAlphaCutoff -- no face may inherit a
          * previous face's emissive mask. prim_30.fsh has no
          * such uniform (location -1, inert: LaraX sheer). */
-        GLES20.glUniform1f(prog.uLegacyEmissive, legacyEmissive ? 1.0f : 0.0f);
+        stage1f(renderContext, prog.uLegacyEmissive,
+                StagedMaterialCache.F_LEGACY_EMISSIVE,
+                legacyEmissive ? 1.0f : 0.0f, useCache);
         /* BUILD 9.79: blended discard floor staged for
          * EVERY face beside uLegacyEmissive, before any
          * early return -- pass 2 gets Firestorm's 0.004,
@@ -350,24 +509,31 @@ public final class DrawablePrim {
          * face, but the floor depends only on the pass and
          * the cache is reset per DrawFast20 (single pass),
          * so a skipped repeat inherits the same floor. */
-        GLES20.glUniform1f(prog.uAlphaFloor,
-                AlphaMaskPolicy.blendedAlphaFloor(passMask, highlight));
+        stage1f(renderContext, prog.uAlphaFloor,
+                StagedMaterialCache.F_ALPHA_FLOOR,
+                AlphaMaskPolicy.blendedAlphaFloor(passMask, highlight),
+                useCache);
         /* BUILD 9.95: dynamic-light/shadow receivers are
          * world pass 1/2 only. Pass 3 (HUD, non-rigged
          * worn, highlight) and the selection outline
          * stage count 0 / shadow off per face, so no
          * face inherits another pass's receiver state. */
-        prog.stageDynamicLighting(renderContext,
-                passMask != 3 && !highlight);
+        stageDynamic(renderContext, prog,
+                passMask != 3 && !highlight, useCache);
         if (renderContext.shadowCasterPass) {
             /* BUILD 9.95 caster: uMatMode 5 packs depth,
              * diffuse-alpha cutoff discard only. */
-            GLES20.glUniform1f(prog.uFullbright, 0.0f);
-            GLES20.glUniform1f(prog.uGlow, 0.0f);
-            GLES20.glUniform1i(prog.uMatMode, 5);
-            GLES20.glUniform1f(prog.uAlphaCutoff,
+            stage1f(renderContext, prog.uFullbright,
+                    StagedMaterialCache.F_FULLBRIGHT, 0.0f, useCache);
+            stage1f(renderContext, prog.uGlow,
+                    StagedMaterialCache.F_GLOW, 0.0f, useCache);
+            stage1i(renderContext, prog.uMatMode,
+                    StagedMaterialCache.I_MAT_MODE, 5, useCache);
+            stage1f(renderContext, prog.uAlphaCutoff,
+                    StagedMaterialCache.F_ALPHA_CUTOFF,
                     autoMask ? AlphaMaskPolicy.CUTOFF
-                            : classificationCutoff(draw, passMask));
+                            : classificationCutoff(draw, passMask),
+                    useCache);
             return;
         }
         if (renderContext.glowSourcePass) {
@@ -378,35 +544,47 @@ public final class DrawablePrim {
              * the opaque fragments and discards in the
              * alpha-pool fragments. Mask cutoff staged as
              * the classic arm; no material maps bind. */
-            GLES20.glUniform1f(prog.uFullbright, 0.0f);
-            GLES20.glUniform1f(prog.uGlow,
-                    highlight ? 0.0f : Math.min(Math.max(glow, 0.0f), 1.0f));
-            GLES20.glUniform1i(prog.uMatMode, 4);
-            GLES20.glUniform1f(prog.uAlphaCutoff,
+            stage1f(renderContext, prog.uFullbright,
+                    StagedMaterialCache.F_FULLBRIGHT, 0.0f, useCache);
+            stage1f(renderContext, prog.uGlow,
+                    StagedMaterialCache.F_GLOW,
+                    highlight ? 0.0f : Math.min(Math.max(glow, 0.0f), 1.0f),
+                    useCache);
+            stage1i(renderContext, prog.uMatMode,
+                    StagedMaterialCache.I_MAT_MODE, 4, useCache);
+            stage1f(renderContext, prog.uAlphaCutoff,
+                    StagedMaterialCache.F_ALPHA_CUTOFF,
                     autoMask ? AlphaMaskPolicy.CUTOFF
-                            : classificationCutoff(draw, passMask));
+                            : classificationCutoff(draw, passMask),
+                    useCache);
             return;
         }
         /* BUILD 9.71: fullbright + glow staged for EVERY
          * face beside uLegacyEmissive, before any early
          * return, so no face inherits a previous face's
          * state. Highlight stages both 0. */
-        GLES20.glUniform1f(prog.uFullbright,
+        stage1f(renderContext, prog.uFullbright,
+                StagedMaterialCache.F_FULLBRIGHT,
                 AlphaMaskPolicy.fullbrightStaged(renderContext.fullbrightEnabled,
                         fullbright, draw != null && draw.material.pbr,
-                        highlight) ? 1.0f : 0.0f);
-        GLES20.glUniform1f(prog.uGlow,
+                        highlight) ? 1.0f : 0.0f, useCache);
+        stage1f(renderContext, prog.uGlow,
+                StagedMaterialCache.F_GLOW,
                 AlphaMaskPolicy.glowStaged(glow,
-                        renderContext.glowGain, highlight));
+                        renderContext.glowGain, highlight), useCache);
         if (draw == null || highlight || !renderContext.materialsEnabled) {
             /* BUILD 9.32: highlight stages the selection
              * outline rim (uMatMode 3, SelectionOutline)
              * instead of the red fill, with the camera
              * position the rim needs. */
-            GLES20.glUniform1i(prog.uMatMode, highlight ? 3 : 0);
+            stage1i(renderContext, prog.uMatMode,
+                    StagedMaterialCache.I_MAT_MODE,
+                    highlight ? 3 : 0, useCache);
             if (highlight) {
                 LLVector3 cam = renderContext.frameCamera;
-                GLES20.glUniform3f(prog.uCameraPosition, cam.getX(), cam.getY(), cam.getZ());
+                stage3f(renderContext, prog.uCameraPosition,
+                        StagedMaterialCache.V3_CAMERA,
+                        cam.getX(), cam.getY(), cam.getZ(), useCache);
             }
             /* BUILD 9.30: stage the auto alpha-mask cutoff
              * for mask-routed faces (opaque pass, Firestorm
@@ -429,42 +607,71 @@ public final class DrawablePrim {
              * alpha-mask pass; the alpha pool discards only
              * below MINIMUM_ALPHA 0.004. HUD pass 3 stages -1
              * exactly as before (subsumed by the pass-1 gate). */
-            GLES20.glUniform1f(prog.uAlphaCutoff,
+            stage1f(renderContext, prog.uAlphaCutoff,
+                    StagedMaterialCache.F_ALPHA_CUTOFF,
                     autoMask && !highlight ? AlphaMaskPolicy.CUTOFF
                             : !highlight
-                                    ? classificationCutoff(draw, passMask) : -1.0f);
+                                    ? classificationCutoff(draw, passMask) : -1.0f,
+                    useCache);
             return;
         }
         FaceMaterial m = draw.material;
-        GLES20.glUniform1i(prog.uMatMode, m.pbr ? 1 : 2);
+        stage1i(renderContext, prog.uMatMode,
+                StagedMaterialCache.I_MAT_MODE,
+                m.pbr ? 1 : 2, useCache);
         LLVector3 cam = renderContext.frameCamera;
-        GLES20.glUniform3f(prog.uCameraPosition, cam.getX(), cam.getY(), cam.getZ());
-        GLES20.glUniform1i(prog.sMRTexture, 1);
-        GLES20.glUniform1i(prog.sNormalTexture, 2);
-        GLES20.glUniform1i(prog.sEmissiveTexture, 3);
+        stage3f(renderContext, prog.uCameraPosition,
+                StagedMaterialCache.V3_CAMERA,
+                cam.getX(), cam.getY(), cam.getZ(), useCache);
+        stage1i(renderContext, prog.sMRTexture,
+                StagedMaterialCache.I_S_MR, 1, useCache);
+        stage1i(renderContext, prog.sNormalTexture,
+                StagedMaterialCache.I_S_NORMAL, 2, useCache);
+        stage1i(renderContext, prog.sEmissiveTexture,
+                StagedMaterialCache.I_S_EMISSIVE, 3, useCache);
         boolean useMR = false;
         boolean useSpec = false;
         if (m.pbr) {
-            GLES20.glUniform1f(prog.uMetallic, m.metallicFactor);
-            GLES20.glUniform1f(prog.uRoughness, m.roughnessFactor);
-            GLES20.glUniform3f(prog.uEmissiveFactor, m.emissiveFactor[0], m.emissiveFactor[1], m.emissiveFactor[2]);
+            stage1f(renderContext, prog.uMetallic,
+                    StagedMaterialCache.F_METALLIC,
+                    m.metallicFactor, useCache);
+            stage1f(renderContext, prog.uRoughness,
+                    StagedMaterialCache.F_ROUGHNESS,
+                    m.roughnessFactor, useCache);
+            stage3f(renderContext, prog.uEmissiveFactor,
+                    StagedMaterialCache.V3_EMISSIVE_FACTOR,
+                    m.emissiveFactor[0], m.emissiveFactor[1], m.emissiveFactor[2],
+                    useCache);
             /* BUILD 9.35: MASK cutoff in pass 1 only, as in
              * the Materials-off arm above -- a tint-partial
              * MASK face in blended pass 2 blends at the
              * 0.004 floor (Firestorm alpha pool), it is not
              * cut at the mask cutoff. */
-            GLES20.glUniform1f(prog.uAlphaCutoff, classificationCutoff(draw, passMask));
+            stage1f(renderContext, prog.uAlphaCutoff,
+                    StagedMaterialCache.F_ALPHA_CUTOFF,
+                    classificationCutoff(draw, passMask), useCache);
             if (draw.mapUnit1 != null) {
-                useMR = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
+                useMR = bindMaterialTexture(renderContext, 1, draw.mapUnit1, useCache);
                 if (m.metallicRoughnessMatrix != null) {
-                    GLES20.glUniformMatrix4fv(prog.uTexMatrixMR, 1, false, m.metallicRoughnessMatrix, 0);
+                    stageMatrix(renderContext, prog.uTexMatrixMR,
+                            StagedMaterialCache.M_MR,
+                            m.metallicRoughnessMatrix, 0, useCache);
                 }
             }
         } else {
-            GLES20.glUniform3f(prog.uSpecColor, m.specularColor[0], m.specularColor[1], m.specularColor[2]);
-            GLES20.glUniform1f(prog.uSpecExponent, m.specularExponent);
-            GLES20.glUniform1f(prog.uEnvIntensity, m.envIntensity);
-            GLES20.glUniform3f(prog.uEmissiveFactor, 0.0f, 0.0f, 0.0f);
+            stage3f(renderContext, prog.uSpecColor,
+                    StagedMaterialCache.V3_SPEC_COLOR,
+                    m.specularColor[0], m.specularColor[1], m.specularColor[2],
+                    useCache);
+            stage1f(renderContext, prog.uSpecExponent,
+                    StagedMaterialCache.F_SPEC_EXPONENT,
+                    m.specularExponent, useCache);
+            stage1f(renderContext, prog.uEnvIntensity,
+                    StagedMaterialCache.F_ENV_INTENSITY,
+                    m.envIntensity, useCache);
+            stage3f(renderContext, prog.uEmissiveFactor,
+                    StagedMaterialCache.V3_EMISSIVE_FACTOR,
+                    0.0f, 0.0f, 0.0f, useCache);
             /* Legacy alphaMode carries Linden's
              * DiffuseAlphaMode enum (MASK == 2), not glTF's.
              * BUILD 9.31: a shiny/legacy-NONE/MASK face can
@@ -477,34 +684,52 @@ public final class DrawablePrim {
              * pass-1-gated (classificationCutoff), as in the
              * other arms; auto-mask routing is pass 1 by
              * construction, so its floor is unaffected. */
-            GLES20.glUniform1f(prog.uAlphaCutoff, AlphaMaskPolicy.stagedCutoff(autoMask,
-                    classificationCutoff(draw, passMask)));
+            stage1f(renderContext, prog.uAlphaCutoff,
+                    StagedMaterialCache.F_ALPHA_CUTOFF,
+                    AlphaMaskPolicy.stagedCutoff(autoMask,
+                    classificationCutoff(draw, passMask)), useCache);
             if (draw.mapUnit1 != null) {
-                useSpec = bindMaterialTexture(renderContext, 1, draw.mapUnit1);
+                useSpec = bindMaterialTexture(renderContext, 1, draw.mapUnit1, useCache);
                 if (m.specularMatrix != null) {
-                    GLES20.glUniformMatrix4fv(prog.uTexMatrixMR, 1, false, m.specularMatrix, 0);
+                    stageMatrix(renderContext, prog.uTexMatrixMR,
+                            StagedMaterialCache.M_MR,
+                            m.specularMatrix, 0, useCache);
                 }
             }
         }
-        GLES20.glUniform1i(prog.uUseMRTexture, useMR ? 1 : 0);
-        GLES20.glUniform1i(prog.uUseSpecTexture, useSpec ? 1 : 0);
+        stage1i(renderContext, prog.uUseMRTexture,
+                StagedMaterialCache.I_USE_MR,
+                useMR ? 1 : 0, useCache);
+        stage1i(renderContext, prog.uUseSpecTexture,
+                StagedMaterialCache.I_USE_SPEC,
+                useSpec ? 1 : 0, useCache);
         boolean useNormal = false;
         if (draw.normalMap != null) {
-            useNormal = bindMaterialTexture(renderContext, 2, draw.normalMap);
+            useNormal = bindMaterialTexture(renderContext, 2, draw.normalMap, useCache);
             if (m.normalMatrix != null) {
-                GLES20.glUniformMatrix4fv(prog.uTexMatrixNormal, 1, false, m.normalMatrix, 0);
+                stageMatrix(renderContext, prog.uTexMatrixNormal,
+                        StagedMaterialCache.M_NORMAL,
+                        m.normalMatrix, 0, useCache);
             }
         }
-        GLES20.glUniform1i(prog.uUseNormalTexture, useNormal ? 1 : 0);
-        GLES20.glUniform1f(prog.uNormalScale, m.normalScale);
+        stage1i(renderContext, prog.uUseNormalTexture,
+                StagedMaterialCache.I_USE_NORMAL,
+                useNormal ? 1 : 0, useCache);
+        stage1f(renderContext, prog.uNormalScale,
+                StagedMaterialCache.F_NORMAL_SCALE,
+                m.normalScale, useCache);
         boolean useEmissive = false;
         if (draw.emissiveMap != null) {
-            useEmissive = bindMaterialTexture(renderContext, 3, draw.emissiveMap);
+            useEmissive = bindMaterialTexture(renderContext, 3, draw.emissiveMap, useCache);
             if (m.emissiveMatrix != null) {
-                GLES20.glUniformMatrix4fv(prog.uTexMatrixEmissive, 1, false, m.emissiveMatrix, 0);
+                stageMatrix(renderContext, prog.uTexMatrixEmissive,
+                        StagedMaterialCache.M_EMISSIVE,
+                        m.emissiveMatrix, 0, useCache);
             }
         }
-        GLES20.glUniform1i(prog.uUseEmissiveTexture, useEmissive ? 1 : 0);
+        stage1i(renderContext, prog.uUseEmissiveTexture,
+                StagedMaterialCache.I_USE_EMISSIVE,
+                useEmissive ? 1 : 0, useCache);
     }
 
     /* JADX INFO: renamed from: isRiggedMesh, reason: from getter */
@@ -520,7 +745,7 @@ public final class DrawablePrim {
 
 
     private final int DrawFace(RenderContext renderContext, DrawableGeometry drawableGeometry, GLLoadableBuffer glLoadableBuffer, boolean z, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow, boolean fullbright) {
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20());
+        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20(), z, renderContext.glowSourcePass, renderContext.shadowCasterPass);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
@@ -529,7 +754,15 @@ public final class DrawablePrim {
             if (renderContext.getHasGL20()) {
                 PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
                 Intrinsics.checkNotNull(curPrimProgram);
-                GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
+                /* BUILD 9.112 (F1): vColor repeat-skip in
+                 * passes 1/2; pass 3 stages exactly as
+                 * before (entry already invalidated). */
+                if (i4 == 3 || renderContext.stagedMaterialCache
+                        .beginVColor(curPrimProgram,
+                                renderContext.frameCount,
+                                (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f)) {
+                    GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
+                }
             } else {
                 GLES10.glColor4f((255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
             }
@@ -600,7 +833,13 @@ public final class DrawablePrim {
             applyFaceMaterial(renderContext, matDraw, z, isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, renderContext.getHasGL20()), i4, legacyEmissive(matDraw, i2, i4, z), fullbright, glow);
             PrimProgram curPrimProgram5 = renderContext.getCurPrimProgram();
             Intrinsics.checkNotNull(curPrimProgram5);
-            GLES20.glUniformMatrix4fv(curPrimProgram5.uTexMatrix, 1, false, floats, i3);
+            /* BUILD 9.112 (F1): uTexMatrix repeat-skip,
+             * passes 1/2 non-highlight only; the staged
+             * matrix incl. any TextureAnim override is
+             * what is compared. */
+            stageMatrix(renderContext, curPrimProgram5.uTexMatrix,
+                    StagedMaterialCache.M_TEX, floats, i3,
+                    i4 != 3 && !z);
             boolean cullOff20 = cullOffFace(matDraw);
             boolean cullWasOn20 = cullOff20
                     && GLES20.glIsEnabled(2884);
@@ -730,7 +969,7 @@ public final class DrawablePrim {
      * the caller) as one index-range draw; lastFace == i is
      * the historical single-face draw. */
     private final int DrawFaceFast20(RenderContext renderContext, DrawableGeometry drawableGeometry, int i, int i2, DrawableFaceTexture drawableFaceTexture, float[] floats, int i3, int i4, FaceMaterialDraw matDraw, float glow, int lastFace, boolean fullbright) {
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, true);
+        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, true, false, renderContext.glowSourcePass, renderContext.shadowCasterPass);
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
@@ -738,7 +977,19 @@ public final class DrawablePrim {
         Intrinsics.checkNotNull(curPrimProgram);
         if (!this.uniformCacheEnabled || !this.cachedColorValid
                 || this.cachedColor != i2) {
-            GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
+            /* BUILD 9.112 (F1): the per-prim 9.44 cache
+             * still decides; the staged cache additionally
+             * skips a cross-prim repeat of the same colour
+             * in the same program/frame. Pass 3
+             * (uniformCacheEnabled false) stages exactly
+             * as before. */
+            if (!this.uniformCacheEnabled
+                    || renderContext.stagedMaterialCache
+                            .beginVColor(curPrimProgram,
+                                    renderContext.frameCount,
+                                    (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f)) {
+                GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i2 & 255)) / 255.0f, (255 - ((i2 >> 8) & 255)) / 255.0f, (255 - ((i2 >> 16) & 255)) / 255.0f, (255 - ((i2 >> 24) & 255)) / 255.0f);
+            }
             this.cachedColor = i2;
             this.cachedColorValid = true;
         }
@@ -755,7 +1006,9 @@ public final class DrawablePrim {
         Intrinsics.checkNotNull(curPrimProgram2);
         if (!this.uniformCacheEnabled || !this.cachedTexMatrixValid
                 || !texMatrixEquals(floats, i3)) {
-            GLES20.glUniformMatrix4fv(curPrimProgram2.uTexMatrix, 1, false, floats, i3);
+            stageMatrix(renderContext, curPrimProgram2.uTexMatrix,
+                    StagedMaterialCache.M_TEX, floats, i3,
+                    this.uniformCacheEnabled);
             System.arraycopy(floats, i3, this.cachedTexMatrix, 0, 16);
             this.cachedTexMatrixValid = true;
         }
@@ -774,7 +1027,10 @@ public final class DrawablePrim {
                 && this.cachedClassicAutoMask == (autoMask ? 1 : 0)
                 && this.cachedClassicFullbright == fullbright
                 && this.cachedClassicGlow == glow) {
-            // identical classic staging already in the program
+            // identical classic staging already in the program;
+            // BUILD 9.112: the skip changes no GL state, so
+            // the staged-material cache entries recorded by
+            // the first face stay truthful.
         } else {
             applyFaceMaterial(renderContext, matDraw, false, autoMask, i4, legacyEmissive(matDraw, i2, i4, false), fullbright, glow);
             this.cachedClassicAutoMask = matDraw == null
@@ -786,6 +1042,12 @@ public final class DrawablePrim {
          * run never carries a material record
          * (sameFaceSubmissionState), so a run head is never
          * double-sided; the state wrap is per submission. */
+        /* BUILD 9.112 (F5): first drawn face binds the
+         * geometry (passes 1/2; pass 3 bound at entry). */
+        if (!this.fastGeometryBound) {
+            drawableGeometry.GLBindBuffers20(renderContext);
+            this.fastGeometryBound = true;
+        }
         boolean cullOffFast = cullOffFace(matDraw);
         boolean cullWasOnFast = cullOffFast
                 && GLES20.glIsEnabled(2884);
@@ -864,8 +1126,8 @@ public final class DrawablePrim {
         }
         float glowA = Float.intBitsToFloat(colors[a * 2 + 1]);
         float glowB = Float.intBitsToFloat(colors[b * 2 + 1]);
-        return getFaceRenderMask(colorA, texA, null, glowA, passMask, true)
-                == getFaceRenderMask(colorB, texB, null, glowB, passMask, true)
+        return getFaceRenderMask(colorA, texA, null, glowA, passMask, true, false, false, false)
+                == getFaceRenderMask(colorB, texB, null, glowB, passMask, true, false, false, false)
                 && isAutoMaskFace(colorA, texA, null, glowA, passMask, true)
                 == isAutoMaskFace(colorB, texB, null, glowB, passMask, true);
     }
@@ -926,11 +1188,44 @@ public final class DrawablePrim {
      * HUD pass 3 and basic ES1 keep the pre-9.34 rule
      * exactly -- the 9.29 mipmap HUD fence and the ES1
      * alpha test are untouched. */
+    /* BUILD 9.105: historical 6-arg seam (classification
+     * board pins): no highlight/glow-source/shadow context. */
     private final int getFaceRenderMask(int i, DrawableFaceTexture drawableFaceTexture,
                                         FaceMaterialDraw matDraw, float glow,
                                         int passMask, boolean gl20) {
+        return getFaceRenderMask(i, drawableFaceTexture, matDraw,
+                glow, passMask, gl20, false, false, false);
+    }
+
+    private final int getFaceRenderMask(int i, DrawableFaceTexture drawableFaceTexture,
+                                        FaceMaterialDraw matDraw, float glow,
+                                        int passMask, boolean gl20,
+                                        boolean highlight,
+                                        boolean glowSource,
+                                        boolean shadowCaster) {
         if ((i & ViewCompat.MEASURED_STATE_MASK) == -16777216) {
-            return 0;
+            /* BUILD 9.105: tint alpha 0. Authored-hidden
+             * faces (seat faces 0,2,3,4,5; HUD alpha cuts)
+             * stay mask 0 and unfetched -- Firestorm parity.
+             * Glow > 0 and selection outline are the parity
+             * exceptions (AlphaMaskPolicy.tintAlphaZeroMask).
+             * BUILD 9.110: a glTF/PBR record is the other
+             * exception -- TE alpha 0 under PBR is the
+             * authored hide-the-legacy-diffuse shape, and
+             * Firestorm pools by alphaMode alone
+             * (AlphaMaskPolicy.pbrTintAlphaZeroMask). This
+             * also covers Materials OFF, where the raw TE
+             * (tint 0) is retained but the PBR record is
+             * kept for classification (9.34). */
+            if (matDraw != null && matDraw.material.pbr) {
+                return AlphaMaskPolicy.pbrTintAlphaZeroMask(
+                        matDraw.material.alphaMode, glow,
+                        passMask, gl20, glowSource, highlight,
+                        shadowCaster);
+            }
+            return AlphaMaskPolicy.tintAlphaZeroMask(glow,
+                    passMask, gl20, glowSource, highlight,
+                    shadowCaster);
         }
         boolean tintPartial = ((-16777216) & i) != 0;
         boolean texAlpha = drawableFaceTexture != null
@@ -1000,6 +1295,50 @@ public final class DrawablePrim {
         Matrix.translateM(floats2, i, -0.5f, -0.5f, 0.0f);
     }
 
+    private static void recordTexParams(
+            SLTextureEntryFace def,
+            SLTextureEntryFace face, float[] out, int off) {
+        out[off] = face.getOffsetU(def);
+        out[off + 1] = face.getOffsetV(def);
+        out[off + 2] = face.getRepeatU(def);
+        out[off + 3] = face.getRepeatV(def);
+        out[off + 4] = face.getRotation(def);
+    }
+
+    /* BUILD 9.110: animated UV matrix for one face,
+     * or null to draw the static TE matrix. Evaluated
+     * once per prim draw by the caller (frame), built
+     * per face here because TE fallback differs.
+     * NaN offsetU marks a face with no TE record --
+     * never override those (their static matrix is
+     * the authored zero state). */
+    private float[] animMatrixFor(
+            TextureAnimState anim,
+            TextureAnimState.Frame frame, int teFaceId,
+            float[] texParams, int paramsOff) {
+        if (anim == null || frame == null
+                || frame.result == 0 || texParams == null
+                || Float.isNaN(texParams[paramsOff])
+                || !anim.appliesToFace(teFaceId,
+                        this.FaceCount)) {
+            return null;
+        }
+        TextureAnimState.buildUvMatrix(frame,
+                texParams[paramsOff],
+                texParams[paramsOff + 1],
+                texParams[paramsOff + 2],
+                texParams[paramsOff + 3],
+                texParams[paramsOff + 4],
+                this.animUvScratch, 0);
+        return this.animUvScratch;
+    }
+
+    private static TextureAnimState.Frame evalAnim(
+            TextureAnimState anim) {
+        return anim == null ? null
+                : anim.evaluate(System.nanoTime());
+    }
+
     public final void ApplyJointTranslations(MeshJointTranslations meshJointTranslations) {
         Intrinsics.checkNotNullParameter(meshJointTranslations, "meshJointTranslations");
         if (this.isRiggedMesh) {
@@ -1007,10 +1346,65 @@ public final class DrawablePrim {
         }
     }
 
+    /* BUILD 9.109: Draw() depth-mask scope parity with
+     * DrawFast20 (alpha desk: the ES1/HUD/highlight
+     * path had no scope, so a non-rigged blended face
+     * drawn through Draw() wrote depth and clashed
+     * with later blended faces -- cabinets). Same
+     * AlphaMaskPolicy rule: only pass 2 non-rigged
+     * drops depth-write; rigged pass 2 (LaraX sheer,
+     * LEQUAL) and passes 1/3 unchanged. GL20 only:
+     * the ES1 arm inside DrawInner never sees a
+     * GLES20 state call. */
     public final int Draw(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i) {
+        return Draw(renderContext, z, primFlexibleInfo,
+                i, null);
+    }
+
+    /* BUILD 9.110: anim-carrying form; every draw
+     * path (world, rigged, CAV, non-rigged worn, HUD
+     * pass 3, ES1) funnels through DrawableObject,
+     * which passes the object's TextureAnimState. */
+    public final int Draw(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i, TextureAnimState anim) {
+        /* BUILD 9.110: the alpha-pool depth-write scope
+         * now also covers ES1 (GLES10 depth mask), so
+         * the new non-rigged worn pass 2 and world
+         * blended pass 2 depth-test without writing on
+         * the basic tier too. Rigged pass 2 and passes
+         * 1/3 keep depth-write on every tier. */
+        boolean depthOff = !AlphaMaskPolicy
+                .alphaPoolDepthWrite(i, this.isRiggedMesh);
+        if (depthOff) {
+            if (renderContext.getHasGL20()) {
+                GLES20.glDepthMask(false);
+            } else {
+                GLES10.glDepthMask(false);
+            }
+        }
+        try {
+            return DrawInner(renderContext, z,
+                    primFlexibleInfo, i, anim);
+        } finally {
+            if (depthOff) {
+                if (renderContext.getHasGL20()) {
+                    GLES20.glDepthMask(true);
+                } else {
+                    GLES10.glDepthMask(true);
+                }
+            }
+        }
+    }
+
+    private final int DrawInner(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i, TextureAnimState anim) {
         GLLoadableBuffer glLoadableBuffer;
         PrimProgram curPrimProgram;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.112: HUD pass 3 / highlight stage
+         * unconditionally (9.29 fence); invalidate the
+         * staged cache so their writes cannot poison it. */
+        if (renderContext.getHasGL20() && (z || i == 3)) {
+            renderContext.stagedMaterialCache.invalidate();
+        }
         DrawableGeometry drawableGeometry = this.volumeGeometry;
         this.firstFace = true;
         if (renderContext.getHasGL20()) {
@@ -1043,9 +1437,13 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, this.singleFaceFullbright);
+            float[] animM = animMatrixFor(anim,
+                    evalAnim(anim), 0,
+                    this.singleTexParams, 0);
+            return DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, -1, i2, drawableFaceTexture, animM != null ? animM : fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, this.singleFaceFullbright);
         }
         int drawFace = 0;
+        TextureAnimState.Frame animFrame = evalAnim(anim);
         int i3 = 0;
         for (int i4 = this.FaceCount; i3 < i4; i4 = i4) {
             int[] iArr = this.FaceColorsIDs;
@@ -1056,7 +1454,11 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture2 = drawableFaceTextureArr[i3];
             float[] fArr2 = this.FaceUVMatrices;
             Intrinsics.checkNotNull(fArr2);
-            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), this.faceFullbright != null && this.faceFullbright[i3]);
+            float[] animM2 = animMatrixFor(anim,
+                    animFrame, this.faceTeIds != null
+                            ? this.faceTeIds[i3] : i3,
+                    this.faceTexParams, i3 * 5);
+            drawFace |= DrawFace(renderContext, drawableGeometry, glLoadableBuffer, z, i3, i5, drawableFaceTexture2, animM2 != null ? animM2 : fArr2, animM2 != null ? 0 : i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), this.faceFullbright != null && this.faceFullbright[i3]);
             i3++;
         }
         return drawFace;
@@ -1069,12 +1471,17 @@ public final class DrawablePrim {
      * keep depth-write exactly as before. Restored in
      * finally so no later pass inherits the mask. */
     public final int DrawFast20(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i) {
+        return DrawFast20(renderContext, z,
+                primFlexibleInfo, i, null);
+    }
+
+    public final int DrawFast20(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i, TextureAnimState anim) {
         boolean depthOff = !AlphaMaskPolicy.alphaPoolDepthWrite(i, this.isRiggedMesh);
         if (depthOff) {
             GLES20.glDepthMask(false);
         }
         try {
-            return DrawFast20Inner(renderContext, z, primFlexibleInfo, i);
+            return DrawFast20Inner(renderContext, z, primFlexibleInfo, i, anim);
         } finally {
             if (depthOff) {
                 GLES20.glDepthMask(true);
@@ -1082,7 +1489,7 @@ public final class DrawablePrim {
         }
     }
 
-    private final int DrawFast20Inner(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i) {
+    private final int DrawFast20Inner(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i, TextureAnimState anim) {
         PrimProgram primOpaqueProgram;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         DrawableGeometry drawableGeometry = this.volumeGeometry;
@@ -1134,7 +1541,18 @@ public final class DrawablePrim {
             Intrinsics.checkNotNull(flexiPrimProgram2);
             GLES20.glUniformMatrix4fv(flexiPrimProgram2.uSectionMatrices, matrices.length / 16, false, matrices, 0);
         }
-        drawableGeometry.GLBindBuffers20(renderContext);
+        /* BUILD 9.112 (F5): passes 1/2 bind geometry
+         * lazily on the first drawn face (an empty-pass
+         * prim pays no bind); pass 3 binds here exactly
+         * as before and invalidates the staged cache
+         * (9.29 HUD fence). */
+        if (i == 3) {
+            renderContext.stagedMaterialCache.invalidate();
+            drawableGeometry.GLBindBuffers20(renderContext);
+            this.fastGeometryBound = true;
+        } else {
+            this.fastGeometryBound = false;
+        }
         /* BUILD 9.44 (FPS audit #4): uniform cache + face-run
          * merge, passes 1/2 only. Pass 3 (HUD attachments,
          * the 9.29 wheel fence) submits exactly as before:
@@ -1148,9 +1566,14 @@ public final class DrawablePrim {
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
             Intrinsics.checkNotNull(fArr);
-            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, -1, this.singleFaceFullbright);
+            float[] animM = animMatrixFor(anim,
+                    evalAnim(anim), 0,
+                    this.singleTexParams, 0);
+            return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, animM != null ? animM : fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, -1, this.singleFaceFullbright);
         }
         int drawFaceFast = 0;
+        TextureAnimState.Frame animFrameFast =
+                evalAnim(anim);
         int i3 = 0;
         for (int i4 = this.FaceCount; i3 < i4; i4 = i4) {
             int[] iArr = this.FaceColorsIDs;
@@ -1169,20 +1592,34 @@ public final class DrawablePrim {
              * returned mask is the head's, which every run
              * face shares by construction. */
             int lastFace = i3;
-            if (this.uniformCacheEnabled) {
+            /* BUILD 9.110: no face-run merge under a
+             * texture animation -- the override matrix
+             * is per-face (TE fallback / face scope)
+             * and the run head's matrix must not stage
+             * for the whole run. */
+            if (this.uniformCacheEnabled
+                    && (anim == null || !anim.isOn())) {
                 while (lastFace + 1 < i4
                         && drawableGeometry.canMergeFaceRange(i3, lastFace + 1)
                         && sameFaceSubmissionState(i3, lastFace + 1, i)) {
                     lastFace++;
                 }
             }
-            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, fArr2, i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), lastFace, this.faceFullbright != null && this.faceFullbright[i3]);
+            float[] animM2 = animMatrixFor(anim,
+                    animFrameFast, this.faceTeIds != null
+                            ? this.faceTeIds[i3] : i3,
+                    this.faceTexParams, i3 * 5);
+            drawFaceFast |= DrawFaceFast20(renderContext, drawableGeometry, i3, i5, drawableFaceTexture2, animM2 != null ? animM2 : fArr2, animM2 != null ? 0 : i3 * 16, i, this.faceMaterialDraws != null ? this.faceMaterialDraws[i3] : null, Float.intBitsToFloat(iArr[i3 * 2 + 1]), lastFace, this.faceFullbright != null && this.faceFullbright[i3]);
             i3 = lastFace + 1;
         }
         return drawFaceFast;
     }
 
     public final int DrawRigged30(RenderContext renderContext, int i) {
+        return DrawRigged30(renderContext, i, null);
+    }
+
+    public final int DrawRigged30(RenderContext renderContext, int i, TextureAnimState anim) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         /* BUILD 9.95: rigged-30 faces stage no material
          * mode elsewhere (classic default 0); stage the
@@ -1190,17 +1627,39 @@ public final class DrawablePrim {
          * a caster pass cannot leak mode 5 into the
          * scene, and pass 3 never receives. */
         PrimProgram riggedProg = renderContext.getCurPrimProgram();
+        /* BUILD 9.112 (F1): entry staging writes through
+         * the staged cache (passes 1/2) so it cannot
+         * overwrite a value the cache believes staged;
+         * pass 3 invalidates and stages as before. */
+        boolean riggedUseCache = i != 3;
+        if (riggedUseCache && riggedProg != null) {
+            renderContext.stagedMaterialCache.begin(
+                    riggedProg, renderContext.frameCount);
+        } else if (!riggedUseCache) {
+            renderContext.stagedMaterialCache.invalidate();
+        }
         if (riggedProg != null && riggedProg.uMatMode != -1) {
-            GLES20.glUniform1i(riggedProg.uMatMode,
-                    renderContext.shadowCasterPass ? 5 : 0);
+            stage1i(renderContext, riggedProg.uMatMode,
+                    StagedMaterialCache.I_MAT_MODE,
+                    renderContext.shadowCasterPass ? 5 : 0,
+                    riggedUseCache);
             if (renderContext.shadowCasterPass) {
-                GLES20.glUniform1f(riggedProg.uAlphaCutoff, -1.0f);
-                GLES20.glUniform1f(riggedProg.uFullbright, 0.0f);
-                GLES20.glUniform1f(riggedProg.uGlow, 0.0f);
+                stage1f(renderContext, riggedProg.uAlphaCutoff,
+                        StagedMaterialCache.F_ALPHA_CUTOFF,
+                        -1.0f, riggedUseCache);
+                stage1f(renderContext, riggedProg.uFullbright,
+                        StagedMaterialCache.F_FULLBRIGHT,
+                        0.0f, riggedUseCache);
+                stage1f(renderContext, riggedProg.uGlow,
+                        StagedMaterialCache.F_GLOW,
+                        0.0f, riggedUseCache);
             }
-            riggedProg.stageDynamicLighting(renderContext, i != 3);
+            stageDynamic(renderContext, riggedProg, i != 3,
+                    riggedUseCache);
         }
         DrawableGeometry drawableGeometry = this.volumeGeometry;
+        TextureAnimState.Frame animFrame30 =
+                evalAnim(anim);
         boolean z = false;
         int i2 = 0;
         int i3 = this.FaceCount;
@@ -1211,7 +1670,7 @@ public final class DrawablePrim {
             DrawableFaceTexture[] drawableFaceTextureArr = this.FaceTextures;
             Intrinsics.checkNotNull(drawableFaceTextureArr);
             DrawableFaceTexture drawableFaceTexture = drawableFaceTextureArr[j];
-            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, Float.intBitsToFloat(iArr[j * 2 + 1]), i, true);
+            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, Float.intBitsToFloat(iArr[j * 2 + 1]), i, true, false, renderContext.glowSourcePass, renderContext.shadowCasterPass);
             i2 |= faceRenderMask;
             if ((faceRenderMask & i) != 0) {
                 if (!z) {
@@ -1220,7 +1679,14 @@ public final class DrawablePrim {
                 }
                 PrimProgram curPrimProgram = renderContext.getCurPrimProgram();
                 Intrinsics.checkNotNull(curPrimProgram);
-                GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i4 & 255)) / 255.0f, (255 - ((i4 >> 8) & 255)) / 255.0f, (255 - ((i4 >> 16) & 255)) / 255.0f, (255 - ((i4 >> 24) & 255)) / 255.0f);
+                /* BUILD 9.112 (F1): vColor repeat-skip
+                 * mirroring DrawFaceFast20 (passes 1/2). */
+                if (i == 3 || renderContext.stagedMaterialCache
+                        .beginVColor(curPrimProgram,
+                                renderContext.frameCount,
+                                (255 - (i4 & 255)) / 255.0f, (255 - ((i4 >> 8) & 255)) / 255.0f, (255 - ((i4 >> 16) & 255)) / 255.0f, (255 - ((i4 >> 24) & 255)) / 255.0f)) {
+                    GLES20.glUniform4f(curPrimProgram.vColor, (255 - (i4 & 255)) / 255.0f, (255 - ((i4 >> 8) & 255)) / 255.0f, (255 - ((i4 >> 16) & 255)) / 255.0f, (255 - ((i4 >> 24) & 255)) / 255.0f);
+                }
                 renderContext.bindFaceTexture(drawableFaceTexture);
                 /* BUILD 9.36: no placeholder geometry for a
                  * known-alpha rigged face while its texture
@@ -1238,7 +1704,14 @@ public final class DrawablePrim {
                 int i5 = curPrimProgram2.uTexMatrix;
                 float[] fArr = this.FaceUVMatrices;
                 Intrinsics.checkNotNull(fArr);
-                GLES20.glUniformMatrix4fv(i5, 1, false, fArr, j * 16);
+                float[] animM = animMatrixFor(anim,
+                        animFrame30, this.faceTeIds != null
+                                ? this.faceTeIds[j] : j,
+                        this.faceTexParams, j * 5);
+                stageMatrix(renderContext, i5,
+                        StagedMaterialCache.M_TEX,
+                        animM != null ? animM : fArr,
+                        animM != null ? 0 : j * 16, i != 3);
                 applyFaceMaterial(renderContext, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, false, false, i, legacyEmissive(this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, i4, i, false), this.faceFullbright != null && this.faceFullbright[j], Float.intBitsToFloat(iArr[j * 2 + 1]));
                 boolean cullOff30 = cullOffFace(
                         this.faceMaterialDraws != null

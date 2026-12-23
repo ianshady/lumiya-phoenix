@@ -17,7 +17,12 @@ public final class MyAvatarTreeNode extends InlineList<DrawListEntry> {
 
     public final void addDrawables(DrawList drawList) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
-        for (DrawListEntry entry = getFirst(); entry != null; entry = entry.getNext()) {
+        java.util.Set<DrawListEntry> cycleGuard =
+                java.util.Collections.newSetFromMap(
+                        new java.util.IdentityHashMap<>());
+        for (DrawListEntry entry = getFirst();
+                entry != null && cycleGuard.add(entry);
+                entry = entry.getNext()) {
             entry.addToDrawList(drawList);
         }
     }

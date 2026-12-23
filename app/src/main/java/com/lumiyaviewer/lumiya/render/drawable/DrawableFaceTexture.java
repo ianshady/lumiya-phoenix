@@ -64,6 +64,97 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     private volatile boolean textureRequested; // BUILD 9.96: cross-thread
     /* BUILD 9.73: last cache-recency touch (spec 5). */
     private long lastTouchMs;
+    /* BUILD 9.105: stuck-request WATCHDOG + retry backoff.
+     * textureRequested used to clear only on null delivery
+     * or GLCleanup, so any producer that neither completed
+     * nor cancelled stranded this holder (and, via
+     * requestMap coalescing, the params) forever. A visible
+     * holder whose request exceeds WATCHDOG_MS cancels the
+     * stuck producer chain (ResourceManager
+     * .cancelStuckRequest) and re-requests after backoff.
+     * Null/failure deliveries also arm backoff instead of
+     * re-requesting every drawn frame into a cooldown. */
+    static final long WATCHDOG_MS = 120_000L;
+    /* BUILD 9.107 F2: saturation guard. Queueing delay
+     * under saturation (~224 s oldest at 1178 pending)
+     * exceeded the flat 120 s watchdog, so visible faces
+     * cancelled their own legitimately-queued producer
+     * (null to every joined holder), backed off, and
+     * rejoined the unordered gate -- livelock for exactly
+     * the textures being looked at. Now the bound scales
+     * with decode queue depth; a shallow queue keeps the
+     * 9.105 stranded-producer recovery at 120 s, and an
+     * absolute bound still recovers a genuinely dead
+     * chain under permanent saturation. Firestorm
+     * reprioritises visible work instead of cancelling
+     * it; F1 ordering is that half. */
+    static final long WATCHDOG_ABSOLUTE_MS = 600_000L;
+    public static boolean watchdogShouldCancel(
+            long ageMs, int decodeQueueDepth) {
+        if (ageMs <= WATCHDOG_MS) return false;
+        if (ageMs > WATCHDOG_ABSOLUTE_MS) return true;
+        long scaled = WATCHDOG_MS
+                + Math.max(0, decodeQueueDepth) * 250L;
+        return ageMs > Math.min(scaled,
+                WATCHDOG_ABSOLUTE_MS);
+    }
+    private volatile int watchdogDeferred;
+    public final int watchdogDeferred() {
+        return this.watchdogDeferred;
+    }
+    private boolean watchdogDue(long nowMs) {
+        if (this.requestedAtMs <= 0L) return false;
+        long age = nowMs - this.requestedAtMs;
+        if (age <= WATCHDOG_MS) return false;
+        int depth = 0;
+        try {
+            depth = TextureCache.INSTANCE.getInstance()
+                    .decodeQueueDepth();
+        } catch (Throwable ignored) {
+        }
+        if (watchdogShouldCancel(age, depth)) return true;
+        this.watchdogDeferred++;
+        return false;
+    }
+    private volatile long requestedAtMs;
+    private volatile long nextRetryMs;
+    private volatile int failureStreak;
+    private volatile int watchdogFirings;
+    private volatile boolean loadedIntermediate;
+    private long lastDiskTouchMs;
+
+    public final boolean isTextureRequested() {
+        return this.textureRequested;
+    }
+    public final boolean isLoaded() {
+        return this.loadedTexture != null;
+    }
+    public final boolean isEverLoaded() {
+        return this.everLoaded;
+    }
+    public final boolean isLoadedIntermediate() {
+        return this.loadedIntermediate;
+    }
+    public final int failureStreak() {
+        return this.failureStreak;
+    }
+    public final int watchdogFirings() {
+        return this.watchdogFirings;
+    }
+    public final long requestAgeMs(long nowMs) {
+        long at = this.requestedAtMs;
+        return this.textureRequested && at > 0L
+                ? Math.max(0L, nowMs - at) : 0L;
+    }
+    public final long retryBackoffRemainingMs(long nowMs) {
+        return Math.max(0L, this.nextRetryMs - nowMs);
+    }
+    private void armBackoff(long nowMs) {
+        int streak = Math.min(this.failureStreak + 1, 6);
+        this.failureStreak = streak;
+        long delay = Math.min(1000L << (streak - 1), 30_000L);
+        this.nextRetryMs = nowMs + delay;
+    }
 
     /* BUILD 9.36: bounded verdict cache keyed by texture
      * UUID, written when a texture lands and read when a
@@ -102,11 +193,38 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
             gLTextureCache.CancelRequest(this);
         }
         this.textureRequested = false;
+        this.requestedAtMs = 0L;
+        this.nextRetryMs = 0L;
         this.loadedTexture = null;
+        this.loadedIntermediate = false;
         /* BUILD 9.36: alpha verdicts and everLoaded are
          * deliberately retained (sticky, see field comment):
          * classification must not change because the texture
          * is reloading. */
+    }
+
+    private volatile long lastPriorityNoteMs;
+    /* BUILD 9.106: view-space distance from the current
+     * model-view translation (object origin) buckets the
+     * fetch priority. HUD/attachment matrices are not
+     * world distances; their textures are Baked/Prim at
+     * close range by construction, and a wrong bucket
+     * only reorders the queue. */
+    private void notePriorityHint(RenderContext renderContext) {
+        try {
+            this.lastPriorityNoteMs = System.currentTimeMillis();
+            float[] mv = renderContext.modelViewMatrix.getMMatrix();
+            int off = renderContext.modelViewMatrix.getMTop();
+            float x = mv[off + 12];
+            float y = mv[off + 13];
+            float z = mv[off + 14];
+            float dist = (float) Math.sqrt(x * x + y * y + z * z);
+            com.lumiyaviewer.lumiya.res.textures
+                    .TexturePriorityHints.noteVisible(
+                            this.drawableTextureParams.getUuid(),
+                            dist);
+        } catch (Throwable ignored) {
+        }
     }
 
     public final boolean GLDraw(RenderContext renderContext) {
@@ -144,15 +262,121 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                 if (now - this.lastTouchMs > 10000L) {
                     this.lastTouchMs = now;
                     touchCache.touch(this.drawableTextureParams);
+                    /* BUILD 9.113 (cache desk D): a drawn
+                     * texture re-notes its priority hint
+                     * on the same 10 s cadence. Hints were
+                     * noted only while requesting/waiting
+                     * and expired 60 s after landing, so a
+                     * loaded, drawn (even selected)
+                     * texture carried no live recency
+                     * signal and pass-3 pure-mtime order
+                     * deleted its bundle in use. */
+                    notePriorityHint(renderContext);
+                    /* BUILD 9.105: visible/selected texture
+                     * disk protection -- a texture drawn all
+                     * session from memory touched no disk file
+                     * and disk LRU evicted it first. Bundle
+                     * touch throttled per holder;
+                     * touchCacheFile age-gates the write.
+                     * BUILD 9.113 (desk D): throttle
+                     * 600 s -> 120 s to match
+                     * touchCacheFile's 120 s age gate --
+                     * at 600 s a continuously drawn
+                     * bundle was pass-3-eligible (60 s
+                     * floor) for ~90% of its cycle. */
+                    if (now - this.lastDiskTouchMs > 120_000L) {
+                        this.lastDiskTouchMs = now;
+                        try {
+                            TextureCache.INSTANCE.getInstance()
+                                    .touchDiskBundle(
+                                            this.drawableTextureParams);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                 }
             }
             loadedTexture.GLDraw();
+            /* BUILD 9.105 WATCHDOG (intermediate form): the
+             * low-quality texture is drawn but its final
+             * request stranded; recover it without dropping
+             * the intermediate from the screen. */
+            long nowW = System.currentTimeMillis();
+            if (this.loadedIntermediate && this.textureRequested
+                    && watchdogDue(nowW)) {
+                this.watchdogFirings++;
+                GLTextureCache stuckCache = this.glTextureCache;
+                this.textureRequested = false;
+                this.requestedAtMs = 0L;
+                if (stuckCache != null) {
+                    try {
+                        stuckCache.cancelStuckRequest(this);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (this.nextRetryMs <= nowW) {
+                    armBackoff(nowW);
+                }
+            } else if (this.loadedIntermediate
+                    && !this.textureRequested
+                    && nowW >= this.nextRetryMs) {
+                /* Final failed earlier and backoff elapsed:
+                 * re-request the final while the intermediate
+                 * keeps drawing (coalesces in the caches). */
+                this.textureRequested = true;
+                this.requestedAtMs = nowW;
+                notePriorityHint(renderContext);
+                this.requestedEpoch = TextureCache.refreshEpoch(
+                        this.drawableTextureParams.getUuid());
+                GLTextureCache cache = this.glTextureCache;
+                if (cache != null) {
+                    cache.RequestResource(
+                            this.drawableTextureParams, this);
+                } else {
+                    this.textureRequested = false;
+                    this.requestedAtMs = 0L;
+                }
+            }
             return true;
         }
+        long nowMs = System.currentTimeMillis();
+        if (this.textureRequested
+                && nowMs - this.lastPriorityNoteMs > 2000L) {
+            /* BUILD 9.106: walking up to a queued grey
+             * face raises its bucket (HTTP comparator
+             * reads priority live). */
+            notePriorityHint(renderContext);
+        }
         if (this.textureRequested) {
+            if (watchdogDue(nowMs)) {
+                /* BUILD 9.105 WATCHDOG: visible face, request
+                 * older than any legit HTTP+UDP+decode chain
+                 * leg. Cancel the stuck producer + requestMap
+                 * entry; the null completion arms backoff and
+                 * the next drawn frame after it re-requests
+                 * fresh. Intermediate texture (if any) stays
+                 * drawn -- see OnResourceReady. */
+                this.watchdogFirings++;
+                GLTextureCache stuckCache = this.glTextureCache;
+                this.textureRequested = false;
+                this.requestedAtMs = 0L;
+                if (stuckCache != null) {
+                    try {
+                        stuckCache.cancelStuckRequest(this);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (this.nextRetryMs <= nowMs) {
+                    armBackoff(nowMs);
+                }
+            }
+            return false;
+        }
+        if (nowMs < this.nextRetryMs) {
             return false;
         }
         this.textureRequested = true;
+        this.requestedAtMs = nowMs;
+        notePriorityHint(renderContext);
         /* BUILD 9.78: stamp the request with the current
          * refresh epoch before issuing it; a synchronous
          * cache-hit delivery inside RequestResource then
@@ -169,8 +393,19 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
 
     @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
     public void OnResourceReady(Object resource, boolean success) {
+        /* BUILD 9.105: second arg is isIntermediate
+         * (ResourceManager: true=intermediate, false=final),
+         * despite the historical name. */
+        boolean intermediate = success;
         if (resource instanceof GLLoadedTexture) {
             this.loadedTexture = (GLLoadedTexture) resource;
+            this.loadedIntermediate = intermediate;
+            if (!intermediate) {
+                this.textureRequested = false;
+                this.requestedAtMs = 0L;
+                this.failureStreak = 0;
+                this.nextRetryMs = 0L;
+            }
             /* BUILD 9.78: the landing inherits the epoch of
              * the request that produced it, not the epoch at
              * delivery time. */
@@ -201,8 +436,18 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                             | (this.verdictDimension << 3));
                 }
             }
-        } else if (resource == null) {
-            this.loadedTexture = null;
+        } else {
+            /* BUILD 9.105: null AND non-GL deliveries are the
+             * ordinary failure. A non-null foreign object
+             * used to strand textureRequested forever. An
+             * intermediate already drawn is KEPT on final
+             * failure (was: nulled, face vanished/greyed for
+             * the whole re-request); backoff bounds retry. */
+            if (!(this.loadedTexture != null
+                    && this.loadedIntermediate)) {
+                this.loadedTexture = null;
+                this.loadedIntermediate = false;
+            }
             /* BUILD 9.36: verdicts retained on null delivery
              * too (sticky); only a landing overwrites them.
              * BUILD 9.77: requested clears on ANY null
@@ -213,6 +458,8 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
              * still-pending final for the same params
              * (CancelRequestUnlessParams, 9.33). */
             this.textureRequested = false;
+            this.requestedAtMs = 0L;
+            armBackoff(System.currentTimeMillis());
         }
     }
 
@@ -295,6 +542,80 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                 && (this.hasAlphaLayer || this.alphaMask)
                 && !this.alphaOpaque
                 && !hasLiveMediaSurface();
+    }
+
+    /* BUILD 9.109: holder continuity across a
+     * DrawablePrim rebuild (flashing-avatar desk).
+     * A material poke / TE delivery / LOD change swaps
+     * in a fresh DrawablePrim whose holders start
+     * unloaded; a known-alpha face then suppresses its
+     * placeholder draw for the whole reload window and
+     * the layer beneath shows through repeatedly.
+     * Firestorm never blanks a classified face for a
+     * material arrival. Transfer the loaded texture +
+     * sticky verdicts from an old holder with equal
+     * params (diffuse and material-map holders alike);
+     * unequal params start cold, and a genuinely
+     * never-loaded face keeps 9.36 suppression. The
+     * refresh epoch travels with the texture so a
+     * pre-refresh landing still drops as stale. */
+    public final boolean inheritFrom(
+            DrawableFaceTexture old) {
+        if (old == null || old == this
+                || !sameTextureAs(old)) {
+            return false;
+        }
+        boolean inherited = false;
+        if (old.verdictDimension >= this.verdictDimension
+                && old.everLoaded) {
+            this.hasAlphaLayer = old.hasAlphaLayer;
+            this.alphaMask = old.alphaMask;
+            this.alphaOpaque = old.alphaOpaque;
+            this.verdictDimension = old.verdictDimension;
+            this.everLoaded = true;
+            inherited = true;
+        }
+        if (this.loadedTexture == null
+                && old.loadedTexture != null) {
+            this.loadedTexture = old.loadedTexture;
+            this.loadedIntermediate =
+                    old.loadedIntermediate;
+            this.loadedRefreshEpoch =
+                    old.loadedRefreshEpoch;
+            this.requestedEpoch = old.requestedEpoch;
+            if (this.glTextureCache == null) {
+                this.glTextureCache = old.glTextureCache;
+            }
+            this.everLoaded = true;
+            inherited = true;
+        }
+        return inherited;
+    }
+
+    /* BUILD 9.109: transfer loaded state old->new by
+     * params equality; returns how many new holders
+     * inherited a loaded texture (the vanish window
+     * closed). One old holder may seed several new
+     * holders of the same texture (shared GL texture,
+     * as separate holders already share it). */
+    public static int transferHolders(
+            java.util.Collection<DrawableFaceTexture> oldHolders,
+            java.util.Collection<DrawableFaceTexture> newHolders) {
+        if (oldHolders == null || newHolders == null) {
+            return 0;
+        }
+        int loaded = 0;
+        for (DrawableFaceTexture fresh : newHolders) {
+            if (fresh == null) continue;
+            for (DrawableFaceTexture old : oldHolders) {
+                if (old != null && fresh.inheritFrom(old)
+                        && fresh.loadedTexture != null) {
+                    loaded++;
+                    break;
+                }
+            }
+        }
+        return loaded;
     }
 
     /* BUILD 39 (release line): params accessor for TextureRefresher. */

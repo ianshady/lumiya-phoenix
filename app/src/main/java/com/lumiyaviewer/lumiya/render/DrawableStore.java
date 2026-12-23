@@ -60,10 +60,15 @@ public final class DrawableStore {
          * recency -- forcing skeleton/attachment rebuild
          * mid-session. Off restores 9.71 weakKeys/
          * weakValues exactly. */
+        /* BUILD 9.108: cap covers full limit + simplified
+         * band (SIMPLIFIED_EXTRA_CAP=12) so simplified
+         * bodies do not evict full avatars (or self) from
+         * the strong cache; recency is touched per rebuild
+         * for every drawn avatar. */
         CacheBuilder<Object, Object> avatarBuilder =
                 ResourceMemoryCache.strongCacheEnabled()
                         ? CacheBuilder.newBuilder()
-                                .maximumSize(Math.min(avatarCountLimit + 4L, 68L))
+                                .maximumSize(Math.min(avatarCountLimit + 16L, 80L))
                         : CacheBuilder.newBuilder()
                                 .weakKeys().weakValues();
         LoadingCache loadingCacheBuild = avatarBuilder.build(new CacheLoader<SLObjectAvatarInfo, DrawableAvatar>() { // from class: com.lumiyaviewer.lumiya.render.DrawableStore$drawableAvatarCache$1

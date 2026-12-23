@@ -60,6 +60,21 @@ public final class FaceMaterial {
     public final int alphaMode;          // GLTFMaterial.ALPHA_MODE_*
     public final float alphaCutoff;
     public final boolean doubleSided;
+    /* BUILD 9.110: base-colour identity for the dev
+     * scanner (and any future draw need): the effective
+     * baseColorFactor (rgba, linear), its texture, the
+     * RenderMaterialIDs asset ID the record came from,
+     * and whether that asset had resolved when the
+     * record was built (false = 9.103 placeholder /
+     * override-over-placeholder). Null/zero on legacy
+     * and shiny records. The 19:18 Yoshidino scan could
+     * not tell a resolved MASK material from a
+     * placeholder, nor print the factor whose flat
+     * green was on screen. */
+    public final float[] baseColorFactor;
+    public final UUID baseColorTexture;
+    public final UUID pbrMaterialID;
+    public final boolean pbrResolved;
 
     // Shared by both models: the tangent-space normal map.
     public final UUID normalTexture;
@@ -82,7 +97,9 @@ public final class FaceMaterial {
                          int alphaMode, float alphaCutoff, boolean doubleSided,
                          UUID normalTexture, float[] normalMatrix, float normalScale,
                          UUID specularTexture, float[] specularMatrix, float[] specularColor,
-                         float specularExponent, float envIntensity, float specularIntensity) {
+                         float specularExponent, float envIntensity, float specularIntensity,
+                         float[] baseColorFactor, UUID baseColorTexture,
+                         UUID pbrMaterialID, boolean pbrResolved) {
         this.pbr = pbr;
         this.fromLegacy = fromLegacy;
         this.metallicFactor = metallicFactor;
@@ -104,6 +121,10 @@ public final class FaceMaterial {
         this.specularExponent = specularExponent;
         this.envIntensity = envIntensity;
         this.specularIntensity = specularIntensity;
+        this.baseColorFactor = baseColorFactor;
+        this.baseColorTexture = baseColorTexture;
+        this.pbrMaterialID = pbrMaterialID;
+        this.pbrResolved = pbrResolved;
     }
 
     /**
@@ -143,6 +164,13 @@ public final class FaceMaterial {
     }
 
     public static FaceMaterial fromPBR(GLTFMaterial m) {
+        return fromPBR(m, null, false);
+    }
+
+    /* BUILD 9.110: asset identity + resolved state
+     * travel with the record (see fields). */
+    public static FaceMaterial fromPBR(GLTFMaterial m,
+            UUID pbrMaterialID, boolean pbrResolved) {
         return new FaceMaterial(true, false,
                 m.getMetallicFactor(), m.getRoughnessFactor(),
                 m.getMetallicRoughnessTexture(),
@@ -157,7 +185,10 @@ public final class FaceMaterial {
                 m.getNormalTexture() != null
                         ? uvMatrixForGLTF(m.getNormalTransform()) : null,
                 m.getNormalScale(),
-                null, null, null, 0.0f, 0.0f, 0.0f);
+                null, null, null, 0.0f, 0.0f, 0.0f,
+                m.getBaseColorFactor().clone(),
+                m.getBaseColorTexture(),
+                pbrMaterialID, pbrResolved);
     }
 
     /**
@@ -215,7 +246,8 @@ public final class FaceMaterial {
                 m.diffuseAlphaMode, m.alphaMaskCutoff / 255.0f, false,
                 m.normalID, normalMatrix, 1.0f,
                 m.specularID, specularMatrix,
-                specColor, specExponent, envIntensity, 0.0f);
+                specColor, specExponent, envIntensity, 0.0f,
+                null, null, null, false);
     }
 
     /**
@@ -246,6 +278,7 @@ public final class FaceMaterial {
                 null, null, 1.0f,
                 null, null, new float[]{lin, lin, lin},
                 368.0f * intensity * intensity,
-                intensity, intensity);
+                intensity, intensity,
+                null, null, null, false);
     }
 }

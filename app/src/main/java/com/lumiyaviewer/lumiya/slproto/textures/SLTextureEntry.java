@@ -68,7 +68,7 @@ public final class SLTextureEntry {
         this.hashValue = computeHashValue();
     }
 
-    private SLTextureEntry(ByteBuffer byteBuffer, int unused) {
+    private SLTextureEntry(ByteBuffer byteBuffer, int length) {
         MutableSLTextureEntryFace mutableSLTextureEntryFaceCreateFace;
         MutableSLTextureEntryFace mutableSLTextureEntryFaceCreateFace2;
         MutableSLTextureEntryFace mutableSLTextureEntryFaceCreateFace3;
@@ -80,6 +80,24 @@ public final class SLTextureEntry {
         MutableSLTextureEntryFace mutableSLTextureEntryFaceCreateFace9;
         MutableSLTextureEntryFace mutableSLTextureEntryFaceCreateFace10;
         MutableSLTextureEntryFace mutableDefault = new MutableSLTextureEntryFace(-1);
+        /* BUILD 9.113 (materials desk P1): bound the parse
+         * to the TE blob length. On the compressed route
+         * the buffer spans TE + TextureAnim (0x40) and/or
+         * particle (0x400) trailing blocks; ignoring the
+         * length let field 11 read those blocks as legacy
+         * material IDs (the manufactured 00000003-... IDs
+         * in scan _21), overwriting real per-face IDs when
+         * a real field 11 was present. Full/terse/avatar
+         * callers pass exact lengths, so they are
+         * unchanged. The original limit is restored
+         * before return: the compressed caller rewinds
+         * the same buffer for extra params. */
+        int originalLimit = byteBuffer.limit();
+        if (length > 0) {
+            byteBuffer.limit((int) Math.min(
+                    (long) originalLimit,
+                    (long) byteBuffer.position() + length));
+        }
         if (byteBuffer.limit() - byteBuffer.position() < 16) {
             SLTextureEntryFace sLTextureEntryFaceCreate = SLTextureEntryFace.INSTANCE.create(mutableDefault);
             Intrinsics.checkNotNull(sLTextureEntryFaceCreate);
@@ -87,6 +105,7 @@ public final class SLTextureEntry {
             this.FaceTextures = emptyFaces;
             this.faceMask = 0;
             this.hashValue = computeHashValue();
+            byteBuffer.limit(originalLimit);
             return;
         }
         MutableSLTextureEntryFace[] mutableFaces = new MutableSLTextureEntryFace[MAX_FACES];
@@ -269,15 +288,24 @@ public final class SLTextureEntry {
         // packer writes no terminating zero bitfield for it --
         // Linden appends its own 0x00 before unpacking -- and
         // the field is absent entirely when the blob ends
-        // after glow, in which case every ID is zero). Guard
-        // on remaining bytes, read the default UUID, then the
-        // per-face groups until the buffer ends or a zero
-        // bitfield appears.
-        if (byteBuffer.hasRemaining()) {
+        // after glow, in which case every ID is zero).
+        // BUILD 9.113 (P1): the buffer is now bounded to
+        // the TE blob (above), so "remaining" can no longer
+        // include TextureAnim/particle trailing blocks.
+        // Read the default UUID only when a whole UUID
+        // remains inside the bound, and stop the per-face
+        // loop on a truncated tail (bitfield with <16 bytes
+        // after it) instead of reading past the field --
+        // truncated tail = no (further) material field,
+        // Firestorm parity. No ID-pattern filter: the IDs
+        // were never server materials, the parse bound is
+        // the fix.
+        if (byteBuffer.remaining() >= 16) {
             mutableDefault.setMaterialID(INSTANCE.getUUID(byteBuffer));
             while (byteBuffer.hasRemaining()) {
                 long faceBits11 = ReadFaceBitfield(byteBuffer, bitCount);
-                if (faceBits11 == 0) {
+                if (faceBits11 == 0
+                        || byteBuffer.remaining() < 16) {
                     break;
                 }
                 UUID materialID = INSTANCE.getUUID(byteBuffer);
@@ -293,6 +321,7 @@ public final class SLTextureEntry {
                 }
             }
         }
+        byteBuffer.limit(originalLimit);
         this.faceMask = faceMaskAcc[0];
         int faceCount = 64 - Long.numberOfLeadingZeros(this.faceMask);
         SLTextureEntryFace sLTextureEntryFaceCreate2 = SLTextureEntryFace.INSTANCE.create(mutableDefault);
@@ -607,7 +636,17 @@ public final class SLTextureEntry {
         @JvmStatic
         public final SLTextureEntry create(ByteBuffer byteBuffer, int i) {
             Intrinsics.checkNotNullParameter(byteBuffer, "byteBuffer");
-            return (SLTextureEntry) SLTextureEntry.pool.intern(new SLTextureEntry(byteBuffer, i, (DefaultConstructorMarker) null));
+            /* BUILD 9.113 (P1): the constructor clamps the
+             * limit to the TE bound and restores it before
+             * return; restore here too so a parse throw
+             * cannot leave the compressed caller's buffer
+             * clamped for its extra-params rewind. */
+            int originalLimit = byteBuffer.limit();
+            try {
+                return (SLTextureEntry) SLTextureEntry.pool.intern(new SLTextureEntry(byteBuffer, i, (DefaultConstructorMarker) null));
+            } finally {
+                byteBuffer.limit(originalLimit);
+            }
         }
 
         /* JADX INFO: Access modifiers changed from: private */

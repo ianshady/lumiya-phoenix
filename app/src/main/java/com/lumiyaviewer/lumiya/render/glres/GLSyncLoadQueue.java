@@ -37,7 +37,18 @@ public final class GLSyncLoadQueue extends GLLoadQueue implements GLLoadQueue.GL
                 this.loadQueue.add(removed);
                 break;
             }
-            int newLoadedSize = removed.GLLoad(renderContext, this) + loadedSize;
+            int newLoadedSize;
+            try {
+                newLoadedSize = removed.GLLoad(renderContext, this)
+                        + loadedSize;
+            } catch (Throwable t) {
+                /* BUILD 9.105: a load throw stranded the item
+                 * and propagated into the render frame. */
+                Debug.Warning(t);
+                try { removed.GLFailLoad(); }
+                catch (Throwable ignored) {}
+                continue;
+            }
             this.framesWait = 3;
             int newLoadedCount = loadedCount + 1;
             if (newLoadedCount >= 16 || newLoadedSize >= 4194304) {

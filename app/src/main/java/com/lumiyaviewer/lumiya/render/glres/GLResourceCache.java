@@ -107,6 +107,19 @@ public abstract class GLResourceCache<ResourceParams, RawType, ResourceType exte
             }
         }
 
+        /* BUILD 9.105: queue-side failure (stop / context
+         * failure / load throw): complete null once. An
+         * intermediate already delivered stays drawn in the
+         * holder (its final-null handling keeps it). */
+        @Override
+        public void GLFailLoad() {
+            synchronized (this) {
+                this.loadedResource = null;
+                this.loadedFinal = true;
+            }
+            completeRequest(null);
+        }
+
         @Override // com.lumiyaviewer.lumiya.render.glres.GLLoadQueue.GLLoadable
         public int GLGetLoadSize() {
             Raw raw;

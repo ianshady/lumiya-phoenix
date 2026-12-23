@@ -11,21 +11,42 @@ import kotlin.jvm.internal.Intrinsics;
 public class InlineList<T extends InlineListEntry<T>> {
     private T first;
 
+    /* BUILD 9.107 (vanishing/clothes conviction):
+     * entry moves between lists were unsynchronized.
+     * Wearing clothes: PrimCompute
+     * (DrawableAvatar.updateAttachmentParts) moved worn
+     * entries into the attachment list while the spatial
+     * index thread moved the same entries into spatial
+     * nodes; interleaved add/remove created a cycle in
+     * a node's entry list, and shrinkBoundingBox walked
+     * it forever -- PrimCompute queue 347->506,
+     * completed frozen, world geometry never computed
+     * (vanished) and worn clothes never appeared. One
+     * global mutation lock: a move touches two lists
+     * and the entry, so per-list locks cannot cover it.
+     * Walks see at most one mutation's intermediate
+     * state, which cannot form a cycle; shrink/draw
+     * walks additionally carry a cycle guard so a
+     * corrupt list can never spin a worker forever. */
+    static final Object GLOBAL_LOCK = new Object();
+
     public void addEntry(T t) {
         Intrinsics.checkNotNullParameter(t, "t");
-        InlineList<T> list = t.getList();
-        if (list != this) {
-            if (list != null) {
-                list.removeEntry(t);
+        synchronized (GLOBAL_LOCK) {
+            InlineList<T> list = t.getList();
+            if (list != this) {
+                if (list != null) {
+                    list.removeEntry(t);
+                }
+                t.setNext(this.first);
+                t.setPrev(null);
+                T t2 = this.first;
+                if (t2 != null) {
+                    t2.setPrev(t);
+                }
+                this.first = t;
+                t.setList(this);
             }
-            t.setNext(this.first);
-            t.setPrev(null);
-            T t2 = this.first;
-            if (t2 != null) {
-                t2.setPrev(t);
-            }
-            this.first = t;
-            t.setList(this);
         }
     }
 
@@ -35,6 +56,7 @@ public class InlineList<T extends InlineListEntry<T>> {
 
     public void removeEntry(T t) {
         Intrinsics.checkNotNullParameter(t, "t");
+        synchronized (GLOBAL_LOCK) {
         if (t.getList() == this) {
             T t2 = (T) t.getNext();
             T prev = t.getPrev();
@@ -49,6 +71,7 @@ public class InlineList<T extends InlineListEntry<T>> {
             t.setPrev(null);
             t.setNext(null);
             t.setList(null);
+        }
         }
     }
 

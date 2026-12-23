@@ -177,7 +177,13 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
             float[] floats = new float[6];
             DrawListEntry first = getFirst();
             boolean z3 = false;
-            while (first != null) {
+            /* BUILD 9.107 cycleGuard: a corrupt/cyclic
+             * entry list must never spin PrimCompute
+             * forever (vanishing conviction). */
+            java.util.Set<DrawListEntry> cycleGuard =
+                    java.util.Collections.newSetFromMap(
+                            new java.util.IdentityHashMap<>());
+            while (first != null && cycleGuard.add(first)) {
                 for (int i = 0; i < 3; i++) {
                     floats[i] = z3 ? Math.min(floats[i], first.boundingBox[i]) : first.boundingBox[i];
                     floats[i + 3] = z3 ? Math.max(floats[i + 3], first.boundingBox[i + 3]) : first.boundingBox[i + 3];
@@ -264,7 +270,12 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
         long nowMs = System.currentTimeMillis();
         boolean lodEnabled = GlobalOptions.INSTANCE.getInstance()
                 .dynamicLodEnabled;
-        for (DrawListEntry first = getFirst(); first != null; first = first.getNext()) {
+        java.util.Set<DrawListEntry> cycleGuard =
+                java.util.Collections.newSetFromMap(
+                        new java.util.IdentityHashMap<>());
+        for (DrawListEntry first = getFirst();
+                first != null && cycleGuard.add(first);
+                first = first.getNext()) {
             if (cullPlanes != null
                     && first instanceof DrawListPrimEntry) {
                 SLObjectInfo obj =

@@ -153,12 +153,7 @@ public final class TextureRefresher {
     }
 
     private static void deleteQuietly(File file) {
-        if (file != null) {
-            try {
-                file.delete();
-            } catch (Exception e) {
-                Debug.Warning(e);
-            }
-        }
+        /* BUILD 9.107: counted by reason. */
+        TextureCache.deleteQuietly(file, "refresh");
     }
 }

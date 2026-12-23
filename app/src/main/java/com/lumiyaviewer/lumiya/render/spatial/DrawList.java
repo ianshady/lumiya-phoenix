@@ -1,6 +1,9 @@
 package com.lumiyaviewer.lumiya.render.spatial;
 
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.render.DrawableObject;
+import com.lumiyaviewer.lumiya.render.avatar.AvatarDistancePolicy;
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.render.DrawableStore;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
@@ -25,7 +28,37 @@ public final class DrawList {
     public DrawableAvatar myAvatar;
     public final ArrayList<DrawableObject> objects;
     public int[] renderPasses;
+    /* BUILD 9.106: pass-1 (opaque/masked) submission
+     * order, sorted at build by material-record/program
+     * bucket + primary texture to cut state changes
+     * (Firestorm stateSort subset; draw pools deferred).
+     * Indices into objects; renderPasses stays indexed
+     * by the original position and pass 2 keeps reverse
+     * depth order, so blended ordering is untouched.
+     * Opaque/masked is depth-tested: order is state-safe,
+     * and the stable sort preserves depth order within
+     * a key (equal-depth surfaces do not reshuffle). */
+    public int[] opaqueOrder;
     public final ArrayList<DrawableTerrainPatch> terrain;
+    /* BUILD 9.108: avatar candidates awaiting pixel-area
+     * ranking in finalizeAvatars (Firestorm
+     * cullAvatarsByPixelArea). Counts for the dev scan. */
+    public final ArrayList<DrawListAvatarEntry>
+            avatarCandidates = new ArrayList<>();
+    public int avatarFullCount;
+    public int avatarSimplifiedCount;
+    public int avatarNamesOnlyCount;
+    /* BUILD 9.112 scan counters: known complexity of
+     * the full set, the budget-protected part of it
+     * (BUILD 9.113: the bounded floor -- self /
+     * picked / nearest-1 -- not everyone within 6 m),
+     * and how many the 900k aggregate budget demoted
+     * at the last resort (SpatialTree restores the
+     * demoted count across the 1 Hz throttle, since
+     * DrawList is recreated per rebuild). */
+    public long avatarComplexitySum;
+    public long avatarProtectedComplexitySum;
+    public int avatarBudgetDemotedCount;
 
     public /* synthetic */ DrawList(DrawableStore drawableStore, ArrayList arrayList, ArrayList arrayList2, ArrayList arrayList3, ArrayList arrayList4, int i, DefaultConstructorMarker defaultConstructorMarker) {
         this(drawableStore, arrayList, arrayList2, arrayList3, arrayList4, i);
@@ -45,8 +78,353 @@ public final class DrawList {
         this.avatarCountLimit = avatarCountLimit;
     }
 
+    public void enqueueAvatar(DrawListAvatarEntry entry) {
+        if (!this.avatarCandidates.contains(entry)) {
+            this.avatarCandidates.add(entry);
+        }
+    }
+
+    /**
+     * BUILD 9.108: Firestorm avatar ranking, hardened
+     * in 9.112. Candidates are allocated by
+     * AvatarDistancePolicy.assignTiers: priority bands
+     * (self, picked, <=6 m of self, <=12 m of self,
+     * pixel area with incumbent hysteresis), a HARD
+     * full count limit (self counts, no near/picked
+     * exemption -- 9.111 scan showed limit 5 rendering
+     * 9 full through the old 12 m guard), per-avatar
+     * complexity slot-passing (<=6 m protected), and
+     * the 900k aggregate complexity budget (BUILD
+     * 9.113: protection bounded to self / picked /
+     * nearest-1 within 4 m, so a dense near crowd no
+     * longer saturates protection and disarms it).
+     * Simplified is the system-body
+     * middle tier (extra cap), then names-only.
+     * Resort is throttled to 1 Hz unless an area moved
+     * >10%, the candidate set changed, or forceResort
+     * (limit or picked avatar changed, SpatialTree);
+     * between resorts the previous tiers are kept, so
+     * the hard limit holds across the throttle window.
+     * Returns true when a resort ran.
+     */
+    public boolean finalizeAvatars(float camX, float camY,
+            float camZ, SLObjectInfo pickedObject,
+            long lastResortMs, long nowMs,
+            boolean forceResort) {
+        int n = this.avatarCandidates.size();
+        final float[] dist = new float[n];
+        final float[] distSelf = new float[n];
+        final double[] area = new double[n];
+        final long[] complexity = new long[n];
+        final boolean[] self = new boolean[n];
+        final boolean[] picked = new boolean[n];
+        /* BUILD 9.113: last resort's full set, for
+         * near-protection / victim anti-flap. */
+        final boolean[] wasFull = new boolean[n];
+        final float[] centre = new float[n * 3];
+        int selfIndex = -1;
+        double maxChange = 0.0;
+        boolean setChanged = false;
+        for (int i = 0; i < n; i++) {
+            DrawListAvatarEntry e =
+                    this.avatarCandidates.get(i);
+            float[] bb = e.boundingBox;
+            float cx = (bb[0] + bb[3]) * 0.5f;
+            float cy = (bb[1] + bb[4]) * 0.5f;
+            float cz = (bb[2] + bb[5]) * 0.5f;
+            centre[i * 3] = cx;
+            centre[i * 3 + 1] = cy;
+            centre[i * 3 + 2] = cz;
+            self[i] = e.getObjectAvatarInfo()
+                    .getIsMyAvatarField();
+            if (self[i] && selfIndex < 0) selfIndex = i;
+            picked[i] = pickedObject != null
+                    && e.getObjectAvatarInfo() == pickedObject;
+            wasFull[i] = e.lastTier
+                    == AvatarDistancePolicy.TIER_FULL;
+            float dx = cx - camX;
+            float dy = cy - camY;
+            float dz = cz - camZ;
+            dist[i] = (float) Math.sqrt(dx * dx + dy * dy
+                    + dz * dz);
+            float hx = (bb[3] - bb[0]) * 0.5f;
+            float hy = (bb[4] - bb[1]) * 0.5f;
+            float hz = (bb[5] - bb[2]) * 0.5f;
+            float radius = (float) Math.sqrt(hx * hx
+                    + hy * hy + hz * hz);
+            if (radius < 0.5f) radius = 0.5f;
+            if (radius > 2.0f) radius = 2.0f;
+            area[i] = AvatarDistancePolicy.pixelArea(
+                    radius, dist[i]);
+            if (e.lastTier < 0) {
+                setChanged = true;
+            } else if (e.lastPixelArea > 0) {
+                double change = Math.abs(area[i]
+                        - e.lastPixelArea) / e.lastPixelArea;
+                if (change > maxChange) maxChange = change;
+            }
+            DrawableAvatar cached = e.peekDrawable(this);
+            complexity[i] = cached == null ? 0L
+                    : cached.computeComplexityEstimate();
+        }
+        /* BUILD 9.112: beside-me distance is to the
+         * self avatar's centre, not the camera (the
+         * camera can be zoomed far out). Self absent
+         * from candidates: fall back to camera
+         * distance for bands/protection. */
+        for (int i = 0; i < n; i++) {
+            if (selfIndex < 0) {
+                distSelf[i] = dist[i];
+            } else {
+                float dx = centre[i * 3]
+                        - centre[selfIndex * 3];
+                float dy = centre[i * 3 + 1]
+                        - centre[selfIndex * 3 + 1];
+                float dz = centre[i * 3 + 2]
+                        - centre[selfIndex * 3 + 2];
+                distSelf[i] = (float) Math.sqrt(
+                        dx * dx + dy * dy + dz * dz);
+            }
+            /* BUILD 9.113: scan fields, refreshed every
+             * finalize (resort or not). */
+            DrawListAvatarEntry e =
+                    this.avatarCandidates.get(i);
+            e.lastDistSelfM = distSelf[i];
+            e.lastComplexity = complexity[i];
+        }
+        boolean resort = forceResort
+                || AvatarDistancePolicy.shouldResort(
+                        lastResortMs, nowMs, maxChange,
+                        setChanged);
+        GlobalOptions opts =
+                GlobalOptions.INSTANCE.getInstance();
+        if (!resort) {
+            for (int i = 0; i < n; i++) {
+                DrawListAvatarEntry e =
+                        this.avatarCandidates.get(i);
+                int tier = e.lastTier < 0
+                        ? AvatarDistancePolicy.TIER_NAMES_ONLY
+                        : e.lastTier;
+                countTier(tier);
+                if (tier == AvatarDistancePolicy.TIER_FULL) {
+                    long c = Math.max(0L, complexity[i]);
+                    this.avatarComplexitySum += c;
+                    /* BUILD 9.113: budget protection is
+                     * a set computed at resort time and
+                     * cannot be re-derived per avatar
+                     * between resorts; use the stored
+                     * flag. It stays valid across the
+                     * throttle: candidate-set change
+                     * forces resort (lastTier < 0), as
+                     * do limit/pick changes
+                     * (SpatialTree). */
+                    if (e.lastBudgetProtected) {
+                        this.avatarProtectedComplexitySum
+                                += c;
+                    }
+                }
+                e.materialize(this, tier, e.lastRank,
+                        dist[i], area[i], complexity[i]);
+            }
+            /* avatarBudgetDemotedCount describes the
+             * last resort's allocation; SpatialTree
+             * restores it onto this fresh DrawList. */
+            return false;
+        }
+        final double[] scoreArea = new double[n];
+        for (int i = 0; i < n; i++) {
+            DrawListAvatarEntry e =
+                    this.avatarCandidates.get(i);
+            scoreArea[i] = area[i]
+                    * AvatarDistancePolicy.hysteresisBoost(
+                            e.lastTier
+                            == AvatarDistancePolicy
+                                    .TIER_FULL);
+        }
+        AvatarDistancePolicy.Result result =
+                AvatarDistancePolicy.assignTiers(
+                        self, picked, wasFull, distSelf, area,
+                        scoreArea, complexity,
+                        this.avatarCountLimit,
+                        opts.avatarSimplifiedEnabled,
+                        opts.avatarComplexityEnabled,
+                        AvatarDistancePolicy
+                                .AGGREGATE_COMPLEXITY_BUDGET);
+        this.avatarFullCount = result.fullCount;
+        this.avatarSimplifiedCount = result.simplifiedCount;
+        this.avatarNamesOnlyCount = result.namesOnlyCount;
+        this.avatarComplexitySum = result.fullComplexitySum;
+        this.avatarProtectedComplexitySum =
+                result.protectedComplexitySum;
+        this.avatarBudgetDemotedCount =
+                result.budgetDemotedCount;
+        /* Materialize in priority-rank order, as the
+         * sequential allocation did. */
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        final int[] ranks = result.ranks;
+        java.util.Arrays.sort(order,
+                new java.util.Comparator<Integer>() {
+            @Override public int compare(Integer a,
+                    Integer b) {
+                return Integer.compare(ranks[a], ranks[b]);
+            }
+        });
+        for (int r = 0; r < n; r++) {
+            int i = order[r];
+            DrawListAvatarEntry e =
+                    this.avatarCandidates.get(i);
+            /* BUILD 9.113: store the resort's budget
+             * set on the entry (non-resort finalize and
+             * the dev scan read it from there). */
+            e.lastBudgetProtected =
+                    result.budgetProtected[i];
+            e.lastBudgetDemoted = result.budgetDemoted[i];
+            e.materialize(this, result.tiers[i],
+                    result.ranks[i], dist[i], area[i],
+                    complexity[i]);
+        }
+        return true;
+    }
+
+    private void countTier(int tier) {
+        if (tier == AvatarDistancePolicy.TIER_FULL) {
+            this.avatarFullCount++;
+        } else if (tier
+                == AvatarDistancePolicy.TIER_SIMPLIFIED) {
+            this.avatarSimplifiedCount++;
+        } else {
+            this.avatarNamesOnlyCount++;
+        }
+    }
+
     public final void initRenderPasses() {
         this.renderPasses = new int[this.objects.size()];
+        this.opaqueOrder = buildOpaqueOrder(this.objects);
+    }
+
+    public static int[] buildOpaqueOrder(
+            java.util.List<DrawableObject> objects) {
+        int n = objects.size();
+        Integer[] idx = new Integer[n];
+        final long[] keys = new long[n];
+        for (int i = 0; i < n; i++) {
+            idx[i] = i;
+            keys[i] = opaqueSortKey(objects.get(i));
+        }
+        java.util.Arrays.sort(idx,
+                new java.util.Comparator<Integer>() {
+            @Override public int compare(Integer a, Integer b) {
+                int c = Long.compare(keys[a], keys[b]);
+                return c != 0 ? c : Integer.compare(a, b);
+            }
+        });
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) {
+            order[i] = idx[i];
+        }
+        return order;
+    }
+
+    /* BUILD 9.109: world blended pass-2 order --
+     * per-object camera-distance descending for the
+     * alpha-flagged subset only (Firestorm
+     * CompareDepthGreater), replacing coarse
+     * depth-bin reverse order (cabinets alpha clash:
+     * legacy BLEND faces blended in bin order and
+     * flipped as the list rebuilt). Pass 1 state
+     * sort untouched. Equal depth keeps reverse
+     * list order (the old submission), so coplanar
+     * equal-depth surfaces do not reshuffle.
+     * Pure over (distSq, flagged) for the rig. */
+    public static int[] alphaOrderFromDistances(
+            float[] distSq, int[] renderPasses) {
+        /* BUILD 9.112 (F4, allocation-only): primitive
+         * packed-key sort replacing the boxed Integer
+         * sort; output identical, including equal-depth
+         * reverse-list order and Float.compare edge
+         * semantics (NaN greatest, -0.0 < +0.0). The
+         * float bits are mapped to a sortable int
+         * (flip sign bit, or all bits when negative),
+         * packed above the index; ascending sort then
+         * reverse readout gives distance descending
+         * with index descending on ties. */
+        int n = distSq == null ? 0 : distSq.length;
+        long[] keys = new long[n];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            if (renderPasses != null
+                    && i < renderPasses.length
+                    && (renderPasses[i] & 2) != 0) {
+                int bits = Float.floatToIntBits(distSq[i]);
+                int sortable = bits ^ ((bits >> 31)
+                        & 0x7fffffff);
+                keys[m++] = ((long) sortable << 32)
+                        | (i & 0xffffffffL);
+            }
+        }
+        java.util.Arrays.sort(keys, 0, m);
+        int[] order = new int[m];
+        for (int i = 0; i < m; i++) {
+            order[i] = (int) keys[m - 1 - i];
+        }
+        return order;
+    }
+
+    public static int[] buildAlphaOrder(
+            java.util.List<DrawableObject> objects,
+            int[] renderPasses,
+            float camX, float camY, float camZ) {
+        int n = objects == null ? 0 : objects.size();
+        float[] distSq = new float[n];
+        for (int i = 0; i < n; i++) {
+            float d = 0.0f;
+            try {
+                float[] wm = objects.get(i).getObjInfo()
+                        .getWorldMatrix();
+                if (wm != null && wm.length >= 15) {
+                    float dx = wm[12] - camX;
+                    float dy = wm[13] - camY;
+                    float dz = wm[14] - camZ;
+                    d = dx * dx + dy * dy + dz * dz;
+                }
+            } catch (Throwable ignored) {
+            }
+            distSq[i] = d;
+        }
+        return alphaOrderFromDistances(distSq,
+                renderPasses);
+    }
+
+    /* Program bucket first (material records stage a
+     * different uMatMode/program path), then primary
+     * diffuse texture identity for bind reuse. Cheap
+     * field reads only; no drawable construction. */
+    static long opaqueSortKey(DrawableObject obj) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams
+                    params = obj.getObjInfo() == null ? null
+                    : obj.getObjInfo().getPrimDrawParams();
+            if (params == null) return 0L;
+            long bucket = params.getFaceMaterials() != null
+                    ? 1L : 0L;
+            long texHash = 0L;
+            if (params.getTextures() != null
+                    && params.getTextures()
+                            .getDefaultTexture() != null) {
+                java.util.UUID id = params.getTextures()
+                        .getDefaultTexture()
+                        .getTextureID(params.getTextures()
+                                .getDefaultTexture());
+                if (id != null) {
+                    texHash = id.getMostSignificantBits()
+                            ^ id.getLeastSignificantBits();
+                }
+            }
+            return (bucket << 62) ^ (texHash & 0x3fffffffffffffffL);
+        } catch (Throwable t) {
+            return 0L;
+        }
     }
 
     /* JADX INFO: compiled from: DrawList.kt */

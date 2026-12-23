@@ -368,8 +368,22 @@ public class PrimVolumeParams {
                                                 byteBuffer.getLong()));
                                     byteBuffer.order(
                                             ByteOrder.LITTLE_ENDIAN);
-                                    map.put(Integer.valueOf(face),
-                                            materialID);
+                                    /* BUILD 9.106: zero /
+                                     * override-null entry =
+                                     * no material (Firestorm
+                                     * null UUID clears);
+                                     * storing it pinned the
+                                     * face to placeholder PBR
+                                     * and blocked legacy/
+                                     * shiny fallback. */
+                                    if (materialID != null
+                                            && !(materialID.getMostSignificantBits() == 0
+                                                && materialID.getLeastSignificantBits() == 0)
+                                            && !(materialID.getMostSignificantBits() == -1L
+                                                && materialID.getLeastSignificantBits() == -1L)) {
+                                        map.put(Integer.valueOf(face),
+                                                materialID);
+                                    }
                                 }
                             }
                             break;

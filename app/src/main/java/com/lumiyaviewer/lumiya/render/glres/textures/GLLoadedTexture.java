@@ -203,6 +203,173 @@ public class GLLoadedTexture extends GLResourceTexture {
      * the ETC2 chain, then to the uncompressed upload. */
     private static volatile int cachedAstcSupport = -1;
 
+    /* BUILD 9.108: sidecar encode off the GL thread.
+     * Was: ASTC/ETC2 mip-chain encode + file write
+     * synchronously in this constructor on the GL load
+     * queue -- one encode uninterruptible, blowing
+     * several frames, re-armed by every cache eviction.
+     * Now: cached sidecar loads as before; on a miss the
+     * texture uploads uncompressed immediately and the
+     * encode+write runs on a single bounded worker for
+     * the next load. Epoch guard unchanged. First-load
+     * memory is higher; steady state identical. */
+    public static final int SIDECAR_QUEUE_CAP = 64;
+    private static final java.util.Set<String>
+            SIDECAR_IN_FLIGHT = java.util.Collections
+                    .newSetFromMap(new java.util.concurrent
+                            .ConcurrentHashMap<>());
+    private static volatile java.util.concurrent
+            .ExecutorService sidecarWorker;
+
+    public static boolean sidecarEncodeOnGlThread() {
+        return false;
+    }
+
+    public static boolean sidecarQueueAccept(int inFlight) {
+        return inFlight < SIDECAR_QUEUE_CAP;
+    }
+
+    public static int sidecarInFlightCount() {
+        return SIDECAR_IN_FLIGHT.size();
+    }
+
+    /* BUILD 9.109: sidecar queue-full drops were
+     * silent (alpha desk: sidecar presence was
+     * load-order luck and reloads were not pixel-
+     * stable for alpha faces). Count drops + dedup
+     * skips; the dev scan prints them. The encode
+     * still never blocks the GL thread. */
+    private static final java.util.concurrent.atomic
+            .AtomicLong SIDECAR_QUEUE_DROPS =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic
+            .AtomicLong SIDECAR_DEDUP_SKIPS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public static long sidecarQueueDrops() {
+        return SIDECAR_QUEUE_DROPS.get();
+    }
+
+    public static long sidecarDedupSkips() {
+        return SIDECAR_DEDUP_SKIPS.get();
+    }
+
+    private static java.util.concurrent.ExecutorService
+            sidecarWorker() {
+        java.util.concurrent.ExecutorService w =
+                sidecarWorker;
+        if (w == null) {
+            synchronized (GLLoadedTexture.class) {
+                w = sidecarWorker;
+                if (w == null) {
+                    w = java.util.concurrent.Executors
+                            .newSingleThreadExecutor(r -> {
+                        Thread t = new Thread(r,
+                                "SidecarEncode");
+                        t.setDaemon(true);
+                        t.setPriority(Math.max(
+                                Thread.MIN_PRIORITY,
+                                Thread.NORM_PRIORITY - 2));
+                        return t;
+                    });
+                    sidecarWorker = w;
+                }
+            }
+        }
+        return w;
+    }
+
+    private static void scheduleSidecarEncode(
+            final boolean astc, final byte[] pixels,
+            final int w, final int h, final File cacheFile,
+            final java.util.function.BooleanSupplier
+                    mayWriteSidecar) {
+        if (cacheFile == null || pixels == null) return;
+        /* BUILD 9.112: derived-write gate. While the
+         * disk cache is emergency-latched, sidecar
+         * encode CPU + tex2 writes are pure churn (the
+         * image is in memory / uploads uncompressed;
+         * a later load re-encodes). Skip scheduling,
+         * not just the write. BUILD 9.113 (desk C):
+         * pressure dwell gates Prim sidecars the same
+         * way through refill. */
+        if (com.lumiyaviewer.lumiya.res.textures
+                .TextureCache.emergencyLatched()
+                || com.lumiyaviewer.lumiya.res.textures
+                        .TextureCache.cachePressureActive()) {
+            return;
+        }
+        final String key = cacheFile.getAbsolutePath();
+        if (!sidecarQueueAccept(SIDECAR_IN_FLIGHT.size())) {
+            SIDECAR_QUEUE_DROPS.incrementAndGet();
+            return;
+        }
+        if (!SIDECAR_IN_FLIGHT.add(key)) {
+            SIDECAR_DEDUP_SKIPS.incrementAndGet();
+            return;
+        }
+        try {
+            sidecarWorker().execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Etc2AlphaEncoder.Result result = astc
+                                ? AstcEncoder.encodeMipChain(
+                                        pixels, w, h)
+                                : Etc2AlphaEncoder
+                                        .encodeMipChain(
+                                                pixels, w, h);
+                        if (mayWriteSidecar.getAsBoolean()) {
+                            writeSidecar(astc, result, w, h,
+                                    cacheFile);
+                        }
+                    } catch (Throwable t) {
+                        Debug.Warning(t);
+                    } finally {
+                        SIDECAR_IN_FLIGHT.remove(key);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            SIDECAR_IN_FLIGHT.remove(key);
+        }
+    }
+
+    private static void writeSidecar(boolean astc,
+            Etc2AlphaEncoder.Result result, int w, int h,
+            File cacheFile) {
+        try {
+            File parent = cacheFile.getParentFile();
+            if (parent != null) parent.mkdirs();
+            File tmp = new File(cacheFile.getAbsolutePath()
+                    + ".tmp-" + System.nanoTime() + "-"
+                    + Thread.currentThread().getId());
+            FileOutputStream out = new FileOutputStream(tmp);
+            try {
+                out.write(astc
+                        ? AstcEncoder.serialize(result, w, h)
+                        : Etc2AlphaEncoder.serialize(
+                                result, w, h));
+            } finally {
+                out.close();
+            }
+            long priorLength = cacheFile.exists()
+                    ? cacheFile.length() : 0L;
+            if (!tmp.renameTo(cacheFile)) {
+                tmp.delete();
+            } else {
+                /* BUILD 9.112: count new bytes only
+                 * (rename-over is not inflow). */
+                com.lumiyaviewer.lumiya.res.textures
+                        .TextureCache.INSTANCE.getInstance()
+                        .maybeEvictDiskCache(false,
+                                Math.max(0L, cacheFile.length()
+                                        - priorLength));
+            }
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+    }
+
     static boolean astcSupported() {
         int cached = cachedAstcSupport;
         if (cached >= 0) return cached == 1;
@@ -285,7 +452,13 @@ public class GLLoadedTexture extends GLResourceTexture {
                     && AlphaMaskPolicy.astcEligible(this.hasAlphaLayer, this.alphaOpaque)) {
                 etc2 = loadOrEncodeAstc(openJPEG, astcCacheFile,
                         () -> com.lumiyaviewer.lumiya.res.textures.TextureCache
-                                .refreshEpoch(sidecarUuid) == sidecarEpoch);
+                                .mayWriteSidecar(
+                                        com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                                .refreshEpoch(sidecarUuid) == sidecarEpoch,
+                                        com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                                .emergencyLatched(),
+                                        com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                                .cachePressureActive()));
                 if (etc2 != null && etc2.accepted) {
                     compressedFormat =
                             AstcEncoder.GL_COMPRESSED_RGBA_ASTC_6X6_KHR;
@@ -296,7 +469,13 @@ public class GLLoadedTexture extends GLResourceTexture {
             if (etc2 == null) {
                 etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile,
                         () -> com.lumiyaviewer.lumiya.res.textures.TextureCache
-                                .refreshEpoch(sidecarUuid) == sidecarEpoch);
+                                .mayWriteSidecar(
+                                        com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                                .refreshEpoch(sidecarUuid) == sidecarEpoch,
+                                        com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                                .emergencyLatched(),
+                                        com.lumiyaviewer.lumiya.res.textures.TextureCache
+                                                .cachePressureActive()));
                 if (etc2 != null && !etc2.accepted) {
                     etc2 = null;
                 }
@@ -395,42 +574,22 @@ public class GLLoadedTexture extends GLResourceTexture {
                 Debug.Warning(e);
             }
         }
-        byte[] pixels = openJPEG.rgbaPixelsCopy();
-        if (pixels == null) {
+        /* BUILD 9.108: miss -> schedule encode off GL,
+         * upload uncompressed this load. */
+        /* BUILD 9.112: latched -> no encode, no pixel
+         * copy; upload uncompressed this load.
+         * BUILD 9.113: pressure dwell likewise. */
+        if (com.lumiyaviewer.lumiya.res.textures
+                .TextureCache.emergencyLatched()
+                || com.lumiyaviewer.lumiya.res.textures
+                        .TextureCache.cachePressureActive()) {
             return null;
         }
-        Etc2AlphaEncoder.Result result = AstcEncoder.encodeMipChain(
-                pixels, openJPEG.width, openJPEG.height);
-        if (cacheFile != null && mayWriteSidecar.getAsBoolean()) {
-            try {
-                File parent = cacheFile.getParentFile();
-                if (parent != null) {
-                    parent.mkdirs();
-                }
-                /* BUILD 9.99: unique tmp per encode -- the
-                 * shared ".tmp" let concurrent loads of one
-                 * texture (two stores, surface recreation)
-                 * interleave writes and commit a garbled
-                 * chain; the sidecar CRC now also rejects
-                 * any such legacy entry. */
-                File tmp = new File(cacheFile.getAbsolutePath()
-                        + ".tmp-" + System.nanoTime() + "-"
-                        + Thread.currentThread().getId());
-                FileOutputStream out = new FileOutputStream(tmp);
-                try {
-                    out.write(AstcEncoder.serialize(
-                            result, openJPEG.width, openJPEG.height));
-                } finally {
-                    out.close();
-                }
-                if (!tmp.renameTo(cacheFile)) {
-                    tmp.delete();
-                }
-            } catch (Exception e) {
-                Debug.Warning(e);
-            }
-        }
-        return result;
+        scheduleSidecarEncode(true,
+                openJPEG.rgbaPixelsCopy(),
+                openJPEG.width, openJPEG.height, cacheFile,
+                mayWriteSidecar);
+        return null;
     }
 
     private static Etc2AlphaEncoder.Result loadOrEncodeEtc2(
@@ -468,42 +627,24 @@ public class GLLoadedTexture extends GLResourceTexture {
                 Debug.Warning(e);
             }
         }
-        byte[] pixels = openJPEG.rgbaPixelsCopy();
-        if (pixels == null) {
+        /* BUILD 9.108: miss -> schedule encode off GL,
+         * upload uncompressed this load. Also kills the
+         * double-encode: ASTC rejection no longer runs a
+         * second full ETC2 encode on the GL thread. */
+        /* BUILD 9.112: latched -> no encode, no pixel
+         * copy; upload uncompressed this load.
+         * BUILD 9.113: pressure dwell likewise. */
+        if (com.lumiyaviewer.lumiya.res.textures
+                .TextureCache.emergencyLatched()
+                || com.lumiyaviewer.lumiya.res.textures
+                        .TextureCache.cachePressureActive()) {
             return null;
         }
-        Etc2AlphaEncoder.Result result = Etc2AlphaEncoder.encodeMipChain(
-                pixels, openJPEG.width, openJPEG.height);
-        if (cacheFile != null && mayWriteSidecar.getAsBoolean()) {
-            try {
-                File parent = cacheFile.getParentFile();
-                if (parent != null) {
-                    parent.mkdirs();
-                }
-                /* BUILD 9.99: unique tmp per encode -- the
-                 * shared ".tmp" let concurrent loads of one
-                 * texture (two stores, surface recreation)
-                 * interleave writes and commit a garbled
-                 * chain; the sidecar CRC now also rejects
-                 * any such legacy entry. */
-                File tmp = new File(cacheFile.getAbsolutePath()
-                        + ".tmp-" + System.nanoTime() + "-"
-                        + Thread.currentThread().getId());
-                FileOutputStream out = new FileOutputStream(tmp);
-                try {
-                    out.write(Etc2AlphaEncoder.serialize(
-                            result, openJPEG.width, openJPEG.height));
-                } finally {
-                    out.close();
-                }
-                if (!tmp.renameTo(cacheFile)) {
-                    tmp.delete();
-                }
-            } catch (Exception e) {
-                Debug.Warning(e);
-            }
-        }
-        return result;
+        scheduleSidecarEncode(false,
+                openJPEG.rgbaPixelsCopy(),
+                openJPEG.width, openJPEG.height, cacheFile,
+                mayWriteSidecar);
+        return null;
     }
 
     public final void GLDraw() {

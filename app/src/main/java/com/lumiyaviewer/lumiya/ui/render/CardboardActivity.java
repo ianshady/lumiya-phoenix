@@ -124,6 +124,8 @@ public class CardboardActivity extends DetailsActivity implements ObjectPopupsMa
     private volatile ControlsPage currentControlsPage;
     private ChatterID dictationChatterID;
     private FadingTextViewLog fadingTextViewLog;
+    /* BUILD 9.108: chat EventBus registered once per resume. */
+    private boolean chatHandlerRegistered9108;
     private FullscreenMode fullscreenMode;
     private final Handler handler;
     private volatile float headAgentHeading;
@@ -2943,6 +2945,7 @@ public class CardboardActivity extends DetailsActivity implements ObjectPopupsMa
                 UserManager userManager3 = this.userManager;
                 Intrinsics.checkNotNull(userManager3);
                 userManager3.getChatterList().getActiveChattersManager().getChatEventBus().unregister(this.chatEventHandler);
+                this.chatHandlerRegistered9108 = false;
             } catch (IllegalArgumentException e) {
             }
         }
@@ -2997,7 +3000,10 @@ public class CardboardActivity extends DetailsActivity implements ObjectPopupsMa
             subscriptionData.subscribe(userManager3.getObjectsManager().myAvatarState(), SubscriptionSingleKey.Value);
             UserManager userManager4 = this.userManager;
             Intrinsics.checkNotNull(userManager4);
-            userManager4.getChatterList().getActiveChattersManager().getChatEventBus().register(this.chatEventHandler);
+            if (!this.chatHandlerRegistered9108) {
+                userManager4.getChatterList().getActiveChattersManager().getChatEventBus().register(this.chatEventHandler);
+                this.chatHandlerRegistered9108 = true;
+            }
         }
     }
 

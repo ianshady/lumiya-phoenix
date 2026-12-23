@@ -52,18 +52,209 @@ public final class GLTFMaterialStore {
     public static final int MAX_FAILED_MATERIALS = 512;
     private static final ArrayDeque<UUID> failedOrder =
         new ArrayDeque<>();
+    /* BUILD 9.106: glTF fetch retry/timeout (mirror of
+     * the legacy store's 9.103 D6 discipline). Transport/
+     * status/empty failures retry with backoff instead of
+     * session-failing the placeholder forever; parse
+     * failures stay failed; a silent asset pool is
+     * bounded by an in-flight age watchdog checked on
+     * re-ask. Firestorm evicts unreferenced materials
+     * after 30 s inactive (flushMaterials); referenced
+     * ones here get the retry route instead. */
+    private static final int MAX_RETRIES = 5;
+    private static final long IN_FLIGHT_TIMEOUT_MS = 120_000L;
+    private static final ConcurrentHashMap<UUID, Integer>
+            retries = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Long>
+            inFlightSince = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, String>
+            failedReason = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID,Long> failedAt=new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID,Integer> reaskCycles=new ConcurrentHashMap<>();
+    public static long failedTtlMs(int cycle){return Math.min(600000L,60000L<<Math.min(Math.max(cycle,0),4));}
+    public static boolean failedReaskDue(long failedAtMs,int cycle,long now){return failedAtMs>0 && now-failedAtMs>=failedTtlMs(cycle);}
+    /* BUILD 9.112: glTF TTL re-ask timer (legacy
+     * SLMaterialStore.scheduleTtlReask twin). 9.111
+     * shipped only the ensureFetch gate; nothing ever
+     * called it after expiry for a static worn linkset
+     * (green tail), so the TTL was cosmetic. The timer
+     * only calls ensureFetch -- ensureFetch stays the
+     * sole reaskCycles incrementer, so backoff cannot
+     * double-count. Jitter is positive-only: a timer
+     * firing before the gate opens would be lost. */
+    private static volatile long circuitGeneration;
+    public static long reaskDelayMs(int cycle,double jitterFraction){
+        long ttl=failedTtlMs(cycle);
+        double j=Math.max(0.0,Math.min(1.0,jitterFraction));
+        return ttl+(long)(ttl*0.2*j)+50L;
+    }
+    /* Notify only on first terminal failure / resolve;
+     * a re-failure after a re-ask changes nothing the
+     * faces have not already applied (placeholder). */
+    public static boolean shouldNotifyOnFailure(int cycle){
+        return cycle<=0;
+    }
+    private static int pruneListeners(UUID id,
+            Set<WeakReference<MaterialListener>> set){
+        if(set==null) return 0;
+        synchronized(set){
+            Iterator<WeakReference<MaterialListener>> it=set.iterator();
+            int live=0;
+            while(it.hasNext()){
+                if(it.next().get()==null) it.remove();
+                else live++;
+            }
+            if(live==0) listeners.remove(id,set);
+            return live;
+        }
+    }
+    public final int liveListenerCountFor(UUID id){
+        return id==null?0:pruneListeners(id,listeners.get(id));
+    }
+    private boolean hasLiveListeners(UUID id){
+        return liveListenerCountFor(id)>0;
+    }
+    static void scheduleFailedReask(final UUID assetID){
+        final long gen=circuitGeneration;
+        int cycle=reaskCycles.getOrDefault(assetID,0);
+        double jitter=java.util.concurrent.ThreadLocalRandom
+                .current().nextDouble();
+        try{
+            retryExecutor.schedule(new Runnable(){
+                @Override public void run(){
+                    if(gen!=circuitGeneration) return;
+                    if(!failed.contains(assetID)) return;
+                    if(!INSTANCE.hasLiveListeners(assetID)) return;
+                    INSTANCE.ensureFetch(assetID);
+                }
+            },reaskDelayMs(cycle,jitter),
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        }catch(Exception ignored){
+            // ensureFetch gate remains as backstop.
+        }
+    }
+    /* Terminal-failure notify gate (9.112): first
+     * failure notifies, re-failures stay silent. */
+    final void notifyListenersOnFailure(UUID assetID){
+        if(shouldNotifyOnFailure(
+                reaskCycles.getOrDefault(assetID,0))){
+            notifyListeners(assetID);
+        }
+    }
+    private static final java.util.concurrent
+            .ScheduledExecutorService retryExecutor =
+            java.util.concurrent.Executors
+                    .newSingleThreadScheduledExecutor(
+                            new ThreadFactory() {
+                @Override public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r,
+                            "gltf-material-retry");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+    /* BUILD 9.108: periodic in-flight watchdog. The 9.106
+     * watchdog only fired on re-ask; a scan showed
+     * inFlight=27 stuck with the retry thread WAITING
+     * (nothing re-asked). Each fetch now arms a timer:
+     * still in flight after the window with the same
+     * start stamp -> claim cleared, retry scheduled
+     * (bounded by MAX_RETRIES, then failed+notify). */
+    public static long inFlightWatchdogMs() {
+        return 45_000L;
+    }
+    static void scheduleInFlightWatchdog(
+            final UUID assetID, final long startedAt) {
+        try {
+            retryExecutor.schedule(new Runnable() {
+                @Override public void run() {
+                    Long since = inFlightSince.get(assetID);
+                    if (since == null
+                            || since.longValue() != startedAt
+                            || resolved.containsKey(assetID)
+                            || failed.contains(assetID)) {
+                        return;
+                    }
+                    inFlight.remove(assetID);
+                    inFlightSince.remove(assetID);
+                    Debug.Printf("GLTF: material asset %s"
+                            + " in-flight watchdog, retrying",
+                            assetID);
+                    if (scheduleRetry(assetID,
+                            "inflight-watchdog-exhausted")) {
+                        INSTANCE.notifyListenersOnFailure(assetID);
+                    }
+                }
+            }, inFlightWatchdogMs(),
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+            // Re-ask watchdog remains as backstop.
+        }
+    }
+
+    static boolean isZeroOrOverrideNull(UUID id) {
+        return id == null
+                || (id.getMostSignificantBits() == 0
+                    && id.getLeastSignificantBits() == 0)
+                || Intrinsics.areEqual(id,
+                    GLTFMaterial.INSTANCE
+                            .getOVERRIDE_NULL_UUID());
+    }
 
     /** BUILD 9.80: record a failed material, forgetting
      * the eldest failures beyond MAX_FAILED_MATERIALS. */
     public static void addFailedMaterial(UUID assetID) {
+        addFailedMaterial(assetID, "failed");
+    }
+    public static void addFailedMaterial(UUID assetID,
+            String reason) {
+        boolean firstAdd;
         synchronized (failedOrder) {
-            if (!failed.add(assetID)) {
+            failedReason.put(assetID, reason); failedAt.put(assetID,System.currentTimeMillis());
+            firstAdd = failed.add(assetID);
+            if (!firstAdd) {
                 return;
             }
             failedOrder.addLast(assetID);
             while (failedOrder.size() > MAX_FAILED_MATERIALS) {
-                failed.remove(failedOrder.pollFirst());
+                UUID evicted = failedOrder.pollFirst();
+                failed.remove(evicted);
+                failedReason.remove(evicted); failedAt.remove(evicted); reaskCycles.remove(evicted);
             }
+        }
+        /* BUILD 9.112: arm the TTL re-ask on first add
+         * only; a re-failure re-enters here as a first
+         * add (ensureFetch cleared the entry), so it
+         * re-arms with the next cycle's delay. */
+        if (firstAdd && failed.contains(assetID)) {
+            scheduleFailedReask(assetID);
+        }
+    }
+    /* BUILD 9.106: retryable failure path. Returns true
+     * when the ID went terminal (caller notifies). */
+    static boolean scheduleRetry(UUID assetID,
+            String exhaustedReason) {
+        int attempt = retries.getOrDefault(assetID, 0) + 1;
+        if (attempt > MAX_RETRIES) {
+            retries.remove(assetID);
+            addFailedMaterial(assetID, exhaustedReason);
+            return true;
+        }
+        retries.put(assetID, attempt);
+        long delayMs = Math.min(60000L,
+                2000L << Math.min(attempt, 5));
+        try {
+            retryExecutor.schedule(new Runnable() {
+                @Override public void run() {
+                    INSTANCE.ensureFetch(assetID);
+                }
+            }, delayMs,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+            return false;
+        } catch (Exception scheduleError) {
+            retries.remove(assetID);
+            addFailedMaterial(assetID, "schedule-rejected");
+            return true;
         }
     }
 
@@ -121,6 +312,103 @@ public final class GLTFMaterialStore {
 
     public final void install(UserManager userManager2) {
         userManager = userManager2;
+        /* BUILD 9.106: new circuit = new region context;
+         * localID bindings and parked overrides from the
+         * previous region must not resolve overrides for
+         * recycled localIDs here. Resolved/overrides by
+         * UUID persist (Firestorm caches per region; UUID
+         * keying is safe). */
+        clearLocalBindings();
+        /* BUILD 9.112: new circuit clears the failed
+         * negative cache + re-ask cycles (legacy twin)
+         * and generation-guards armed re-ask timers
+         * from the previous circuit. inFlight is not
+         * cleared: a fetch still running owns it. */
+        synchronized (failedOrder) {
+            failed.clear();
+            failedOrder.clear();
+            failedAt.clear();
+            failedReason.clear();
+        }
+        retries.clear();
+        reaskCycles.clear();
+        for (UUID id : new ArrayList<>(listeners.keySet())) {
+            hasLiveListeners(id);
+        }
+        circuitGeneration++;
+    }
+    public final void clearLocalBindings() {
+        localToUUID.clear();
+        pendingOverrides.clear();
+    }
+
+    /* BUILD 9.112 diff-register (legacy twin): binding
+     * + pending-override adoption runs every pass
+     * (correctness); listener registration runs only
+     * for added IDs (registerAddedObject); unchanged
+     * sets pay only requestMaterials (fetch gate, no
+     * dedup scan); removed IDs unregister so
+     * hasLiveListeners cannot keep a re-ask alive for
+     * an ID nothing uses. */
+    public final void bindObject(int localID, UUID objectUUID) {
+        if (localID != 0 && objectUUID != null) {
+            localToUUID.put(Integer.valueOf(localID), objectUUID);
+            ConcurrentHashMap<Integer, GLTFMaterial> parked =
+                    pendingOverrides.remove(Integer.valueOf(localID));
+            if (parked != null && !parked.isEmpty()) {
+                overrides.put(objectUUID, parked);
+            } else if (parked != null) {
+                overrides.remove(objectUUID);
+            }
+        }
+    }
+    public final void registerAddedObject(int localID,
+            UUID objectUUID, MaterialListener listener,
+            Collection<UUID> addedIDs) {
+        bindObject(localID, objectUUID);
+        if (listener == null || addedIDs == null) return;
+        for (UUID id : addedIDs) {
+            if (!isZeroOrOverrideNull(id)) {
+                if (!resolved.containsKey(id)) {
+                    Set<WeakReference<MaterialListener>> set =
+                        listeners.computeIfAbsent(id,
+                            k -> ConcurrentHashMap.newKeySet());
+                    addListenerDedup(set, listener);
+                }
+                ensureFetch(id);
+            }
+        }
+    }
+    public final void requestMaterials(Collection<UUID> materialIDs) {
+        if (materialIDs == null) return;
+        for (UUID id : materialIDs) {
+            if (!isZeroOrOverrideNull(id)) {
+                ensureFetch(id);
+            }
+        }
+    }
+    public final void unregisterObject(MaterialListener listener,
+            Collection<UUID> materialIDs) {
+        if (listener == null || materialIDs == null) return;
+        for (UUID id : materialIDs) {
+            if (id == null) continue;
+            Set<WeakReference<MaterialListener>> set =
+                    listeners.get(id);
+            if (set == null) continue;
+            synchronized (set) {
+                Iterator<WeakReference<MaterialListener>> it =
+                        set.iterator();
+                while (it.hasNext()) {
+                    MaterialListener existing = it.next().get();
+                    if (existing == null || existing == listener) {
+                        it.remove();
+                    }
+                }
+                if (set.isEmpty()) {
+                    listeners.remove(id, set);
+                }
+            }
+        }
     }
 
     public final void registerObject(int localID, UUID objectUUID, MaterialListener listener, Collection<UUID> materialIDs) {
@@ -130,12 +418,19 @@ public final class GLTFMaterialStore {
         if (localID != 0) {
             localToUUID.put(Integer.valueOf(localID), objectUUID);
             ConcurrentHashMap<Integer, GLTFMaterial> concurrentHashMapRemove = pendingOverrides.remove(Integer.valueOf(localID));
-            if (concurrentHashMapRemove != null) {
+            if (concurrentHashMapRemove != null
+                    && !concurrentHashMapRemove.isEmpty()) {
                 overrides.put(objectUUID, concurrentHashMapRemove);
+            } else if (concurrentHashMapRemove != null) {
+                /* BUILD 9.106: empty parked override is a
+                 * clear, not an empty map to adopt. */
+                overrides.remove(objectUUID);
             }
         }
         for (UUID id : materialIDs) {
-            if (!Intrinsics.areEqual(id, GLTFMaterial.INSTANCE.getOVERRIDE_NULL_UUID())) {
+            /* BUILD 9.106: zero UUID = no material
+             * (Firestorm null UUID clears); never fetch it. */
+            if (!isZeroOrOverrideNull(id)) {
                 // BUILD 9.80: an already-resolved material
                 // never notifies again (overrides notify via
                 // listenerFor directly), so registering a
@@ -183,7 +478,7 @@ public final class GLTFMaterialStore {
         Intrinsics.checkNotNullParameter(objectUUID, "objectUUID");
         ConcurrentHashMap<Integer, GLTFMaterial> concurrentHashMap = overrides.get(objectUUID);
         GLTFMaterial override = concurrentHashMap != null ? concurrentHashMap.get(Integer.valueOf(face)) : null;
-        if (baseAssetID == null || Intrinsics.areEqual(baseAssetID, GLTFMaterial.INSTANCE.getOVERRIDE_NULL_UUID())) {
+        if (isZeroOrOverrideNull(baseAssetID)) {
             return override;
         }
         GLTFMaterial base = resolved.get(baseAssetID);
@@ -213,13 +508,61 @@ public final class GLTFMaterialStore {
     /* BUILD 9.103: read-only store state for the Dev
      * scan. None of these trigger a fetch. */
     public final String stateSummary() {
+        java.util.TreeMap<String, Integer> reasons =
+                new java.util.TreeMap<>();
+        for (String r : failedReason.values()) {
+            Integer n = reasons.get(r);
+            reasons.put(r, n == null ? 1 : n + 1);
+        }
         return "resolved=" + resolved.size()
                 + " failed=" + failed.size()
                 + " inFlight=" + inFlight.size()
+                + " retries=" + retries.size()
+                + " reaskCycleIDs=" + reaskCycles.size()
+                + " failedReasons=" + reasons
+                + " localBindings=" + localToUUID.size()
                 + " listeners=" + listeners.size()
                 + " overrides=" + overrides.size()
                 + " pendingOverrides="
                 + pendingOverrides.size();
+    }
+    /* BUILD 9.106: per-ID state for the Dev scan. */
+    public final String gltfStateFor(UUID assetID) {
+        if (assetID == null) return "id=null";
+        if (isZeroOrOverrideNull(assetID)) {
+            return "noPbrMaterial";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("resolved=")
+                .append(resolved.containsKey(assetID));
+        sb.append(" failed=").append(failed.contains(assetID));
+        if (failed.contains(assetID)) {
+            sb.append(" failedReason=")
+                    .append(failedReason.get(assetID));
+            /* BUILD 9.112: age/cycle/next-due separate
+             * not-yet-due from never-fired in the scan. */
+            Long at = failedAt.get(assetID);
+            int cycle = reaskCycles.getOrDefault(assetID, 0);
+            long age = at == null ? -1L
+                    : System.currentTimeMillis() - at;
+            sb.append(" failedAgeMs=").append(age);
+            sb.append(" reaskCycle=").append(cycle);
+            sb.append(" nextReaskInMs=").append(at == null
+                    ? 0L : Math.max(0L,
+                            failedTtlMs(cycle) - age));
+        }
+        sb.append(" inFlight=")
+                .append(inFlight.contains(assetID));
+        Long since = inFlightSince.get(assetID);
+        if (since != null) {
+            sb.append(" inFlightAgeMs=")
+                    .append(System.currentTimeMillis() - since);
+        }
+        Integer attempt = retries.get(assetID);
+        if (attempt != null) {
+            sb.append(" retryAttempt=").append(attempt);
+        }
+        return sb.toString();
     }
     public final boolean isResolved(UUID assetID) {
         return assetID != null && resolved.containsKey(assetID);
@@ -245,6 +588,14 @@ public final class GLTFMaterialStore {
         resolved.clear();
         failed.clear();
         inFlight.clear();
+        retries.clear();
+        inFlightSince.clear();
+        failedReason.clear();
+        /* BUILD 9.112: rig state must not leak between
+         * boards; generation bump kills armed timers. */
+        failedAt.clear();
+        reaskCycles.clear();
+        circuitGeneration++;
         overrides.clear();
         pendingOverrides.clear();
         localToUUID.clear();
@@ -286,6 +637,13 @@ public final class GLTFMaterialStore {
         }
         UUID objectUUID = localToUUID.get(Integer.valueOf(localID));
         if (objectUUID == null) {
+            if (concurrentHashMap.isEmpty()) {
+                /* BUILD 9.106: empty override for an
+                 * unknown object clears any parked state
+                 * instead of parking an empty map. */
+                pendingOverrides.remove(Integer.valueOf(localID));
+                return;
+            }
             pendingOverrides.put(Integer.valueOf(localID), concurrentHashMap);
             Debug.Printf("GLTF: override cached for unknown object local %d (%d faces)", Integer.valueOf(localID), Integer.valueOf(count));
             return;
@@ -303,30 +661,76 @@ public final class GLTFMaterialStore {
     }
 
     private final void ensureFetch(final UUID assetID) {
-        if (resolved.containsKey(assetID) || failed.contains(assetID) || !inFlight.add(assetID)) {
-            return;
+        if (isZeroOrOverrideNull(assetID)
+                || resolved.containsKey(assetID)) return;
+        if (failed.contains(assetID)) {
+            /* 9.111 TTL re-ask (green tail un-stick) */
+            Long at=failedAt.get(assetID); int cyc=reaskCycles.getOrDefault(assetID,0);
+            /* BUILD 9.112: missing failedAt is due, not a
+             * permanent stick. */
+            if (at!=null && !failedReaskDue(at,cyc,System.currentTimeMillis())) return;
+            failed.remove(assetID); failedReason.remove(assetID); failedAt.remove(assetID);
+            reaskCycles.put(assetID,cyc+1); retries.remove(assetID);
+            synchronized(failedOrder){failedOrder.remove(assetID);}
+        }
+        if (!inFlight.add(assetID)) {
+            /* BUILD 9.106 watchdog: a silent asset pool
+             * held inFlight forever. A re-ask after the
+             * timeout clears the stale claim and refetches
+             * (the late callback, if it ever lands, still
+             * resolves/notifies harmlessly). */
+            Long since = inFlightSince.get(assetID);
+            long now = System.currentTimeMillis();
+            if (since == null || now - since
+                    <= IN_FLIGHT_TIMEOUT_MS) {
+                return;
+            }
+            inFlightSince.put(assetID, now);
+            Debug.Printf("GLTF: material asset %s in-flight timeout, refetching", assetID);
+        } else {
+            inFlightSince.put(assetID,
+                    System.currentTimeMillis());
         }
         UserManager manager = userManager;
         if (manager == null) {
             inFlight.remove(assetID);
+            inFlightSince.remove(assetID);
+            if (scheduleRetry(assetID,
+                    "no-manager-exhausted")) {
+                notifyListenersOnFailure(assetID);
+            }
             return;
         }
         AssetKey key = AssetKey.INSTANCE.createAssetKey(null, null, assetID, 24);
         Debug.Printf("GLTF: fetching material asset %s", assetID);
         try {
-            manager.getAssetResponseCacher().getPool().subscribe(key, null, new AnonymousClass1(assetID), new Subscription.OnError() { // from class: com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore.ensureFetch.2
-                @Override // com.lumiyaviewer.lumiya.react.Subscription.OnError
+            manager.getAssetResponseCacher().getPool().subscribe(key, null, new AnonymousClass1(assetID), new Subscription.OnError() {
+                @Override
                 public void onError(Throwable error) {
                     Intrinsics.checkNotNullParameter(error, "error");
                     GLTFMaterialStore.inFlight.remove(assetID);
+                    GLTFMaterialStore.inFlightSince.remove(assetID);
                     Debug.Printf("GLTF: material asset %s fetch error: %s", assetID, error.toString());
-                    GLTFMaterialStore.addFailedMaterial(assetID);
-                    GLTFMaterialStore.INSTANCE.notifyListeners(assetID);
+                    /* BUILD 9.106: transport error retries
+                     * with backoff, not session-failed. */
+                    if (GLTFMaterialStore.scheduleRetry(
+                            assetID, "transport-exhausted")) {
+                        GLTFMaterialStore.INSTANCE.notifyListenersOnFailure(assetID);
+                    }
                 }
             });
+            Long startedAt = inFlightSince.get(assetID);
+            scheduleInFlightWatchdog(assetID,
+                    startedAt != null
+                            ? startedAt.longValue()
+                            : System.currentTimeMillis());
         } catch (Exception e) {
             inFlight.remove(assetID);
+            inFlightSince.remove(assetID);
             Debug.Warning(e);
+            if (scheduleRetry(assetID, "subscribe-exhausted")) {
+                notifyListenersOnFailure(assetID);
+            }
         }
     }
 
@@ -344,6 +748,7 @@ public final class GLTFMaterialStore {
         public void onData(AssetData data) {
             Intrinsics.checkNotNullParameter(data, "data");
             GLTFMaterialStore.inFlight.remove(this.$assetID);
+            GLTFMaterialStore.inFlightSince.remove(this.$assetID);
             final byte[] bytes = data.getData();
             if (data.getStatus() == 1 && bytes != null) {
                 if (!(bytes.length == 0)) {
@@ -359,8 +764,13 @@ public final class GLTFMaterialStore {
                 }
             }
             Debug.Printf("GLTF: material asset %s failed (status %d)", this.$assetID, Integer.valueOf(data.getStatus()));
-            GLTFMaterialStore.addFailedMaterial(this.$assetID);
-            GLTFMaterialStore.INSTANCE.notifyListeners(this.$assetID);
+            /* BUILD 9.106: bad status / empty bytes retry
+             * with backoff; only parse failure and retry
+             * exhaustion are terminal. */
+            if (GLTFMaterialStore.scheduleRetry(
+                    this.$assetID, "status-exhausted")) {
+                GLTFMaterialStore.INSTANCE.notifyListenersOnFailure(this.$assetID);
+            }
         }
 
         /* JADX INFO: Access modifiers changed from: private */
@@ -415,12 +825,16 @@ public final class GLTFMaterialStore {
         GLTFMaterial material = GLTFMaterial.INSTANCE.fromAssetJSON(extractGLTFJson(bytes));
         if (material == null) {
             Debug.Printf("GLTF: material asset %s did not parse as glTF JSON", assetID);
-            addFailedMaterial(assetID);
+            retries.remove(assetID);
+            addFailedMaterial(assetID, "parse");
+            notifyListenersOnFailure(assetID);
         } else {
+            retries.remove(assetID);
+            reaskCycles.remove(assetID);
             Debug.Printf("GLTF: material %s resolved: baseColorTex=%s alphaMode=%d doubleSided=%s", assetID, material.getBaseColorTexture(), Integer.valueOf(material.getAlphaMode()), Boolean.valueOf(material.getDoubleSided()));
             resolved.put(assetID, material);
+            notifyListeners(assetID);
         }
-        notifyListeners(assetID);
     }
 
     /* JADX INFO: Access modifiers changed from: private */

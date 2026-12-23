@@ -25,6 +25,9 @@ public abstract class ResourceRequest<ResourceParams, ResourceType> {
      * from before the bump must neither re-put the old
      * result nor deliver it (see completeRequest). */
     public long epochStamp;
+    /* BUILD 9.105: wall-clock start stamp (willStart) for
+     * stuck-request diagnostics/watchdog age. */
+    public volatile long startedAtMs;
 
     public abstract void execute();
 
@@ -111,6 +114,7 @@ public abstract class ResourceRequest<ResourceParams, ResourceType> {
             return false;
         }
         this.started = true;
+        this.startedAtMs = System.currentTimeMillis();
         return true;
     }
 }

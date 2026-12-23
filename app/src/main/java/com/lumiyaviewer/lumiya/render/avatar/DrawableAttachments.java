@@ -18,7 +18,10 @@ import com.lumiyaviewer.lumiya.slproto.avatar.SLSkeletonBoneID;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.rawbuffers.DirectByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -29,7 +32,151 @@ import kotlin.jvm.internal.Intrinsics;
 /* JADX INFO: loaded from: classes21.dex */
 @Metadata(d1 = {"\u0000R\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\u0010\b\n\u0002\u0018\u0002\n\u0002\b\u0004\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u000b\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\u0002\n\u0000\n\u0002\u0018\u0002\n\u0000\b\u0007\u0018\u00002\u00020\u0001B\u0007\b\u0016¢\u0006\u0002\u0010\u0002B\u001f\b\u0016\u0012\u0016\b\u0001\u0010\u0003\u001a\u0010\u0012\u0004\u0012\u00020\u0005\u0012\u0004\u0012\u00020\u0006\u0018\u00010\u0004¢\u0006\u0002\u0010\u0007B\u0011\b\u0016\u0012\b\b\u0001\u0010\b\u001a\u00020\u0000¢\u0006\u0002\u0010\tJ \u0010\u0012\u001a\u00020\u00132\u0006\u0010\u0014\u001a\u00020\u00152\u0006\u0010\u0016\u001a\u00020\u00172\u0006\u0010\u0018\u001a\u00020\u0013H\u0007J\u0014\u0010\u0019\u001a\u00020\u001a2\f\u0010\u001b\u001a\b\u0012\u0004\u0012\u00020\u00060\u001cR\u0010\u0010\n\u001a\u0004\u0018\u00010\u000bX\u0082\u000e¢\u0006\u0002\n\u0000R\"\u0010\f\u001a\u000e\u0012\u0004\u0012\u00020\u0005\u0012\u0004\u0012\u00020\u00060\r8\u0002X\u0083\u0004¢\u0006\b\n\u0000\u0012\u0004\b\u000e\u0010\u0002R\u001c\u0010\u000f\u001a\b\u0012\u0004\u0012\u00020\u00060\u00108\u0002X\u0083\u0004¢\u0006\b\n\u0000\u0012\u0004\b\u0011\u0010\u0002¨\u0006\u001d"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAttachments;", "", "()V", "multimap", "Lcom/google/common/collect/Multimap;", "", "Lcom/lumiyaviewer/lumiya/render/DrawableObject;", "(Lcom/google/common/collect/Multimap;)V", "drawableAttachments", "(Lcom/lumiyaviewer/lumiya/render/avatar/DrawableAttachments;)V", "glAnimationDataBuffer", "Lcom/lumiyaviewer/lumiya/render/glres/buffers/GLLoadableBuffer;", "nonRigged", "Lcom/google/common/collect/ImmutableMultimap;", "getNonRigged$annotations", "rigged", "Lcom/google/common/collect/ImmutableList;", "getRigged$annotations", "Draw", "", "renderContext", "Lcom/lumiyaviewer/lumiya/render/RenderContext;", "avatarSkeleton", "Lcom/lumiyaviewer/lumiya/render/avatar/AvatarSkeleton;", "skeletonChanged", "forEachObject", "", "action", "Ljava/util/function/Consumer;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
 public final class DrawableAttachments {
+    /* BUILD 9.109: rigged blended pass-2 submission
+     * order -- descending attachment-list index,
+     * Firestorm CompareRenderOrder parity (alpha
+     * desk: pass 2 submitted in insertion order, so
+     * layered BLEND onion layers composited in
+     * whichever order attachments arrived). Pass 1
+     * order, depth-write and the scoped LEQUAL
+     * (9.37 LaraX sheer) are unchanged; only the
+     * blended submission sequence reverses. */
+    public static int[] riggedPass2Order(int count) {
+        int[] order = new int[Math.max(0, count)];
+        for (int i = 0; i < order.length; i++) {
+            order[i] = order.length - 1 - i;
+        }
+        return order;
+    }
+
+    /* BUILD 9.110: Firestorm rigged-alpha order is
+     * descending per-root render order
+     * (CompareRenderOrder; draw_order assigned per
+     * attached root), NOT reverse-whole-prim-list.
+     * 9.109 reversed a list built from HashMap key
+     * order + DFS interleaving, so within-linkset
+     * child order flipped and root order was hash
+     * order. Now: attachment-point keys iterate
+     * sorted, each root gets a render-order sequence
+     * by first appearance in that deterministic
+     * traversal, and blended pass 2 submits roots
+     * descending with stable within-root order.
+     * Depth-write + scoped LEQUAL (LaraX fence)
+     * unchanged. Pure seam for the test board. */
+    public static int[] pass2OrderByRoot(
+            int[] rootOrders) {
+        /* BUILD 9.112 (F3-lite): primitive packed-key
+         * sort, output identical to the boxed stable
+         * sort: root descending, index ascending within
+         * a root. (~root ascending == root descending;
+         * index in the low word breaks ties.) */
+        int n = rootOrders.length;
+        long[] keys = new long[n];
+        for (int i = 0; i < n; i++) {
+            keys[i] = ((long) ~rootOrders[i] << 32)
+                    | (i & 0xffffffffL);
+        }
+        java.util.Arrays.sort(keys);
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) {
+            order[i] = (int) keys[i];
+        }
+        return order;
+    }
+
+    private static List<Integer> sortedKeys(
+            Multimap<Integer, DrawableObject> multimap) {
+        List<Integer> keys =
+                new ArrayList<>(multimap.keySet());
+        Collections.sort(keys);
+        return keys;
+    }
+
     private GLLoadableBuffer glAnimationDataBuffer;
+    /* BUILD 9.110: root render order per worn prim
+     * (identity-keyed; see pass2OrderByRoot) and the
+     * non-rigged worn list in deterministic
+     * traversal order with its attachment points,
+     * for the two-pass non-rigged draw. */
+    private final Map<DrawableObject, Integer>
+            rootOrder = new IdentityHashMap<>();
+    private final List<DrawableObject> nonRiggedOrdered =
+            new ArrayList<>();
+    private final Map<DrawableObject, Integer>
+            nonRiggedPoint = new IdentityHashMap<>();
+
+    public int rootRenderOrderOf(DrawableObject obj) {
+        Integer v = this.rootOrder.get(obj);
+        return v == null ? -1 : v;
+    }
+
+    public List<DrawableObject> riggedList() {
+        return this.rigged;
+    }
+
+    public List<DrawableObject> nonRiggedOrderedList() {
+        return this.nonRiggedOrdered;
+    }
+
+    /* BUILD 9.112 (F3-lite): three slots by subset kind
+     * (ordinary rigged / control-avatar / non-rigged).
+     * The 9.111 single slot alternated between subsets
+     * within one Draw and missed almost every call,
+     * reallocating roots + boxed-sorting each time.
+     * A hit now allocates nothing: roots are compared
+     * elementwise against the slot before any array is
+     * built. Output is pass2OrderByRoot exactly --
+     * alpha layer order and the scoped LEQUAL are
+     * untouched. */
+    private static final int PASS2_SLOT_ORDINARY = 0;
+    private static final int PASS2_SLOT_CAV = 1;
+    private static final int PASS2_SLOT_NONRIGGED = 2;
+    private final int[][] cachedPass2Roots = new int[3][];
+    private final int[][] cachedPass2Order = new int[3][];
+    private int[] pass2Order(List<DrawableObject> subset,
+            int slot) {
+        int n = subset.size();
+        int[] cachedRoots = this.cachedPass2Roots[slot];
+        if (cachedRoots != null && cachedRoots.length == n) {
+            boolean equal = true;
+            for (int i = 0; i < n; i++) {
+                Integer v = this.rootOrder.get(subset.get(i));
+                if (cachedRoots[i] != (v == null ? i : v)) {
+                    equal = false;
+                    break;
+                }
+            }
+            if (equal) return this.cachedPass2Order[slot];
+        }
+        int[] roots = new int[n];
+        for (int i = 0; i < n; i++) {
+            Integer v = this.rootOrder.get(subset.get(i));
+            roots[i] = v == null ? i : v;
+        }
+        this.cachedPass2Roots[slot] = roots;
+        this.cachedPass2Order[slot] = pass2OrderByRoot(roots);
+        return this.cachedPass2Order[slot];
+    }
+
+    /* Assign root sequences by first appearance over
+     * the combined traversal, so rigged and
+     * non-rigged prims of one root share its order. */
+    private void assignRootOrders(
+            List<DrawableObject> traversal) {
+        Map<Object, Integer> seq = new IdentityHashMap<>();
+        for (DrawableObject obj : traversal) {
+            SLObjectInfo info = obj.getObjInfo();
+            Object root = info == null ? obj
+                    : info.getRootPrim();
+            if (root == null) root = obj;
+            Integer v = seq.get(root);
+            if (v == null) {
+                v = seq.size();
+                seq.put(root, v);
+            }
+            this.rootOrder.put(obj, v);
+        }
+    }
     private final ImmutableMultimap<Integer, DrawableObject> nonRigged;
     private final ImmutableList<DrawableObject> rigged;
 
@@ -55,17 +202,25 @@ public final class DrawableAttachments {
         this.glAnimationDataBuffer = null;
         ImmutableMultimap.Builder builder = ImmutableMultimap.builder();
         ImmutableList.Builder builder2 = ImmutableList.builder();
+        List<DrawableObject> traversal =
+                new ArrayList<>();
         if (multimap != null) {
-            for (Integer num : multimap.keySet()) {
+            for (Integer num : sortedKeys(multimap)) {
                 for (DrawableObject drawableObject : multimap.get(num)) {
+                    traversal.add(drawableObject);
                     if (drawableObject.isRiggedMesh()) {
                         builder2.add(drawableObject);
                     } else {
                         builder.put(num, drawableObject);
+                        this.nonRiggedOrdered
+                                .add(drawableObject);
+                        this.nonRiggedPoint.put(
+                                drawableObject, num);
                     }
                 }
             }
         }
+        assignRootOrders(traversal);
         ImmutableMultimap<Integer, DrawableObject> immutableMultimapBuild = builder.build();
         Intrinsics.checkNotNullExpressionValue(immutableMultimapBuild, "build(...)");
         this.nonRigged = immutableMultimapBuild;
@@ -81,19 +236,28 @@ public final class DrawableAttachments {
         ImmutableMultimap.Builder builder = ImmutableMultimap.builder();
         ImmutableList.Builder builder2 = ImmutableList.builder();
         builder2.addAll((Iterable) drawableAttachments.rigged);
-        UnmodifiableIterator<Integer> it = drawableAttachments.nonRigged.keySet().iterator();
-        while (it.hasNext()) {
-            Integer num = it.next();
+        List<DrawableObject> traversal =
+                new ArrayList<>(drawableAttachments.rigged);
+        List<Integer> copyKeys = new ArrayList<>(
+                drawableAttachments.nonRigged.keySet());
+        Collections.sort(copyKeys);
+        for (Integer num : copyKeys) {
             UnmodifiableIterator<DrawableObject> it2 = drawableAttachments.nonRigged.get(num).iterator();
             while (it2.hasNext()) {
                 DrawableObject drawableObject = it2.next();
+                traversal.add(drawableObject);
                 if (drawableObject.isRiggedMesh()) {
                     builder2.add(drawableObject);
                 } else {
                     builder.put(num, drawableObject);
+                    this.nonRiggedOrdered
+                            .add(drawableObject);
+                    this.nonRiggedPoint.put(
+                            drawableObject, num);
                 }
             }
         }
+        assignRootOrders(traversal);
         ImmutableMultimap<Integer, DrawableObject> immutableMultimapBuild = builder.build();
         Intrinsics.checkNotNullExpressionValue(immutableMultimapBuild, "build(...)");
         this.nonRigged = immutableMultimapBuild;
@@ -332,7 +496,9 @@ public final class DrawableAttachments {
                         // Pass 1, HUD pass 3 and list order are
                         // untouched.
                         GLES30.glDepthFunc(515);
-                        for (DrawableObject obj2 : ordinary) {
+                        for (int oi : pass2Order(ordinary, PASS2_SLOT_ORDINARY)) {
+                            DrawableObject obj2 =
+                                    ordinary.get(oi);
                             obj2.DrawRigged30(renderContext, 2);
                         }
                         GLES30.glDepthFunc(513);
@@ -367,7 +533,7 @@ public final class DrawableAttachments {
                     }
                     if ((cavFlags & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
-                        for (int ci = 0; ci < cavDrawn.size(); ci++) {
+                        for (int ci : pass2Order(cavDrawn, PASS2_SLOT_CAV)) {
                             cavDrawnCavs.get(ci).drawPrim(renderContext, cavDrawn.get(ci), 2);
                         }
                     }
@@ -407,7 +573,9 @@ public final class DrawableAttachments {
                 if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
                     GLES20.glDepthFunc(515);
-                    for (DrawableObject obj20b : ordinary) {
+                    for (int oi20 : pass2Order(ordinary, PASS2_SLOT_ORDINARY)) {
+                        DrawableObject obj20b =
+                                ordinary.get(oi20);
                         obj20b.DrawRigged(renderContext, avatarSkeleton, 2);
                     }
                     GLES20.glDepthFunc(513);
@@ -430,7 +598,7 @@ public final class DrawableAttachments {
                     }
                     if ((cavFlags20 & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
-                        for (int ci20 = 0; ci20 < cavDrawn20.size(); ci20++) {
+                        for (int ci20 : pass2Order(cavDrawn20, PASS2_SLOT_CAV)) {
                             cavDrawnCavs20.get(ci20).drawPrim(renderContext, cavDrawn20.get(ci20), 2);
                         }
                     }
@@ -471,29 +639,112 @@ public final class DrawableAttachments {
                 }
             }
         }
+        /* BUILD 9.110: non-rigged worn alpha gets a
+         * real two-pass draw. Before, every non-rigged
+         * worn prim drew once in pass 3 in HashMap key
+         * order with depth-write on: alpha layers
+         * composited in arrival order and wrote depth
+         * against each other. Now pass 1 (opaque/mask
+         * classification) in traversal order, then
+         * pass 2 (blended, depth-write off via
+         * DrawablePrim's alpha-pool scope, LEQUAL
+         * scoped like rigged pass 2) in descending
+         * root render order, stable within root.
+         * HUD attachments never enter this list
+         * (DrawableAvatar routes them to DrawableHUD),
+         * so the 9.29 HUD pass-3 fence is untouched.
+         * Shadow-caster (pass 1) and glow-source
+         * (pass 3, glow faces only) keep their exact
+         * previous single-pass shape. */
         boolean hasNewRigged = false;
-        UnmodifiableIterator<Integer> it4 = this.nonRigged.keySet().iterator();
-        while (it4.hasNext()) {
-            Integer num = it4.next();
-            Intrinsics.checkNotNull(num);
-            float[] attachmentMatrix = avatarSkeleton.getAttachmentMatrix$app_debug(num.intValue());
-            if (attachmentMatrix != null) {
-                renderContext.glObjWorldPushAndMultMatrixf(attachmentMatrix, 0);
-                UnmodifiableIterator<DrawableObject> it5 = this.nonRigged.get(num).iterator();
-                while (it5.hasNext()) {
-                    DrawableObject drawableObject = it5.next();
-                    if (drawableObject.isRiggedMesh()) {
-                        hasNewRigged = true;
-                    } else if (!renderContext.glowSourcePass
-                            || drawableObject.hasGlowFace()) {
-                        /* BUILD 9.95: non-rigged worn casters
-                         * take pass-1 (opaque/mask) classifica-
-                         * tion; blended faces never cast solid. */
-                        drawableObject.Draw(renderContext,
-                                renderContext.shadowCasterPass ? 1 : 3);
-                    }
+        if (renderContext.shadowCasterPass
+                || renderContext.glowSourcePass) {
+            for (DrawableObject drawableObject
+                    : this.nonRiggedOrdered) {
+                if (drawableObject.isRiggedMesh()) {
+                    hasNewRigged = true;
+                    continue;
                 }
+                if (renderContext.glowSourcePass
+                        && !drawableObject.hasGlowFace()) {
+                    continue;
+                }
+                Integer num = this.nonRiggedPoint
+                        .get(drawableObject);
+                float[] attachmentMatrix = num == null
+                        ? null : avatarSkeleton
+                        .getAttachmentMatrix$app_debug(
+                                num.intValue());
+                if (attachmentMatrix == null) {
+                    continue;
+                }
+                renderContext.glObjWorldPushAndMultMatrixf(
+                        attachmentMatrix, 0);
+                drawableObject.Draw(renderContext,
+                        renderContext.shadowCasterPass
+                                ? 1 : 3);
                 renderContext.glObjWorldPopMatrix();
+            }
+            return hasNewRigged;
+        }
+        int nonRiggedFlags = 0;
+        for (DrawableObject drawableObject
+                : this.nonRiggedOrdered) {
+            if (drawableObject.isRiggedMesh()) {
+                hasNewRigged = true;
+                continue;
+            }
+            Integer num = this.nonRiggedPoint
+                    .get(drawableObject);
+            float[] attachmentMatrix = num == null
+                    ? null : avatarSkeleton
+                    .getAttachmentMatrix$app_debug(
+                            num.intValue());
+            if (attachmentMatrix == null) {
+                continue;
+            }
+            renderContext.glObjWorldPushAndMultMatrixf(
+                    attachmentMatrix, 0);
+            nonRiggedFlags |= drawableObject.Draw(
+                    renderContext, 1);
+            renderContext.glObjWorldPopMatrix();
+        }
+        if ((nonRiggedFlags & 2) != 0) {
+            if (renderContext.getHasGL20()) {
+                GLES20.glDepthFunc(515);
+            } else {
+                android.opengl.GLES10.glDepthFunc(515);
+            }
+            try {
+                for (int oi : pass2Order(this.nonRiggedOrdered, PASS2_SLOT_NONRIGGED)) {
+                    DrawableObject drawableObject =
+                            this.nonRiggedOrdered.get(oi);
+                    if (drawableObject.isRiggedMesh()) {
+                        continue;
+                    }
+                    Integer num = this.nonRiggedPoint
+                            .get(drawableObject);
+                    float[] attachmentMatrix =
+                            num == null ? null
+                            : avatarSkeleton
+                            .getAttachmentMatrix$app_debug(
+                                    num.intValue());
+                    if (attachmentMatrix == null) {
+                        continue;
+                    }
+                    renderContext
+                        .glObjWorldPushAndMultMatrixf(
+                                attachmentMatrix, 0);
+                    drawableObject.Draw(renderContext, 2);
+                    renderContext.glObjWorldPopMatrix();
+                }
+            } finally {
+                if (renderContext.getHasGL20()) {
+                    GLES20.glDepthFunc(513);
+                } else {
+                    android.opengl.GLES10
+                            .glDepthFunc(513);
+                }
             }
         }
         return hasNewRigged;

@@ -27,6 +27,7 @@ import com.lumiyaviewer.lumiya.slproto.messages.AgentUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarAnimation;
 import com.lumiyaviewer.lumiya.slproto.messages.AvatarSitResponse;
 import com.lumiyaviewer.lumiya.slproto.messages.ScriptAnswerYes;
+import com.lumiyaviewer.lumiya.slproto.messages.RevokePermissions;
 import com.lumiyaviewer.lumiya.slproto.messages.ScriptQuestion;
 import com.lumiyaviewer.lumiya.slproto.messages.SetAlwaysRun;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
@@ -427,48 +428,135 @@ public class SLAvatarControl extends SLModule {
         return MyAvatarState.INSTANCE.create(z, i, isFlying, z4);
     }
 
-    private final void processStopAvatarAnimations() {
-        SLObjectAvatarInfo agentAvatar;
-        Set<UUID> runningAnimations = null;
-        AgentAnimation agentAnimation = new AgentAnimation();
-        agentAnimation.AgentData_Field.AgentID = getCircuitInfoField().agentID;
-        agentAnimation.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
-        AgentAnimation.AnimationList animationList = new AgentAnimation.AnimationList();
-        animationList.AnimID = UUIDPool.ZeroUUID;
-        animationList.StartAnim = false;
-        agentAnimation.AnimationList_Fields.add(animationList);
-        agentAnimation.setReliable(true);
-        SendMessage(agentAnimation);
-        AgentAnimation agentAnimation2 = new AgentAnimation();
-        agentAnimation2.AgentData_Field.AgentID = getCircuitInfoField().agentID;
-        agentAnimation2.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
-        SLGridConnection gridConnLocal = getGridConn();
-        if (gridConnLocal != null && (agentAvatar = gridConnLocal.parcelInfo.getAgentAvatar()) != null) {
-            runningAnimations = agentAvatar.getAvatarVisualState().getRunningAnimations();
-        }
-        if (runningAnimations != null) {
-            for (UUID uuid : runningAnimations) {
-                if (!Intrinsics.areEqual(uuid, animUUID_Stand)) {
-                    AgentAnimation.AnimationList animationList2 = new AgentAnimation.AnimationList();
-                    animationList2.AnimID = uuid;
-                    animationList2.StartAnim = false;
-                    agentAnimation2.AnimationList_Fields.add(animationList2);
+    /* BUILD 9.108: Stop All Animations, Firestorm parity
+     * (llagent.cpp stopCurrentAnimations +
+     * sendAnimationStateReset + sendRevokePermissions;
+     * RevokePermsOnStopAnimation defaults on). The old
+     * path only sent AgentAnimation stops: scripted
+     * animations (AO/furniture) kept their trigger +
+     * override permissions and restarted instantly, and
+     * nothing stopped locally, so the button appeared
+     * dead. Now: stop locally, stop on the server,
+     * reset animation-state overrides (null anim),
+     * revoke trigger+override permissions region-wide,
+     * stand if seated (sit permission revoked), and
+     * re-assert the default stand. */
+    public static int stopAllRevokePermissions() {
+        // llscriptruntimeperms.h permbits: trigger
+        // animation 1<<4, override animations 1<<15.
+        // Only these bits are honoured by the server.
+        return (1 << 4) | (1 << 15);
+    }
+
+    public static java.util.List<UUID> stopAllAnimIds(
+            java.util.Collection<UUID> running) {
+        java.util.List<UUID> out =
+                new java.util.ArrayList<>();
+        if (running != null) {
+            for (UUID uuid : running) {
+                if (uuid != null
+                        && !uuid.equals(animUUID_Stand)
+                        && !uuid.equals(UUIDPool.ZeroUUID)
+                        && !out.contains(uuid)) {
+                    out.add(uuid);
                 }
             }
         }
-        if (agentAnimation2.AnimationList_Fields.size() != 0) {
-            agentAnimation2.setReliable(true);
-            SendMessage(agentAnimation2);
+        return out;
+    }
+
+    private AgentAnimation newAgentAnimation() {
+        AgentAnimation msg = new AgentAnimation();
+        msg.AgentData_Field.AgentID =
+                getCircuitInfoField().agentID;
+        msg.AgentData_Field.SessionID =
+                getCircuitInfoField().sessionID;
+        msg.setReliable(true);
+        return msg;
+    }
+
+    private final void processStopAvatarAnimations() {
+        SLObjectAvatarInfo agentAvatar = null;
+        SLGridConnection gridConnLocal = getGridConn();
+        if (gridConnLocal != null) {
+            agentAvatar =
+                    gridConnLocal.parcelInfo.getAgentAvatar();
         }
-        AgentAnimation agentAnimation3 = new AgentAnimation();
-        agentAnimation3.AgentData_Field.AgentID = getCircuitInfoField().agentID;
-        agentAnimation3.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
-        AgentAnimation.AnimationList animationList3 = new AgentAnimation.AnimationList();
-        animationList3.AnimID = UUIDPool.ZeroUUID;
-        animationList3.StartAnim = false;
-        agentAnimation3.AnimationList_Fields.add(animationList3);
-        agentAnimation3.setReliable(true);
-        SendMessage(agentAnimation3);
+        java.util.List<UUID> stopIds = stopAllAnimIds(
+                agentAvatar == null ? null
+                        : new java.util.ArrayList<>(
+                                agentAvatar
+                                        .getAvatarVisualState()
+                                        .getRunningAnimations()));
+        boolean seated = agentAvatar != null
+                && agentAvatar.getParentObject() != null;
+        // Local stop first (Firestorm stopMotion), so the
+        // avatar visibly stops even before the echo.
+        if (agentAvatar != null) {
+            try {
+                agentAvatar.getAvatarVisualState()
+                        .revokeNonBasicAnimations(0L);
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+        if (!stopIds.isEmpty()) {
+            AgentAnimation stop = newAgentAnimation();
+            for (UUID uuid : stopIds) {
+                AgentAnimation.AnimationList entry =
+                        new AgentAnimation.AnimationList();
+                entry.AnimID = uuid;
+                entry.StartAnim = false;
+                stop.AnimationList_Fields.add(entry);
+            }
+            SendMessage(stop);
+        }
+        // Animation-state reset: null anim stop clears
+        // server animation state overrides.
+        AgentAnimation reset = newAgentAnimation();
+        AgentAnimation.AnimationList resetEntry =
+                new AgentAnimation.AnimationList();
+        resetEntry.AnimID = UUIDPool.ZeroUUID;
+        resetEntry.StartAnim = false;
+        reset.AnimationList_Fields.add(resetEntry);
+        SendMessage(reset);
+        // Revoke animation permissions region-wide so
+        // scripts cannot immediately restart animations.
+        UUID regionID = null;
+        try {
+            regionID = getAgentCircuit().getRegionID();
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+        if (regionID != null
+                && !regionID.equals(UUIDPool.ZeroUUID)) {
+            RevokePermissions revoke = new RevokePermissions();
+            revoke.AgentData_Field.AgentID =
+                    getCircuitInfoField().agentID;
+            revoke.AgentData_Field.SessionID =
+                    getCircuitInfoField().sessionID;
+            revoke.Data_Field.ObjectID = regionID;
+            revoke.Data_Field.ObjectPermissions =
+                    stopAllRevokePermissions();
+            revoke.setReliable(true);
+            SendMessage(revoke);
+        }
+        if (seated) {
+            ForceStand();
+        }
+        // Re-assert default stand (viewers confuse avatars
+        // with no associated animations).
+        AgentAnimation stand = newAgentAnimation();
+        AgentAnimation.AnimationList standEntry =
+                new AgentAnimation.AnimationList();
+        standEntry.AnimID = animUUID_Stand;
+        standEntry.StartAnim = true;
+        stand.AnimationList_Fields.add(standEntry);
+        SendMessage(stand);
+        Debug.Log("StopAllAnimations: stopped "
+                + stopIds.size()
+                + " animations, revoked region animation"
+                + " permissions, seated=" + seated);
     }
 
     private final void rescheduleAgentUpdate() {

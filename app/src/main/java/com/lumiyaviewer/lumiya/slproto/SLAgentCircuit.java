@@ -201,6 +201,21 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     private final ChatterID localChatterID;
     private final SLModules modules;
     private final Map<UUID, SLObjectInfo> objectNamesRequested;
+    /* BUILD 9.106: name-batch unblock. One unanswered ID
+     * stalled all name resolution for 15 s (batch stayed
+     * in the queues, doingObjectSelection cleared only on
+     * empty/timeout). Sent IDs now leave the queues at
+     * send time, the batch unblocks on first reply or a
+     * 2.5 s timeout, unanswered IDs re-queue at the tail
+     * with an attempt cap, and force entries keep their
+     * priority in their own batch head. Firestorm never
+     * bulk-selects for names; this is the small tier. */
+    static final long NAME_BATCH_TIMEOUT_MS = 2500L;
+    private static final int NAME_MAX_ATTEMPTS = 4;
+    private final Map<UUID, Long> objectNamesSentAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, Integer> objectNameAttempts =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final EventRateLimiter objectPropertiesRateLimiter;
     private final List<ImprovedInstantMessage> pendingGroupMessages;
     private long regionHandle;
@@ -217,6 +232,83 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
      * again -- once per episode, not per message. */
     private final Set<UUID> offlineWarned =
             Collections.synchronizedSet(new HashSet<UUID>());
+    /* BUILD 9.108: cabinet PBR recovery state.
+     * BUILD 9.109: reply-aware state machine +
+     * counters (cabinet desk: 9.108 flooded hundreds
+     * of prims at once, attempt 2 was unreachable for
+     * static prims, and no counter could separate
+     * never-sent / sent-ignored / answered-no-128). */
+    private final Map<Integer, Integer>
+            pbrRecoveryAttempts =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Integer, Long> pbrRecoverySentAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Integer, Integer> pbrRecoveryState =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Integer, Long> pbrRecoveryRetryAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile java.util.concurrent
+            .ScheduledExecutorService pbrRecoveryTimer;
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoveryCandidates =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoverySentIDs =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoverySentMessages =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoveryReplies128 =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoveryRepliesNo128 =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoveryNoReplyTimeouts =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrRecoverySelectionRequests =
+            new java.util.concurrent.atomic.AtomicLong();
+    /* BUILD 9.112: selection-probe counters separable
+     * from background totals (sent IDs / replies by
+     * outcome), so a cabinet probe reads directly in
+     * the scan. pbrSelectionAwaiting attributes a reply
+     * to the probe only while that ID's awaited send
+     * was the selection send. */
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSelectionSent =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSelectionReplies128 =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSelectionRepliesNo128 =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final Set<Integer> pbrSelectionAwaiting =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /* BUILD 9.110 zero-yield circuit breaker counters,
+     * kept for scan continuity. BUILD 9.113 (P3): the
+     * background sweep they bounded is deleted, so
+     * nothing is gated by the breaker any more and the
+     * suppressed counters no longer climb;
+     * answeredSinceLanded still counts full-route
+     * answered-no-128 replies and resets on a landed
+     * 128. */
+    private final java.util.concurrent.atomic.AtomicInteger
+            pbrAnsweredSinceLanded =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSuppressedByBreaker =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrSuppressedQueueCap =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong
+            pbrPrunedTerminal =
+            new java.util.concurrent.atomic.AtomicLong();
+    private volatile boolean pbrBreakerOpen;
+    private volatile long pbrLastSelectionProbeMs;
 
     /* JADX INFO: compiled from: SLAgentCircuit.kt */
     @Metadata(k = 3, mv = {1, 9, 0}, xi = 48)
@@ -324,6 +416,10 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             // BUILD 7.1: the legacy-material store installs
             // beside the glTF one.
             SLMaterialStore.INSTANCE.install(this.userManager);
+            /* BUILD 9.110: breaker/counters reset with the
+             * material stores on circuit install (login /
+             * region change). */
+            resetPbrRecovery();
             // BUILD 8.0-diag (web media): the ObjectMedia
             // data client and the surface manager install
             // beside the material stores.
@@ -969,88 +1065,121 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     private final void ProcessObjectSelection() {
-        if (getNeedObjectNames() && !this.doingObjectSelection) {
-            ObjectSelect objectSelect = null;
-            for (SLObjectInfo sLObjectInfo : this.forceNeedObjectNames.values()) {
+        if (!getNeedObjectNames() || this.doingObjectSelection) {
+            return;
+        }
+        ObjectSelect objectSelect = null;
+        long now = System.currentTimeMillis();
+        /* Force queue first (selected/touchable/HUD), then
+         * the parcel queue; sent IDs leave both queues. */
+        for (SLObjectInfo sLObjectInfo
+                : new java.util.ArrayList<>(
+                        this.forceNeedObjectNames.values())) {
+            if (objectSelect != null
+                    && objectSelect.ObjectData_Fields.size() > 16) {
+                break;
+            }
+            UUID id = sLObjectInfo.getId();
+            if (id == null) {
+                continue;
+            }
+            if (objectSelect == null) {
+                objectSelect = new ObjectSelect();
+                objectSelect.AgentData_Field.AgentID = getCircuitInfo().agentID;
+                objectSelect.AgentData_Field.SessionID = getCircuitInfo().sessionID;
+            }
+            ObjectSelect.ObjectData objectData = new ObjectSelect.ObjectData();
+            objectData.ObjectLocalID = sLObjectInfo.getLocalID();
+            objectSelect.ObjectData_Fields.add(objectData);
+            sLObjectInfo.setNameRequested(true);
+            sLObjectInfo.setNameRequestedAt(now);
+            this.forceNeedObjectNames.remove(id);
+            this.objectNamesRequested.put(id, sLObjectInfo);
+            this.objectNamesSentAt.put(id, now);
+        }
+        synchronized (getGridConn().parcelInfo.objectNamesQueue) {
+            for (SLObjectInfo sLObjectInfo2
+                    : new java.util.ArrayList<>(
+                            getGridConn().parcelInfo
+                                    .objectNamesQueue.values())) {
+                if (objectSelect != null
+                        && objectSelect.ObjectData_Fields.size() > 16) {
+                    break;
+                }
+                UUID id2 = sLObjectInfo2.getId();
+                if (id2 == null
+                        || this.objectNamesRequested.containsKey(id2)) {
+                    continue;
+                }
                 if (objectSelect == null) {
                     objectSelect = new ObjectSelect();
                     objectSelect.AgentData_Field.AgentID = getCircuitInfo().agentID;
                     objectSelect.AgentData_Field.SessionID = getCircuitInfo().sessionID;
                 }
-                if (objectSelect.ObjectData_Fields.size() > 16) {
-                    break;
-                }
-                ObjectSelect.ObjectData objectData = new ObjectSelect.ObjectData();
-                objectData.ObjectLocalID = sLObjectInfo.getLocalID();
-                objectSelect.ObjectData_Fields.add(objectData);
-                sLObjectInfo.setNameRequested(true);
-                sLObjectInfo.setNameRequestedAt(System.currentTimeMillis());
-                Map<UUID, SLObjectInfo> map = this.objectNamesRequested;
-                UUID id = sLObjectInfo.getId();
-                Intrinsics.checkNotNull(id);
-                map.put(id, sLObjectInfo);
+                ObjectSelect.ObjectData objectData2 = new ObjectSelect.ObjectData();
+                objectData2.ObjectLocalID = sLObjectInfo2.getLocalID();
+                objectSelect.ObjectData_Fields.add(objectData2);
+                sLObjectInfo2.setNameRequested(true);
+                sLObjectInfo2.setNameRequestedAt(now);
+                getGridConn().parcelInfo.objectNamesQueue.remove(id2);
+                this.objectNamesRequested.put(id2, sLObjectInfo2);
+                this.objectNamesSentAt.put(id2, now);
             }
-            synchronized (getGridConn().parcelInfo.objectNamesQueue) {
-                for (SLObjectInfo sLObjectInfo2 : getGridConn().parcelInfo.objectNamesQueue.values()) {
-                    if (objectSelect == null) {
-                        objectSelect = new ObjectSelect();
-                        objectSelect.AgentData_Field.AgentID = getCircuitInfo().agentID;
-                        objectSelect.AgentData_Field.SessionID = getCircuitInfo().sessionID;
-                    }
-                    if (objectSelect.ObjectData_Fields.size() > 16) {
-                        break;
-                    }
-                    ObjectSelect.ObjectData objectData2 = new ObjectSelect.ObjectData();
-                    objectData2.ObjectLocalID = sLObjectInfo2.getLocalID();
-                    objectSelect.ObjectData_Fields.add(objectData2);
-                    sLObjectInfo2.setNameRequested(true);
-                    sLObjectInfo2.setNameRequestedAt(System.currentTimeMillis());
-                    Map<UUID, SLObjectInfo> map2 = this.objectNamesRequested;
-                    UUID id2 = sLObjectInfo2.getId();
-                    Intrinsics.checkNotNull(id2);
-                    map2.put(id2, sLObjectInfo2);
-                }
-                Unit unit = Unit.INSTANCE;
-            }
-            if (objectSelect != null) {
-                Debug.Log("ObjectSelect: Sending ObjectSelect for " + objectSelect.ObjectData_Fields.size() + " objects, " + getGridConn().parcelInfo.objectNamesQueue.size() + " remains.");
-                objectSelect.setReliable(true);
-                SendMessage(objectSelect);
-                this.lastObjectSelection = System.currentTimeMillis();
-                this.doingObjectSelection = true;
-            }
+        }
+        if (objectSelect != null) {
+            Debug.Log("ObjectSelect: Sending ObjectSelect for " + objectSelect.ObjectData_Fields.size() + " objects, " + getGridConn().parcelInfo.objectNamesQueue.size() + " remains.");
+            objectSelect.setReliable(true);
+            SendMessage(objectSelect);
+            this.lastObjectSelection = now;
+            this.doingObjectSelection = true;
         }
     }
 
+    /* BUILD 9.106: expire unanswered name requests.
+     * Entries older than the batch timeout re-queue at
+     * the tail (force entries back to the force queue,
+     * 9.103) until the attempt cap, then drop -- a dead
+     * child can no longer stall or head-of-line block
+     * every later name. Answered IDs were already
+     * removed by HandleObjectProperties. */
     private final void ProcessObjectSelectionTimeout() {
-        for (SLObjectInfo sLObjectInfo : this.objectNamesRequested.values()) {
-            Map<UUID, SLObjectInfo> map = getGridConn().parcelInfo.objectNamesQueue;
-            UUID id = sLObjectInfo.getId();
-            Intrinsics.checkNotNull(id);
-            SLObjectInfo remove = map.remove(id);
-            if (remove != null) {
-                Map<UUID, SLObjectInfo> map2 = getGridConn().parcelInfo.objectNamesQueue;
-                UUID id2 = remove.getId();
-                Intrinsics.checkNotNull(id2);
-                map2.put(id2, remove);
+        long now = System.currentTimeMillis();
+        for (Map.Entry<UUID, SLObjectInfo> entry
+                : new java.util.ArrayList<>(
+                        this.objectNamesRequested.entrySet())) {
+            UUID id = entry.getKey();
+            Long sentAt = this.objectNamesSentAt.get(id);
+            if (sentAt != null
+                    && now - sentAt <= NAME_BATCH_TIMEOUT_MS) {
+                continue;
             }
-            /* BUILD 9.103: a timed-out force request
-             * (worn/HUD/touchable/profile) must be
-             * re-queued, not dropped -- dropping it left
-             * the row at "(loading)" until some unrelated
-             * re-request. Parcel-queue entries re-queue
-             * above; force entries stay queued here. */
-            sLObjectInfo.setNameRequested(false);
-            if (!sLObjectInfo.getNameKnown()
-                    && !sLObjectInfo.getIsDead()) {
-                UUID id3 = sLObjectInfo.getId();
-                if (id3 != null) {
-                    this.forceNeedObjectNames.put(id3,
-                            sLObjectInfo);
+            SLObjectInfo obj = this.objectNamesRequested.remove(id);
+            this.objectNamesSentAt.remove(id);
+            if (obj == null || obj.getNameKnown()
+                    || obj.getIsDead()) {
+                this.objectNameAttempts.remove(id);
+                if (obj != null) {
+                    obj.setNameRequested(false);
                 }
+                continue;
             }
+            int attempts = this.objectNameAttempts
+                    .getOrDefault(id, 0) + 1;
+            if (attempts >= NAME_MAX_ATTEMPTS) {
+                this.objectNameAttempts.remove(id);
+                obj.setNameRequested(false);
+                continue;
+            }
+            this.objectNameAttempts.put(id, attempts);
+            obj.setNameRequested(false);
+            /* Force-origin entries are indistinguishable
+             * here; re-queue to force so selected/worn
+             * names keep priority (parcel entries also
+             * resolve through force, bounded by the cap). */
+            UUID id3 = id;
+            this.forceNeedObjectNames.put(id3,
+                    obj);
         }
-        this.objectNamesRequested.clear();
     }
 
     private final void SendAgentFOV() {
@@ -1895,6 +2024,8 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
              * requested instance directly. */
             SLObjectInfo requested =
                     this.objectNamesRequested.remove(objectID);
+            this.objectNamesSentAt.remove(objectID);
+            this.objectNameAttempts.remove(objectID);
             if (remove == null && remove2 == null
                     && requested != null) {
                 requested.ApplyObjectProperties(objectData);
@@ -1916,8 +2047,12 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 }
             }
         }
-        if (this.objectNamesRequested.isEmpty()) {
-            this.doingObjectSelection = false;
+        /* BUILD 9.106: first reply unblocks the next
+         * batch; unanswered IDs expire/re-queue via the
+         * timeout instead of stalling everyone. */
+        this.doingObjectSelection = false;
+        if (System.currentTimeMillis()
+                >= this.lastObjectSelection + 500L) {
             ProcessObjectSelection();
         }
         this.objectPropertiesRateLimiter.fire();
@@ -1978,9 +2113,11 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 } else {
                     refreshAgentAnchorIfAncestor(sLObjectInfo);
                 }
+                noteRenderMaterialRecoveryCandidate(sLObjectInfo, true);
             }
           } } catch (Throwable t) { Debug.Warning(t); }
         }
+        flushRenderMaterialRecovery();
         if (z && (userManager = this.userManager) != null && (objectsManager = userManager.getObjectsManager()) != null && (subscriptionPoolMyAvatarState = objectsManager.myAvatarState()) != null) {
             subscriptionPoolMyAvatarState.requestUpdate(SubscriptionSingleKey.Value);
         }
@@ -2041,6 +2178,479 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         routeGLTFOverride(str, (List) destination$iv$iv);
     }
 
+    /* BUILD 9.108: cabinet PBR recovery. Nessa confirms
+     * the cabinets are authored PBR, but no 128 block is
+     * held for any cabinet prim; preservation (in
+     * SLObjectInfo) stops a no-128 delivery clobbering a
+     * held map, and this path re-asks the sim in full
+     * via RequestMultipleObjects CacheMissType 0
+     * (Firestorm requestObjectUpdate shape).
+     * BUILD 9.113 (materials desk P3-P5): the background
+     * sweep is DELETED. Two scans convicted every
+     * background predicate built from legacy/shiny state
+     * (scan _20: 322 sent, 0 landed; scan _21 narrowed
+     * signature: 700 sent, 695 answered-no-128, 0
+     * landed, breaker opened only after the burst) --
+     * there is no wire evidence distinguishing authored
+     * legacy from authored PBR with a missing block, and
+     * Firestorm has no equivalent sweep. What remains:
+     * (P4) the selection probe as the one targeted
+     * instrument -- picked prim first, cap 32, terminal/
+     * attempt state never blocks, 60 s cooldown the only
+     * bound, re-pick refires; (P5) reply classification
+     * for awaited IDs, full route only for
+     * answered-no-128 (a compressed redelivery without
+     * 128 stays awaiting; the full reply or the 30 s
+     * timeout decides). Counters/summary fields are kept
+     * so scans stay comparable: background candidates/
+     * queued/suppressed now stay 0. Whether the sim
+     * serialises 128 for a cabinet prim is still NOT
+     * claimed -- selectionSent/selectionReplies128/
+     * selectionRepliesNo128 on a cabinet pick decide. */
+    static final long PBR_RECOVERY_COOLDOWN_MS = 60000L;
+    /* Selection probe cap: picked prim first, then tree
+     * order (P4). */
+    public static final int PBR_SELECTION_MAX_PRIMS = 32;
+    static final long PBR_RECOVERY_REPLY_TIMEOUT_MS =
+            30000L;
+    public static final int PBR_BREAKER_THRESHOLD = 128;
+    public static final long PBR_SELECTION_PROBE_COOLDOWN_MS =
+            60000L;
+    /* State codes. QUEUED/ANSWERED_NO128 are no longer
+     * produced (background queue deleted, answered-no-128
+     * is terminal); kept so state names stay stable. */
+    static final int PBR_STATE_QUEUED = 0;
+    static final int PBR_STATE_AWAITING = 1;
+    static final int PBR_STATE_ANSWERED_NO128 = 2;
+    static final int PBR_STATE_LANDED = 3;
+    static final int PBR_STATE_TERMINAL = 4;
+
+    /* Pure reply classification for the rig (P5): a
+     * delivery carrying block 128 lands on either route;
+     * a compressed delivery without 128 stays AWAITING
+     * (it may be an unrelated redelivery ahead of the
+     * full reply, and must not consume the selection
+     * probe's verdict); a full delivery without 128 is
+     * authoritative answered-no-128, terminal at once. */
+    public static int pbrRecoveryStateAfterReply(
+            boolean replyHas128, boolean fullRoute) {
+        if (replyHas128) return PBR_STATE_LANDED;
+        return fullRoute ? PBR_STATE_TERMINAL
+                : PBR_STATE_AWAITING;
+    }
+
+    public static boolean pbrBreakerShouldOpen(
+            int answeredSinceLanded) {
+        return answeredSinceLanded
+                >= PBR_BREAKER_THRESHOLD;
+    }
+
+    /* Selection probe gate (P4): the 60 s cooldown is
+     * the only bound -- breaker state, terminal state
+     * and attempt count never block a pick. */
+    public static boolean pbrSelectionProbeAllowed(
+            long lastProbeMs, long nowMs) {
+        return lastProbeMs <= 0L
+                || nowMs - lastProbeMs
+                        >= PBR_SELECTION_PROBE_COOLDOWN_MS;
+    }
+
+    /* Selection state gate (P4): terminal/attempt-
+     * exhausted prims are re-asked; only a prim already
+     * awaiting its reply or already landed is skipped.
+     * state < 0 means untracked. */
+    public static boolean pbrSelectionStateAllows(int state) {
+        return state != PBR_STATE_AWAITING
+                && state != PBR_STATE_LANDED;
+    }
+
+    /* Picked prim first, then tree order, duplicates
+     * removed (P4: a large linkset's cabinet prim must
+     * not fall past the cap behind its siblings). */
+    public static <T> java.util.List<T> pbrPickedFirst(
+            T picked, java.util.List<T> tree) {
+        java.util.List<T> ordered =
+                new java.util.ArrayList<>();
+        if (picked != null) {
+            ordered.add(picked);
+        }
+        if (tree != null) {
+            for (T item : tree) {
+                if (item != null && item != picked
+                        && !ordered.contains(item)) {
+                    ordered.add(item);
+                }
+            }
+        }
+        return ordered;
+    }
+
+    private void onPbrLanded() {
+        this.pbrAnsweredSinceLanded.set(0);
+        this.pbrBreakerOpen = false;
+    }
+
+    private void onPbrAnsweredNo128() {
+        int answered = this.pbrAnsweredSinceLanded
+                .incrementAndGet();
+        if (pbrBreakerShouldOpen(answered)) {
+            this.pbrBreakerOpen = true;
+        }
+    }
+
+    /* Circuit install / region change: fresh breaker,
+     * tracked state and counters. */
+    private void resetPbrRecovery() {
+        this.pbrRecoveryAttempts.clear();
+        this.pbrRecoverySentAt.clear();
+        this.pbrRecoveryState.clear();
+        this.pbrRecoveryRetryAt.clear();
+        this.pbrRecoveryCandidates.set(0L);
+        this.pbrRecoverySentIDs.set(0L);
+        this.pbrRecoverySentMessages.set(0L);
+        this.pbrRecoveryReplies128.set(0L);
+        this.pbrRecoveryRepliesNo128.set(0L);
+        this.pbrRecoveryNoReplyTimeouts.set(0L);
+        this.pbrRecoverySelectionRequests.set(0L);
+        this.pbrSelectionSent.set(0L);
+        this.pbrSelectionReplies128.set(0L);
+        this.pbrSelectionRepliesNo128.set(0L);
+        this.pbrSelectionAwaiting.clear();
+        this.pbrAnsweredSinceLanded.set(0);
+        this.pbrSuppressedByBreaker.set(0L);
+        this.pbrSuppressedQueueCap.set(0L);
+        this.pbrPrunedTerminal.set(0L);
+        this.pbrBreakerOpen = false;
+        this.pbrLastSelectionProbeMs = 0L;
+    }
+
+    public static String pbrRecoveryStateName(int state) {
+        switch (state) {
+            case PBR_STATE_QUEUED: return "queued";
+            case PBR_STATE_AWAITING: return "awaiting-reply";
+            case PBR_STATE_ANSWERED_NO128:
+                return "answered-no-128";
+            case PBR_STATE_LANDED: return "landed";
+            case PBR_STATE_TERMINAL:
+                return "answered-no-128-terminal";
+            default: return "none";
+        }
+    }
+
+    /* Dev-scan seam (read-only). */
+    public final String pbrRecoverySummary() {
+        /* BUILD 9.113: queued is always 0 (background
+         * queue deleted); field kept for scan shape. */
+        return "pbrRecovery candidates="
+                + this.pbrRecoveryCandidates.get()
+                + " queued=0"
+                + " sentIDs=" + this.pbrRecoverySentIDs.get()
+                + " sentMessages="
+                + this.pbrRecoverySentMessages.get()
+                + " replies128="
+                + this.pbrRecoveryReplies128.get()
+                + " repliesNo128="
+                + this.pbrRecoveryRepliesNo128.get()
+                + " noReplyTimeouts="
+                + this.pbrRecoveryNoReplyTimeouts.get()
+                + " selectionRequests="
+                + this.pbrRecoverySelectionRequests.get()
+                + " selectionSent="
+                + this.pbrSelectionSent.get()
+                + " selectionReplies128="
+                + this.pbrSelectionReplies128.get()
+                + " selectionRepliesNo128="
+                + this.pbrSelectionRepliesNo128.get()
+                + " tracked=" + this.pbrRecoveryState.size()
+                + " breakerOpen=" + this.pbrBreakerOpen
+                + " answeredSinceLanded="
+                + this.pbrAnsweredSinceLanded.get()
+                + " suppressedByBreaker="
+                + this.pbrSuppressedByBreaker.get()
+                + " suppressedQueueCap="
+                + this.pbrSuppressedQueueCap.get()
+                + " prunedTerminal="
+                + this.pbrPrunedTerminal.get();
+    }
+
+    public final String pbrRecoveryStateFor(int localID) {
+        Integer state = this.pbrRecoveryState.get(localID);
+        Integer attempts =
+                this.pbrRecoveryAttempts.get(localID);
+        Long sentAt = this.pbrRecoverySentAt.get(localID);
+        Long retryAt = this.pbrRecoveryRetryAt.get(localID);
+        return "pbrRecovery attempts="
+                + (attempts == null ? 0 : attempts.intValue())
+                + " sentAt=" + (sentAt == null ? 0L
+                        : sentAt.longValue())
+                + " state=" + (state == null ? "none"
+                        : pbrRecoveryStateName(
+                                state.intValue()))
+                + " retryAt=" + (retryAt == null ? 0L
+                        : retryAt.longValue());
+    }
+
+    private void ensurePbrRecoveryTimer() {
+        if (this.pbrRecoveryTimer != null) return;
+        synchronized (this) {
+            if (this.pbrRecoveryTimer != null) return;
+            java.util.concurrent.ScheduledExecutorService t =
+                    java.util.concurrent.Executors
+                            .newSingleThreadScheduledExecutor(
+                                    r -> {
+                        Thread th = new Thread(r,
+                                "pbr-recovery");
+                        th.setDaemon(true);
+                        return th;
+                    });
+            this.pbrRecoveryTimer = t;
+            t.scheduleAtFixedRate(new Runnable() {
+                @Override public void run() {
+                    try {
+                        pbrRecoveryTimerTick();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, 5L, 5L, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
+
+    /* Timer (P3: no background drain any more): settle
+     * awaited probes past the reply timeout and prune
+     * settled tracked state past the cooldown, so a
+     * re-pick after the cooldown re-derives candidates
+     * from the linkset. Iterates the ConcurrentHashMap
+     * directly (weakly consistent). */
+    private void pbrRecoveryTimerTick() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<Integer, Integer> e
+                : this.pbrRecoveryState.entrySet()) {
+            int localID = e.getKey().intValue();
+            int state = e.getValue().intValue();
+            if (state == PBR_STATE_LANDED
+                    || state == PBR_STATE_TERMINAL) {
+                Long sentAt =
+                        this.pbrRecoverySentAt.get(localID);
+                if (sentAt != null
+                        && now - sentAt.longValue()
+                                > PBR_RECOVERY_COOLDOWN_MS) {
+                    this.pbrRecoveryState.remove(localID);
+                    this.pbrRecoveryAttempts.remove(localID);
+                    this.pbrRecoverySentAt.remove(localID);
+                    this.pbrRecoveryRetryAt.remove(localID);
+                    this.pbrSelectionAwaiting.remove(
+                            Integer.valueOf(localID));
+                    this.pbrPrunedTerminal.incrementAndGet();
+                }
+            } else if (state == PBR_STATE_ANSWERED_NO128) {
+                /* Legacy state, no longer produced;
+                 * settle any straggler. */
+                this.pbrRecoveryState.put(localID,
+                        PBR_STATE_TERMINAL);
+            } else if (state == PBR_STATE_AWAITING) {
+                Long sentAt =
+                        this.pbrRecoverySentAt.get(localID);
+                if (sentAt != null && now - sentAt.longValue()
+                        >= PBR_RECOVERY_REPLY_TIMEOUT_MS) {
+                    /* P5: no full reply inside the window
+                     * decides as timeout-terminal. No
+                     * background retry queue to re-ask
+                     * through; a re-pick after the probe
+                     * cooldown is the retry. */
+                    this.pbrRecoveryNoReplyTimeouts
+                            .incrementAndGet();
+                    this.pbrRecoveryState.put(localID,
+                            PBR_STATE_TERMINAL);
+                    this.pbrSelectionAwaiting.remove(
+                            Integer.valueOf(localID));
+                }
+            }
+        }
+    }
+
+    /* Reply classification only (P3/P5): background
+     * admission is deleted, so a delivery for a prim
+     * that is not awaiting a selection-probe reply
+     * notes nothing -- no predicate call, no queueing,
+     * no candidate/suppressed counting. fullRoute is
+     * the delivery route: full ObjectUpdate vs
+     * ObjectUpdateCompressed. */
+    private void noteRenderMaterialRecoveryCandidate(
+            SLObjectInfo info, boolean fullRoute) {
+        try {
+            if (info == null || info.isAvatar()) return;
+            int localID = info.getLocalID();
+            if (localID == 0) return;
+            Integer state = this.pbrRecoveryState.get(localID);
+            if (state == null
+                    || state.intValue() != PBR_STATE_AWAITING) {
+                return;
+            }
+            boolean has128 = SLObjectInfo.censusHas128(
+                    info.lastExtraParamsCensus);
+            int next = pbrRecoveryStateAfterReply(
+                    has128, fullRoute);
+            if (next == PBR_STATE_AWAITING) {
+                /* Compressed redelivery without 128 ahead
+                 * of the full reply: stay awaiting, keep
+                 * the selection attribution, count
+                 * nothing. */
+                return;
+            }
+            this.pbrRecoveryState.put(localID, next);
+            this.pbrRecoveryRetryAt.remove(localID);
+            boolean selectionReply =
+                    this.pbrSelectionAwaiting.remove(
+                            Integer.valueOf(localID));
+            if (has128) {
+                this.pbrRecoveryReplies128
+                        .incrementAndGet();
+                if (selectionReply) {
+                    this.pbrSelectionReplies128
+                            .incrementAndGet();
+                }
+                onPbrLanded();
+                return;
+            }
+            if (selectionReply) {
+                this.pbrSelectionRepliesNo128
+                        .incrementAndGet();
+            }
+            this.pbrRecoveryRepliesNo128
+                    .incrementAndGet();
+            onPbrAnsweredNo128();
+        } catch (Throwable t) {
+            Debug.Warning(t);
+        }
+    }
+
+    /* Selection-triggered single-linkset request (P4):
+     * the picked prim first, then tree order, cap 32,
+     * one small message bypassing any queue (there is
+     * none -- background sweep deleted, P3). Terminal/
+     * attempt-exhausted prims are re-asked; the 60 s
+     * cooldown is the only bound, so re-picking the
+     * same cabinet after the cooldown refires the probe
+     * (WorldViewRenderer no longer gates on pick
+     * change). Predicate is map/census only, so a
+     * pure-PBR prim with shiny 0 and no legacy ID is
+     * probed. */
+    public final void requestRenderMaterialRecoveryForSelection(
+            SLObjectInfo root, SLObjectInfo picked) {
+        try {
+            if (root == null || root.isAvatar()) return;
+            long now = System.currentTimeMillis();
+            if (!pbrSelectionProbeAllowed(
+                    this.pbrLastSelectionProbeMs, now)) {
+                return;
+            }
+            java.util.List<SLObjectInfo> tree =
+                    new java.util.ArrayList<>();
+            tree.add(root);
+            try {
+                java.util.Iterator<SLObjectInfo> it =
+                        root.getTreeNode().iterator();
+                while (it.hasNext() && tree.size() < 300) {
+                    tree.add(it.next());
+                }
+            } catch (Throwable ignored) {
+            }
+            java.util.List<Integer> ids =
+                    new java.util.ArrayList<>();
+            for (SLObjectInfo info
+                    : pbrPickedFirst(picked, tree)) {
+                if (ids.size() >= PBR_SELECTION_MAX_PRIMS) {
+                    break;
+                }
+                if (info == null || info.isAvatar()) continue;
+                int localID = info.getLocalID();
+                if (localID == 0
+                        || ids.contains(
+                                Integer.valueOf(localID))) {
+                    continue;
+                }
+                Integer state =
+                        this.pbrRecoveryState.get(localID);
+                if (!pbrSelectionStateAllows(state == null
+                        ? -1 : state.intValue())) {
+                    continue;
+                }
+                if (!info
+                        .needsRenderMaterialRecoveryForSelection()) {
+                    continue;
+                }
+                ids.add(localID);
+            }
+            if (!ids.isEmpty()) {
+                this.pbrRecoverySelectionRequests
+                        .incrementAndGet();
+                this.pbrLastSelectionProbeMs = now;
+                sendPbrRecoveryBatch(ids, true);
+                ensurePbrRecoveryTimer();
+            }
+        } catch (Throwable t) {
+            Debug.Warning(t);
+        }
+    }
+
+    private void sendPbrRecoveryBatch(
+            java.util.List<Integer> batch,
+            boolean fromSelection) {
+        if (batch == null || batch.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        RequestMultipleObjects request =
+                new RequestMultipleObjects();
+        request.AgentData_Field.AgentID =
+                getCircuitInfo().agentID;
+        request.AgentData_Field.SessionID =
+                getCircuitInfo().sessionID;
+        for (Integer idBox : batch) {
+            int localID = idBox.intValue();
+            RequestMultipleObjects.ObjectData data =
+                    new RequestMultipleObjects.ObjectData();
+            data.CacheMissType = 0;
+            data.ID = localID;
+            request.ObjectData_Fields.add(data);
+            Integer attempts =
+                    this.pbrRecoveryAttempts.get(localID);
+            this.pbrRecoveryAttempts.put(localID,
+                    Integer.valueOf(attempts == null
+                            ? 1 : attempts.intValue() + 1));
+            this.pbrRecoverySentAt.put(localID,
+                    Long.valueOf(now));
+            this.pbrRecoveryState.put(localID,
+                    PBR_STATE_AWAITING);
+            this.pbrRecoveryRetryAt.remove(localID);
+        }
+        /* Attribution before the send: a fast reply on
+         * the circuit thread must not race the add. */
+        if (fromSelection) {
+            this.pbrSelectionAwaiting.addAll(batch);
+        }
+        request.setReliable(true);
+        SendMessage(request);
+        if (fromSelection) {
+            this.pbrSelectionSent.addAndGet(batch.size());
+        }
+        this.pbrRecoverySentIDs.addAndGet(batch.size());
+        this.pbrRecoverySentMessages.incrementAndGet();
+        Debug.Log("PBR recovery: re-requested "
+                + batch.size()
+                + " prims missing 128 block");
+    }
+
+    private void flushRenderMaterialRecovery() {
+        /* BUILD 9.113 (P3): no-op. The background queue
+         * and its drain are deleted (zero-yield sweep);
+         * the selection probe sends directly and the
+         * timer only settles/prunes awaited probes. Call
+         * sites after full/compressed batches are kept
+         * so the deletion stays a one-method revert if a
+         * background path is ever reinstated -- which
+         * would need an in-flight window (<=32 awaiting)
+         * so a breaker can act before the burst. */
+    }
+
     /* BUILD 9.95: live light-prim changes arrive as
      * ObjectExtraParams PARAMS_LIGHT (32). BUILD 9.98:
      * PARAMS_EXTENDED_MESH (112, 0x70) also routes -- the
@@ -2067,6 +2677,30 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                         info.applyExtendedMeshExtraParams(data.ParamData, data.ParamInUse);
                     } else if (data.ParamType == 128) {
                         info.applyRenderMaterialExtraParams(data.ParamData, data.ParamInUse);
+                        /* BUILD 9.109: a live 128 push for
+                         * an awaited recovery ID lands it. */
+                        Integer st = this.pbrRecoveryState
+                                .get(data.ObjectLocalID);
+                        if (st != null && st.intValue()
+                                == PBR_STATE_AWAITING
+                                && data.ParamInUse) {
+                            this.pbrRecoveryState.put(
+                                    data.ObjectLocalID,
+                                    PBR_STATE_LANDED);
+                            this.pbrRecoveryReplies128
+                                    .incrementAndGet();
+                            /* BUILD 9.113: attribute a
+                             * live-push landing to the
+                             * selection probe too, or the
+                             * awaiting set leaks the ID. */
+                            if (this.pbrSelectionAwaiting
+                                    .remove(Integer.valueOf(
+                                            data.ObjectLocalID))) {
+                                this.pbrSelectionReplies128
+                                        .incrementAndGet();
+                            }
+                            onPbrLanded();
+                        }
                     } else {
                         info.applyLightExtraParams(data.ParamData, data.ParamInUse);
                     }
@@ -2134,11 +2768,13 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 } else {
                     refreshAgentAnchorIfAncestor(sLObjectInfo);
                 }
+                noteRenderMaterialRecoveryCandidate(sLObjectInfo, false);
             } } catch (UnsupportedObjectTypeException e) {
             } catch (Throwable e2) {
                 Debug.Warning(e2);
             }
         }
+        flushRenderMaterialRecovery();
         if (z3) {
             ProcessObjectSelection();
             this.objectPropertiesRateLimiter.fire();
@@ -2457,8 +3093,12 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
     public void ProcessIdle() {
-        if (this.doingObjectSelection && System.currentTimeMillis() > this.lastObjectSelection + ((long) 15000)) {
+        /* BUILD 9.106: per-batch short timeout (was 15 s
+         * stall on any partial reply). */
+        if (this.doingObjectSelection && System.currentTimeMillis() > this.lastObjectSelection + NAME_BATCH_TIMEOUT_MS) {
             this.doingObjectSelection = false;
+        }
+        if (!this.objectNamesRequested.isEmpty()) {
             ProcessObjectSelectionTimeout();
         }
         if (!this.teleportRequestSent && getNeedObjectNames() && !this.doingObjectSelection && System.currentTimeMillis() >= this.lastObjectSelection + ((long) 500)) {

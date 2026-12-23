@@ -39,6 +39,7 @@ import com.lumiyaviewer.lumiya.slproto.prims.PartSysData;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimParamsPool;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimVolumeParams;
+import com.lumiyaviewer.lumiya.slproto.prims.TextureAnimState;
 import com.lumiyaviewer.lumiya.slproto.textures.MutableSLTextureEntryFace;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
@@ -186,6 +187,151 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     public volatile String lastDeliveryRoute = "none";
     public volatile String lastExtraParamsCensus = "absent";
     public volatile long lastDeliveryAtMillis;
+    /* BUILD 9.110: llSetTextureAnim state. Held here,
+     * outside pooled PrimDrawParams (anim-only updates
+     * must not churn prim rebuilds; DrawableObject
+     * reads it at draw time). Null = no anim block
+     * held (absent block clears, Firestorm parity).
+     * Counters/route are the dev scanner's proof of
+     * presence/absence on the wire. */
+    public volatile TextureAnimState textureAnim;
+    public volatile int texAnimDeliveries;
+    public volatile int texAnimClears;
+    public volatile int texAnimMalformed;
+    public volatile String texAnimLastRoute = "none";
+    public volatile long texAnimLastAtMillis;
+
+    public final TextureAnimState getTextureAnim() {
+        return this.textureAnim;
+    }
+
+    /* Apply a delivered TextureAnim block (full route)
+     * or its absence. Absent/short clears held state;
+     * a present block replaces it with Firestorm reset
+     * semantics (reset unless prior mode SMOOTH). */
+    public final void applyTextureAnim(byte[] data,
+            String route) {
+        TextureAnimState next = TextureAnimState.parse(
+                data, this.textureAnim,
+                System.nanoTime());
+        if (next == null) {
+            if (this.textureAnim != null) {
+                this.texAnimClears++;
+            }
+            this.textureAnim = null;
+        } else {
+            this.textureAnim = next;
+            this.texAnimDeliveries++;
+        }
+        this.texAnimLastRoute = route;
+        this.texAnimLastAtMillis =
+                System.currentTimeMillis();
+    }
+
+    /* Compressed route: flag 0x40 present with a
+     * locatable 16-byte block applies it; flag absent
+     * clears; flag present but unlocatable (TE length
+     * unreadable / truncated) keeps held state and
+     * counts malformed -- a misaligned read must not
+     * clear a live animation. */
+    public final void applyCompressedTextureAnim(
+            boolean present, byte[] data) {
+        if (!present) {
+            applyTextureAnim(null, "compressed-absent");
+        } else if (data == null
+                || data.length < TextureAnimState
+                        .WIRE_LENGTH) {
+            this.texAnimMalformed++;
+            this.texAnimLastRoute =
+                    "compressed-malformed";
+            this.texAnimLastAtMillis =
+                    System.currentTimeMillis();
+        } else {
+            applyTextureAnim(data, "compressed");
+        }
+    }
+    /* BUILD 9.108: cabinet PBR recovery. Nessa confirms
+     * the cabinets are authored PBR, but no 128 block is
+     * held for any cabinet prim. Two defences:
+     * (1) preservation -- a delivery whose extra params
+     * carry no 128 block must not clobber held
+     * RenderMaterialIDs (compressed/full routes replace
+     * volume params wholesale; Firestorm merges extra
+     * params into the existing prim). An explicit 128
+     * block (even empty = authored clear) still wins.
+     * (2) selection probe -- a picked prim with no held
+     * 128 block is asked for again in full
+     * (SLAgentCircuit RequestMultipleObjects cache-miss,
+     * Firestorm requestObjectUpdate parity), bounded
+     * there by the 60 s probe cooldown. BUILD 9.113:
+     * the background sweep that also used (2) is
+     * deleted (materials desk P3: 1,017 background
+     * sends over two scans, zero landed -- no legacy/
+     * shiny signature distinguishes authored legacy
+     * from authored PBR with a missing block). */
+    public static boolean censusHas128(String census) {
+        return census != null && census.contains("128:");
+    }
+
+    public static boolean preserveRenderMaterialIDs(
+            PrimVolumeParams next,
+            PrimVolumeParams stored) {
+        if (next == null || stored == null) return false;
+        if (next.RenderMaterialIDs != null
+                && !next.RenderMaterialIDs.isEmpty()) {
+            return false;
+        }
+        if (censusHas128(next.extraParamsCensus)) {
+            return false;
+        }
+        if (stored.RenderMaterialIDs == null
+                || stored.RenderMaterialIDs.isEmpty()) {
+            return false;
+        }
+        next.RenderMaterialIDs = stored.RenderMaterialIDs;
+        return true;
+    }
+
+    /* BUILD 9.113 (materials desk P4): selection-probe
+     * predicate. A prim is probed when it holds no
+     * RenderMaterialIDs map (null/empty) and its last
+     * extra-params census carried no 128 block. The
+     * legacy-or-shiny requirement is dropped: a pure-PBR
+     * prim (shiny 0, no legacy ID) was skipped by its
+     * own probe, and the cabinets are exactly the prims
+     * whose authored state cannot be inferred from
+     * legacy/shiny fields. The picked linkset is the
+     * bound (cap + 60 s cooldown in SLAgentCircuit), so
+     * the broad predicate costs one small message. */
+    public static boolean needsRenderMaterialRecoveryForSelection(
+            java.util.HashMap<Integer, UUID> map,
+            String census) {
+        return (map == null || map.isEmpty())
+                && !censusHas128(census);
+    }
+
+    public final boolean needsRenderMaterialRecoveryForSelection() {
+        PrimDrawParams current = this.rawDrawParams != null
+                ? this.rawDrawParams : this.primDrawParams;
+        if (current == null
+                || current.getVolumeParams() == null) {
+            return false;
+        }
+        return needsRenderMaterialRecoveryForSelection(
+                current.getVolumeParams().RenderMaterialIDs,
+                this.lastExtraParamsCensus);
+    }
+
+    private void preserveHeldRenderMaterialIDs(
+            PrimVolumeParams next) {
+        PrimDrawParams stored = this.rawDrawParams != null
+                ? this.rawDrawParams : this.primDrawParams;
+        if (stored != null) {
+            preserveRenderMaterialIDs(next,
+                    stored.getVolumeParams());
+        }
+    }
+
     public final void noteDelivery(String route,
                                    String census) {
         this.lastDeliveryRoute = route;
@@ -195,33 +341,115 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         this.lastDeliveryAtMillis =
                 System.currentTimeMillis();
     }
-    /* BUILD 9.103 (D2): PBR ID resolution with
-     * default-inheritance. TE state inherits from the
-     * default face, but RenderMaterialIDs was exact-
-     * key only: a single-face TE (faceMask=0, the
-     * cabinet shape) with PBR on face 0 shaded
-     * submesh 0 PBR and submeshes 1..n legacy/shiny/
-     * classic. Firestorm expands TEs to the mesh face
-     * count and copies the render-material ID into
-     * new TEs. Inherit face 0's ID only for single-
-     * face TEs; with per-face TE entries an absent
-     * key is authored absence, not inheritance. */
-    static UUID resolvePbrID(
+    /* BUILD 9.103 (D2) + 9.106: PBR ID resolution with
+     * Firestorm TE-expansion inheritance. Firestorm
+     * setNumTEs copies the LAST original TE's render-
+     * material ID and override into every newly created
+     * TE (llviewerobject.cpp:5436-5462). 9.103 inherited
+     * face 0 only for single-face TEs, so a 2-TE prim
+     * with 8 mesh submeshes shaded faces 2..7 legacy and
+     * lost face-0 overrides on expanded faces. Now:
+     * exact key wins (zero/override-null exact = authored
+     * no material); a face beyond the TE count (highest
+     * set faceMask bit + 1, min 1) inherits the last TE's
+     * ID, and resolvePbrSourceFace returns that source
+     * face so the override lookup inherits too. An absent
+     * key inside the TE count stays authored absence. */
+    public static int resolvePbrSourceFace(
             java.util.HashMap<Integer, UUID> map,
-            boolean singleFace, int face) {
-        if (map == null) {
-            return null;
+            long faceMask, int face) {
+        if (map == null || map.isEmpty()) {
+            return -1;
         }
-        UUID id = map.get(Integer.valueOf(face));
-        if (id == null && singleFace && face != 0) {
-            id = map.get(Integer.valueOf(0));
+        if (map.containsKey(Integer.valueOf(face))) {
+            UUID id = map.get(Integer.valueOf(face));
+            return isNoPbrMaterial(id) ? -1 : face;
         }
-        return id;
+        int teCount = faceMask == 0L ? 1
+                : 64 - Long.numberOfLeadingZeros(faceMask);
+        if (face < teCount) {
+            return -1;
+        }
+        int source = teCount - 1;
+        UUID id = map.get(Integer.valueOf(source));
+        return isNoPbrMaterial(id) ? -1 : source;
+    }
+    static boolean isNoPbrMaterial(UUID id) {
+        return id == null
+                || (id.getMostSignificantBits() == 0
+                    && id.getLeastSignificantBits() == 0)
+                || (id.getMostSignificantBits() == -1L
+                    && id.getLeastSignificantBits() == -1L);
+    }
+    public static UUID resolvePbrID(
+            java.util.HashMap<Integer, UUID> map,
+            long faceMask, int face) {
+        int source = resolvePbrSourceFace(map, faceMask, face);
+        return source < 0 ? null
+                : map.get(Integer.valueOf(source));
+    }
+    /* BUILD 9.106: Materials-toggle sweep registry.
+     * Objects holding PBR IDs register weakly; a toggle
+     * flip (RenderContext per-frame sampling, so Adaptive
+     * poll flip-flop never sweeps) re-runs the existing
+     * poke path over live objects on a background thread,
+     * generation-guarded so a flip back aborts the stale
+     * sweep. Without this, OFF->ON left TE base colour
+     * unrewritten and unresolved faces placeholder-less
+     * until redelivery; ON->OFF left PBR base colour
+     * under classic shading. */
+    private static final java.util.Set<SLObjectInfo>
+            materialsSweepRegistry =
+            java.util.Collections.synchronizedSet(
+                    java.util.Collections.newSetFromMap(
+                            new java.util.WeakHashMap<>()));
+    private static final java.util.concurrent.atomic
+            .AtomicInteger materialsSweepGeneration =
+            new java.util.concurrent.atomic.AtomicInteger();
+    public static void sweepMaterialsToggle() {
+        final int generation =
+                materialsSweepGeneration.incrementAndGet();
+        final java.util.List<SLObjectInfo> snapshot;
+        synchronized (materialsSweepRegistry) {
+            snapshot = new java.util.ArrayList<>(
+                    materialsSweepRegistry);
+        }
+        if (snapshot.isEmpty()) {
+            return;
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                for (SLObjectInfo obj : snapshot) {
+                    if (materialsSweepGeneration.get()
+                            != generation) {
+                        return;
+                    }
+                    try {
+                        obj.onGLTFMaterialChanged();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }, "materials-toggle-sweep");
+        t.setDaemon(true);
+        t.start();
     }
     // BUILD 7.1: the TE field-11 legacy material IDs this
     // object has registered with SLMaterialStore (the
     // legacy twin of registeredMaterialIDs).
     private Set<UUID> registeredLegacyMaterialIDs = SetsKt.emptySet();
+    /* BUILD 9.110: drop this object's legacy-material
+     * registrations (object death, from SLParcelInfo);
+     * without it the store kept notifying dead objects
+     * and TTL re-ask stayed alive on stale listeners. */
+    public final void unregisterLegacyMaterials() {
+        Set<UUID> old = this.registeredLegacyMaterialIDs;
+        if (old != null && !old.isEmpty()) {
+            SLMaterialStore.INSTANCE.unregisterObject(
+                    this, old);
+        }
+        this.registeredLegacyMaterialIDs = SetsKt.emptySet();
+    }
     // BUILD 8.0-diag (web media, Phase 0): the ObjectMedia
     // entries for this object, one per TE face, as last
     // delivered by SLMediaDataClient (null until the first
@@ -1370,6 +1598,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         Intrinsics.checkNotNullParameter(objectData, "objectData");
         this.localID = objectData.ID;
         applyParticleBlock(objectData.PSBlock);
+        // BUILD 9.110: TextureAnim block (was dropped).
+        applyTextureAnim(objectData.TextureAnim, "full");
         UUIDPool.Companion companion = UUIDPool.INSTANCE;
         UUID uuid = objectData.FullID;
         Intrinsics.checkNotNull(uuid);
@@ -1404,6 +1634,10 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             ByteBuffer byteBufferOrder = ByteBuffer.wrap(objectData.ExtraParams).order(ByteOrder.LITTLE_ENDIAN);
             Intrinsics.checkNotNullExpressionValue(byteBufferOrder, "order(...)");
             createFromObjectUpdate.unpackExtraParams(byteBufferOrder);
+        }
+        if (createFromObjectUpdate != null) {
+            preserveHeldRenderMaterialIDs(
+                    createFromObjectUpdate);
         }
         recordAnimatedObjectFlag(createFromObjectUpdate);
         ByteBuffer byteBufferWrap = ByteBuffer.wrap(objectData.ObjectData);
@@ -1627,6 +1861,30 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         // never produced particles either. Validate the
         // block shape before applying so a misaligned
         // read cannot clear a live system.
+        // BUILD 9.110: flag 0x40's 16-byte TextureAnim
+        // block sits between the TE and the 0x400
+        // particle block; it was skipped unread.
+        // Absent flag clears held anim (Firestorm);
+        // present-but-unlocatable keeps it (see
+        // applyCompressedTextureAnim).
+        if ((i & 64) != 0) {
+            byte[] animBlock = null;
+            try {
+                if (teEnd >= 0 && teEnd + 16
+                        <= byteBuffer.capacity()) {
+                    animBlock = new byte[16];
+                    for (int k = 0; k < 16; k++) {
+                        animBlock[k] =
+                                byteBuffer.get(teEnd + k);
+                    }
+                }
+            } catch (Exception eAnim) {
+                animBlock = null;
+            }
+            applyCompressedTextureAnim(true, animBlock);
+        } else {
+            applyCompressedTextureAnim(false, null);
+        }
         if ((i & 1024) != 0) {
             try {
                 int pos = teEnd;
@@ -1658,6 +1916,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if (fromPackedData != null) {
             byteBuffer.position(iPosition2);
             fromPackedData.unpackExtraParams(byteBuffer);
+            preserveHeldRenderMaterialIDs(fromPackedData);
         }
         recordAnimatedObjectFlag(fromPackedData);
         noteDelivery("compressed", fromPackedData != null
@@ -1924,7 +2183,11 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 && Arrays.equals(a.specularColor, b.specularColor)
                 && Float.compare(a.specularExponent, b.specularExponent) == 0
                 && Float.compare(a.envIntensity, b.envIntensity) == 0
-                && Float.compare(a.specularIntensity, b.specularIntensity) == 0;
+                && Float.compare(a.specularIntensity, b.specularIntensity) == 0
+                && Arrays.equals(a.baseColorFactor, b.baseColorFactor)
+                && Intrinsics.areEqual(a.baseColorTexture, b.baseColorTexture)
+                && Intrinsics.areEqual(a.pbrMaterialID, b.pbrMaterialID)
+                && a.pbrResolved == b.pbrResolved;
     }
 
     private static boolean faceMaterialsChanged(PrimDrawParams current, PrimDrawParams next) {
@@ -2022,6 +2285,12 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         PrimDrawParams raw = PrimParamsPool.INSTANCE.get(
                 new PrimDrawParams(PrimParamsPool.INSTANCE.get(copy),
                         current.getTextures()));
+        /* BUILD 9.106: stamp this route's own census;
+         * the copy carried the previous delivery's census,
+         * misattributing which delivery carried 128. */
+        copy.extraParamsCensus = "[32:"
+                + (paramData == null ? 0 : paramData.length)
+                + (inUse ? "]" : "-cleared]");
         PrimDrawParams effective = withMaterials(raw, false, true);
         noteDelivery("light", copy.extraParamsCensus);
         deliverPrimDrawParams(effective, "light");
@@ -2069,6 +2338,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         PrimDrawParams raw = PrimParamsPool.INSTANCE.get(
                 new PrimDrawParams(PrimParamsPool.INSTANCE.get(copy),
                         current.getTextures()));
+        copy.extraParamsCensus = "[112:"
+                + (paramData == null ? 0 : paramData.length)
+                + (inUse ? "]" : "-cleared]");
         PrimDrawParams effective = withMaterials(raw, false, true);
         noteDelivery("extendedMesh", copy.extraParamsCensus);
         deliverPrimDrawParams(effective, "extendedMesh");
@@ -2115,7 +2387,12 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 UUID id = UUIDPool.INSTANCE.getUUID(
                         new UUID(buf.getLong(), buf.getLong()));
                 buf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                map.put(Integer.valueOf(face), id);
+                /* BUILD 9.106: zero / override-null entry
+                 * = no material (legacy fallback), never
+                 * a pinned placeholder. */
+                if (!isNoPbrMaterial(id)) {
+                    map.put(Integer.valueOf(face), id);
+                }
             }
             copy.extraParamsCensus =
                     "[128:" + paramData.length + "]";
@@ -2215,27 +2492,61 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
          * animesh and HUD attachments all arrive here;
          * there is no avatar/attachment gate. */
         if (map == null || map.isEmpty()) {
+            /* BUILD 9.112 diff-register: a map->empty
+             * transition unregisters the removed IDs
+             * (listener refs lingered before, keeping
+             * re-ask alive for dead IDs); binding +
+             * pending-override adoption still runs. */
             if (this.registeredMaterialIDs != null
                     && !this.registeredMaterialIDs.isEmpty()) {
+                GLTFMaterialStore.INSTANCE.unregisterObject(
+                        this, this.registeredMaterialIDs);
                 this.registeredMaterialIDs =
                         SetsKt.emptySet();
             }
-            GLTFMaterialStore.INSTANCE.registerObject(
-                    this.localID, getId(), this,
-                    SetsKt.emptySet());
+            GLTFMaterialStore.INSTANCE.bindObject(
+                    this.localID, getId());
             return raw;
         }
+        materialsSweepRegistry.add(this);
         Collection<UUID> collectionValues = map.values();
         Intrinsics.checkNotNullExpressionValue(collectionValues, "<get-values>(...)");
-        Set<UUID> set = CollectionsKt.toSet(collectionValues);
-        if (!Intrinsics.areEqual(set, this.registeredMaterialIDs)) {
+        Set<UUID> set = new HashSet<>();
+        for (UUID v : collectionValues) {
+            if (!isNoPbrMaterial(v)) {
+                set.add(v);
+            }
+        }
+        /* BUILD 9.112 diff-register (legacy twin):
+         * register only added IDs, unregister removed
+         * IDs; an unchanged set pays only bindObject
+         * (binding/pending adoption, correctness) +
+         * requestMaterials (fetch gate for a failed-due
+         * ID, no listener dedup scan). Before, every
+         * pass paid addListenerDedup's identity scan per
+         * PBR ID. */
+        Set<UUID> oldIDs = this.registeredMaterialIDs;
+        if (oldIDs == null) {
+            oldIDs = SetsKt.emptySet();
+        }
+        if (!set.equals(oldIDs)) {
+            HashSet<UUID> removedIDs = new HashSet<>(oldIDs);
+            removedIDs.removeAll(set);
+            HashSet<UUID> addedIDs = new HashSet<>(set);
+            addedIDs.removeAll(oldIDs);
+            if (!removedIDs.isEmpty()) {
+                GLTFMaterialStore.INSTANCE.unregisterObject(
+                        this, removedIDs);
+            }
+            GLTFMaterialStore.INSTANCE.registerAddedObject(
+                    this.localID, getId(), this, addedIDs);
             this.registeredMaterialIDs = set;
-            GLTFMaterialStore.INSTANCE.registerObject(this.localID, getId(), this, set);
         } else {
-            // Keep binding/pending adoption current even
-            // when the ID set is unchanged.
-            GLTFMaterialStore.INSTANCE.registerObject(
-                    this.localID, getId(), this, set);
+            GLTFMaterialStore.INSTANCE.bindObject(
+                    this.localID, getId());
+        }
+        if (!set.isEmpty()) {
+            GLTFMaterialStore.INSTANCE.requestMaterials(set);
         }
         if (!rewriteTE) {
             return raw;
@@ -2253,18 +2564,22 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
          * store's placeholder material (D1), so the TE
          * rewrite keeps the authored diffuse/tint/UV
          * until the real base colour lands. */
-        boolean singleFace = textures.isSingleFace();
+        /* BUILD 9.106: last-TE inheritance incl. the
+         * override source face (see resolvePbrID). */
+        long faceMask = textures.getFaceMask();
         SLTextureEntryFace[] faces = null;
         for (int faceIndex = 0;
                 faceIndex < SLTextureEntry.MAX_FACES;
                 faceIndex++) {
-            UUID assetID = resolvePbrID(map, singleFace,
-                    faceIndex);
-            if (assetID == null) {
+            int sourceFace = resolvePbrSourceFace(map,
+                    faceMask, faceIndex);
+            if (sourceFace < 0) {
                 continue;
             }
+            UUID assetID = map.get(
+                    Integer.valueOf(sourceFace));
             material = GLTFMaterialStore.INSTANCE
-                    .effectiveMaterial(getId(), faceIndex,
+                    .effectiveMaterial(getId(), sourceFace,
                             assetID);
             if (material == null) {
                 continue;
@@ -2360,15 +2675,44 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 legacyIDs.add(mid);
             }
         }
-        if (!legacyIDs.isEmpty() && !Intrinsics.areEqual(legacyIDs, this.registeredLegacyMaterialIDs)) {
-            this.registeredLegacyMaterialIDs = legacyIDs;
-            SLMaterialStore.INSTANCE.registerObject(this, legacyIDs);
-        } else if (legacyIDs.isEmpty()
-                && this.registeredLegacyMaterialIDs != null
-                && !this.registeredLegacyMaterialIDs.isEmpty()) {
-            // BUILD 9.103 (D7): clear stale registration
-            // when the legacy ID set empties.
-            this.registeredLegacyMaterialIDs = SetsKt.emptySet();
+        /* BUILD 9.110 diff registration (legacy desk
+         * L1): register only added IDs, unregister
+         * removed IDs (incl. all when the set empties,
+         * the 9.103 D7 case) -- the old unconditional
+         * register never unregistered, so an object
+         * stayed a listener for every ID it had ever
+         * carried and paid an O(listeners-per-ID)
+         * identity scan per pass. The 9.106 same-set
+         * re-ask after failure TTL/eviction is preserved
+         * by requestMaterials below (fetch only, no
+         * listener scan). */
+        Set<UUID> oldLegacyIDs =
+                this.registeredLegacyMaterialIDs;
+        if (oldLegacyIDs == null) {
+            oldLegacyIDs = SetsKt.emptySet();
+        }
+        if (!legacyIDs.equals(oldLegacyIDs)) {
+            HashSet<UUID> removedLegacyIDs =
+                    new HashSet<>(oldLegacyIDs);
+            removedLegacyIDs.removeAll(legacyIDs);
+            HashSet<UUID> addedLegacyIDs =
+                    new HashSet<>(legacyIDs);
+            addedLegacyIDs.removeAll(oldLegacyIDs);
+            if (!removedLegacyIDs.isEmpty()) {
+                SLMaterialStore.INSTANCE.unregisterObject(
+                        this, removedLegacyIDs);
+            }
+            if (!addedLegacyIDs.isEmpty()) {
+                SLMaterialStore.INSTANCE.registerAddedObject(
+                        this, addedLegacyIDs);
+            }
+            this.registeredLegacyMaterialIDs =
+                    legacyIDs.isEmpty() ? SetsKt.emptySet()
+                            : legacyIDs;
+        }
+        if (!legacyIDs.isEmpty()) {
+            SLMaterialStore.INSTANCE.requestMaterials(
+                    legacyIDs);
         }
         FaceMaterial[] faceMaterials = null;
         for (int f = 0; f < SLTextureEntry.MAX_FACES; f++) {
@@ -2377,11 +2721,13 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
              * inheritance across submeshes (see
              * resolvePbrID); placeholder record while
              * unresolved (D1, via effectiveMaterial). */
-            UUID pbrID = resolvePbrID(pbrIDs,
-                    textures.isSingleFace(), f);
+            int pbrSource = resolvePbrSourceFace(pbrIDs,
+                    textures.getFaceMask(), f);
+            UUID pbrID = pbrSource < 0 ? null
+                    : pbrIDs.get(Integer.valueOf(pbrSource));
             SLTextureEntryFace face = textures.GetFace(f);
             if (pbrID != null) {
-                GLTFMaterial m = GLTFMaterialStore.INSTANCE.effectiveMaterial(getId(), f, pbrID);
+                GLTFMaterial m = GLTFMaterialStore.INSTANCE.effectiveMaterial(getId(), pbrSource, pbrID);
                 /* BUILD 9.103 (D1/D4): the unresolved
                  * placeholder shades only while Materials
                  * is ON. Toggle OFF keeps the 9.34 rule:
@@ -2392,7 +2738,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 if (m != null && (materialsOn
                         || GLTFMaterialStore.INSTANCE
                                 .isResolved(pbrID))) {
-                    fm = FaceMaterial.fromPBR(m);
+                    fm = FaceMaterial.fromPBR(m, pbrID,
+                            GLTFMaterialStore.INSTANCE
+                                    .isResolved(pbrID));
                 }
             } else {
                 UUID mid = face.getMaterialID(defaultFace);
@@ -2402,10 +2750,25 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                         fm = FaceMaterial.fromLegacy(legacy,
                                 (face.getMaterial(defaultFace) >> 6) & 3);
                     }
-                } else if (materialsOn) {
-                    int shiny = (face.getMaterial(defaultFace) >> 6) & 3;
-                    fm = FaceMaterial.fromShiny(shiny);
                 }
+            }
+            if (fm == null) {
+                /* BUILD 9.106 shiny fallback, unconditional:
+                 * Firestorm has no Materials toggle and
+                 * shiny synthesis is unconditional there.
+                 * Gating synthesis on materialsOn left
+                 * shiny-only faces record-less after an
+                 * OFF->ON toggle until redelivery (1,184
+                 * faces in the 9.105-dev scan), and an
+                 * unresolved/failed legacy ID got no shiny
+                 * fallback at all. Shiny records are
+                 * classification-neutral (AlphaMaskPolicy
+                 * -1 / not disqualifying, 9.29 HUD fence
+                 * untouched) and shading stays gated at
+                 * draw by materialsEnabled, so OFF
+                 * rendering is unchanged. */
+                int shiny = (face.getMaterial(defaultFace) >> 6) & 3;
+                fm = FaceMaterial.fromShiny(shiny);
             }
             if (fm != null) {
                 if (faceMaterials == null) {
@@ -2750,19 +3113,26 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         } else {
             mutable.setTextureID(source.getTextureID(defaultFace));
         }
-        // Correction 30 (build 31): glTF OPAQUE ignores the baseColorFactor
-        // alpha (spec: "the rendered output is fully opaque and the alpha
-        // value is ignored"). Phoenix tinted it unconditionally, so OPAQUE
-        // materials with factor alpha 0 made every face fully transparent
-        // (mask 0) -- the collapsed-sleeve fault. Force alpha 1.0 for
-        // OPAQUE only; BLEND/MASK keep the factor alpha. Clone: the
-        // factor array belongs to the material and must not be mutated.
-        float[] baseColorFactor = material.getBaseColorFactor();
-        if (material.getAlphaMode() == GLTFMaterial.ALPHA_MODE_OPAQUE) {
-            baseColorFactor = baseColorFactor.clone();
-            baseColorFactor[3] = 1.0f;
-        }
-        mutable.setRGBA(tintRGBA(source.getRGBA(defaultFace), baseColorFactor));
+        /* BUILD 9.110: baseColorFactor REPLACES the TE
+         * colour, it does not multiply it. Firestorm
+         * llface.cpp: colour = tep->getColor(), then
+         * "if (tep->getGLTFRenderMaterial()) color =
+         * mBaseColor" -- TE tint/alpha are ignored under
+         * PBR, and creators author TE alpha 0 to hide
+         * the legacy diffuse. Phoenix multiplied TE x
+         * factor, so every such face got effective tint
+         * alpha 0, classified mask 0 (9.105), never drew,
+         * and its base-colour texture was never
+         * re-requested after unload -- the Yoshidino
+         * green tail (19:18 scan: 23 worn MASK faces
+         * cutoff 1.0 tintAlpha 0 holder unloaded/
+         * suppressed; only the 3 TE-alpha-255 OPAQUE
+         * faces loaded). Correction 30 (build 31) kept:
+         * glTF OPAQUE ignores factor alpha, forced 1.0;
+         * BLEND/MASK keep the factor alpha. */
+        mutable.setRGBA(pbrEffectiveTintRGBA(
+                material.getBaseColorFactor(),
+                material.getAlphaMode()));
         GLTFMaterial.TextureTransform transform = material.getBaseColorTransform();
         if (transform != null) {
             mutable.setRepeatU(transform.getScaleU());
@@ -2798,7 +3168,25 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return 255 - ((int) ((255.0f * out) + 0.5f));
     }
 
-    private final int tintRGBA(int stored, float[] factor) {
+    /* BUILD 9.110 seam: stored-RGBA (inverted bytes)
+     * for a PBR face = baseColorFactor alone, OPAQUE
+     * alpha forced 1.0 (Correction 30). tintRGBA(0, f)
+     * is f exactly: stored byte 0 is actual 1.0, the
+     * multiplicative identity -- passing the TE stored
+     * colour here was the multiply defect. The factor
+     * array is never mutated. */
+    public static int pbrEffectiveTintRGBA(float[] factor,
+            int alphaMode) {
+        float[] f = factor;
+        if (alphaMode == GLTFMaterial.ALPHA_MODE_OPAQUE
+                && f[3] != 1.0f) {
+            f = f.clone();
+            f[3] = 1.0f;
+        }
+        return tintRGBA(0, f);
+    }
+
+    private static final int tintRGBA(int stored, float[] factor) {
         int r = tintRGBA$channel(stored & 255, factor[0]);
         int g = tintRGBA$channel((stored >> 8) & 255, factor[1]);
         int b = tintRGBA$channel((stored >> 16) & 255, factor[2]);

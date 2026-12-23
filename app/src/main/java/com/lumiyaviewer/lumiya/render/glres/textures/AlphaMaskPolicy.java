@@ -230,6 +230,72 @@ public final class AlphaMaskPolicy {
      * until the halo postprocess lands; the same
      * selector will drive halo strength there.
      */
+    /**
+     * BUILD 9.105: render mask for a tint-alpha-0 face.
+     * Firestorm drops TE-alpha-0 faces from the alpha pool
+     * unless glow > 0 (llvovolume alpha>0 || glow>0); the
+     * seat prim's hidden faces and HUD alpha cuts are this
+     * authored-hidden shape and must stay mask 0 / unfetched
+     * (9.29 HUD fence). Glow faces route blended (2) in the
+     * main passes -- the bind requests the diffuse and the
+     * alpha floor discards the surface -- and opaque (1) in
+     * the glow-source pass, whose uMatMode 4 emits
+     * diffuse x texel.a x glow. Shadow casters never cast
+     * for an invisible face; HUD pass 3 and ES1 (no halo)
+     * keep mask 0. A selected alpha-0 face outlines in
+     * pass 3 (highlight binds/requests, rim shaped by texel
+     * alpha), bounded to the picked prim.
+     */
+    public static int tintAlphaZeroMask(float glow, int passMask,
+            boolean gl20, boolean glowSource, boolean highlight,
+            boolean shadowCaster) {
+        if (highlight) {
+            return 3;
+        }
+        if (shadowCaster || passMask == 3 || !gl20
+                || !(glow > 0.0f)) {
+            return 0;
+        }
+        return glowSource ? 1 : 2;
+    }
+
+    /**
+     * BUILD 9.110: render mask for a tint-alpha-0 face
+     * carrying a glTF/PBR record. Firestorm ignores TE
+     * colour/alpha entirely when a glTF material is
+     * present (llface.cpp colour = mBaseColor;
+     * llvovolume.cpp "all other parameters ignored if
+     * gltf material is present", pool by alphaMode
+     * alone): creators author TE alpha 0 to hide the
+     * legacy diffuse under PBR, so the 9.105
+     * authored-hidden mask 0 must not apply -- it
+     * starved the Yoshidino tail (23 worn MASK faces,
+     * cutoff 1.0, tintAlpha 0, holder unloaded/
+     * suppressed, maskApprox 0: never drawn, so the
+     * bind that re-requests the base-colour texture
+     * never ran and the flat baseColorFactor green
+     * placeholder persisted). MASK/OPAQUE classify
+     * opaque (1, cutoff staged in pass 1), BLEND
+     * blended (2). Highlight keeps the outline (3);
+     * shadow casters and the glow-source pass keep
+     * the 9.105 tintAlphaZeroMask answers (an
+     * invisible-by-factor face casts/emits nothing).
+     * Non-PBR faces never reach here.
+     */
+    public static int pbrTintAlphaZeroMask(int alphaMode,
+            float glow, int passMask, boolean gl20,
+            boolean glowSource, boolean highlight,
+            boolean shadowCaster) {
+        if (highlight) {
+            return 3;
+        }
+        if (shadowCaster || glowSource) {
+            return tintAlphaZeroMask(glow, passMask, gl20,
+                    glowSource, highlight, shadowCaster);
+        }
+        return alphaMode == 2 ? 2 : 1;
+    }
+
     public static float glowStaged(float teGlow, float gain,
             boolean highlight) {
         if (highlight || teGlow <= 0.0f || gain <= 0.0f) {

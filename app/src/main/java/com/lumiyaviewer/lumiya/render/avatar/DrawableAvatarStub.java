@@ -48,11 +48,37 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         }
     }
 
+    /* BUILD 9.108: nametag distance fade/cutoff
+     * (AvatarDistancePolicy 48-80 m). Alpha is applied
+     * as a cutoff here -- the quad path has no per-tag
+     * alpha without a shader change -- so tags draw
+     * full inside the fade band and stop past it.
+     * Self exempt; voice indicator unaffected. */
+    protected boolean nametagWithinRange(
+            RenderContext renderContext, float x,
+            float y, float z) {
+        if (this.avatarObject.getIsMyAvatarField()) {
+            return true;
+        }
+        float dx = x - renderContext.frameCamera.getX();
+        float dy = y - renderContext.frameCamera.getY();
+        float dz = z - renderContext.frameCamera.getZ();
+        float dist = (float) Math.sqrt(dx * dx + dy * dy
+                + dz * dz);
+        return AvatarDistancePolicy.nametagAlpha(dist,
+                false) > 0.0f;
+    }
+
     public void DrawNameTag(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         DrawableHoverText drawableHoverText = this.drawableNameTag;
         float[] worldMatrix = getWorldMatrix(renderContext);
         if (drawableHoverText == null || worldMatrix == null) {
+            return;
+        }
+        if (!nametagWithinRange(renderContext,
+                worldMatrix[12], worldMatrix[13],
+                worldMatrix[14])) {
             return;
         }
         drawableHoverText.DrawAtWorld(renderContext, worldMatrix[12], worldMatrix[13], worldMatrix[14] + 0.75f, 0.5f, renderContext.projectionMatrix, false, 0);

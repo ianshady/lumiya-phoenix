@@ -160,6 +160,11 @@ public final class TerrainPatchGeometry {
     }
 
     private final void drawTerrain20(RenderContext context, float[] matrix, GLLoadedTexture texture) {
+        /* BUILD 9.112: terrain writes uMatMode/uAlphaCutoff/
+         * vColor/uTexMatrix + dynamic lighting into the
+         * shared prim program -- invalidate the staged
+         * material cache so no later face skips a restage. */
+        context.stagedMaterialCache.invalidate();
         PrimProgram primProgram = context.getPrimProgram();
         Intrinsics.checkNotNull(primProgram);
         GLES20.glUseProgram(primProgram.getHandle());

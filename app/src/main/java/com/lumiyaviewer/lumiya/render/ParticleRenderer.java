@@ -97,6 +97,12 @@ public final class ParticleRenderer {
     private static final class TextureSlot implements ResourceConsumer {
         private volatile GLLoadedTexture loadedTexture;
         private boolean requested;
+        /* BUILD 9.105: intermediate-keep + backoff, holder
+         * parity (DrawableFaceTexture). */
+        private volatile boolean loadedIntermediate;
+        private volatile long nextRetryMs;
+        private volatile long requestedAtMs;
+        private long lastTouchMs;
 
         public final GLLoadedTexture getLoadedTexture() {
             return this.loadedTexture;
@@ -116,13 +122,25 @@ public final class ParticleRenderer {
 
         @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
         public void OnResourceReady(Object resource, boolean success) {
+            boolean intermediate = success;
             if (resource instanceof GLLoadedTexture) {
                 this.loadedTexture = (GLLoadedTexture) resource;
-            } else if (resource == null) {
-                this.loadedTexture = null;
-                if (!success) {
+                this.loadedIntermediate = intermediate;
+                if (!intermediate) {
                     this.requested = false;
+                    this.requestedAtMs = 0L;
+                    this.nextRetryMs = 0L;
                 }
+            } else {
+                if (!(this.loadedTexture != null
+                        && this.loadedIntermediate)) {
+                    this.loadedTexture = null;
+                    this.loadedIntermediate = false;
+                }
+                this.requested = false;
+                this.requestedAtMs = 0L;
+                this.nextRetryMs = System.currentTimeMillis()
+                        + 5000L;
             }
         }
     }
@@ -323,8 +341,34 @@ public final class ParticleRenderer {
                 this.slots.remove(victim);
             }
         }
-        if (slot.getLoadedTexture() == null && !slot.getRequested()) {
+        /* BUILD 9.105: particle textures touch recency and
+         * recover stuck/backed-off requests like face
+         * holders (were eviction fodder / strandable). */
+        long nowMs = System.currentTimeMillis();
+        if (slot.getLoadedTexture() != null
+                && nowMs - slot.lastTouchMs > 10000L) {
+            slot.lastTouchMs = nowMs;
+            rc.getDrawableStore().glTextureCache.touch(
+                    DrawableTextureParams.INSTANCE.create(
+                            textureID, TextureClass.Prim));
+        }
+        if (slot.getRequested() && slot.requestedAtMs > 0L
+                && nowMs - slot.requestedAtMs > 120_000L) {
+            slot.setRequested(false);
+            slot.requestedAtMs = 0L;
+            slot.nextRetryMs = nowMs + 5000L;
+            try {
+                rc.getDrawableStore().glTextureCache
+                        .cancelStuckRequest(slot);
+            } catch (Throwable ignored) {
+            }
+        }
+        if ((slot.getLoadedTexture() == null
+                || slot.loadedIntermediate)
+                && !slot.getRequested()
+                && nowMs >= slot.nextRetryMs) {
             slot.setRequested(true);
+            slot.requestedAtMs = nowMs;
             rc.getDrawableStore().glTextureCache.RequestResource(DrawableTextureParams.INSTANCE.create(textureID, TextureClass.Prim), slot);
         }
         return slot;

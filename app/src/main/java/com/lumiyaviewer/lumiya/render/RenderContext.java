@@ -190,6 +190,13 @@ public final class RenderContext {
     public float shadowTexel = 0.0f;
     public final float[] shadowMatrix = new float[16];
     public boolean shadowCasterPass = false;
+    /* BUILD 9.112 (F1 narrowed): staged material-state
+     * cache, one per RenderContext (one GL context
+     * generation; a new context starts empty). See
+     * StagedMaterialCache for the key/invalidation
+     * contract. */
+    public final StagedMaterialCache stagedMaterialCache =
+            new StagedMaterialCache();
 
     public final void refreshLiveGlowSettings() {
         GlobalOptions options = GlobalOptions.INSTANCE.getInstance();
@@ -203,7 +210,17 @@ public final class RenderContext {
          * are retained either way for classification
          * (9.34), and application re-runs on the next
          * delivery/poke. */
-        this.materialsEnabled = options.materialsEnabled;
+        if (options.materialsEnabled != this.materialsEnabled) {
+            this.materialsEnabled = options.materialsEnabled;
+            /* BUILD 9.106: toggle flip (incl. Adaptive
+             * forcing materials off/on) re-applies
+             * material state over live objects. Sampled
+             * per frame here, so the Adaptive poll's
+             * pref-reload + reapply flip-flop between
+             * frames never sweeps. */
+            com.lumiyaviewer.lumiya.slproto.objects
+                    .SLObjectInfo.sweepMaterialsToggle();
+        }
         this.fullbrightEnabled = options.fullbrightEnabled;
         this.glowGain = options.glowSurfaceGain;
         this.glowStrength = options.glowStrength;
@@ -424,6 +441,13 @@ public final class RenderContext {
     }
 
     public final void setCurPrimProgram(PrimProgram primProgram) {
+        /* BUILD 9.112: a program switch invalidates the
+         * staged-state cache (single slot, program-keyed;
+         * begin() also re-keys, this is the explicit
+         * fence for direct writers). */
+        if (this.curPrimProgram != primProgram) {
+            this.stagedMaterialCache.invalidate();
+        }
         this.curPrimProgram = primProgram;
     }
 
@@ -728,6 +752,7 @@ public final class RenderContext {
     }
 
     public final void clearRiggedMeshProgram() {
+        this.stagedMaterialCache.invalidate();
         this.currentRiggedMeshProgram = null;
         this.curPrimProgram = null;
         GLES30.glBindVertexArray(0);
@@ -930,6 +955,10 @@ public final class RenderContext {
     }
 
     public final void initAllPrimPrograms$app_debug(boolean useWindlight) {
+        /* BUILD 9.112: SetupLighting stages dynamic
+         * lighting into every prim program -- an external
+         * writer the staged-state cache cannot see. */
+        this.stagedMaterialCache.invalidate();
         if (this.hasGL20) {
             PrimProgram primProgram = this.primProgram;
             Intrinsics.checkNotNull(primProgram);
@@ -998,6 +1027,9 @@ public final class RenderContext {
     }
 
     public final void setupRiggedMeshProgram(boolean opaque) {
+        /* BUILD 9.112: sets curPrimProgram directly,
+         * bypassing the setter -- invalidate here too. */
+        this.stagedMaterialCache.invalidate();
         this.currentRiggedMeshProgram = opaque ? this.riggedMeshProgramOpaque30 : this.riggedMeshProgram30;
         clearRiggingMeshData();
         clearFaceTexture();

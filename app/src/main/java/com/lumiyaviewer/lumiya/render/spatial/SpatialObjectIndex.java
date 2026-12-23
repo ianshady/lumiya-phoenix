@@ -211,6 +211,25 @@ public final class SpatialObjectIndex {
                     SpatialObjectIndex.this.frustrumChanged.set(true);
                     SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                 }
+                if (!walked
+                        && SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
+                    /* BUILD 9.106: update-triggered rebuild
+                     * re-walks with current planes instead
+                     * of per-object culling against the
+                     * previous camera pose's cullPlanes
+                     * (vanishing suspect class). */
+                    try {
+                        FrustrumPlanes fp2 = SpatialObjectIndex.this.frustrumPlanes;
+                        FrustrumInfo fi2 = SpatialObjectIndex.this.frustrumInfo;
+                        if (fp2 != null && fi2 != null) {
+                            SpatialObjectIndex.this.spatialTree.walkTree(fp2, fi2);
+                            walked = true;
+                        }
+                    } catch (Throwable t) {
+                        SpatialObjectIndex.this.frustrumChanged.set(true);
+                        SpatialObjectIndex.this.drawListUpdateRequested.set(true);
+                    }
+                }
                 if (walked || SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
                     try {
                         SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
@@ -355,6 +374,11 @@ public final class SpatialObjectIndex {
 
     public final DrawList getObjectsInFrustrum() {
         return this.objectsInFrustrum;
+    }
+
+    /* BUILD 9.106: watchdog signature (identity). */
+    public final FrustrumInfo getFrustrumInfo() {
+        return this.frustrumInfo;
     }
 
     public final void requestEntryRemoval(DrawListEntry drawListEntry) {

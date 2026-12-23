@@ -83,6 +83,18 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private LLVector3 headPosition;
     private volatile Set<? extends MeshIndex> hiddenParts;
     private volatile boolean isFocalAvatar;
+    /* BUILD 9.108: Firestorm distance tier assigned at
+     * draw-list build (AvatarDistancePolicy). Simplified
+     * draws system body only -- no worn linksets, no
+     * glow/shadow attachment passes -- at a throttled
+     * animation period. Rank/distance/complexity are
+     * the assignment inputs, kept for the dev scan. */
+    private volatile int distanceTier =
+            AvatarDistancePolicy.TIER_FULL;
+    private volatile int distanceRank;
+    private volatile float distanceM;
+    private volatile double pixelArea;
+    private volatile long complexityEstimate;
     private boolean jointMatrixUpdated;
     private long lastAnimationUpdateTimeMs;
     private int lastBuiltRiggedVersion;
@@ -258,6 +270,79 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         this.isFocalAvatar = z;
     }
 
+    /* BUILD 9.108: distance-tier assignment from the
+     * draw-list build. Self is pinned full by policy;
+     * this setter also refuses to simplify self so no
+     * caller bug can strip the own avatar. */
+    public final void setDistanceTier(int tier, int rank,
+            float distM, double area, long complexity) {
+        this.distanceTier = this.avatarObject
+                .getIsMyAvatarField()
+                ? AvatarDistancePolicy.TIER_FULL : tier;
+        this.distanceRank = rank;
+        this.distanceM = distM;
+        this.pixelArea = area;
+        this.complexityEstimate = complexity;
+    }
+
+    public final int getDistanceTier() {
+        return this.distanceTier;
+    }
+
+    public final boolean isSimplifiedTier() {
+        return this.distanceTier
+                == AvatarDistancePolicy.TIER_SIMPLIFIED
+                && !this.avatarObject.getIsMyAvatarField();
+    }
+
+    public final int getDistanceRank() {
+        return this.distanceRank;
+    }
+
+    public final float getDistanceM() {
+        return this.distanceM;
+    }
+
+    public final double getPixelArea() {
+        return this.pixelArea;
+    }
+
+    public final long getComplexityEstimate() {
+        return this.complexityEstimate;
+    }
+
+    /* BUILD 9.108: worn submission counts for the
+     * complexity estimate + dev scan. Cached by the
+     * caller per rebuild; this walk is outfit-sized,
+     * not per-frame. Faces from TE face masks. */
+    public final int[] wornCounts() {
+        final int[] counts = new int[3];
+        this.drawableAttachmentList.forEachObject(obj -> {
+            counts[0]++;
+            try {
+                PrimDrawParams params = obj.getObjInfo() == null
+                        ? null
+                        : obj.getObjInfo().getPrimDrawParams();
+                if (params != null
+                        && params.getTextures() != null) {
+                    counts[1] += Long.bitCount(params
+                            .getTextures().getFaceMask());
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+        counts[2] = this.riggedMeshes.size();
+        return counts;
+    }
+
+    public final long computeComplexityEstimate() {
+        int[] c = wornCounts();
+        long est = AvatarDistancePolicy
+                .complexityEstimate(c[0], c[1], c[2]);
+        this.complexityEstimate = est;
+        return est;
+    }
+
     public final AvatarBakes getAvatarBakes() {
         return this.avatarBakes;
     }
@@ -407,7 +492,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             SLSkeletonBone bone = null;
             if (i < length) {
                 MeshIndex meshIndex = meshIndexArr[i];
-                if (!this.hiddenParts.contains(meshIndex)) {
+                /* BUILD 9.108 simplified tier: system body
+                 * only, and hiddenParts (BOM alpha hiding
+                 * for a mesh body that is not drawn here)
+                 * must not make the simplified body
+                 * invisible -- Firestorm jellydolls force
+                 * baked parts visible the same way. Hair
+                 * bake part follows hiddenParts as usual
+                 * only in full tier. */
+                boolean simplifiedTier = isSimplifiedTier();
+                if (simplifiedTier
+                        || !this.hiddenParts.contains(meshIndex)) {
                     DrawableAvatarPart drawableAvatarPart = this.parts.get(meshIndex);
                     Intrinsics.checkNotNull(drawableAvatarPart);
                     DrawableAvatarPart part = drawableAvatarPart;
@@ -455,7 +550,13 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                     }
                 }
                 renderContext.setCurPrimProgram(null);
-                if (this.drawableAttachmentList.Draw(renderContext, avatarSkeleton, this.jointMatrixUpdated)) {
+                /* BUILD 9.108: simplified tier skips every
+                 * worn linkset (the unbounded per-avatar
+                 * submission term). Routing/skeleton state
+                 * is untouched -- promotion to full redraws
+                 * the same list next rebuild. */
+                if (!isSimplifiedTier()
+                        && this.drawableAttachmentList.Draw(renderContext, avatarSkeleton, this.jointMatrixUpdated)) {
                     this.drawableAttachmentList = new DrawableAttachments(this.drawableAttachmentList);
                 }
                 this.jointMatrixUpdated = false;
@@ -471,13 +572,30 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
      * (no TE glow on system body). HUD attachments are
      * a separate list and never enter (Firestorm
      * parity). */
+    /* BUILD 9.109: outfit glow walk throttled to
+     * 2 Hz per avatar (was per frame, no early exit);
+     * a newly-worn glow piece appears within 500 ms.
+     * Simplified tier still short-circuits. */
+    private volatile long glowAttachmentsCheckedMs;
+    private volatile boolean glowAttachmentsCached;
+
     public final boolean hasGlowAttachments() {
+        /* BUILD 9.108: simplified tier draws no worn
+         * linksets, so it cannot glow; skip the outfit
+         * walk GlowPass paid per avatar per frame. */
+        if (isSimplifiedTier()) return false;
+        long now = System.currentTimeMillis();
+        if (now - this.glowAttachmentsCheckedMs < 500L) {
+            return this.glowAttachmentsCached;
+        }
+        this.glowAttachmentsCheckedMs = now;
         boolean[] found = new boolean[1];
         this.drawableAttachmentList.forEachObject(obj -> {
-            if (obj.hasGlowFace()) {
+            if (!found[0] && obj.hasGlowFace()) {
                 found[0] = true;
             }
         });
+        this.glowAttachmentsCached = found[0];
         return found[0];
     }
 
@@ -531,6 +649,7 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     }
 
     public final void drawGlowAttachments(RenderContext renderContext) {
+        if (isSimplifiedTier()) return;
         AvatarSkeleton avatarSkeleton = this.skeleton;
         if (avatarSkeleton == null) {
             return;
@@ -580,6 +699,9 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         GlobalOptions options = GlobalOptions.getInstance();
         boolean physicsActive = options.avatarPhysicsEnabled
                 && options.avatarPhysicsStrength > 0f
+                && AvatarDistancePolicy.physicsAllowed(
+                        this.distanceTier, this.distanceM,
+                        this.avatarObject.getIsMyAvatarField())
                 && (this.physics.isUnsettled() || this.physicsWake
                         || (this.physics.hasNonZeroOffsets()
                                 && this.physicsDiscontinuity));
@@ -894,6 +1016,10 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         }
         LLVector3 hp = this.headPosition;
         if (hp != null) {
+            if (!nametagWithinRange(renderContext,
+                    hp.getX(), hp.getY(), hp.getZ())) {
+                return;
+            }
             hoverText.DrawAtWorld(renderContext, hp.getX(), hp.getY(), hp.getZ(), 0.5f, renderContext.projectionMatrix, false, 0);
         } else {
             super.DrawNameTag(renderContext);
@@ -1074,15 +1200,30 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         float dz = wz - cameraZ;
         float distSq = (dx * dx) + (dy * dy) + (dz * dz);
         boolean effectiveFocal = isFocal || this.isFocalAvatar || this.avatarObject.getIsMyAvatarField();
-        long minIntervalMs = (effectiveFocal || distSq <= 400.0f) ? 16L : 66L;
+        /* BUILD 9.108: Firestorm update-period grading by
+         * tier+distance, UUID-staggered so a crowd tier
+         * does not compose every skeleton on one frame.
+         * Live distance (not the draw-list snapshot) so
+         * walking toward someone speeds them up at once.
+         * Throttle setting off = legacy 16/66 exactly. */
+        float distM = (float) Math.sqrt(distSq);
+        this.distanceM = distM;
+        long minIntervalMs = AvatarDistancePolicy
+                .updateIntervalMs(this.distanceTier, distM,
+                        effectiveFocal,
+                        GlobalOptions.INSTANCE.getInstance()
+                                .avatarThrottleEnabled);
         long now = System.currentTimeMillis();
         // BUILD 9.15: a pending skeleton swap (Reset Skeleton
         // or a refold) must not sit throttle-deferred behind
         // the old skeleton's force flag.
         boolean force = (skel != null && skel.isForceAnimate())
                 || this.updatedSkeleton.get() != null;
-        long elapsed = now - this.lastAnimationUpdateTimeMs;
-        if (!isSelf && !force && elapsed < minIntervalMs) {
+        if (!isSelf && !force && !AvatarDistancePolicy.isDue(
+                now, this.lastAnimationUpdateTimeMs,
+                minIntervalMs,
+                AvatarDistancePolicy.phaseOffsetMs(
+                        this.avatarUUID, minIntervalMs))) {
             return;
         }
         this.lastAnimationUpdateTimeMs = now;
@@ -1125,8 +1266,15 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
          * joint world positions, then compose again with the
          * new CV offsets so the palette upload carries them. */
         GlobalOptions options = GlobalOptions.getInstance();
+        /* BUILD 9.108: physics distance/tier gate --
+         * simplified and far avatars settle to zero
+         * offsets (the !physicsOn path below) instead of
+         * paying the integrator + second compose. */
         boolean physicsOn = options.avatarPhysicsEnabled
-                && options.avatarPhysicsStrength > 0f;
+                && options.avatarPhysicsStrength > 0f
+                && AvatarDistancePolicy.physicsAllowed(
+                        this.distanceTier, this.distanceM,
+                        this.avatarObject.getIsMyAvatarField());
         if (options.avatarPhysicsStrength
                 != this.physicsLastStrength) {
             /* Strength changed (e.g. in Settings): wake so a

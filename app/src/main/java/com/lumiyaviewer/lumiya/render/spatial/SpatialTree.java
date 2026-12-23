@@ -30,6 +30,19 @@ public final class SpatialTree {
     private float cullCamY;
     private float cullCamZ;
     private volatile SLObjectInfo pickedObject;
+    /* BUILD 9.108: last avatar pixel-area resort time
+     * (1 Hz throttle, Firestorm cullAvatarsByPixelArea). */
+    private long lastAvatarResortMs;
+    /* BUILD 9.112: limit / picked avatar at the last
+     * resort. A change to either forces a resort, so
+     * the hard avatar limit (Adaptive grade-down,
+     * manual change) and picked priority bite on the
+     * next rebuild instead of up to 1 s later.
+     * lastAvatarBudgetDemotedCount carries the scan
+     * counter across the throttle window. */
+    private int lastAvatarLimit = -1;
+    private SLObjectInfo lastPickedForAvatars;
+    private int lastAvatarBudgetDemotedCount;
 
     public SpatialTree(int numBins, float sizeX, float sizeY, float sizeZ, SpatialObjectIndex spatialObjectIndex) {
         Intrinsics.checkNotNullParameter(spatialObjectIndex, "spatialObjectIndex");
@@ -98,6 +111,29 @@ public final class SpatialTree {
                         this.cullCamX, this.cullCamY, this.cullCamZ,
                         this.pickedObject);
             }
+        }
+        /* BUILD 9.108: rank avatar candidates by pixel
+         * area and materialize tiers. Camera is the cull
+         * camera of the last walk; before the first walk
+         * it is origin and self still ranks first. */
+        long nowMs = System.currentTimeMillis();
+        SLObjectInfo picked = this.pickedObject;
+        boolean forceResort =
+                drawList.avatarCountLimit
+                        != this.lastAvatarLimit
+                || picked != this.lastPickedForAvatars;
+        if (drawList.finalizeAvatars(this.cullCamX,
+                this.cullCamY, this.cullCamZ,
+                picked, this.lastAvatarResortMs,
+                nowMs, forceResort)) {
+            this.lastAvatarResortMs = nowMs;
+            this.lastAvatarLimit = drawList.avatarCountLimit;
+            this.lastPickedForAvatars = picked;
+            this.lastAvatarBudgetDemotedCount =
+                    drawList.avatarBudgetDemotedCount;
+        } else {
+            drawList.avatarBudgetDemotedCount =
+                    this.lastAvatarBudgetDemotedCount;
         }
         this.drawListChanged = false;
     }

@@ -22,7 +22,10 @@ public final class LoaderExecutor extends WeakExecutor {
     }
 
     private LoaderExecutor() {
-        super("ResourceLoader", 1);
+        /* BUILD 9.108: 2 threads -- warm raw-hit loads
+         * queued behind each other (and, via the Prim
+         * gate, behind cold J2K decodes) on relogin. */
+        super("ResourceLoader", 2);
     }
 
     /* JADX INFO: compiled from: LoaderExecutor.kt */

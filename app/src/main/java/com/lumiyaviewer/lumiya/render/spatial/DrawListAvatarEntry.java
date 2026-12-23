@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.render.spatial;
 
+import com.lumiyaviewer.lumiya.render.avatar.AvatarDistancePolicy;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatar;
 import com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
@@ -14,6 +15,23 @@ public final class DrawListAvatarEntry extends DrawListObjectEntry {
     private WeakReference<DrawableAvatar> drawableAvatar;
     private WeakReference<DrawableAvatarStub> drawableAvatarStub;
     private final SLObjectAvatarInfo objectAvatarInfo;
+    /* BUILD 9.108: last assigned distance tier + pixel
+     * area, for hysteresis and the 1 Hz resort throttle
+     * in DrawList.finalizeAvatars. -1 = never assigned. */
+    public int lastTier = -1;
+    public double lastPixelArea;
+    public int lastRank;
+    /* BUILD 9.113: scan/state fields beside the
+     * above. lastDistSelfM / lastComplexity refresh
+     * every finalizeAvatars; lastBudgetProtected /
+     * lastBudgetDemoted are the last resort's bounded
+     * budget set (DrawList sets them; materialize
+     * signature unchanged). Entry persists across
+     * DrawList rebuilds, the lastTier precedent. */
+    public float lastDistSelfM;
+    public long lastComplexity;
+    public boolean lastBudgetProtected;
+    public boolean lastBudgetDemoted;
 
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public DrawListAvatarEntry(SLObjectAvatarInfo objectAvatarInfo) {
@@ -22,45 +40,87 @@ public final class DrawListAvatarEntry extends DrawListObjectEntry {
         this.objectAvatarInfo = objectAvatarInfo;
     }
 
+    /* BUILD 9.108: avatar entries no longer claim a
+     * full slot first-come in bin order. They enqueue as
+     * candidates; DrawList.finalizeAvatars ranks by
+     * Firestorm pixel area (self first, near guard,
+     * hysteresis) and materializes full / simplified /
+     * names-only. SpatialTree.addDrawables always
+     * finalizes, so no caller sees an unranked list. */
     @Override // com.lumiyaviewer.lumiya.render.spatial.DrawListEntry
     public void addToDrawList(DrawList drawList) {
-        DrawableAvatar drawableAvatar;
-        DrawableAvatarStub drawableAvatarStub;
         Intrinsics.checkNotNullParameter(drawList, "drawList");
-        if (drawList.avatars.size() >= drawList.avatarCountLimit && !this.objectAvatarInfo.getIsMyAvatarField()) {
-            WeakReference<DrawableAvatarStub> weakReference = this.drawableAvatarStub;
-            if (weakReference == null || (drawableAvatarStub = weakReference.get()) == null) {
-                DrawableAvatarStub unchecked = drawList.drawableStore.drawableAvatarStubCache.getUnchecked(this.objectAvatarInfo);
-                DrawableAvatarStub it = unchecked;
-                this.drawableAvatarStub = new WeakReference<>(it);
-                drawableAvatarStub = unchecked;
+        drawList.enqueueAvatar(this);
+    }
+
+    /* Materialize this entry at its assigned tier.
+     * Names-only uses the stub cache exactly as before;
+     * full and simplified share the avatar cache (the
+     * tier flag on DrawableAvatar decides submission). */
+    public void materialize(DrawList drawList, int tier,
+            int rank, float distM, double area,
+            long complexity) {
+        this.lastTier = tier;
+        this.lastRank = rank;
+        this.lastPixelArea = area;
+        if (tier == AvatarDistancePolicy.TIER_NAMES_ONLY
+                && !this.objectAvatarInfo
+                        .getIsMyAvatarField()) {
+            DrawableAvatarStub drawableAvatarStub;
+            WeakReference<DrawableAvatarStub> weakReference =
+                    this.drawableAvatarStub;
+            if (weakReference == null
+                    || (drawableAvatarStub =
+                            weakReference.get()) == null) {
+                drawableAvatarStub = drawList.drawableStore
+                        .drawableAvatarStubCache
+                        .getUnchecked(this.objectAvatarInfo);
+                this.drawableAvatarStub =
+                        new WeakReference<>(drawableAvatarStub);
             } else {
-                /* BUILD 9.74 (desk-b rank 1): touch cache
-                 * recency for a drawn stub. Without this the
-                 * strong cap's LRU is creation-time and can
-                 * evict a live entry. Harmless in weak mode. */
-                drawList.drawableStore.drawableAvatarStubCache.getIfPresent(this.objectAvatarInfo);
+                drawList.drawableStore
+                        .drawableAvatarStubCache
+                        .getIfPresent(this.objectAvatarInfo);
             }
             drawList.avatarStubs.add(drawableAvatarStub);
             return;
         }
-        WeakReference<DrawableAvatar> weakReference2 = this.drawableAvatar;
-        if (weakReference2 == null || (drawableAvatar = weakReference2.get()) == null) {
-            DrawableAvatar unchecked2 = drawList.drawableStore.drawableAvatarCache.getUnchecked(this.objectAvatarInfo);
-            DrawableAvatar it2 = unchecked2;
-            this.drawableAvatar = new WeakReference<>(it2);
-            drawableAvatar = unchecked2;
+        DrawableAvatar drawableAvatar;
+        WeakReference<DrawableAvatar> weakReference2 =
+                this.drawableAvatar;
+        if (weakReference2 == null
+                || (drawableAvatar = weakReference2.get())
+                        == null) {
+            drawableAvatar = drawList.drawableStore
+                    .drawableAvatarCache
+                    .getUnchecked(this.objectAvatarInfo);
+            this.drawableAvatar =
+                    new WeakReference<>(drawableAvatar);
         } else {
-            /* BUILD 9.74 (desk-b rank 1): touch cache
-             * recency for a drawn avatar, own avatar
-             * included -- it is created first at login and
-             * was a prime LRU eviction candidate under the
-             * 9.73 strong cap. Harmless in weak mode. */
-            drawList.drawableStore.drawableAvatarCache.getIfPresent(this.objectAvatarInfo);
+            /* BUILD 9.74: touch cache recency for a drawn
+             * avatar, own avatar included. */
+            drawList.drawableStore.drawableAvatarCache
+                    .getIfPresent(this.objectAvatarInfo);
         }
+        drawableAvatar.setDistanceTier(tier, rank, distM,
+                area, complexity);
         drawList.avatars.add(drawableAvatar);
         if (this.objectAvatarInfo.getIsMyAvatarField()) {
             drawList.myAvatar = drawableAvatar;
+        }
+    }
+
+    /* Cached drawable without creating one (complexity
+     * estimate must not force-build every candidate). */
+    public DrawableAvatar peekDrawable(DrawList drawList) {
+        WeakReference<DrawableAvatar> ref = this.drawableAvatar;
+        DrawableAvatar avatar = ref == null ? null : ref.get();
+        if (avatar != null) return avatar;
+        try {
+            return drawList.drawableStore.drawableAvatarCache
+                    .getIfPresent(this.objectAvatarInfo);
+        } catch (Throwable t) {
+            return null;
         }
     }
 

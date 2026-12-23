@@ -175,9 +175,9 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             primFlexibleInfo.doFlexibleUpdate(primFlexibleParams, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), f, f2, f3);
         }
         if (renderContext.getHasGL20()) {
-            DrawFast20 = drawablePrim.DrawFast20(renderContext, false, primFlexibleInfo, i);
+            DrawFast20 = drawablePrim.DrawFast20(renderContext, false, primFlexibleInfo, i, this.objInfo.getTextureAnim());
         } else {
-            DrawFast20 = drawablePrim.Draw(renderContext, false, primFlexibleInfo, i);
+            DrawFast20 = drawablePrim.Draw(renderContext, false, primFlexibleInfo, i, this.objInfo.getTextureAnim());
         }
         renderContext.glPopObjectScale$app_debug();
         renderContext.glObjWorldPopMatrix();
@@ -249,7 +249,7 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             }
             renderContext.glPushObjectScale$app_debug(f, f2, f3);
             GLES10.glDepthFunc(515);
-            drawablePrim.Draw(renderContext, true, primFlexibleInfo, 3);
+            drawablePrim.Draw(renderContext, true, primFlexibleInfo, 3, this.objInfo.getTextureAnim());
             GLES10.glDepthFunc(InputDeviceCompat.SOURCE_DPAD);
             renderContext.glPopObjectScale$app_debug();
             renderContext.glObjWorldPopMatrix();
@@ -267,9 +267,9 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             drawablePrim.UpdateRigged(renderContext, avatarSkeleton);
         }
         if (renderContext.getHasGL20()) {
-            return drawablePrim.DrawFast20(renderContext, false, null, i);
+            return drawablePrim.DrawFast20(renderContext, false, null, i, this.objInfo.getTextureAnim());
         }
-        return drawablePrim.Draw(renderContext, false, null, i);
+        return drawablePrim.Draw(renderContext, false, null, i, this.objInfo.getTextureAnim());
     }
 
     public final int DrawRigged30(RenderContext renderContext, int i) {
@@ -278,7 +278,7 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         if (drawablePrim == null || !drawablePrim.getIsRiggedMesh()) {
             return 0;
         }
-        return drawablePrim.DrawRigged30(renderContext, i);
+        return drawablePrim.DrawRigged30(renderContext, i, this.objInfo.getTextureAnim());
     }
 
     // BUILD 9.14: record (or move) the wearer claiming this
@@ -317,6 +317,19 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
     public void OnResourceReady(Object obj, boolean z) {
         if (obj instanceof DrawablePrim) {
+            /* BUILD 9.109: holder continuity -- the new
+             * prim inherits loaded textures + alpha
+             * verdicts (equal params) from the prim it
+             * replaces, closing the suppressPlaceholder
+             * vanish window on material/TE rebuilds. */
+            DrawablePrim previous = this.drawablePrim;
+            if (previous != null && previous != obj) {
+                try {
+                    ((DrawablePrim) obj)
+                            .inheritHoldersFrom(previous);
+                } catch (Throwable ignored) {
+                }
+            }
             this.drawablePrim = (DrawablePrim) obj;
             DrawableAvatar wearer = this.attachedTo;
             if (wearer == null) {

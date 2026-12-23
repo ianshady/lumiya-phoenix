@@ -114,6 +114,110 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         CancelRequest(consumer);
     }
 
+    /* BUILD 9.105: stuck-request recovery. A producer that
+     * neither completes nor cancels (fetch escape, dead GL
+     * queue, lost UDP transfer) leaves its requestMap entry
+     * joining every later request for those params forever.
+     * The visible holder's watchdog calls this: drop the
+     * entry, cancel the producer, complete null to every
+     * joined consumer (once-only, so a late producer finish
+     * cannot double-deliver), and count the firing for the
+     * dev scan. Returns true if a pending request was
+     * recovered. */
+    private final java.util.concurrent.atomic.AtomicLong
+            stuckRecoveries =
+            new java.util.concurrent.atomic.AtomicLong();
+    public final long stuckRecoveryCount() {
+        return this.stuckRecoveries.get();
+    }
+    public final int pendingRequestCount() {
+        return (int) this.requestMap.size();
+    }
+    public final long oldestPendingAgeMs(long nowMs) {
+        long oldest = 0L;
+        for (ResourceRequest<ResourceParams, ResourceType> r
+                : this.requestMap.asMap().values()) {
+            if (r != null && r.startedAtMs > 0L) {
+                oldest = Math.max(oldest, nowMs - r.startedAtMs);
+            }
+        }
+        return oldest;
+    }
+    /* BUILD 9.107 F0: pending snapshot for the dev
+     * scan -- oldest requests with class/age so the scan
+     * can separate fetch-wait / gate-wait / decompressor
+     * / stale instead of one pending count. Read-only,
+     * bounded. Params toString is the identity the
+     * caller formats (texture params carry UUID+class). */
+    public final java.util.List<String> pendingSnapshot(
+            int cap, long nowMs) {
+        java.util.List<ResourceRequest<ResourceParams,
+                ResourceType>> all =
+                new java.util.ArrayList<>(
+                        this.requestMap.asMap().values());
+        java.util.Collections.sort(all,
+                new java.util.Comparator<ResourceRequest<
+                        ResourceParams, ResourceType>>() {
+                    @Override public int compare(
+                            ResourceRequest<ResourceParams,
+                                    ResourceType> a,
+                            ResourceRequest<ResourceParams,
+                                    ResourceType> b) {
+                        return Long.compare(a.startedAtMs,
+                                b.startedAtMs);
+                    }
+                });
+        java.util.List<String> out =
+                new java.util.ArrayList<>();
+        for (ResourceRequest<ResourceParams, ResourceType> r
+                : all) {
+            if (out.size() >= cap) break;
+            if (r == null) continue;
+            out.add(r.getClass().getSimpleName()
+                    + " ageMs=" + (r.startedAtMs > 0L
+                            ? Math.max(0L,
+                                    nowMs - r.startedAtMs)
+                            : -1L)
+                    + " params=" + r.getParams$app_debug());
+        }
+        return out;
+    }
+    public final boolean cancelStuckRequest(
+            ResourceConsumer consumer) {
+        if (consumer == null) {
+            return false;
+        }
+        ResourceRequest<ResourceParams, ResourceType> pending;
+        synchronized (this.lock) {
+            pending = (ResourceRequest<ResourceParams,
+                    ResourceType>) this.consumerMap
+                    .getIfPresent(consumer);
+            if (pending == null || pending.getIsCompleted()) {
+                return false;
+            }
+            ResourceRequest<ResourceParams, ResourceType>
+                    current = (ResourceRequest<ResourceParams,
+                            ResourceType>) this.requestMap
+                            .getIfPresent(
+                                    pending.getParams$app_debug());
+            if (current == pending) {
+                this.requestMap.invalidate(
+                        pending.getParams$app_debug());
+            }
+        }
+        this.stuckRecoveries.incrementAndGet();
+        try {
+            pending.cancelRequest();
+        } catch (Throwable ignored) {
+        }
+        try {
+            pending.completeRequest(null);
+        } catch (Throwable ignored) {
+        }
+        collectReferences();
+        return true;
+    }
+
     public final void CancelRequest(ResourceConsumer consumer) {
         if (consumer != null) {
             synchronized (this.lock) {
@@ -214,7 +318,18 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
             Unit unit = Unit.INSTANCE;
         }
         if (willStart) {
-            unchecked.execute();
+            try {
+                unchecked.execute();
+            } catch (Throwable t) {
+                /* BUILD 9.105: an execute() escape (executor
+                 * submit rejected, producer constructor throw
+                 * downstream) stranded the requestMap entry;
+                 * complete the ordinary failure instead. */
+                try {
+                    unchecked.completeRequest(null);
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 

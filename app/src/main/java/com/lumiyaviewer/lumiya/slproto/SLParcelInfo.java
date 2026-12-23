@@ -14,6 +14,7 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectDisplayInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectFilterInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.objects.SLPrimObjectDisplayInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLPrimObjectDisplayInfoWithChildren;
 import com.lumiyaviewer.lumiya.slproto.terrain.TerrainData;
@@ -57,6 +58,135 @@ public class SLParcelInfo {
     private boolean simSunHourDirty = true;
     public final Map<Integer, UUID> uuidsNearby = new HashMap();
     public final Map<UUID, SLObjectInfo> allObjectsNearby = new ConcurrentHashMap(1024, 0.75f, 1);
+
+    /* BUILD 9.107: typed PBR census seam (clean tree).
+     * The dev scanner's reflective path (getGridConn is
+     * protected, no gridConnection field) never reached
+     * allObjectsNearby, so the census never ran and the
+     * cabinet hunt stayed blind. Public path:
+     * SLCircuit.getGridConnection().parcelInfo
+     * .pbrCensusSummary(). Read-only snapshot; weakly
+     * consistent iteration; capped null-map list. This
+     * is the cabinet discriminator: null-map route/
+     * census histogram separates "sim sent no type-128
+     * block" from "block delivered, IDs lost". */
+    public final String pbrCensusSummary() {
+        int objects = 0, avatars = 0, nullMap = 0,
+                emptyMap = 0, nonEmptyMap = 0,
+                placedWithPbr = 0, attachWithPbr = 0;
+        java.util.Set<UUID> pbrIds = new java.util.HashSet<>();
+        java.util.Set<UUID> legacyIds =
+                new java.util.HashSet<>();
+        java.util.TreeMap<String, Integer> nullRoutes =
+                new java.util.TreeMap<>();
+        java.util.TreeMap<String, Integer> nullCensus =
+                new java.util.TreeMap<>();
+        StringBuilder nullList = new StringBuilder();
+        int nullListed = 0;
+        UUID zero = new UUID(0L, 0L);
+        for (SLObjectInfo o : this.allObjectsNearby.values()) {
+            if (o == null) continue;
+            objects++;
+            if (o.isAvatar()) { avatars++; continue; }
+            com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams
+                    dp = null;
+            try { dp = o.getPrimDrawParams(); }
+            catch (Throwable ignored) {}
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimVolumeParams vp = dp == null ? null
+                    : dp.getVolumeParams();
+            java.util.HashMap<Integer, UUID> map =
+                    vp == null ? null : vp.RenderMaterialIDs;
+            // Legacy IDs from TE faces.
+            int legacyHere = 0;
+            try {
+                if (dp != null && dp.getTextures() != null) {
+                    com.lumiyaviewer.lumiya.slproto.textures
+                            .SLTextureEntry te =
+                            dp.getTextures();
+                    com.lumiyaviewer.lumiya.slproto.textures
+                            .SLTextureEntryFace def =
+                            te.getDefaultTexture();
+                    for (int face = 0; face < 45; face++) {
+                        com.lumiyaviewer.lumiya.slproto
+                                .textures.SLTextureEntryFace f =
+                                te.GetFace(face);
+                        if (f == null) continue;
+                        UUID mid = f.getMaterialID(def);
+                        if (mid != null && !zero.equals(mid)
+                                && legacyIds.add(mid)) {
+                            legacyHere++;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            if (map == null) {
+                nullMap++;
+                String route = o.lastDeliveryRoute;
+                String census = o.lastExtraParamsCensus;
+                Integer n = nullRoutes.get(route);
+                nullRoutes.put(route, n == null ? 1 : n + 1);
+                Integer c = nullCensus.get(census);
+                nullCensus.put(census, c == null ? 1 : c + 1);
+                if (nullListed < 16) {
+                    nullListed++;
+                    nullList.append(" localID=")
+                            .append(o.getLocalID())
+                            .append(" route=").append(route)
+                            .append(" census=").append(census)
+                            .append(" legacyIDs=")
+                            .append(legacyHere)
+                            .append(";");
+                }
+                continue;
+            }
+            if (map.isEmpty()) { emptyMap++; continue; }
+            nonEmptyMap++;
+            boolean any = false;
+            for (UUID id : map.values()) {
+                if (id != null && !zero.equals(id)) {
+                    pbrIds.add(id);
+                    any = true;
+                }
+            }
+            if (any) {
+                if (o.getIsAttachment()) attachWithPbr++;
+                else placedWithPbr++;
+            }
+        }
+        int gltfResolved = 0;
+        for (UUID id : pbrIds) {
+            try {
+                if (GLTFMaterialStore.INSTANCE.isResolved(id)) {
+                    gltfResolved++;
+                }
+            } catch (Throwable ignored) {}
+        }
+        int legacyResolved = 0;
+        for (UUID id : legacyIds) {
+            try {
+                if (com.lumiyaviewer.lumiya.slproto.prims
+                        .SLMaterialStore.INSTANCE
+                        .isResolved(id)) {
+                    legacyResolved++;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return "scenePbrCensus objects=" + objects
+                + " avatars=" + avatars
+                + " nullMap=" + nullMap
+                + " emptyMap=" + emptyMap
+                + " nonEmptyMap=" + nonEmptyMap
+                + " placedWithPbrIDs=" + placedWithPbr
+                + " attachmentWithPbrIDs=" + attachWithPbr
+                + " distinctPbrIDs=" + pbrIds.size()
+                + " gltfResolved=" + gltfResolved
+                + " distinctLegacyIDs=" + legacyIds.size()
+                + " legacyResolved=" + legacyResolved
+                + " nullMapRoutes=" + nullRoutes
+                + " nullMapCensus=" + nullCensus
+                + " nullMapSample:" + nullList;
+    }
     private final Map<Integer, SLObjectInfo> rootObjects = new ConcurrentHashMap(128, 0.75f, 1);
     private final Map<Integer, LinkedList<SLObjectInfo>> orphanObjects = new HashMap();
     // BUILD 9.98: early ObjectAnimation store. Firestorm's
@@ -442,6 +572,15 @@ public class SLParcelInfo {
             }
             if (obj != null) {
                 obj.setDead(true);
+                /* BUILD 9.106: drop the localID->UUID
+                 * binding on death (unregisterObject had
+                 * zero callers); a recycled localID must
+                 * not resolve overrides to this dead UUID. */
+                GLTFMaterialStore.INSTANCE.unregisterObject(
+                        localID, uuid);
+                /* BUILD 9.110: legacy twin -- drop the dead
+                 * object's legacy-material registrations. */
+                obj.unregisterLegacyMaterials();
                 if (obj.getParentID() == 0) {
                     this.rootObjects.remove(Integer.valueOf(localID));
                 } else {
@@ -527,6 +666,9 @@ public class SLParcelInfo {
                 userManager3.getObjectsManager().setParcelInfo(this);
             }
         }
+        /* BUILD 9.106: region reset drops localID
+         * bindings + parked overrides with the objects. */
+        GLTFMaterialStore.INSTANCE.clearLocalBindings();
         this.uuidsNearby.clear();
         for (SLObjectInfo sLObjectInfo : this.allObjectsNearby.values()) {
             DrawListObjectEntry existingDrawListEntry = sLObjectInfo.getExistingDrawListEntry();

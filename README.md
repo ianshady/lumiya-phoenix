@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.104** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.113** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.104** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.113** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -475,7 +475,27 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.104** is the current release. It is the clean build: the
+**Build 9.113** is the current release. It is a clean build with no
+dev tools (verified in the shipped dex). Since 9.104: texture
+fetch/cache stranded-request and visible-texture unload fixes (9.105);
+materials/PBR/name fixes (9.106); a PrimCompute list-cycle wedge that
+froze geometry construction — world vanishing and worn clothes not
+appearing — fixed with a mutation lock and cycle guards (9.107);
+Firestorm-style distance-avatar handling with pixel-area ranking, a
+simplified middle tier and complexity demotion, parallel texture
+decode, chat-bubble dedup and Stop All Animations parity (9.108);
+alpha-layer continuity and depth ordering (9.109); TextureAnim
+implemented (it was dropped entirely) with stable blend order and PBR
+tint parity (9.110); cache emergency latch and glTF re-ask (9.111);
+hard avatar limit, aggregate complexity budget and draw-staging cache
+(9.112); and in 9.113 a legacy-material root-cause fix (texture-entry
+parse overrun misread TextureAnim data as material IDs — legacy
+failures went to zero in the developer's crowd scan), TextureAnim
+endian correction, cache-thrash braking, a complexity budget that can
+demote, and removal of the zero-yield PBR background sweep. The
+developer verdict on the 9.113 crowd run was positive; the PBR
+kitchen cabinets are still not claimed fixed (see Known issues).
+Build 9.104 before it is the clean build: the
 9.103 release shipped with a developer diagnostic tool by mistake and
 has been withdrawn (release and tag deleted); 9.104 contains no dev
 tools. Since 9.93: Adaptive grades

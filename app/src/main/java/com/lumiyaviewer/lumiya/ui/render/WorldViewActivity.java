@@ -185,6 +185,8 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private int displayedHUDid;
     private SLDrawDistance drawDistance;
     private FadingTextViewLog fadingTextViewLog;
+    /* BUILD 9.108: chat EventBus registered once per resume. */
+    private boolean chatHandlerRegistered9108;
     /* BUILD 9.46: the draggable FPS counter box (null until
      * initContentView installs it). */
     private FpsOverlay fpsOverlay;
@@ -4311,10 +4313,28 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }, "HoverHeightFeatures").start();
     }
 
+    /* BUILD 9.108: Stop All Animations dispatch. Resolve
+     * the control from the live circuit if the cached
+     * field is stale/null (silent no-op was the reported
+     * failure), and give visible feedback. */
     private final void stopAvatarAnimations() {
         SLAvatarControl sLAvatarControl = this.avatarControl;
+        if (sLAvatarControl == null) {
+            SLAgentCircuit circuit = this.agentCircuit.getData();
+            if (circuit != null && circuit.getModules() != null) {
+                sLAvatarControl = circuit.getModules()
+                        .getAvatarControl();
+                this.avatarControl = sLAvatarControl;
+            }
+        }
         if (sLAvatarControl != null) {
             sLAvatarControl.StopAvatarAnimations();
+            Toast.makeText(this,
+                    "Stop all animations", 0).show();
+        } else {
+            Toast.makeText(this,
+                    "Stop all animations: not connected",
+                    0).show();
         }
     }
 
@@ -4967,6 +4987,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         this.pickedIntersectInfo = objectIntersectInfo;
         WorldSurfaceView worldSurfaceView = null;
         this.pickedObject = objectIntersectInfo != null ? objectIntersectInfo.objInfo : null;
+        /* BUILD 9.106: selected-object texture boost --
+         * the picked linkset's textures jump the fetch
+         * queue instead of competing with the region. */
+        if (this.pickedObject != null) {
+            com.lumiyaviewer.lumiya.res.textures
+                    .TexturePriorityHints.noteSelectedObject(
+                            this.pickedObject.getRootPrim());
+        }
         // BUILD 8.0-diag (web media, Phase 1): taps on media
         // faces reach the media manager here. Selection
         // behaviour below is unchanged; the manager answers
@@ -5828,6 +5856,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             manager.getNotificationManager().clearNotifyCapture(this);
             try {
                 manager.getChatterList().getActiveChattersManager().getChatEventBus().unregister(this.chatEventHandler);
+                this.chatHandlerRegistered9108 = false;
             } catch (IllegalArgumentException e) {
             }
             FadingTextViewLog fadingTextViewLog = this.fadingTextViewLog;
@@ -5925,7 +5954,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             manager.getNotificationManager().setNotifyCapture(this);
             this.myAvatarState.subscribe(manager.getObjectsManager().myAvatarState(), SubscriptionSingleKey.Value);
             this.currentLocationInfo.subscribe(manager.getCurrentLocationInfo(), SubscriptionSingleKey.Value);
-            manager.getChatterList().getActiveChattersManager().getChatEventBus().register(this.chatEventHandler);
+            /* BUILD 9.108: register once; a second onResume
+             * without onPause (or recreation overlap) must not
+             * double-deliver chat bubbles. */
+            if (!this.chatHandlerRegistered9108) {
+                manager.getChatterList().getActiveChattersManager().getChatEventBus().register(this.chatEventHandler);
+                this.chatHandlerRegistered9108 = true;
+            }
         }
         Intrinsics.checkNotNull(defaultSharedPreferences);
         RenderSettings renderSettings = new RenderSettings(defaultSharedPreferences);

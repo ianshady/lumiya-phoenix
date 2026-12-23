@@ -128,8 +128,9 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
                 Debug.Printf("TexLoad: thread init: eglGetError = %d", Integer.valueOf(this.this$0.egl10.eglGetError()));
                 Debug.Printf("TexLoad: thread init: rc = %b, eglGetError = %d", Boolean.valueOf(this.this$0.egl10.eglMakeCurrent(this.this$0.eglDisplay, this.eglSurface, this.eglSurface, createContext)), Integer.valueOf(this.this$0.egl10.eglGetError()));
                 while (!this.this$0.mustExit.get()) {
+                    GLLoadQueue.GLLoadable take = null;
                     try {
-                        GLLoadQueue.GLLoadable take = this.this$0.loadQueue.take();
+                        take = this.this$0.loadQueue.take();
                         if (TextureMemoryTracker.canAllocateMemory(take.GLGetLoadSize())) {
                             Intrinsics.checkNotNull(rc);
                             take.GLLoad(rc, this.this$0);
@@ -157,27 +158,80 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
                             }
                         }
                     } catch (InterruptedException e) {
+                        /* BUILD 9.105: interrupted mid-load
+                         * (StopLoadQueue): fail the item in
+                         * hand instead of dropping it. A take()
+                         * interrupt has no item. */
+                        if (take != null) {
+                            try { take.GLFailLoad(); }
+                            catch (Throwable ignored) {}
+                        }
                     } catch (Throwable t) {
                         // BUILD 9.77: the load thread must
                         // survive any single load failure;
                         // a dead thread means no texture
                         // ever loads again this session.
+                        // BUILD 9.105: surviving is not enough
+                        // -- the failed item must complete or
+                        // its holders strand forever.
                         com.lumiyaviewer.lumiya.Debug.Warning(t);
+                        if (take != null) {
+                            try { take.GLFailLoad(); }
+                            catch (Throwable ignored) {}
+                        }
                     }
                 }
-                this.this$0.loadedQueue.clear();
+                /* BUILD 9.105: loaded-but-undelivered items
+                 * fail-complete on exit (their GL handles die
+                 * with this context); StopLoadQueue drains
+                 * the load queue the same way. */
+                this.this$0.drainLoadedFailed();
                 Debug.Printf("TexLoad: Working thread exiting.", new Object[0]);
                 this.this$0.egl10.eglMakeCurrent(this.this$0.eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
                 this.this$0.egl10.eglDestroyContext(this.this$0.eglDisplay, createContext);
                 this.this$0.egl10.eglDestroySurface(this.this$0.eglDisplay, this.eglSurface);
                 this.eglSurface = null;
+            } else {
+                /* BUILD 9.105: context creation failed. The
+                 * constructor throws and RenderContext falls
+                 * back to the sync queue, but anything already
+                 * queued here (or added later via a stale
+                 * reference) must fail-complete, never strand
+                 * in a dead queue. StopLoadQueue marks the
+                 * queue stopped so late adds fail at once. */
+                this.this$0.StopLoadQueue();
             }
         }
+    }
+
+    /* BUILD 9.105: fail-complete loaded-but-undelivered
+     * items (see EGLLoadThread exit / StopLoadQueue). */
+    final int drainLoadedFailed() {
+        int drained = 0;
+        GLLoadQueue.GLLoadable item;
+        while ((item = this.loadedQueue.poll()) != null) {
+            try {
+                item.GLFailLoad();
+            } catch (Throwable ignored) {
+            }
+            drained++;
+        }
+        return drained;
+    }
+    public final boolean contextFailed() {
+        return this.contextFailed;
     }
 
     @Override // com.lumiyaviewer.lumiya.render.glres.GLLoadQueue.GLLoadHandler
     public void GLResourceLoaded(GLLoadQueue.GLLoadable glLoadable) {
         Intrinsics.checkNotNullParameter(glLoadable, "glLoadable");
+        if (isStopped() || this.mustExit.get()) {
+            try {
+                glLoadable.GLFailLoad();
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
         this.loadedQueue.offer(glLoadable);
     }
 
@@ -202,7 +256,15 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
             if (poll == null) {
                 return;
             }
-            poll.GLCompleteLoad();
+            try {
+                poll.GLCompleteLoad();
+            } catch (Throwable t) {
+                /* BUILD 9.105: one bad completion must not
+                 * kill the frame's remaining completions. */
+                com.lumiyaviewer.lumiya.Debug.Warning(t);
+                try { poll.GLFailLoad(); }
+                catch (Throwable ignored) {}
+            }
             done++;
             if (done >= maxDone
                     || System.nanoTime() - startNs > maxNs) {
@@ -216,11 +278,14 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
         Debug.Printf("TexLoad: StopLoadQueue called.", new Object[0]);
         this.mustExit.set(true);
         this.thread.interrupt();
-        try {
-            this.thread.join();
-        } catch (InterruptedException e) {
+        if (Thread.currentThread() != this.thread) {
+            try {
+                this.thread.join();
+            } catch (InterruptedException e) {
+            }
         }
         super.StopLoadQueue();
+        drainLoadedFailed();
         Debug.Printf("TexLoad: StopLoadQueue exiting.", new Object[0]);
     }
 

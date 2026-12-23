@@ -131,6 +131,23 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * detail, the exact pre-9.45 geometry path, so a bad
      * threshold verdict is a setting flip, not a rebuild. */
     public boolean dynamicLodEnabled = true;
+    /* BUILD 9.108: Firestorm avatar distance method
+     * (3D performance options). Simplified distant
+     * avatars (key gl_avatar_simplified, default ON):
+     * avatars beyond the full draw limit -- and
+     * over-complex avatars beyond conversation range --
+     * draw as system body + name, no worn linksets,
+     * instead of floating names only. OFF restores
+     * names-only stubs exactly. Complexity leg (key
+     * gl_avatar_complexity, default ON) is the
+     * jellydoll-style demotion inside the limit.
+     * Throttle (key gl_avatar_throttle, default ON) is
+     * the staggered animation-period grading; OFF
+     * restores legacy 16/66 ms. None of these is the
+     * LOD setting; Adaptive never writes them. */
+    public boolean avatarSimplifiedEnabled = true;
+    public boolean avatarComplexityEnabled = true;
+    public boolean avatarThrottleEnabled = true;
     /* BUILD 8.0-diag (web media, Nessa's addendum
      * 2026-12-09): the master web-media toggle (key
      * enableMedia), surfaced in BOTH the in-world sound
@@ -384,7 +401,13 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             }
         } catch (Exception e) {
         }
-        if (previousDir != null && !Intrinsics.areEqual(previousDir, selectedDir)) {
+        /* BUILD 9.105: first selection after a cache dir was
+         * already used (previousDir null) also invalidates
+         * pinned tex2/textures trees, which otherwise stay
+         * on the internal base forever and outside the disk
+         * cap's roots. */
+        if ((previousDir != null || this.cacheDirUsed.get())
+                && !Intrinsics.areEqual(previousDir, selectedDir)) {
             Debug.Printf("Cache: Cache location has been changed.", new Object[0]);
             TextureCache.INSTANCE.getInstance().onCacheDirChanged();
             MeshCache.INSTANCE.onCacheDirChanged();
@@ -772,6 +795,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         // BUILD 9.45: dynamic LOD kill switch (see the
         // field). Default ON.
         this.dynamicLodEnabled = safePrefBoolean(sharedPreferences, "gl_dynamic_lod", true);
+        // BUILD 9.108: avatar distance tiers (see fields).
+        this.avatarSimplifiedEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_simplified", true);
+        this.avatarComplexityEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_complexity", true);
+        this.avatarThrottleEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_throttle", true);
         // BUILD 8.0-diag: the master web-media toggle (see
         // the field). Default ON, Firestorm parity.
         this.mediaEnabled = safePrefBoolean(sharedPreferences, "enableMedia", true);

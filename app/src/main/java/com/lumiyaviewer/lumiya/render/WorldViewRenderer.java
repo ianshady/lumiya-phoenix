@@ -197,6 +197,16 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile long lastInitialUpdateQueueMs;
     private volatile long lastDrawListWatchdogMs;
+    /* BUILD 9.106: conditional watchdog backoff. The
+     * 3 s re-walk/rebuild ran even standing still (a
+     * periodic hitch). When consecutive watchdog rebuilds
+     * see the same frustum and object count, the interval
+     * backs off 3 s -> 30 s; any frustum/count change or
+     * an empty (sky-only signature) list resets to 3 s,
+     * so the vanishing rescue is never weakened. */
+    private volatile long watchdogIntervalMs = 3000L;
+    private volatile int watchdogLastCount = -1;
+    private volatile Object watchdogLastFrustrum;
     private boolean isFlinging;
     private boolean isInteracting;
     private volatile boolean isResponsiveMode;
@@ -932,7 +942,14 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     }
                     iArr2 = iArr;
                     renderContext.clearFaceTexture();
-                    for (i = 0; i < size; i++) {
+                    /* BUILD 9.106: pass 1 in build-sorted
+                     * opaque order (program+texture);
+                     * pass 2 below keeps reverse depth. */
+                    int[] opaqueOrder = drawList.opaqueOrder;
+                    for (int k = 0; k < size; k++) {
+                        i = opaqueOrder != null
+                                && k < opaqueOrder.length
+                                ? opaqueOrder[k] : k;
                         try {
                             iArr2[i] = arrayList.get(i).Draw(renderContext, 1);
                         } catch (IndexOutOfBoundsException e) {
@@ -1109,7 +1126,13 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             }
                             renderContext.setCurPrimProgram(null);
                             renderContext.clearFaceTexture();
-                            for (i2 = size - 1; -1 < i2; i2--) {
+                            /* BUILD 9.109: blended pass 2 in
+                             * per-object camera-depth order
+                             * (DrawList.buildAlphaOrder),
+                             * not depth-bin reverse. */
+                            int[] alphaOrder9109 = com.lumiyaviewer.lumiya.render.spatial.DrawList.buildAlphaOrder(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
+                            for (int alphaK9109 = 0; alphaK9109 < alphaOrder9109.length; alphaK9109++) {
+                                i2 = alphaOrder9109[alphaK9109];
                                 try {
                                     c2 = 2;
                                     if ((iArr2[i2] & 2) != 0) {
@@ -1601,13 +1624,13 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         }
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
-                        i2 = size - 1;
-                        while (-1 < i2) {
+                        /* BUILD 9.109: blended pass 2 in
+                         * per-object camera-depth order. */
+                        int[] alphaOrder9109b = com.lumiyaviewer.lumiya.render.spatial.DrawList.buildAlphaOrder(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
+                        for (int alphaK9109b = 0; alphaK9109b < alphaOrder9109b.length; alphaK9109b++) {
+                            i2 = alphaOrder9109b[alphaK9109b];
                             c2 = 2;
-                            if ((iArr2[i2] & 2) != 0) {
-                                arrayList.get(i2).Draw(renderContext, 2);
-                            }
-                            i2--;
+                            arrayList.get(i2).Draw(renderContext, 2);
                         }
                         sLParticleSim = this.particleSim;
                         if (sLParticleSim != null) {
@@ -1898,8 +1921,23 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 queueInitSpatialIndex();
             }
         } else if (idx != null
-                && nowMs - this.lastDrawListWatchdogMs > 3000L) {
+                && nowMs - this.lastDrawListWatchdogMs
+                        > this.watchdogIntervalMs) {
             this.lastDrawListWatchdogMs = nowMs;
+            int count = idx.getObjectsInFrustrum() == null
+                    ? 0 : idx.getObjectsInFrustrum()
+                            .objects.size();
+            Object frustrum = idx.getFrustrumInfo();
+            if (count == 0
+                    || count != this.watchdogLastCount
+                    || frustrum != this.watchdogLastFrustrum) {
+                this.watchdogIntervalMs = 3000L;
+            } else {
+                this.watchdogIntervalMs = Math.min(30000L,
+                        this.watchdogIntervalMs * 2L);
+            }
+            this.watchdogLastCount = count;
+            this.watchdogLastFrustrum = frustrum;
             idx.requestDrawListRebuild();
         }
     }
@@ -2612,6 +2650,30 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
 
     public final void setDrawPickedObject(SLObjectInfo objectInfo) {
         this.drawPickedObject = objectInfo;
+        /* BUILD 9.109: selection-triggered cabinet PBR
+         * recovery -- the picked linkset is asked for
+         * in one small message (Firestorm
+         * requestObjectUpdate shape; also the
+         * discriminating experiment for whether the sim
+         * sends block 128 at all).
+         * BUILD 9.113 (materials desk P4): no pick-change
+         * gate -- re-picking the already-picked cabinet
+         * after the probe cooldown must refire; the
+         * circuit's 60 s cooldown is the spam bound, and
+         * the picked prim itself is passed so it is
+         * probed first, ahead of tree order. */
+        if (objectInfo != null) {
+            try {
+                SLAgentCircuit circuit = this.agentCircuit.get();
+                if (circuit != null) {
+                    SLObjectInfo root = objectInfo.getRootPrim();
+                    circuit.requestRenderMaterialRecoveryForSelection(
+                            root != null ? root : objectInfo,
+                            objectInfo);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public final void setForcedTime(boolean enabled, float time) {

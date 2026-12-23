@@ -52,6 +52,16 @@ public class SLTextureFetchRequest implements HasPriority {
         return INSTANCE.getPriorityForClass(this.textureClass, this.visibleRangeCategory);
     }
 
+    /* BUILD 9.106: visible-range category finally wired
+     * (was initialised -1 and never set, so every Prim
+     * texture queued as PrimInvisible on the UDP path). */
+    public final void setVisibleRangeCategory(int category) {
+        this.visibleRangeCategory = category;
+    }
+    public final int getVisibleRangeCategory() {
+        return this.visibleRangeCategory;
+    }
+
     public final void setOnFetchComplete(TextureFetchCompleteListener textureFetchCompleteListener) {
         this.onFetchComplete = textureFetchCompleteListener;
     }

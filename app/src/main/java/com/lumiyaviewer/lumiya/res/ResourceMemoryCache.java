@@ -182,10 +182,27 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
     }
 
     /** Recency touch without delivery (spec section 5):
-     * keeps hot-but-quiet entries (HUD/worn textures) MRU. */
+     * keeps hot-but-quiet entries (HUD/worn textures) MRU.
+     * BUILD 9.105: Guava getIfPresent does NOT update
+     * eviction recency (documented), so touch/hit were
+     * no-ops and eviction order was load order -- the
+     * first textures of the session (own avatar, HUD, home
+     * staples) evicted first while on screen. Re-put of
+     * the same value updates recency; it cannot resurrect
+     * an absent entry and the removal listener counts only
+     * SIZE/EXPIRED (REPLACED is ignored). Weak kill-switch
+     * mode: same re-put, no cap, still a true revert. */
     public final void touch(ResourceParams params) {
         if (params != null) {
-            finalResults.getIfPresent(params);
+            ResourceType value = finalResults.getIfPresent(params);
+            if (value != null) {
+                finalResults.put(params, value);
+            }
+            ResourceType inter =
+                    intermediateResults.getIfPresent(params);
+            if (inter != null) {
+                intermediateResults.put(params, inter);
+            }
         }
     }
 
@@ -317,6 +334,10 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
         Intrinsics.checkNotNullParameter(consumer, "consumer");
         Object finalResult = this.finalResults.getIfPresent(params);
         if (finalResult != null) {
+            /* BUILD 9.105: hit delivery refreshes recency
+             * (getIfPresent alone does not; see touch). */
+            this.finalResults.put(params,
+                    (ResourceType) finalResult);
             /* BUILD 9.32 stale-landing guard, unchanged. */
             CancelRequest(consumer);
             consumer.OnResourceReady(finalResult, false);
@@ -327,6 +348,8 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
         Object intermediateResult =
                 this.intermediateResults.getIfPresent(params);
         if (intermediateResult != null) {
+            this.intermediateResults.put(params,
+                    (ResourceType) intermediateResult);
             consumer.OnResourceReady(intermediateResult, true);
         }
         super.RequestResource(params, consumer);

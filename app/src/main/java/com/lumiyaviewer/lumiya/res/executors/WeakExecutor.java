@@ -27,6 +27,11 @@ public class WeakExecutor extends ThreadPoolExecutor {
     @Metadata(d1 = {"\u0000(\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\u0010\u000f\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0002\n\u0002\u0010\b\n\u0002\b\u0005\b\u0002\u0018\u0000*\u0004\b\u0000\u0010\u00012\b\u0012\u0004\u0012\u0002H\u00010\u00022\u000e\u0012\n\u0012\b\u0012\u0004\u0012\u0002H\u00010\u00000\u0003:\u0002\u000f\u0010B\u0017\b\u0016\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00028\u0000¢\u0006\u0002\u0010\u0007B\u0015\b\u0016\u0012\f\u0010\b\u001a\b\u0012\u0004\u0012\u00028\u00000\t¢\u0006\u0002\u0010\nJ\u0017\u0010\r\u001a\u00020\f2\f\u0010\u000e\u001a\b\u0012\u0004\u0012\u00028\u00000\u0000H\u0096\u0002R\u000e\u0010\u000b\u001a\u00020\fX\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\u0011"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/executors/WeakExecutor$ComparableFutureTask;", ExifInterface.GPS_DIRECTION_TRUE, "Ljava/util/concurrent/FutureTask;", "", "runnable", "Ljava/lang/Runnable;", "result", "(Ljava/lang/Runnable;Ljava/lang/Object;)V", "callable", "Ljava/util/concurrent/Callable;", "(Ljava/util/concurrent/Callable;)V", "priority", "", "compareTo", "other", "WeakCallable", "WeakRunnable", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     private static final class ComparableFutureTask<T> extends FutureTask<T> implements Comparable<ComparableFutureTask<T>> {
         private final int priority;
+        /* BUILD 9.107 F1: FIFO tiebreak within a priority
+         * (heap order starved old equal-priority work). */
+        private final long sequence = SEQUENCE.incrementAndGet();
+        private static final java.util.concurrent.atomic.AtomicLong
+                SEQUENCE = new java.util.concurrent.atomic.AtomicLong();
 
         /* JADX INFO: compiled from: WeakExecutor.kt */
         @Metadata(d1 = {"\u0000\u0016\n\u0002\u0018\u0002\n\u0000\n\u0002\u0018\u0002\n\u0002\b\u0003\n\u0002\u0018\u0002\n\u0002\b\u0004\b\u0002\u0018\u0000*\u0004\b\u0001\u0010\u00012\b\u0012\u0004\u0012\u0002H\u00010\u0002B\u0013\u0012\f\u0010\u0003\u001a\b\u0012\u0004\u0012\u00028\u00010\u0002¢\u0006\u0002\u0010\u0004J\u000f\u0010\b\u001a\u0004\u0018\u00018\u0001H\u0016¢\u0006\u0002\u0010\tR(\u0010\u0005\u001a\u001c\u0012\u0018\u0012\u0016\u0012\u0004\u0012\u00028\u0001 \u0007*\n\u0012\u0004\u0012\u00028\u0001\u0018\u00010\u00020\u00020\u0006X\u0082\u0004¢\u0006\u0002\n\u0000¨\u0006\n"}, d2 = {"Lcom/lumiyaviewer/lumiya/res/executors/WeakExecutor$ComparableFutureTask$WeakCallable;", ExifInterface.GPS_DIRECTION_TRUE, "Ljava/util/concurrent/Callable;", "callable", "(Ljava/util/concurrent/Callable;)V", "callableRef", "Ljava/lang/ref/WeakReference;", "kotlin.jvm.PlatformType", NotificationCompat.CATEGORY_CALL, "()Ljava/lang/Object;", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
@@ -87,7 +92,11 @@ public class WeakExecutor extends ThreadPoolExecutor {
             if (other == this) {
                 return 0;
             }
-            return this.priority - other.priority;
+            int byPriority = Integer.compare(
+                    this.priority, other.priority);
+            return byPriority != 0 ? byPriority
+                    : Long.compare(this.sequence,
+                            other.sequence);
         }
     }
 

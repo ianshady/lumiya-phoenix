@@ -1,0 +1,269 @@
+package com.lumiyaviewer.lumiya.res.textures;
+
+import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
+import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
+import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
+import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
+import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
+import com.lumiyaviewer.lumiya.utils.LinkedTreeNode;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * BUILD 9.106: texture fetch priority wiring (Firestorm
+ * A4 subset). Priority was class-only: visibleRangeCategory
+ * was never set, UpdatePriority had no callers, and the
+ * HTTP queue had three buckets, so the grey face being
+ * stared at competed equally with hundreds of off-screen
+ * prims. Holders now note view distance at bind/request
+ * time (close/medium/far buckets), selection boosts the
+ * picked linkset's textures, and both the HTTP queue
+ * priority and the UDP fetch category read the hint.
+ * Discard-level/Range progressive fetch is deferred
+ * (cache-format change, own round).
+ *
+ * Hints expire after 60 s without a re-note; the map is
+ * clear-on-overflow bounded. Selected boosts expire on
+ * the same clock (re-selection re-notes).
+ */
+public final class TexturePriorityHints {
+    private TexturePriorityHints() {
+    }
+
+    private static final long HINT_TTL_MS = 60_000L;
+    private static final int CAP = 8192;
+    /* packed: bucket (0 close,1 medium,2 far) in low
+     * bits, selected flag bit 3, expiry ms above. */
+    private static final ConcurrentHashMap<UUID, Long> hints =
+            new ConcurrentHashMap<>();
+
+    private static long pack(int bucket, boolean selected,
+            long nowMs) {
+        return ((nowMs + HINT_TTL_MS) << 4)
+                | (selected ? 8L : 0L) | (bucket & 7L);
+    }
+
+    public static int bucketForDistance(float distMeters) {
+        if (distMeters < 16.0f) return 0;
+        if (distMeters < 48.0f) return 1;
+        return 2;
+    }
+
+    public static void noteVisible(UUID uuid, float distMeters) {
+        if (uuid == null) return;
+        long now = System.currentTimeMillis();
+        Long old = hints.get(uuid);
+        boolean live = old != null && (old >>> 4) > now;
+        boolean selected = live && (old & 8L) != 0;
+        /* BUILD 9.110: keep the CLOSEST live bucket.
+         * Last-writer-wins let any far prim sharing the
+         * texture downgrade a near/worn face (Yoshidino
+         * tail base colour noted bucket 2/far while the
+         * avatar stood metres away, selected=true), and
+         * a far re-note refreshed that far bucket's TTL
+         * indefinitely. The best observed distance is
+         * the demand that matters; walking away decays
+         * by the 60 s expiry, not by downgrade. */
+        int bucket = bucketForDistance(distMeters);
+        if (live) {
+            bucket = Math.min(bucket, (int) (old & 7L));
+        }
+        if (hints.size() > CAP) hints.clear();
+        hints.put(uuid, pack(bucket, selected, now));
+    }
+
+    public static void noteSelected(UUID uuid) {
+        if (uuid == null) return;
+        long now = System.currentTimeMillis();
+        /* BUILD 9.110: selection is close by
+         * construction; do not preserve a stale far
+         * bucket under the selected flag (the scan
+         * read bucket=2 selected=true for the tail). */
+        if (hints.size() > CAP) hints.clear();
+        hints.put(uuid, pack(0, true, now));
+    }
+
+    /** -1 = no live hint (invisible/unknown), else 0/1/2. */
+    public static int bucketFor(UUID uuid) {
+        if (uuid == null) return -1;
+        Long v = hints.get(uuid);
+        if (v == null || (v >>> 4)
+                <= System.currentTimeMillis()) {
+            return -1;
+        }
+        return (int) (v & 7L);
+    }
+
+    public static boolean isSelected(UUID uuid) {
+        if (uuid == null) return false;
+        Long v = hints.get(uuid);
+        return v != null && (v & 8L) != 0
+                && (v >>> 4) > System.currentTimeMillis();
+    }
+
+    /** HTTP-queue priority for a Prim texture (lower =
+     *  sooner; Sculpt 0 and Baked 1 keep their places in
+     *  TextureCompressedCache, selected prims join 1). */
+    public static int primPriority(UUID uuid) {
+        if (isSelected(uuid)) return 1;
+        switch (bucketFor(uuid)) {
+            case 0: return 2;
+            case 1: return 3;
+            case 2: return 4;
+            default: return 5;
+        }
+    }
+
+    /** Boost every texture of the picked linkset (diffuse
+     *  + material maps), capped so a huge linkset cannot
+     *  flood the hint map. */
+    public static void noteSelectedObject(SLObjectInfo root) {
+        if (root == null) return;
+        int[] budget = {256};
+        noteSelectedPrim(root, budget);
+        try {
+            for (SLObjectInfo child : root.getTreeNode()) {
+                if (budget[0] <= 0) break;
+                noteSelectedPrim(child, budget);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void noteSelectedPrim(SLObjectInfo obj,
+            int[] budget) {
+        try {
+            PrimDrawParams params = obj.getPrimDrawParams();
+            if (params == null) return;
+            SLTextureEntry textures = params.getTextures();
+            if (textures != null) {
+                SLTextureEntryFace def =
+                        textures.getDefaultTexture();
+                for (int f = 0; f < SLTextureEntry.MAX_FACES
+                        && budget[0] > 0; f++) {
+                    SLTextureEntryFace face = textures.GetFace(f);
+                    if (face == null) continue;
+                    UUID id = face.getTextureID(def);
+                    if (id != null) {
+                        noteSelected(id);
+                        budget[0]--;
+                    }
+                }
+            }
+            FaceMaterial[] mats = params.getFaceMaterials();
+            if (mats != null) {
+                for (FaceMaterial m : mats) {
+                    if (m == null || budget[0] <= 0) continue;
+                    UUID[] maps = {m.specularTexture,
+                            m.normalTexture, m.emissiveTexture,
+                            m.metallicRoughnessTexture};
+                    for (UUID id : maps) {
+                        if (id != null && budget[0] > 0) {
+                            noteSelected(id);
+                            budget[0]--;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** BUILD 9.107 F1: decode-side priority (lower =
+     *  sooner). Sculpt 1 / Baked 2 keep their places in
+     *  TextureCache.getPriority; Prim selected/close/
+     *  medium/far/unseen = 3/4/5/6/7. Read live at gate
+     *  poll time, so walking up to a grey face (holders
+     *  re-note every 2 s) raises its decode standing --
+     *  9.106 hints stopped at the fetch queue while the
+     *  backlog sat in the gate/decompressor. */
+    public static int decodePriority(UUID uuid) {
+        if (isSelected(uuid)) return 3;
+        switch (bucketFor(uuid)) {
+            case 0: return 4;
+            case 1: return 5;
+            case 2: return 6;
+            default: return 7;
+        }
+    }
+
+    public static boolean hasLiveHint(UUID uuid) {
+        return bucketFor(uuid) >= 0 || isSelected(uuid);
+    }
+
+    /** BUILD 9.107 F3 stale-demand expiry (Firestorm
+     *  zero-priority analogue): a Prim request with no
+     *  live hint (not re-noted for 60 s), not selected,
+     *  no intermediate already delivered, and older than
+     *  the bound is cancelled at gate poll instead of
+     *  competing at full standing with the face being
+     *  looked at. Holders re-request if drawn again.
+     *  HUD/worn re-note while drawn, so they are exempt
+     *  in practice; Sculpt/Baked never reach this (Prim
+     *  gate only / class check at call site). */
+    public static final long STALE_DEMAND_MS = 180_000L;
+    public static boolean staleDemand(boolean hasLiveHint,
+            boolean selected, long requestAgeMs,
+            boolean intermediateDelivered) {
+        return !hasLiveHint && !selected
+                && !intermediateDelivered
+                && requestAgeMs > STALE_DEMAND_MS;
+    }
+    public static boolean staleDemandFor(UUID uuid,
+            long requestAgeMs, boolean intermediateDelivered) {
+        return staleDemand(hasLiveHint(uuid),
+                isSelected(uuid), requestAgeMs,
+                intermediateDelivered);
+    }
+
+    /* BUILD 9.113 (cache desk D): protected stems for
+     * eviction tiering. Selected/close come from live
+     * hints (drawn textures now re-note, see
+     * DrawableFaceTexture); baked/sculpt jp2 stems are
+     * class-free by filename, so they register here
+     * at fetch admit / decode with the same 60 s TTL
+     * shape. Protection is best-effort if a map
+     * clear-on-overflow fires (8192); sizing is a
+     * follow-up, not this round. */
+    private static final ConcurrentHashMap<UUID, Long>
+            protectedClass = new ConcurrentHashMap<>();
+
+    public static void noteProtectedClass(UUID uuid) {
+        if (uuid == null) return;
+        if (protectedClass.size() > CAP) {
+            protectedClass.clear();
+        }
+        protectedClass.put(uuid,
+                System.currentTimeMillis() + HINT_TTL_MS);
+    }
+
+    /** Lowercase UUID stems with a live selected/close
+     * hint or a live baked/sculpt registration. */
+    public static java.util.Set<String> protectedStems() {
+        long now = System.currentTimeMillis();
+        java.util.Set<String> out =
+                new java.util.HashSet<>();
+        for (java.util.Map.Entry<UUID, Long> e
+                : hints.entrySet()) {
+            long v = e.getValue();
+            if ((v >>> 4) > now
+                    && ((v & 8L) != 0 || (v & 7L) == 0)) {
+                out.add(e.getKey().toString()
+                        .toLowerCase(java.util.Locale.US));
+            }
+        }
+        for (java.util.Map.Entry<UUID, Long> e
+                : protectedClass.entrySet()) {
+            if (e.getValue() > now) {
+                out.add(e.getKey().toString()
+                        .toLowerCase(java.util.Locale.US));
+            }
+        }
+        return out;
+    }
+
+    public static void clearForTest() {
+        hints.clear();
+        protectedClass.clear();
+    }
+}
