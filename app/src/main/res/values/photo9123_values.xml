@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="description_photo_mode">Screenshot photo mode</string>
+    <string name="photo_hud_title">Screenshot</string>
+    <string name="photo_hud_close">Close screenshot tools</string>
+    <string name="photo_hud_grid">Toggle framing grid</string>
+    <string name="photo_hud_shutter">Take photo</string>
+    <string name="photo_save_locally">Save locally</string>
+    <string name="photo_upload">Upload</string>
+    <string name="photo_ask_title">Photo taken</string>
+    <string name="photo_ask_message">Save this photo locally, or upload it to your Second Life inventory?</string>
+    <string name="photo_saved_locally">Photo saved: %s</string>
+    <string name="photo_save_failed">Could not save photo locally</string>
+    <string name="photo_uploading">Uploading photo to inventory…</string>
+    <string name="photo_upload_unavailable">Upload unavailable: not connected or inventory not ready</string>
+    <string name="photo_hint">Drag to frame the shot</string>
+    <string name="photo_hud_names">Names</string>
+    <string name="photo_hud_nametags">Toggle name tags in photo mode</string>
+</resources>

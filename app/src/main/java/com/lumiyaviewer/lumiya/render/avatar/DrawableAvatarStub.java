@@ -11,6 +11,7 @@ import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterID;
 import com.lumiyaviewer.lumiya.slproto.users.ChatterNameRetriever;
+import com.lumiyaviewer.lumiya.ui.render.ScreenshotHud;
 import java.util.UUID;
 import kotlin.Metadata;
 import kotlin.jvm.internal.Intrinsics;
@@ -71,6 +72,10 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
 
     public void DrawNameTag(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        // BUILD 9.124: photo-mode name-tag gate.
+        if (ScreenshotHud.nameTagsHiddenForPhoto()) {
+            return;
+        }
         DrawableHoverText drawableHoverText = this.drawableNameTag;
         float[] worldMatrix = getWorldMatrix(renderContext);
         if (drawableHoverText == null || worldMatrix == null) {

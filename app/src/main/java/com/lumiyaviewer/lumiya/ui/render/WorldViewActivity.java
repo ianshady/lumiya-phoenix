@@ -100,6 +100,8 @@ import com.lumiyaviewer.lumiya.ui.objects.ObjectDetailsFragment;
 import com.lumiyaviewer.lumiya.ui.objects.ObjectPayDialog;
 import com.lumiyaviewer.lumiya.ui.objects.TouchableObjectsFragment;
 import com.lumiyaviewer.lumiya.ui.outfits.OutfitsFragment;
+import com.lumiyaviewer.lumiya.ui.inventory.UploadImageAsyncTask;
+import com.lumiyaviewer.lumiya.ui.inventory.UploadImageParams;
 import com.lumiyaviewer.lumiya.voice.common.model.VoiceChatInfo;
 import com.lumiyaviewer.lumiya.voice.webrtc.WebRTCVoiceClient;
 import java.io.File;
@@ -215,6 +217,16 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
     };
     private boolean manualCamMode;
+    /* BUILD 9.123 screenshot photo mode. */
+    private boolean photoMode;
+    private boolean photoShowNameTags; // BUILD 9.124
+    private boolean photoCapturePending;
+    private int photoDestination = ScreenshotHud.DEST_ASK;
+    private int photoSavedToolbarVis = View.VISIBLE;
+    private int photoSavedOverlaysVis = View.VISIBLE;
+    private int photoSavedChatVis = View.GONE;
+    private int photoSavedDetailsVis = View.GONE;
+    private int photoSavedPopupsVis = View.VISIBLE;
     private boolean musicPromptShowing;
     private boolean objectDeselectTimerStarted;
     private ChatterNameRetriever pickedAvatarNameRetriever;
@@ -1265,6 +1277,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 WorldViewActivity.this.onCamResetButton();
             }
         });
+        setupScreenshotHud(); // BUILD 9.123
         WorldViewBinding worldViewBinding5 = this.binding;
         if (worldViewBinding5 == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -4621,6 +4634,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             worldViewBindingCamReset = null;
         }
         worldViewBindingCamReset.buttonCamReset.setVisibility((!this.camButtonEnabled || !this.manualCamMode || this.isDragging || hasPicked) ? 8 : 0);
+        View camPhotoButton = findViewById(R.id.button_cam_photo); // BUILD 9.123
+        if (camPhotoButton != null) {
+            camPhotoButton.setVisibility(ScreenshotHud.photoButtonVisible(
+                    this.camButtonEnabled, this.manualCamMode,
+                    this.isDragging, hasPicked, this.photoMode) ? 0 : 8);
+        }
         SLObjectInfo picked = this.pickedObject;
         if (picked == null || !hasCircuit) {
             WorldViewBinding worldViewBinding23 = this.binding;
@@ -4841,6 +4860,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     @Override // androidx.appcompat.app.AppCompatActivity, androidx.core.app.ComponentActivity, android.app.Activity, android.view.Window.Callback
     public boolean dispatchKeyEvent(KeyEvent keyEvent) {
         Intrinsics.checkNotNullParameter(keyEvent, "keyEvent");
+        if (this.photoMode && keyEvent.getKeyCode() == KeyEvent.KEYCODE_BACK) { // BUILD 9.123
+            if (keyEvent.getAction() == KeyEvent.ACTION_UP) {
+                exitScreenshotHud();
+            }
+            return true;
+        }
         WorldViewBinding worldViewBinding = this.binding;
         if (worldViewBinding == null) {
             Intrinsics.throwUninitializedPropertyAccessException("binding");
@@ -5204,6 +5229,386 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             }
             updateObjectPanel();
         }
+    }
+
+
+    /* BUILD 9.123: screenshot photo mode (Nessa). The
+     * photo-icon button appears on the left side,
+     * centred vertically (BUILD 9.124; beside Save/Reset
+     * in 9.123), when camera mode is on; pressing it
+     * removes all other
+     * icons and opens the screenshot HUD -- tools at the
+     * top (close, framing grid) and bottom (Save locally,
+     * shutter, Upload). After the shot the user is asked
+     * whether to save locally or upload, unless a bottom
+     * destination was preselected. The capture itself is
+     * the existing GL-surface screenshot, so no UI is in
+     * the image. Centre of the HUD stays touch-open so
+     * camera framing drags still work. */
+    private void setupScreenshotHud() {
+        // BUILD 9.124: never inherit a stale name-tag
+        // gate from a destroyed activity instance.
+        ScreenshotHud.setNameTagsHiddenForPhoto(false);
+        View photo = findViewById(R.id.button_cam_photo);
+        if (photo != null) {
+            photo.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    enterScreenshotHud();
+                }
+            });
+        }
+        View close = findViewById(R.id.screenshot_close);
+        if (close != null) {
+            close.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    exitScreenshotHud();
+                }
+            });
+        }
+        View gridToggle = findViewById(R.id.screenshot_grid_toggle);
+        if (gridToggle != null) {
+            gridToggle.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    View grid = findViewById(R.id.screenshot_grid);
+                    if (grid != null) {
+                        grid.setVisibility(grid.getVisibility()
+                                == View.VISIBLE
+                                ? View.GONE : View.VISIBLE);
+                    }
+                }
+            });
+        }
+        View namesToggle = findViewById(
+                R.id.screenshot_nametags_toggle);
+        if (namesToggle != null) {
+            namesToggle.setOnClickListener(
+                    new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    photoShowNameTags = !photoShowNameTags;
+                    syncPhotoNameTags();
+                }
+            });
+        }
+        View shutter = findViewById(R.id.screenshot_shutter);
+        if (shutter != null) {
+            shutter.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    photoCapturePending = true;
+                    takeScreenshot();
+                }
+            });
+        }
+        View save = findViewById(R.id.screenshot_save_local);
+        if (save != null) {
+            save.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    photoDestination = ScreenshotHud.toggleDestination(
+                            photoDestination,
+                            ScreenshotHud.DEST_SAVE_LOCAL);
+                    syncPhotoDestination();
+                }
+            });
+        }
+        View upload = findViewById(R.id.screenshot_upload);
+        if (upload != null) {
+            upload.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    photoDestination = ScreenshotHud.toggleDestination(
+                            photoDestination,
+                            ScreenshotHud.DEST_UPLOAD);
+                    syncPhotoDestination();
+                }
+            });
+        }
+    }
+
+    /* BUILD 9.124: name tags default hidden in photo
+     * mode; Names toggle in the top tools shows them.
+     * Dimmed toggle = name tags hidden. */
+    private void syncPhotoNameTags() {
+        ScreenshotHud.setNameTagsHiddenForPhoto(
+                ScreenshotHud.nameTagsHidden(
+                        this.photoMode,
+                        this.photoShowNameTags));
+        View namesToggle = findViewById(
+                R.id.screenshot_nametags_toggle);
+        if (namesToggle != null) {
+            namesToggle.setAlpha(
+                    this.photoShowNameTags ? 1.0f : 0.45f);
+        }
+    }
+
+    private void syncPhotoDestination() {
+        View save = findViewById(R.id.screenshot_save_local);
+        View upload = findViewById(R.id.screenshot_upload);
+        if (save != null) {
+            save.setAlpha(photoDestination
+                    == ScreenshotHud.DEST_UPLOAD ? 0.45f : 1.0f);
+        }
+        if (upload != null) {
+            upload.setAlpha(photoDestination
+                    == ScreenshotHud.DEST_SAVE_LOCAL ? 0.45f : 1.0f);
+        }
+    }
+
+    private void enterScreenshotHud() {
+        if (this.photoMode) {
+            return;
+        }
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return;
+        }
+        this.photoMode = true;
+        this.photoDestination = ScreenshotHud.DEST_ASK;
+        this.photoShowNameTags = false;
+        syncPhotoDestination();
+        syncPhotoNameTags();
+        /* Remove all other icons: toolbar, world overlays
+         * (object/top/bottom buttons, chat overlay, panels),
+         * details, object popups, chat panel, FPS overlay.
+         * Prior visibilities are restored exactly on exit. */
+        this.photoSavedToolbarVis = b.toolbar.getVisibility();
+        this.photoSavedOverlaysVis = b.worldOverlaysLayout.getVisibility();
+        this.photoSavedChatVis = b.chatPanelView.getVisibility();
+        this.photoSavedDetailsVis = b.details.getVisibility();
+        this.photoSavedPopupsVis = b.objectPopupsContainer.getVisibility();
+        b.toolbar.setVisibility(View.GONE);
+        b.worldOverlaysLayout.setVisibility(View.GONE);
+        b.chatPanelView.setVisibility(View.GONE);
+        b.details.setVisibility(View.GONE);
+        b.objectPopupsContainer.setVisibility(View.GONE);
+        if (this.fpsOverlay != null) {
+            this.fpsOverlay.setEnabledVisible(false);
+        }
+        View hud = findViewById(R.id.screenshot_hud);
+        if (hud != null) {
+            hud.setVisibility(View.VISIBLE);
+        }
+        updateObjectPanel();
+    }
+
+    private void exitScreenshotHud() {
+        if (!this.photoMode) {
+            return;
+        }
+        this.photoMode = false;
+        this.photoCapturePending = false;
+        // BUILD 9.124: restore name tags exactly.
+        this.photoShowNameTags = false;
+        syncPhotoNameTags();
+        View hud = findViewById(R.id.screenshot_hud);
+        if (hud != null) {
+            hud.setVisibility(View.GONE);
+        }
+        WorldViewBinding b = this.binding;
+        if (b != null) {
+            b.toolbar.setVisibility(this.photoSavedToolbarVis);
+            b.worldOverlaysLayout.setVisibility(
+                    this.photoSavedOverlaysVis);
+            b.chatPanelView.setVisibility(this.photoSavedChatVis);
+            b.details.setVisibility(this.photoSavedDetailsVis);
+            b.objectPopupsContainer.setVisibility(
+                    this.photoSavedPopupsVis);
+        }
+        if (this.fpsOverlay != null) {
+            this.fpsOverlay.setEnabledVisible(FpsOverlay.isEnabled(
+                    PreferenceManager
+                            .getDefaultSharedPreferences(this)));
+        }
+        updateObjectPanel();
+    }
+
+    private void onPhotoCaptured(final Bitmap bitmap) {
+        if (this.photoDestination
+                == ScreenshotHud.DEST_SAVE_LOCAL) {
+            savePhotoLocally(bitmap);
+            return;
+        }
+        if (this.photoDestination == ScreenshotHud.DEST_UPLOAD) {
+            confirmPhotoUpload(bitmap);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.photo_ask_title)
+                .setMessage(R.string.photo_ask_message)
+                .setPositiveButton(R.string.photo_save_locally,
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(
+                                    DialogInterface d, int w) {
+                                savePhotoLocally(bitmap);
+                            }
+                        })
+                .setNegativeButton(R.string.photo_upload,
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(
+                                    DialogInterface d, int w) {
+                                confirmPhotoUpload(bitmap);
+                            }
+                        })
+                .setNeutralButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /* Save to Pictures/Lumiya via MediaStore on API 29+
+     * (no permission), app-specific Pictures below that.
+     * Off the UI thread; toast reports the location. */
+    private void savePhotoLocally(final Bitmap bitmap) {
+        final String stamp = new SimpleDateFormat(
+                "yyyy-MM-dd-HHmmss", Locale.US).format(new Date());
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String result = null;
+                try {
+                    String name = ScreenshotHud.localFileName(stamp);
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        android.content.ContentValues values =
+                                new android.content.ContentValues();
+                        values.put(android.provider.MediaStore
+                                .Images.Media.DISPLAY_NAME, name);
+                        values.put(android.provider.MediaStore
+                                .Images.Media.MIME_TYPE, "image/jpeg");
+                        values.put(android.provider.MediaStore
+                                .Images.Media.RELATIVE_PATH,
+                                android.os.Environment
+                                        .DIRECTORY_PICTURES
+                                        + "/Lumiya");
+                        values.put(android.provider.MediaStore
+                                .Images.Media.IS_PENDING, 1);
+                        Uri uri = getContentResolver().insert(
+                                android.provider.MediaStore.Images
+                                        .Media.EXTERNAL_CONTENT_URI,
+                                values);
+                        if (uri != null) {
+                            java.io.OutputStream out =
+                                    getContentResolver()
+                                            .openOutputStream(uri);
+                            if (out != null) {
+                                try {
+                                    bitmap.compress(
+                                            Bitmap.CompressFormat.JPEG,
+                                            92, out);
+                                } finally {
+                                    out.close();
+                                }
+                                values.clear();
+                                values.put(android.provider.MediaStore
+                                        .Images.Media.IS_PENDING, 0);
+                                getContentResolver().update(
+                                        uri, values, null, null);
+                                result = "Pictures/Lumiya/" + name;
+                            }
+                        }
+                    } else {
+                        File dir = getExternalFilesDir(
+                                android.os.Environment
+                                        .DIRECTORY_PICTURES);
+                        if (dir == null) {
+                            dir = getFilesDir();
+                        }
+                        File lumiya = new File(dir, "Lumiya");
+                        if (!lumiya.isDirectory()) {
+                            lumiya.mkdirs();
+                        }
+                        File file = new File(lumiya, name);
+                        FileOutputStream out =
+                                new FileOutputStream(file);
+                        try {
+                            bitmap.compress(
+                                    Bitmap.CompressFormat.JPEG, 92, out);
+                        } finally {
+                            out.close();
+                        }
+                        result = file.getAbsolutePath();
+                    }
+                } catch (Exception e) {
+                    Debug.Warning(e);
+                    result = null;
+                }
+                final String shown = result;
+                mHandler.post(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(WorldViewActivity.this,
+                                shown != null
+                                        ? getString(
+                                                R.string.photo_saved_locally,
+                                                shown)
+                                        : getString(
+                                                R.string.photo_save_failed),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "PhotoSaveLocal").start();
+    }
+
+    /* Upload = existing inventory picture upload
+     * (NewFileAgentInventory, JPEG2000), into the
+     * Textures special folder when known, else the
+     * inventory root. Cost confirmed first, exactly as
+     * the inventory upload does. */
+    private void confirmPhotoUpload(final Bitmap bitmap) {
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        UserManager um = this.userManager;
+        if (circuit == null || circuit.getModules() == null
+                || um == null || um.getUserID() == null) {
+            Toast.makeText(this,
+                    R.string.photo_upload_unavailable,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        int cost = circuit.getModules().getFinancialInfo()
+                .getUploadCost();
+        if (cost == 0) {
+            uploadPhoto(bitmap);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setMessage(getString(
+                        R.string.upload_confirm_question, cost))
+                .setPositiveButton(android.R.string.yes,
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(
+                                    DialogInterface d, int w) {
+                                uploadPhoto(bitmap);
+                            }
+                        })
+                .setNegativeButton(android.R.string.no, null)
+                .show();
+    }
+
+    private void uploadPhoto(Bitmap bitmap) {
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        UserManager um = this.userManager;
+        UUID folder = null;
+        if (circuit != null && circuit.getModules() != null
+                && circuit.getModules().getInventory() != null) {
+            if (circuit.getModules().getInventory()
+                    .rootFolder != null) {
+                folder = circuit.getModules().getInventory()
+                        .findSpecialFolder(0);
+            }
+            if (folder == null
+                    && circuit.getModules().getInventory()
+                            .rootFolder != null) {
+                folder = circuit.getModules().getInventory()
+                        .rootFolder.uuid;
+            }
+        }
+        if (um == null || um.getUserID() == null || folder == null) {
+            Toast.makeText(this,
+                    R.string.photo_upload_unavailable,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        String stamp = new SimpleDateFormat(
+                "yyyy-MM-dd-HHmmss", Locale.US).format(new Date());
+        Toast.makeText(this, R.string.photo_uploading,
+                Toast.LENGTH_SHORT).show();
+        new UploadImageAsyncTask(this, um.getUserID()).execute(
+                new UploadImageParams(
+                        ScreenshotHud.uploadName(stamp), bitmap,
+                        um.getUserID(), folder));
     }
 
     /* BUILD 43: Save (shown beside the camera button while camera
@@ -6424,6 +6829,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
 
     public final void processScreenshot(Bitmap bitmap) {
         Intrinsics.checkNotNullParameter(bitmap, "bitmap");
+        if (this.photoCapturePending) { // BUILD 9.123
+            this.photoCapturePending = false;
+            onPhotoCaptured(bitmap);
+            return;
+        }
         try {
             File dir = new File(getCacheDir(), "screenshots");
             dir.mkdirs();

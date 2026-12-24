@@ -1443,6 +1443,12 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     @Override // com.lumiyaviewer.lumiya.render.avatar.DrawableAvatarStub
     public void DrawNameTag(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        // BUILD 9.124: photo-mode name-tag gate (full
+        // avatar path; stub path gated in the superclass).
+        if (com.lumiyaviewer.lumiya.ui.render.ScreenshotHud
+                .nameTagsHiddenForPhoto()) {
+            return;
+        }
         DrawableHoverText hoverText = this.drawableNameTag;
         if (hoverText == null) {
             return;

@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.122** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.124** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.122** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.124** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -479,7 +479,17 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.122** is the current release. Since 9.121: Firestorm-style
+**Build 9.124** is the current release. Since 9.122: a screenshot
+HUD — with the camera on, a photo button on the left side of the
+screen, centred vertically, removes all other icons and opens
+photo tools at the top (close, framing grid, and a Names toggle
+that hides avatar name tags by default) and bottom (Save locally,
+shutter, Upload); after the shot you are asked whether to save
+locally to Pictures/Lumiya or upload to your Second Life inventory
+Textures folder, with the upload cost confirmed first. Drag or
+pinch to frame the shot; closing restores every icon and name tag
+exactly as it was. Built and rig-verified, device verdict pending.
+Build 9.122 before it, since 9.121: Firestorm-style
 avatar impostors — avatars are ranked by screen size (your own first,
 then a picked avatar), the top ones up to the Avatar draw limit
 (default 12; Adaptive grades it 3–16) draw in full, and the rest
