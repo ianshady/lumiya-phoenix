@@ -104,6 +104,10 @@ public final class DrawListAvatarEntry extends DrawListObjectEntry {
         }
         drawableAvatar.setDistanceTier(tier, rank, distM,
                 area, complexity);
+        /* BUILD 9.122: refresh rank bands key off the
+         * live non-impostor cap. */
+        drawableAvatar.setDistanceCap(
+                drawList.avatarCountLimit);
         drawList.avatars.add(drawableAvatar);
         if (this.objectAvatarInfo.getIsMyAvatarField()) {
             drawList.myAvatar = drawableAvatar;

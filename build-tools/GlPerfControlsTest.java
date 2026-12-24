@@ -85,7 +85,7 @@ public class GlPerfControlsTest {
         checkEq("default textureSize", 512, def.textureSize);
         checkEq("default renderScale", 75, def.renderScale);
         checkEq("default drawDistance (unchanged)", 20, def.drawDistance);
-        checkEq("default avatarCountLimit (unchanged)", 5, def.avatarCountLimit);
+        checkEq("default avatarCountLimit (9.122 Firestorm 12)", 12, def.avatarCountLimit);
 
         RenderSettings stored = new RenderSettings(new StubPrefs()
                 .with("gl_texture_size", "256").with("gl_render_scale", "50")

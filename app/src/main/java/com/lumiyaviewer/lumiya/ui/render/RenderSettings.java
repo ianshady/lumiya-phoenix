@@ -104,7 +104,7 @@ public final class RenderSettings {
     public RenderSettings(SharedPreferences sharedPreferences) {
         Intrinsics.checkNotNullParameter(sharedPreferences, "sharedPreferences");
         this.drawDistance = clampDrawDistance(INSTANCE.parseIntSetting(sharedPreferences.getString("drawDistance", "20"), 20)); /* BUILD 9.97: unclamped pref could set 1m far plane */
-        this.avatarCountLimit = clampAvatarCountLimit(INSTANCE.parseIntSetting(sharedPreferences.getString("avatarCountLimit", "5"), 5));
+        this.avatarCountLimit = clampAvatarCountLimit(INSTANCE.parseIntSetting(sharedPreferences.getString("avatarCountLimit", "12"), 12));
         this.textureSize = snapTextureSize(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_texture_size", "512"), 512));
         this.renderScale = snapRenderScale(INSTANCE.parseIntSetting(sharedPreferences.getString("gl_render_scale", "75"), 75));
         this.materialsEnabled = sharedPreferences.getBoolean("gl_materials", false);

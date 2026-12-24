@@ -48,6 +48,9 @@ public final class DrawList {
     public int avatarFullCount;
     public int avatarSimplifiedCount;
     public int avatarNamesOnlyCount;
+    /* BUILD 9.122: impostor-tier count (Firestorm
+     * parity; dev scan + tier accounting). */
+    public int avatarImpostorCount;
     /* BUILD 9.112 scan counters: known complexity of
      * the full set, the trim-protected part of it
      * (BUILD 9.114: self / picked / everyone within
@@ -86,46 +89,75 @@ public final class DrawList {
     }
 
     /**
-     * BUILD 9.108: Firestorm avatar ranking, hardened
-     * in 9.112, near-trim removed in 9.114.
-     * Candidates are allocated by
-     * AvatarDistancePolicy.assignTiers: priority bands
-     * (self, picked, <=6 m of self, <=12 m of self,
-     * pixel area with incumbent hysteresis) order the
-     * far slots. BUILD 9.114 (Nessa): no trim within
-     * 20 m of self (incumbents 22 m) -- near avatars
-     * are always full, never complexity slot-skipped,
-     * budget-demoted, count-overflowed or simplified
-     * (simplified draws the system body only, i.e.
-     * naked for mesh-body outfits). The HARD full
-     * count limit (self counts) bounds the FAR full
-     * set exactly as 9.112; per-avatar complexity
-     * slot-passing and the 900k aggregate budget
-     * victimise far avatars only. Simplified is the
-     * far system-body middle tier (extra cap), then
-     * names-only.
-     * Resort is throttled to 1 Hz unless an area moved
-     * >10%, the candidate set changed, or forceResort
+     * BUILD 9.122: Firestorm impostor allocation
+     * (see AvatarDistancePolicy.assignTiers). Rank
+     * self, picked, then pixel area with incumbent
+     * hysteresis; top avatarCountLimit (default 12,
+     * Adaptive-graded 3..16, self counts) draw full,
+     * overflow is a clothed impostor at any distance
+     * (never the naked simplified tier near). Resort
+     * throttled to 1 Hz unless an area moved >10%,
+     * the candidate set changed, or forceResort
      * (limit or picked avatar changed, SpatialTree);
-     * between resorts the previous tiers are kept, so
-     * the hard limit holds across the throttle window.
+     * between resorts previous tiers are kept.
      * Returns true when a resort ran.
      */
+    /* BUILD 9.122 GC: finalizeAvatars runs on every
+     * draw-list rebuild (Moore: ~12.6/s object-cause);
+     * its 8 candidate arrays were fresh allocations
+     * per rebuild. Reusable per-thread scratch, grown
+     * to the largest candidate set seen; contents are
+     * fully rewritten for indices < n each call. */
+    private static final class AvatarScratch {
+        float[] dist = new float[0];
+        float[] distSelf = new float[0];
+        double[] area = new double[0];
+        double[] scoreArea = new double[0];
+        long[] complexity = new long[0];
+        boolean[] self = new boolean[0];
+        boolean[] picked = new boolean[0];
+        boolean[] wasFull = new boolean[0];
+        float[] centre = new float[0];
+        Integer[] order = new Integer[0];
+        void ensure(int n) {
+            if (dist.length < n) {
+                dist = new float[n];
+                distSelf = new float[n];
+                area = new double[n];
+                scoreArea = new double[n];
+                complexity = new long[n];
+                self = new boolean[n];
+                picked = new boolean[n];
+                wasFull = new boolean[n];
+                centre = new float[n * 3];
+                order = new Integer[n];
+            }
+        }
+    }
+    private static final ThreadLocal<AvatarScratch>
+            AVATAR_SCRATCH = new ThreadLocal<>();
+
     public boolean finalizeAvatars(float camX, float camY,
             float camZ, SLObjectInfo pickedObject,
             long lastResortMs, long nowMs,
             boolean forceResort) {
         int n = this.avatarCandidates.size();
-        final float[] dist = new float[n];
-        final float[] distSelf = new float[n];
-        final double[] area = new double[n];
-        final long[] complexity = new long[n];
-        final boolean[] self = new boolean[n];
-        final boolean[] picked = new boolean[n];
+        AvatarScratch scratch = AVATAR_SCRATCH.get();
+        if (scratch == null) {
+            scratch = new AvatarScratch();
+            AVATAR_SCRATCH.set(scratch);
+        }
+        scratch.ensure(n);
+        final float[] dist = scratch.dist;
+        final float[] distSelf = scratch.distSelf;
+        final double[] area = scratch.area;
+        final long[] complexity = scratch.complexity;
+        final boolean[] self = scratch.self;
+        final boolean[] picked = scratch.picked;
         /* BUILD 9.113: last resort's full set, for
          * near-protection / victim anti-flap. */
-        final boolean[] wasFull = new boolean[n];
-        final float[] centre = new float[n * 3];
+        final boolean[] wasFull = scratch.wasFull;
+        final float[] centre = scratch.centre;
         int selfIndex = -1;
         double maxChange = 0.0;
         boolean setChanged = false;
@@ -235,7 +267,7 @@ public final class DrawList {
              * restores it onto this fresh DrawList. */
             return false;
         }
-        final double[] scoreArea = new double[n];
+        final double[] scoreArea = scratch.scoreArea;
         for (int i = 0; i < n; i++) {
             DrawListAvatarEntry e =
                     this.avatarCandidates.get(i);
@@ -253,10 +285,12 @@ public final class DrawList {
                         opts.avatarSimplifiedEnabled,
                         opts.avatarComplexityEnabled,
                         AvatarDistancePolicy
-                                .AGGREGATE_COMPLEXITY_BUDGET);
+                                .AGGREGATE_COMPLEXITY_BUDGET,
+                        n);
         this.avatarFullCount = result.fullCount;
         this.avatarSimplifiedCount = result.simplifiedCount;
         this.avatarNamesOnlyCount = result.namesOnlyCount;
+        this.avatarImpostorCount = result.impostorCount;
         this.avatarComplexitySum = result.fullComplexitySum;
         this.avatarProtectedComplexitySum =
                 result.protectedComplexitySum;
@@ -264,10 +298,10 @@ public final class DrawList {
                 result.budgetDemotedCount;
         /* Materialize in priority-rank order, as the
          * sequential allocation did. */
-        Integer[] order = new Integer[n];
+        Integer[] order = scratch.order;
         for (int i = 0; i < n; i++) order[i] = i;
         final int[] ranks = result.ranks;
-        java.util.Arrays.sort(order,
+        java.util.Arrays.sort(order, 0, n,
                 new java.util.Comparator<Integer>() {
             @Override public int compare(Integer a,
                     Integer b) {
@@ -298,6 +332,9 @@ public final class DrawList {
         } else if (tier
                 == AvatarDistancePolicy.TIER_SIMPLIFIED) {
             this.avatarSimplifiedCount++;
+        } else if (tier
+                == AvatarDistancePolicy.TIER_IMPOSTOR) {
+            this.avatarImpostorCount++;
         } else {
             this.avatarNamesOnlyCount++;
         }
@@ -310,25 +347,60 @@ public final class DrawList {
 
     public static int[] buildOpaqueOrder(
             java.util.List<DrawableObject> objects) {
-        int n = objects.size();
-        Integer[] idx = new Integer[n];
-        final long[] keys = new long[n];
+        /* BUILD 9.122 GC: primitive packed-key sort
+         * (9.112 alpha-order shape) replacing the boxed
+         * Integer[] sort -- initRenderPasses runs on
+         * every rebuild and the boxed sort allocated an
+         * Integer per object plus comparator churn.
+         * Output identical: key ascending, ties by
+         * index ascending (stable-sort semantics the
+         * 9.106 state sort relies on). */
+        int n = objects == null ? 0 : objects.size();
+        long[] keys = new long[n];
         for (int i = 0; i < n; i++) {
-            idx[i] = i;
             keys[i] = opaqueSortKey(objects.get(i));
         }
-        java.util.Arrays.sort(idx,
-                new java.util.Comparator<Integer>() {
-            @Override public int compare(Integer a, Integer b) {
-                int c = Long.compare(keys[a], keys[b]);
-                return c != 0 ? c : Integer.compare(a, b);
-            }
-        });
         int[] order = new int[n];
-        for (int i = 0; i < n; i++) {
-            order[i] = idx[i];
-        }
+        for (int i = 0; i < n; i++) order[i] = i;
+        sortIndicesByKey(order, keys, 0, n - 1);
         return order;
+    }
+
+    private static void sortIndicesByKey(int[] order,
+            long[] keys, int lo, int hi) {
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            long pivotKey = keys[order[mid]];
+            int pivotIdx = order[mid];
+            int i = lo;
+            int j = hi;
+            while (i <= j) {
+                while (keys[order[i]] < pivotKey
+                        || (keys[order[i]] == pivotKey
+                                && order[i] < pivotIdx)) {
+                    i++;
+                }
+                while (keys[order[j]] > pivotKey
+                        || (keys[order[j]] == pivotKey
+                                && order[j] > pivotIdx)) {
+                    j--;
+                }
+                if (i <= j) {
+                    int tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
+                    i++;
+                    j--;
+                }
+            }
+            if (j - lo < hi - i) {
+                sortIndicesByKey(order, keys, lo, j);
+                lo = i;
+            } else {
+                sortIndicesByKey(order, keys, i, hi);
+                hi = j;
+            }
+        }
     }
 
     /* BUILD 9.109: world blended pass-2 order --

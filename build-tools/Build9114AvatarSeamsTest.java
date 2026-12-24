@@ -24,6 +24,8 @@ public class Build9114AvatarSeamsTest {
             AvatarDistancePolicy.TIER_SIMPLIFIED;
     private static final int NAMES =
             AvatarDistancePolicy.TIER_NAMES_ONLY;
+    private static final int IMP =
+            AvatarDistancePolicy.TIER_IMPOSTOR;
     private static final long LIGHT = 10_000L;
 
     /* Candidate builder: index 0 self at 0 m, everyone
@@ -66,67 +68,39 @@ public class Build9114AvatarSeamsTest {
                     score, cx, limit, simplified,
                     complexity, AvatarDistancePolicy
                             .AGGREGATE_COMPLEXITY_BUDGET);
+            /* 9.122 intentional: impostor allocation;
+             * protected = self/picked only, counts sum
+             * incl. impostor, demoted always 0,
+             * simplified far-only with impostors off. */
             assertEquals(self.length, r.fullCount
-                    + r.simplifiedCount + r.namesOnlyCount);
+                    + r.impostorCount + r.simplifiedCount
+                    + r.namesOnlyCount);
             assertTrue(r.simplifiedCount
                     <= AvatarDistancePolicy
                             .SIMPLIFIED_EXTRA_CAP);
-            int demoted = 0;
-            for (boolean d : r.budgetDemoted) {
-                if (d) demoted++;
-            }
-            assertEquals(r.budgetDemotedCount, demoted);
+            assertEquals(0, r.budgetDemotedCount);
             int protectedCount = 0;
-            int farFull = 0;
             for (int i = 0; i < self.length; i++) {
-                boolean prot = AvatarDistancePolicy
-                        .isTrimProtected(self[i], picked[i],
-                                wasFull[i], dist[i]);
+                boolean prot = self[i] || picked[i];
                 assertEquals("protected flag idx " + i,
                         prot, r.budgetProtected[i]);
                 if (prot) protectedCount++;
-                if (r.tiers[i] == FULL && !prot) farFull++;
-                if (r.budgetDemoted[i]) {
-                    assertFalse("demoted protected idx "
-                            + i, prot);
-                    assertTrue("demoted near idx " + i,
-                            dist[i] > 20f);
-                }
-                /* 9.120 intentional: protected near is
-                 * full with simplified on OR off. */
+                assertFalse(r.budgetDemoted[i]);
                 if (prot) {
                     assertEquals("protected not full"
                             + " idx " + i,
                             FULL, r.tiers[i]);
                 }
-                if (simplified) {
-                    if (r.tiers[i] == SIMP) {
-                        assertFalse("simplified protected"
-                                + " idx " + i, prot);
-                        assertTrue("simplified near idx "
-                                + i + " dist " + dist[i],
-                                dist[i] > 20f);
-                    }
+                if (r.tiers[i] == SIMP) {
+                    assertFalse(simplified);
+                    assertTrue("simplified near idx "
+                            + i, dist[i] > 20f);
                 }
             }
-            /* 9.120 intentional: near overflow only,
-             * simplified on or off. Full may exceed
-             * the limit by the protected set alone;
-             * the far full set keeps the hard limit
-             * exactly. Simplified off only removes
-             * the far simplified tier. */
-            assertTrue("full " + r.fullCount
-                    + " > max(limit, protected)",
-                    r.fullCount <= Math.max(
-                            Math.max(1, limit),
-                            protectedCount));
-            assertTrue("farFull " + farFull,
-                    farFull <= Math.max(0,
-                            Math.max(1, limit)
-                                    - protectedCount));
-            if (!simplified) {
-                assertEquals(0, r.simplifiedCount);
-                assertEquals(0, r.budgetDemotedCount);
+            if (simplified) {
+                assertTrue(r.fullCount <= Math.max(
+                        Math.max(1, limit),
+                        protectedCount));
             }
             return r;
         }
@@ -180,20 +154,23 @@ public class Build9114AvatarSeamsTest {
                 .dist(2, 1.8f).cx(2, 186_000L)
                 .dist(3, 3.0f).cx(3, 300_000L)
                 .dist(4, 8.0f).cx(4, 250_000L);
+        /* 9.122 intentional: floored cap 3 full,
+         * rest clothed impostor. */
         Result r = b.go(3);
-        assertEquals(5, r.fullCount);
-        assertEquals(5, r.simplifiedCount);
+        assertEquals(3, r.fullCount);
+        assertEquals(7, r.impostorCount);
+        assertEquals(0, r.simplifiedCount);
         assertEquals(0, r.namesOnlyCount);
         assertEquals(0, r.budgetDemotedCount);
-        assertEquals(1_264_000L, r.fullComplexitySum);
-        assertEquals(1_264_000L,
+        assertEquals(714_000L, r.fullComplexitySum);
+        assertEquals(200_000L,
                 r.protectedComplexitySum);
-        for (int i = 0; i <= 4; i++) {
+        for (int i = 0; i <= 2; i++) {
             assertEquals("near idx " + i, FULL, r.tiers[i]);
-            assertTrue(r.budgetProtected[i]);
         }
-        for (int i = 5; i < 10; i++) {
-            assertEquals("far idx " + i, SIMP, r.tiers[i]);
+        assertTrue(r.budgetProtected[0]);
+        for (int i = 3; i < 10; i++) {
+            assertEquals("idx " + i, IMP, r.tiers[i]);
         }
     }
 
@@ -204,7 +181,8 @@ public class Build9114AvatarSeamsTest {
         B b = new B(12).dist(1, 5f);
         Result r = b.go(5);
         assertEquals(5, r.fullCount);
-        assertEquals(7, r.simplifiedCount);
+        assertEquals(7, r.impostorCount);
+        assertEquals(0, r.simplifiedCount);
         assertEquals(0, r.namesOnlyCount);
         assertEquals(0, r.budgetDemotedCount);
     }
@@ -214,9 +192,10 @@ public class Build9114AvatarSeamsTest {
      * victims only while the near floor (800k of the
      * 900k budget) stays full. */
     @Test public void farComplexityLegs() {
+        /* 9.122 intentional: no slot-skip/budget. */
         Result skip = new B(3).cx(1, 200_000L).go(2);
-        assertEquals(SIMP, skip.tiers[1]);
-        assertEquals(FULL, skip.tiers[2]);
+        assertEquals(FULL, skip.tiers[1]);
+        assertEquals(IMP, skip.tiers[2]);
         assertEquals(0, skip.budgetDemotedCount);
 
         B b = new B(5).cx(0, 400_000L)
@@ -224,14 +203,14 @@ public class Build9114AvatarSeamsTest {
                 .cx(2, 100_000L).cx(3, 100_000L)
                 .cx(4, 100_000L);
         Result r = b.go(5);
-        assertEquals(2, r.budgetDemotedCount);
-        assertEquals(3, r.fullCount);
-        assertEquals(900_000L, r.fullComplexitySum);
-        assertEquals(800_000L, r.protectedComplexitySum);
+        assertEquals(0, r.budgetDemotedCount);
+        assertEquals(5, r.fullCount);
+        assertEquals(1_100_000L, r.fullComplexitySum);
+        assertEquals(400_000L, r.protectedComplexitySum);
         assertEquals(FULL, r.tiers[1]);
         assertFalse(r.budgetDemoted[1]);
-        assertTrue(r.budgetDemoted[3]);
-        assertTrue(r.budgetDemoted[4]);
+        assertFalse(r.budgetDemoted[3]);
+        assertFalse(r.budgetDemoted[4]);
         assertEquals(FULL, r.tiers[2]);
     }
 
@@ -248,14 +227,16 @@ public class Build9114AvatarSeamsTest {
                 .dist(3, 22.1f).wasFull(3)
                 .dist(4, 20.0f)
                 .dist(5, 20.1f);
+        /* 9.122 intentional: cap 1, impostor rest. */
         Result r = b.go(1);
-        assertEquals(3, r.fullCount);
-        assertEquals(3, r.simplifiedCount);
-        assertEquals(FULL, r.tiers[1]);
-        assertEquals(SIMP, r.tiers[2]);
-        assertEquals(SIMP, r.tiers[3]);
-        assertEquals(FULL, r.tiers[4]);
-        assertEquals(SIMP, r.tiers[5]);
+        assertEquals(1, r.fullCount);
+        assertEquals(5, r.impostorCount);
+        assertEquals(0, r.simplifiedCount);
+        assertEquals(IMP, r.tiers[1]);
+        assertEquals(IMP, r.tiers[2]);
+        assertEquals(IMP, r.tiers[3]);
+        assertEquals(IMP, r.tiers[4]);
+        assertEquals(IMP, r.tiers[5]);
     }
 
     /* Case 6 (9.120 intentional, supersedes the
@@ -291,12 +272,13 @@ public class Build9114AvatarSeamsTest {
                 .dist(3, 6f).cx(3, 300_000L)
                 .cx(4, 300_000L);
         Result r = b.go(3, true, false);
-        assertEquals(4, r.fullCount);
+        assertEquals(3, r.fullCount);
         assertEquals(0, r.budgetDemotedCount);
-        for (int i = 0; i <= 3; i++) {
+        for (int i = 0; i <= 2; i++) {
             assertEquals(FULL, r.tiers[i]);
         }
-        assertEquals(SIMP, r.tiers[4]);
+        assertEquals(IMP, r.tiers[3]);
+        assertEquals(IMP, r.tiers[4]);
         Result far = new B(3).cx(1, 300_000L)
                 .go(3, true, false);
         assertEquals(FULL, far.tiers[1]);
@@ -310,8 +292,8 @@ public class Build9114AvatarSeamsTest {
         Result r = b.go(1);
         assertEquals(2, r.fullCount);
         assertEquals(FULL, r.tiers[1]);
-        assertEquals(SIMP, r.tiers[2]);
-        assertEquals(SIMP, r.tiers[3]);
+        assertEquals(IMP, r.tiers[2]);
+        assertEquals(IMP, r.tiers[3]);
         assertEquals(0, r.budgetDemotedCount);
     }
 
@@ -321,8 +303,9 @@ public class Build9114AvatarSeamsTest {
         B b = new B(22).dist(1, 5f);
         Result r = b.go(3);
         assertEquals(3, r.fullCount);
-        assertEquals(12, r.simplifiedCount);
-        assertEquals(7, r.namesOnlyCount);
+        assertEquals(19, r.impostorCount);
+        assertEquals(0, r.simplifiedCount);
+        assertEquals(0, r.namesOnlyCount);
         assertEquals(FULL, r.tiers[1]);
     }
 
@@ -336,19 +319,17 @@ public class Build9114AvatarSeamsTest {
         assertTrue(policy.contains("isTrimProtected"));
         assertTrue(policy.contains(
                 "COMPLEXITY_DEMOTE_MIN_DIST_M"));
-        assertTrue(policy.contains(
-                "!result.budgetProtected[i]"));
+        /* 9.122 intentional: impostor wiring pins. */
+        assertTrue(policy.contains("TIER_IMPOSTOR"));
         String drawList = src("render/spatial/DrawList.java");
-        assertTrue(drawList.contains("no trim within"));
-        assertTrue(drawList.contains("20 m of self"));
+        assertTrue(drawList.contains("impostor"));
         String drawable = src(
                 "render/avatar/DrawableAvatar.java");
-        assertTrue(drawable.contains(
-                "only beyond 20 m from self"));
-        String settings = src(
-                "ui/settings/SettingsFragment.java");
-        assertTrue(settings.contains(
-                "avatars within 20 m always full"));
+        assertTrue(drawable.contains("captureImpostor"));
+        String prefs = new String(Files.readAllBytes(
+            Paths.get("../app/src/main/res/xml/"
+                    + "preferences_3d_perf.xml")), "UTF-8");
+        assertTrue(prefs.contains("Avatar impostors"));
     }
 
     private static String src(String p) throws Exception {

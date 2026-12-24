@@ -369,14 +369,24 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     private static final java.util.concurrent.atomic.AtomicBoolean
             DISK_EVICT_RETRY_SCHEDULED =
             new java.util.concurrent.atomic.AtomicBoolean();
+    /* BUILD 9.122 cache churn (Moore: 49 passes,
+     * 5472 files / ~1.40 GB deleted, refetch only
+     * 28 -- victims were right, pass frequency was
+     * the cost: each pass walks the whole cache).
+     * Byte trigger 32 -> 96 MiB and longer floors
+     * below batch the same deletions into ~1/3 the
+     * walks. Severe escape (estimate > cap+32 MiB)
+     * and latched purge floor unchanged, so
+     * convergence/stall fences hold; overshoot
+     * between passes grows by design. */
     static final long DISK_EVICT_BYTE_TRIGGER =
-            32L * 1024L * 1024L;
+            96L * 1024L * 1024L;
     static final long DISK_EVICT_THROTTLE_MS = 60_000L;
     /* BUILD 9.107: floor interval even for byte-triggered
      * passes (unless last pass ended over cap): the byte
      * trigger bypassing the 60 s throttle meant a full
      * walk per 32 MiB written during bulk load. */
-    static final long DISK_EVICT_MIN_INTERVAL_MS = 20_000L;
+    static final long DISK_EVICT_MIN_INTERVAL_MS = 30_000L;
     /* Dev-scan diagnostics (read-only). Legacy single-slot
      * fields kept in sync from the atomic snapshot. */
     public static volatile long lastDiskEvictMs;
@@ -537,7 +547,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 > capBytes + 32L * 1024L * 1024L) {
             return 0L;
         }
-        return latched ? 10_000L
+        return latched ? 20_000L
                 : DISK_EVICT_MIN_INTERVAL_MS;
     }
 
@@ -631,6 +641,28 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     public static long estimatedCacheBytes() {
         return lastDiskEvictBytesAfter
                 + DISK_BYTES_SINCE_EVICT.get();
+    }
+
+    /* BUILD 9.122: derived (raw/sidecar) writes also
+     * stop for Prim while the estimate sits above
+     * the 0.85 target, not only under latch/pressure
+     * -- Moore cache hovered ~1.58 GB vs 1.37 GB
+     * target, so redundant forms kept being written
+     * and then evicted. Admission/download brakes
+     * are NOT widened (9.120 stall floor fence);
+     * skipping derived never greys a face. */
+    public static boolean aboveEvictTarget(
+            long estimatedBytes, long capBytes) {
+        return capBytes > 0L && estimatedBytes
+                > (long) (capBytes
+                        * TextureDiskCacheEvictor
+                                .TARGET_FRACTION);
+    }
+    public static boolean derivedGatePressure() {
+        return cachePressureActive()
+                || aboveEvictTarget(
+                        estimatedCacheBytes(),
+                        diskCapBytes());
     }
 
     /* BUILD 9.112: sidecar derived-write gate (epoch
@@ -2230,7 +2262,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             File tmpFile = new File(rawFile.getAbsolutePath()
                     + ".tmpdec-" + uniqueTmpSuffix());
             if (shouldWriteDerived(emergencyLatched,
-                    cachePressureActive(),
+                    derivedGatePressure(),
                     params.getTextureClass())) jpeg.SaveRaw(tmpFile);
             boolean rawCommitted = false;
             if (tmpFile.isFile() && tmpFile.length() > 0

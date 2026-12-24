@@ -55,11 +55,12 @@ public class Build994SeamsTest {
         assertTrue(block.contains("\"avatarCountLimit\""));
         assertFalse(block.contains("\"gl_dynamic_lod\""));
         assertTrue(sf.contains("avatarLimitFor(userAvatars, lvl)"));
+        /* 9.122 intentional: impostor summary. */
         assertTrue(sf.contains(
-                "avatarPref.setSummary(\"%s full avatars beyond 20 m (you count; avatars within 20 m always full, farther ones simplified or names only)\")"));
+                "avatarPref.setSummary(\"%s full avatars, largest on screen first (you count; picked avatar always full; past the limit clothed impostors, never naked)\")"));
         assertTrue(sf.contains("pref instanceof FriendlyEditTextPreference"));
         String perf = read("../app/src/main/res/xml/preferences_3d_perf.xml");
-        assertTrue(perf.contains("visible avatars (3-16)"));
+        assertTrue(perf.contains("full avatars (3-16, rest impostors)"));
         assertTrue(perf.contains("LOD not controlled"));
         assertFalse(perf.contains("avatar count unchanged"));
     }

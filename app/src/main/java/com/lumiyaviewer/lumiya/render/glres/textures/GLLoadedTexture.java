@@ -458,7 +458,7 @@ public class GLLoadedTexture extends GLResourceTexture {
                                         com.lumiyaviewer.lumiya.res.textures.TextureCache
                                                 .emergencyLatched(),
                                         com.lumiyaviewer.lumiya.res.textures.TextureCache
-                                                .cachePressureActive()));
+                                                .derivedGatePressure()));
                 if (etc2 != null && etc2.accepted) {
                     compressedFormat =
                             AstcEncoder.GL_COMPRESSED_RGBA_ASTC_6X6_KHR;
@@ -475,7 +475,7 @@ public class GLLoadedTexture extends GLResourceTexture {
                                         com.lumiyaviewer.lumiya.res.textures.TextureCache
                                                 .emergencyLatched(),
                                         com.lumiyaviewer.lumiya.res.textures.TextureCache
-                                                .cachePressureActive()));
+                                                .derivedGatePressure()));
                 if (etc2 != null && !etc2.accepted) {
                     etc2 = null;
                 }

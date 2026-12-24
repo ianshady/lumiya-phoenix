@@ -67,6 +67,35 @@ import java.util.UUID;
  * only beyond it. The hard count limit still bounds
  * the FAR full set exactly as 9.112/9.113.
  *
+ * BUILD 9.122: Firestorm-parity impostors (Nessa:
+ * "Do the same" after the Moore crowd scan -- 17
+ * avatars all full within 16.3 m, complexity 3.04M
+ * vs the 900k budget, Adaptive floored, 5.5 FPS).
+ * Firestorm (llvoavatar.cpp): RenderAvatarMaxNon-
+ * Impostors default 12, self rank 1, resort ~1 s,
+ * ranked by screen pixel area, NO distance/near
+ * protection; beyond the cap an impostor billboard
+ * snapshot preserves appearance/clothing/worn
+ * linksets, refreshed every 32/48/64 frames by rank
+ * band (rank <= 3x cap / <= 4x cap / beyond);
+ * complexity cap default 0 = unlimited, no aggregate
+ * budget. Phoenix now matches: cap = user limit
+ * (default 12) or the Adaptive-graded limit (3..16,
+ * own counts); self + picked always full; overflow
+ * is TIER_IMPOSTOR at ANY distance (an impostor is
+ * clothed, so the 20 m no-naked rule is honoured by
+ * construction -- the attachment-stripping simplified
+ * tier is never assigned inside 20 m, and when no
+ * snapshot is available DrawableAvatar draws full
+ * rather than naked/names-only). The per-avatar
+ * complexity slot-skip and the 900k aggregate budget
+ * are retired from tier assignment (Firestorm has
+ * neither by default; the estimate stays for the
+ * scan). Simplified remains only as the far-overflow
+ * presentation when impostors are toggled off; with
+ * impostors off, near overflow stays full (the 9.120
+ * fence) -- the user opt-out re-accepts that cost.
+ *
  * BUILD 9.120: the protected-first pass no longer
  * depends on the simplified-tier toggle. Before,
  * simplified OFF fell back to one legacy hard-limit
@@ -83,6 +112,24 @@ public final class AvatarDistancePolicy {
     public static final int TIER_FULL = 0;
     public static final int TIER_SIMPLIFIED = 1;
     public static final int TIER_NAMES_ONLY = 2;
+    /** BUILD 9.122: Firestorm impostor tier. Value 3
+     *  (not 1) so every existing tier>=TIER_SIMPLIFIED
+     *  throttle/physics gate treats it as degraded,
+     *  and old scan pins keep their tier numbers. */
+    public static final int TIER_IMPOSTOR = 3;
+
+    /** BUILD 9.122: Firestorm RenderAvatarMaxNon-
+     *  Impostors default. The user avatar limit now
+     *  defaults to this; Adaptive grades it 3..16. */
+    public static final int DEFAULT_NON_IMPOSTORS = 12;
+
+    /** BUILD 9.122: mobile bound on simultaneous
+     *  impostor snapshots (each <= 256x512 RGBA =
+     *  512 KiB GPU + depth). Firestorm impostors every
+     *  avatar past the cap; Phoenix names-only beyond
+     *  this many impostors instead of unbounded GPU
+     *  residency. 48 x 512 KiB = 24 MiB worst case. */
+    public static final int IMPOSTOR_EXTRA_CAP = 48;
 
     /** Simplified bodies allowed beyond the full cap.
      *  System body only (8 parts, no worn linksets), so
@@ -385,6 +432,8 @@ public final class AvatarDistancePolicy {
         public int fullCount;
         public int simplifiedCount;
         public int namesOnlyCount;
+        /** BUILD 9.122: impostor-tier count. */
+        public int impostorCount;
         /** Known complexity summed over the full set,
          *  after any budget demotion. */
         public long fullComplexitySum;
@@ -404,6 +453,45 @@ public final class AvatarDistancePolicy {
             this.budgetProtected = new boolean[n];
             this.budgetDemoted = new boolean[n];
         }
+    }
+
+    /** BUILD 9.122: impostor snapshot refresh period
+     *  in frames by rank band, Firestorm
+     *  computeUpdatePeriod exactly: rank <= 3x cap
+     *  -> 32, rank <= 4x cap -> 48, beyond -> 64.
+     *  Rank is 1-based with self rank 1. */
+    public static int impostorRefreshPeriodFrames(
+            int rank, int cap) {
+        int c = Math.max(1, cap);
+        if (rank <= 3 * c) return 32;
+        if (rank <= 4 * c) return 48;
+        return 64;
+    }
+
+    /** BUILD 9.122: refresh due check. No snapshot
+     *  yet (lastCaptureFrame < 0) is always due --
+     *  DrawableAvatar falls back to a full draw until
+     *  the first snapshot lands, never naked. The
+     *  per-avatar phase (0..period-1, from UUID)
+     *  staggers refreshes so a crowd tier does not
+     *  recapture in lockstep on one frame. */
+    public static boolean impostorRefreshDue(
+            long frame, long lastCaptureFrame,
+            int rank, int cap, int phase) {
+        if (lastCaptureFrame < 0L) return true;
+        int period = impostorRefreshPeriodFrames(rank, cap);
+        long elapsed = frame - lastCaptureFrame;
+        if (elapsed < 0L) return true;
+        int ph = Math.floorMod(phase, period);
+        /* Firestorm shape: refresh on the avatar's
+         * phase frame of each period, once at least
+         * one period has elapsed; the elapsed>=2x
+         * escape covers frame-counter jumps (surface
+         * recreation) so a snapshot cannot go stale
+         * forever waiting for its phase. */
+        return elapsed >= period
+                && (Math.floorMod(frame + ph, period) == 0L
+                        || elapsed >= 2L * period);
     }
 
     /** Priority band: 0 self, 1 picked, 2 within
@@ -460,65 +548,52 @@ public final class AvatarDistancePolicy {
     }
 
     /**
-     * BUILD 9.112: one pure allocation replaces the
-     * sequential tierFor. BUILD 9.114/9.120 invariants:
-     * every trim-protected avatar (self / picked /
-     * within COMPLEXITY_DEMOTE_MIN_DIST_M of self,
-     * incumbents to the 22 m exit radius) is FULL
-     * regardless of the simplified-tier toggle --
-     * no complexity slot-skip, no budget demotion,
-     * no count-limit overflow, never simplified --
-     * so fullCount may exceed fullLimit by the near
-     * crowd alone: fullCount &lt;= max(limit,
-     * protectedCount). The FAR full set keeps the
-     * 9.112 hard limit exactly: far avatars fill
-     * only the slots the protected set leaves
-     * (max(0, limit - protectedCount)), are the
-     * only complexity/budget victims, and are the
-     * only simplified assignees
-     * (simplifiedCount &lt;= SIMPLIFIED_EXTRA_CAP).
-     * BUILD 9.120: with simplified off, protected
-     * near avatars still draw full and only FAR
-     * overflow is names-only; both complexity legs
-     * remain inert on that path. The toggle chooses
-     * the far overflow presentation, never whether
-     * a near avatar draws.
+     * BUILD 9.122: Firestorm-parity allocation
+     * (llvoavatar.cpp cullAvatarsByPixelArea +
+     * computeUpdatePeriod). Ranking is screen pixel
+     * area, largest first, with self rank 1 and the
+     * picked avatar protected next (Phoenix pick
+     * protection; Firestorm has no pick concept in
+     * the cull). There is NO distance/near protection
+     * in the cap: the first fullLimit avatars by rank
+     * (self counted, picked counted when present)
+     * draw full and everyone past the cap is an
+     * impostor -- a clothed snapshot billboard -- at
+     * any distance, inside 20 m included. That is
+     * what lets Adaptive flooring to 3 actually shed
+     * a near crowd (Moore: 17 full within 16.3 m at
+     * 5.5 FPS) without rendering anyone naked: the
+     * attachment-stripping simplified tier is never
+     * assigned inside COMPLEXITY_DEMOTE_MIN_DIST_M
+     * (22 m incumbent exit), and DrawableAvatar draws
+     * full when no snapshot is available.
      *
-     * Priority: band, then band 2 closest-to-self
-     * first (effective distance, incumbents
-     * x NEAR_HYSTERESIS_FACTOR), then score area;
-     * bands 3-4 score area (caller hysteresis-boosts
-     * incumbents), ties by candidate index. Bands
-     * order the far slots / simplified claim; they
-     * no longer decide whether a near avatar is
-     * full. distSelfM is distance to the self
-     * avatar (caller falls back to camera distance
-     * when self is not a candidate); camera distance
-     * still drives pixel area/throttling elsewhere.
-     * wasFull is last resort's full set (null/short
-     * reads false) and drives the 20/22 m Schmitt
-     * trigger plus victim stickiness.
+     * Retired from assignment (Firestorm defaults:
+     * complexity cap 0 = unlimited, no aggregate
+     * budget): the per-avatar complexity slot-skip
+     * and the 900k aggregate-budget demotion. The
+     * complexity estimate is still summed for the
+     * scan; budgetProtected now means self/picked
+     * (the only protected set), budgetDemoted is
+     * always false. complexityEnabled is retained in
+     * the signature for caller compatibility and no
+     * longer changes tiers.
      *
-     * Far full slots fill in priority order,
-     * skipping (slot passes on) candidates over the
-     * per-avatar ceiling when both complexity legs
-     * are on. Then the aggregate budget demotes
-     * lowest victim key first (raw pixel area
-     * x hysteresisBoost(wasFull) -- sticky victim;
-     * tie: highest complexity, then lowest
-     * priority) until the full-set sum fits or only
-     * protected / zero-complexity avatars remain;
-     * the protected near floor may exceed the
-     * budget and is reported, never shed. No
-     * backfill in the same resort. Simplified slots
-     * go to remaining FAR candidates in priority
-     * order; rest names-only. Complexity 0 (unbuilt
-     * candidate) counts 0 and is never
-     * budget-demoted: demoting it sheds nothing.
+     * simplifiedEnabled is the impostor toggle
+     * (settings "Avatar impostors", same pref key).
+     * On: overflow -> impostor (bounded by
+     * IMPOSTOR_EXTRA_CAP, then names-only). Off:
+     * far overflow (>20 m, 22 m exit) -> simplified
+     * (SIMPLIFIED_EXTRA_CAP) then names-only, and
+     * near overflow stays FULL -- the 9.114/9.120
+     * no-naked-near fence, at the cost the user
+     * opted back into.
      *
-     * All arrays parallel, length n; null/short
-     * arrays read as false/0 so the render thread
-     * cannot crash on a malformed candidate set.
+     * Score area is caller hysteresis-boosted for
+     * incumbents (wasFull x1.25), so rank boundaries
+     * do not flicker at the 1 Hz resort. Ties by
+     * candidate index. All arrays parallel, length
+     * n; null/short arrays read as false/0.
      */
     public static Result assignTiers(
             boolean[] self, boolean[] picked,
@@ -528,39 +603,47 @@ public final class AvatarDistancePolicy {
             int fullLimit, boolean simplifiedEnabled,
             boolean complexityEnabled,
             long aggregateBudget) {
-        int n = self == null ? 0 : self.length;
+        return assignTiers(self, picked, wasFull,
+                distSelfM, rawArea, scoreArea, complexity,
+                fullLimit, simplifiedEnabled,
+                complexityEnabled, aggregateBudget,
+                self == null ? 0 : self.length);
+    }
+
+    /* BUILD 9.122: explicit candidate count -- the
+     * caller reuses scratch arrays that may be longer
+     * than the live candidate set; stale tail entries
+     * must never rank. */
+    public static Result assignTiers(
+            boolean[] self, boolean[] picked,
+            boolean[] wasFull,
+            float[] distSelfM, double[] rawArea,
+            double[] scoreArea, long[] complexity,
+            int fullLimit, boolean simplifiedEnabled,
+            boolean complexityEnabled,
+            long aggregateBudget, int candidateCount) {
+        int n = Math.max(0, Math.min(candidateCount,
+                self == null ? 0 : self.length));
         Result result = new Result(n);
         if (n == 0) return result;
         int limit = Math.max(1, fullLimit);
-        boolean legsOn = simplifiedEnabled
-                && complexityEnabled;
+        boolean impostorsEnabled = simplifiedEnabled;
 
         Integer[] order = new Integer[n];
         for (int i = 0; i < n; i++) order[i] = i;
         final boolean[] selfF = self;
         final boolean[] pickedF = picked;
-        final boolean[] wasFullF = wasFull;
-        final float[] distF = distSelfM;
         final double[] scoreF = scoreArea;
         java.util.Arrays.sort(order,
                 new java.util.Comparator<Integer>() {
             @Override public int compare(Integer a,
                     Integer b) {
-                int bandA = priorityBand(flag(selfF, a),
-                        flag(pickedF, a), dist(distF, a));
-                int bandB = priorityBand(flag(selfF, b),
-                        flag(pickedF, b), dist(distF, b));
+                int bandA = flag(selfF, a) ? 0
+                        : flag(pickedF, a) ? 1 : 2;
+                int bandB = flag(selfF, b) ? 0
+                        : flag(pickedF, b) ? 1 : 2;
                 if (bandA != bandB) {
                     return Integer.compare(bandA, bandB);
-                }
-                if (bandA == 2) {
-                    /* BUILD 9.113: effective distance
-                     * (incumbent x0.85); membership
-                     * above stays raw-distance. */
-                    int c = Double.compare(
-                            effectiveDist(distF, wasFullF, a),
-                            effectiveDist(distF, wasFullF, b));
-                    if (c != 0) return c;
                 }
                 int c = Double.compare(area(scoreF, b),
                         area(scoreF, a));
@@ -573,29 +656,16 @@ public final class AvatarDistancePolicy {
             result.tiers[order[r]] = TIER_NAMES_ONLY;
         }
 
-        /* BUILD 9.114: trim-protection set, uncapped
-         * within COMPLEXITY_DEMOTE_MIN_DIST_M (exit
-         * 22 m for incumbents). Replaces the 9.113
-         * bounded self + picked + nearest-1 set,
-         * whose budget victims were the 2nd-nearest
-         * avatar beside her, demoted into the naked
-         * simplified tier. */
+        /* Protected set: self + picked only (Firestorm
+         * self rank 1; Phoenix pick protection). Near
+         * avatars are protected from the simplified
+         * tier by isTrimProtected below, not from the
+         * impostor cap. */
         for (int i = 0; i < n; i++) {
-            result.budgetProtected[i] = isTrimProtected(
-                    flag(self, i), flag(picked, i),
-                    flag(wasFull, i), dist(distSelfM, i));
+            result.budgetProtected[i] = flag(self, i)
+                    || flag(picked, i);
         }
 
-        /* BUILD 9.120 full admission, always two
-         * passes: every protected (near / self /
-         * picked) avatar is full first, however many
-         * there are, however heavy, and whether or
-         * not simplified distant avatars are enabled;
-         * far avatars then fill only the slots left
-         * under the hard limit, with per-avatar
-         * complexity slot-passing when those legs are
-         * on. Simplified off changes only far
-         * overflow (names-only below). */
         boolean[] full = new boolean[n];
         int fullUsed = 0;
         for (int r = 0; r < n; r++) {
@@ -608,55 +678,25 @@ public final class AvatarDistancePolicy {
         for (int r = 0; r < n && fullUsed < limit; r++) {
             int i = order[r];
             if (full[i]) continue;
-            if (legsOn
-                    && complexityAt(complexity, i)
-                            > COMPLEXITY_LIMIT
-                    && !isPerAvatarProtected(flag(self, i),
-                            flag(picked, i),
-                            dist(distSelfM, i))) {
-                continue;
-            }
             full[i] = true;
             fullUsed++;
         }
-
-        /* Aggregate budget pass, no backfill. */
-        long sum = 0L;
-        for (int i = 0; i < n; i++) {
-            if (full[i]) sum += complexityAt(complexity, i);
-        }
-        if (legsOn) {
-            while (sum > aggregateBudget) {
-                int victim = -1;
-                for (int i = 0; i < n; i++) {
-                    if (!full[i]
-                            || complexityAt(complexity, i)
-                                    <= 0L
-                            || result.budgetProtected[i]) {
-                        continue;
-                    }
-                    if (victim < 0
-                            || budgetDemoteFirst(i, victim,
-                                    rawArea, wasFull,
-                                    complexity,
-                                    result.ranks)) {
-                        victim = i;
-                    }
+        /* Impostors off: near overflow stays full
+         * (never simplified/names-only inside 20 m).
+         * With impostors on this pass does not run --
+         * near overflow impostors, clothed. */
+        if (!impostorsEnabled) {
+            for (int i = 0; i < n; i++) {
+                if (!full[i] && isTrimProtected(
+                        flag(self, i), flag(picked, i),
+                        flag(wasFull, i),
+                        dist(distSelfM, i))) {
+                    full[i] = true;
                 }
-                if (victim < 0) break;
-                full[victim] = false;
-                result.budgetDemoted[victim] = true;
-                sum -= complexityAt(complexity, victim);
-                result.budgetDemotedCount++;
             }
         }
 
-        /* Simplified slots in priority order, FAR
-         * candidates only (a protected avatar is
-         * full above; the explicit guard keeps the
-         * no-naked-near invariant even if admission
-         * changes), then names-only. Counts/sums
-         * from final tiers. */
+        int impostorUsed = 0;
         int simplifiedUsed = 0;
         for (int r = 0; r < n; r++) {
             int i = order[r];
@@ -669,8 +709,16 @@ public final class AvatarDistancePolicy {
                     result.protectedComplexitySum
                             += complexityAt(complexity, i);
                 }
-            } else if (simplifiedEnabled
-                    && !result.budgetProtected[i]
+            } else if (impostorsEnabled
+                    && impostorUsed < IMPOSTOR_EXTRA_CAP) {
+                result.tiers[i] = TIER_IMPOSTOR;
+                result.impostorCount++;
+                impostorUsed++;
+            } else if (!impostorsEnabled
+                    && !isTrimProtected(flag(self, i),
+                            flag(picked, i),
+                            flag(wasFull, i),
+                            dist(distSelfM, i))
                     && simplifiedUsed
                             < SIMPLIFIED_EXTRA_CAP) {
                 result.tiers[i] = TIER_SIMPLIFIED;
@@ -743,6 +791,7 @@ public final class AvatarDistancePolicy {
         switch (tier) {
             case TIER_FULL: return "full";
             case TIER_SIMPLIFIED: return "simplified";
+            case TIER_IMPOSTOR: return "impostor";
             default: return "names-only";
         }
     }

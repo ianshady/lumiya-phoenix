@@ -279,13 +279,15 @@ public class Build9113CacheSeamsTest {
     /* Desk case 4: batching floor seam; latched retry
      * path (lastDiskEvictOverCap) unaffected. */
     @Test public void evictMinInterval() {
-        assertEquals(10_000L, TextureCache
+        /* 9.122 intentional: latched floor 20 s. */
+        assertEquals(20_000L, TextureCache
                 .evictMinIntervalMs(true, CAP + 1, CAP));
         assertEquals(0L, TextureCache.evictMinIntervalMs(
                 true, CAP + 33 * MIB, CAP));
-        assertEquals(20_000L, TextureCache
+        /* 9.122 intentional: unlatched floor 30 s. */
+        assertEquals(30_000L, TextureCache
                 .evictMinIntervalMs(false, CAP + 1, CAP));
-        assertEquals(10_000L, TextureCache
+        assertEquals(20_000L, TextureCache
                 .evictMinIntervalMs(true, CAP, CAP));
         long last = 1_000_000L;
         assertTrue(TextureCache.shouldRunEvict("byte",

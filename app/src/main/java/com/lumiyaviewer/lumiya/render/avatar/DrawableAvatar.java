@@ -96,6 +96,27 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private volatile int distanceTier =
             AvatarDistancePolicy.TIER_FULL;
     private volatile int distanceRank;
+    /* BUILD 9.122: non-impostor cap at assignment
+     * (refresh rank bands) + impostor snapshot state.
+     * GL ids are render-thread confined; contextId
+     * detects EGL recreation (stale ids are dropped,
+     * never deleted into a dead context). */
+    private volatile int distanceCap =
+            AvatarDistancePolicy.DEFAULT_NON_IMPOSTORS;
+    private int impostorFbo;
+    private int impostorTex;
+    private int impostorDepthRb;
+    private int impostorTexW;
+    private int impostorTexH;
+    private long impostorLastCaptureFrame = -1L;
+    private int impostorContextId;
+    private boolean impostorFailed;
+    private final float[] impostorCaptureDir =
+            new float[3];
+    private float impostorCaptureDist;
+    public volatile long impostorCaptures;
+    public volatile long impostorBillboards;
+    public volatile long impostorFallbacks;
     private volatile float distanceM;
     private volatile double pixelArea;
     private volatile long complexityEstimate;
@@ -291,6 +312,16 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
 
     public final int getDistanceTier() {
         return this.distanceTier;
+    }
+
+    public final void setDistanceCap(int cap) {
+        this.distanceCap = Math.max(1, cap);
+    }
+
+    public final boolean isImpostorTier() {
+        return this.distanceTier
+                == AvatarDistancePolicy.TIER_IMPOSTOR
+                && !this.avatarObject.getIsMyAvatarField();
     }
 
     public final boolean isSimplifiedTier() {
@@ -587,7 +618,9 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         /* BUILD 9.108: simplified tier draws no worn
          * linksets, so it cannot glow; skip the outfit
          * walk GlowPass paid per avatar per frame. */
-        if (isSimplifiedTier()) return false;
+        if (isSimplifiedTier() || isImpostorTier()) {
+            return false;
+        }
         long now = System.currentTimeMillis();
         if (now - this.glowAttachmentsCheckedMs < 500L) {
             return this.glowAttachmentsCached;
@@ -653,7 +686,7 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     }
 
     public final void drawGlowAttachments(RenderContext renderContext) {
-        if (isSimplifiedTier()) return;
+        if (isSimplifiedTier() || isImpostorTier()) return;
         AvatarSkeleton avatarSkeleton = this.skeleton;
         if (avatarSkeleton == null) {
             return;
@@ -998,6 +1031,26 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
 
     public final void Draw(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.122 impostor tier: snapshot billboard
+         * (clothed -- capture draws the full avatar,
+         * worn linksets included) refreshed on the
+         * Firestorm 32/48/64-frame rank-band cadence.
+         * Any failure (no GL20, FBO incomplete, behind
+         * camera, shadow-caster pass handled below)
+         * falls back to the full draw -- never the
+         * simplified naked tier, never names-only.
+         * Shadow casters: impostors do not cast (the
+         * snapshot is a camera-facing billboard). */
+        if (isImpostorTier()) {
+            if (renderContext.shadowCasterPass) {
+                return;
+            }
+            if (renderContext.getHasGL20()
+                    && drawImpostor(renderContext)) {
+                return;
+            }
+            this.impostorFallbacks++;
+        }
         float[] worldMatrix = getWorldMatrix(renderContext);
         if (worldMatrix == null) {
             return;
@@ -1008,6 +1061,382 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             renderContext.glObjWorldPopMatrix();
         } catch (Exception e) {
             Debug.Warning(e);
+        }
+    }
+
+    /* BUILD 9.122: impostor extents from the cull box
+     * (getBoundingBox: +-1 m, bodySize tall), widened
+     * for tails/wings/held linksets. Firestorm uses
+     * spatial extents; Phoenix has no per-avatar
+     * spatial extent, so this is the mobile proxy. */
+    private boolean impostorRect(RenderContext rc,
+            float[] outCentre, float[] outNdcRect) {
+        float[] box = new float[6];
+        getBoundingBox(rc, box);
+        float cx = (box[0] + box[3]) * 0.5f;
+        float cy = (box[1] + box[4]) * 0.5f;
+        float cz = (box[2] + box[5]) * 0.5f;
+        float halfW = Math.max(0.6f,
+                (box[3] - box[0]) * 0.5f * 1.25f);
+        float halfH = Math.max(0.6f,
+                (box[5] - box[2]) * 0.5f * 1.15f + 0.1f);
+        outCentre[0] = cx;
+        outCentre[1] = cy;
+        outCentre[2] = cz;
+        /* Camera right = normalize(cross(up, toCentre))
+         * in SL Z-up world; billboard stays upright. */
+        float tx = cx - rc.frameCamera.getX();
+        float ty = cy - rc.frameCamera.getY();
+        float tz = cz - rc.frameCamera.getZ();
+        float dist = (float) Math.sqrt(tx * tx + ty * ty
+                + tz * tz);
+        if (!(dist > 0.1f)) return false;
+        float rx = -ty / dist;
+        float ry = tx / dist;
+        float rLen = (float) Math.sqrt(rx * rx + ry * ry);
+        if (rLen < 0.01f) {
+            rx = 1.0f;
+            ry = 0.0f;
+        } else {
+            rx /= rLen;
+            ry /= rLen;
+        }
+        float[] mvp = rc.modelViewMatrix.getMMatrix();
+        int mvpOff = rc.modelViewMatrix.getMTop();
+        float minX = Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        float centreZ = 0.0f;
+        float[] v = new float[8];
+        for (int corner = 0; corner < 4; corner++) {
+            float sx = (corner & 1) == 0 ? -halfW : halfW;
+            float sz = (corner & 2) == 0 ? -halfH : halfH;
+            v[0] = cx + rx * sx;
+            v[1] = cy + ry * sx;
+            v[2] = cz + sz;
+            v[3] = 1.0f;
+            Matrix.multiplyMV(v, 4, mvp, mvpOff, v, 0);
+            if (!(v[7] > 0.01f)) return false;
+            float nx = v[4] / v[7];
+            float ny = v[5] / v[7];
+            if (corner == 0) centreZ = v[6] / v[7];
+            minX = Math.min(minX, nx);
+            maxX = Math.max(maxX, nx);
+            minY = Math.min(minY, ny);
+            maxY = Math.max(maxY, ny);
+        }
+        if (!(maxX > minX) || !(maxY > minY)) return false;
+        outNdcRect[0] = minX;
+        outNdcRect[1] = minY;
+        outNdcRect[2] = maxX;
+        outNdcRect[3] = maxY;
+        outNdcRect[4] = centreZ;
+        outNdcRect[5] = dist;
+        return true;
+    }
+
+    private boolean ensureImpostorFbo(int w, int h) {
+        if (this.impostorFbo != 0
+                && this.impostorTexW == w
+                && this.impostorTexH == h) {
+            return true;
+        }
+        releaseImpostorGl();
+        int[] ids = new int[1];
+        GLES20.glGenTextures(1, ids, 0);
+        this.impostorTex = ids[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,
+                this.impostorTex);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_MIN_FILTER,
+                GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_MAG_FILTER,
+                GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_S,
+                GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_T,
+                GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0,
+                GLES20.GL_RGBA, w, h, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE,
+                null);
+        GLES20.glGenRenderbuffers(1, ids, 0);
+        this.impostorDepthRb = ids[0];
+        GLES20.glBindRenderbuffer(
+                GLES20.GL_RENDERBUFFER,
+                this.impostorDepthRb);
+        GLES20.glRenderbufferStorage(
+                GLES20.GL_RENDERBUFFER,
+                GLES20.GL_DEPTH_COMPONENT16, w, h);
+        GLES20.glGenFramebuffers(1, ids, 0);
+        this.impostorFbo = ids[0];
+        GLES20.glBindFramebuffer(
+                GLES20.GL_FRAMEBUFFER, this.impostorFbo);
+        GLES20.glFramebufferTexture2D(
+                GLES20.GL_FRAMEBUFFER,
+                GLES20.GL_COLOR_ATTACHMENT0,
+                GLES20.GL_TEXTURE_2D, this.impostorTex, 0);
+        GLES20.glFramebufferRenderbuffer(
+                GLES20.GL_FRAMEBUFFER,
+                GLES20.GL_DEPTH_ATTACHMENT,
+                GLES20.GL_RENDERBUFFER,
+                this.impostorDepthRb);
+        int status = GLES20.glCheckFramebufferStatus(
+                GLES20.GL_FRAMEBUFFER);
+        GLES20.glBindFramebuffer(
+                GLES20.GL_FRAMEBUFFER, 0);
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE
+                || this.impostorTex == 0) {
+            releaseImpostorGl();
+            return false;
+        }
+        this.impostorTexW = w;
+        this.impostorTexH = h;
+        this.impostorLastCaptureFrame = -1L;
+        return true;
+    }
+
+    private void releaseImpostorGl() {
+        int[] ids = new int[1];
+        if (this.impostorFbo != 0) {
+            ids[0] = this.impostorFbo;
+            GLES20.glDeleteFramebuffers(1, ids, 0);
+            this.impostorFbo = 0;
+        }
+        if (this.impostorDepthRb != 0) {
+            ids[0] = this.impostorDepthRb;
+            GLES20.glDeleteRenderbuffers(1, ids, 0);
+            this.impostorDepthRb = 0;
+        }
+        if (this.impostorTex != 0) {
+            ids[0] = this.impostorTex;
+            GLES20.glDeleteTextures(1, ids, 0);
+            this.impostorTex = 0;
+        }
+        this.impostorTexW = 0;
+        this.impostorTexH = 0;
+        this.impostorLastCaptureFrame = -1L;
+    }
+
+    /* Capture: render the FULL avatar (drawParts with
+     * tier temporarily full, so worn linksets draw)
+     * into the snapshot FBO using the live camera MVP
+     * and an offset viewport mapping the avatar's
+     * screen rect onto the texture. Same matrices as
+     * the scene draw, so lighting/materials match. */
+    private boolean captureImpostor(RenderContext rc,
+            float[] ndcRect) {
+        int viewW = Math.max(1, rc.viewportRect[2]);
+        int viewH = Math.max(1, rc.viewportRect[3]);
+        float rectWpx = (ndcRect[2] - ndcRect[0])
+                * 0.5f * viewW;
+        float rectHpx = (ndcRect[3] - ndcRect[1])
+                * 0.5f * viewH;
+        if (!(rectWpx > 2.0f) || !(rectHpx > 2.0f)) {
+            return false;
+        }
+        int texW = Math.max(32, Math.min(256,
+                Math.round(rectWpx)));
+        int texH = Math.max(32, Math.min(512,
+                Math.round(rectHpx)));
+        /* Quantise to 32px steps so small distance
+         * changes do not realloc the FBO. */
+        texW = Math.max(32, (texW + 31) / 32 * 32);
+        texH = Math.max(32, (texH + 31) / 32 * 32);
+        if (!ensureImpostorFbo(texW, texH)) return false;
+        float kx = texW / rectWpx;
+        float ky = texH / rectHpx;
+        float x0px = (ndcRect[0] + 1.0f) * 0.5f * viewW;
+        float y0px = (ndcRect[1] + 1.0f) * 0.5f * viewH;
+        int[] prevFbo = new int[1];
+        GLES20.glGetIntegerv(
+                GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0);
+        float[] prevClear = new float[4];
+        GLES20.glGetFloatv(GLES20.GL_COLOR_CLEAR_VALUE,
+                prevClear, 0);
+        boolean prevBlend = GLES20.glIsEnabled(
+                GLES20.GL_BLEND);
+        boolean prevDepth = GLES20.glIsEnabled(
+                GLES20.GL_DEPTH_TEST);
+        int savedTier = this.distanceTier;
+        try {
+            GLES20.glBindFramebuffer(
+                    GLES20.GL_FRAMEBUFFER,
+                    this.impostorFbo);
+            GLES20.glViewport(Math.round(-x0px * kx),
+                    Math.round(-y0px * ky),
+                    Math.round(viewW * kx),
+                    Math.round(viewH * ky));
+            GLES20.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            GLES20.glClearDepthf(1.0f);
+            GLES20.glDepthMask(true);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glEnable(GLES20.GL_BLEND);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT
+                    | GLES20.GL_DEPTH_BUFFER_BIT);
+            this.distanceTier =
+                    AvatarDistancePolicy.TIER_FULL;
+            float[] worldMatrix = getWorldMatrix(rc);
+            if (worldMatrix == null) return false;
+            rc.glObjWorldPushAndMultMatrixf(
+                    worldMatrix, 0);
+            try {
+                drawParts(rc);
+            } finally {
+                rc.glObjWorldPopMatrix();
+            }
+            this.impostorLastCaptureFrame = rc.frameCount;
+            this.impostorCaptures++;
+            return true;
+        } catch (Throwable t) {
+            Debug.Warning(t instanceof Exception
+                    ? (Exception) t
+                    : new Exception(t));
+            return false;
+        } finally {
+            this.distanceTier = savedTier;
+            GLES20.glBindFramebuffer(
+                    GLES20.GL_FRAMEBUFFER, prevFbo[0]);
+            GLES20.glViewport(rc.viewportRect[0],
+                    rc.viewportRect[1],
+                    rc.viewportRect[2],
+                    rc.viewportRect[3]);
+            GLES20.glClearColor(prevClear[0],
+                    prevClear[1], prevClear[2],
+                    prevClear[3]);
+            if (!prevBlend) {
+                GLES20.glDisable(GLES20.GL_BLEND);
+            }
+            if (!prevDepth) {
+                GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+            }
+            rc.setCurPrimProgram(null);
+            rc.clearFaceTexture();
+        }
+    }
+
+    private boolean drawImpostor(RenderContext rc) {
+        int contextId = System.identityHashCode(rc);
+        if (contextId != this.impostorContextId) {
+            /* EGL recreation: old ids belong to a dead
+             * context; drop without deleting. */
+            this.impostorContextId = contextId;
+            this.impostorFbo = 0;
+            this.impostorTex = 0;
+            this.impostorDepthRb = 0;
+            this.impostorTexW = 0;
+            this.impostorTexH = 0;
+            this.impostorLastCaptureFrame = -1L;
+            this.impostorFailed = false;
+        }
+        if (this.impostorFailed) return false;
+        float[] centre = new float[3];
+        float[] rect = new float[6];
+        if (!impostorRect(rc, centre, rect)) {
+            return false;
+        }
+        float dx = centre[0] - rc.frameCamera.getX();
+        float dy = centre[1] - rc.frameCamera.getY();
+        float dz = centre[2] - rc.frameCamera.getZ();
+        float dist = Math.max(0.1f, rect[5]);
+        float dirX = dx / dist;
+        float dirY = dy / dist;
+        float dirZ = dz / dist;
+        int phase = this.avatarUUID == null ? 0
+                : (int) (this.avatarUUID
+                        .getMostSignificantBits() & 63L);
+        boolean due = AvatarDistancePolicy
+                .impostorRefreshDue(rc.frameCount,
+                        this.impostorLastCaptureFrame,
+                        Math.max(1, this.distanceRank),
+                        this.distanceCap, phase);
+        /* Firestorm angle/distance refresh triggers:
+         * view direction moved or distance changed
+         * >10% since capture. */
+        if (!due && this.impostorLastCaptureFrame >= 0L) {
+            float dot = dirX * this.impostorCaptureDir[0]
+                    + dirY * this.impostorCaptureDir[1]
+                    + dirZ * this.impostorCaptureDir[2];
+            if (dot < 0.985f
+                    || Math.abs(dist
+                            - this.impostorCaptureDist)
+                            > 0.1f
+                                    * this.impostorCaptureDist) {
+                due = true;
+            }
+        }
+        if (due || this.impostorTex == 0) {
+            if (!captureImpostor(rc, rect)) {
+                if (this.impostorTex == 0) {
+                    this.impostorFailed = true;
+                }
+                return false;
+            }
+            this.impostorCaptureDir[0] = dirX;
+            this.impostorCaptureDir[1] = dirY;
+            this.impostorCaptureDir[2] = dirZ;
+            this.impostorCaptureDist = dist;
+        }
+        /* Billboard quad in NDC via QuadProgram.
+         * scale.y negative flips UV (FBO v=0 is feet;
+         * quad uv v=0 is its top vertex). */
+        try {
+            com.lumiyaviewer.lumiya.render.shaders
+                    .QuadProgram quad =
+                    rc.getQuadProgram();
+            if (quad == null) return false;
+            rc.getQuad().PrepareDrawQuads(rc);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,
+                    this.impostorTex);
+            float cx = (rect[0] + rect[2]) * 0.5f;
+            float cy = (rect[1] + rect[3]) * 0.5f;
+            float w = rect[2] - rect[0];
+            float h = rect[3] - rect[1];
+            GLES20.glUniform3f(quad.uPreTranslate,
+                    cx, cy, rect[4]);
+            GLES20.glUniform3f(quad.uScale, w, -h, 1.0f);
+            GLES20.glUniform3f(quad.uPostTranslate,
+                    0.0f, 0.0f, 0.0f);
+            GLES20.glUniform4f(quad.uColor,
+                    1.0f, 1.0f, 1.0f, 1.0f);
+            GLES20.glUniform1i(quad.uColorize, 0);
+            GLES20.glUniform1i(quad.sTexture, 0);
+            boolean prevCull = GLES20.glIsEnabled(
+                    GLES20.GL_CULL_FACE);
+            GLES20.glDisable(GLES20.GL_CULL_FACE);
+            GLES20.glEnable(GLES20.GL_BLEND);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glDepthMask(false);
+            rc.getQuad().DrawQuad(rc);
+            GLES20.glDepthMask(true);
+            if (prevCull) {
+                GLES20.glEnable(GLES20.GL_CULL_FACE);
+            }
+            rc.getQuad().EndDrawQuads(rc);
+            rc.setCurPrimProgram(null);
+            rc.clearFaceTexture();
+            this.impostorBillboards++;
+            /* Head position for the name tag (drawParts
+             * normally maintains it). */
+            if (this.headPosition == null) {
+                this.headPosition = new LLVector3();
+            }
+            AvatarSkeleton skel = this.skeleton;
+            float headZ = centre[2] + (skel != null
+                    ? skel.getBodySize() * 0.5f : 1.0f);
+            this.headPosition.set(centre[0], centre[1],
+                    headZ);
+            return true;
+        } catch (Throwable t) {
+            Debug.Warning(t instanceof Exception
+                    ? (Exception) t
+                    : new Exception(t));
+            return false;
         }
     }
 

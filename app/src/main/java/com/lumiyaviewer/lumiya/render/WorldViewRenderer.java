@@ -283,7 +283,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         Intrinsics.checkNotNullExpressionValue(listSynchronizedList, "synchronizedList(...)");
         this.touchHUDEvents = listSynchronizedList;
         this.drawDistance = 20;
-        this.avatarCountLimit = 5;
+        this.avatarCountLimit = 12;
         this.cameraParams = new CameraParams();
         this.responsiveModeLock = new Object();
         this.hudScaleFactor = 1.0f;

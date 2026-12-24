@@ -49,7 +49,14 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     public static final int TEXTURE_DOWNLOADS_FLOOR = 32;
-    public static final int TEXTURE_MEMORY_FLOOR_MB = 2048;
+    /* BUILD 9.122 native pressure: the 2048 floor
+     * silently rewrote every lower Texture memory
+     * limit choice (384/768/1024) back to 2 GiB --
+     * Moore native ~2192 MB / PSS ~4065 MB. Floor
+     * is now the lowest offered value; an explicit
+     * stored 2048 is respected, unset defaults to
+     * 1024. */
+    public static final int TEXTURE_MEMORY_FLOOR_MB = 384;
     public static final long TEXTURE_MEMORY_UNLIMITED_BYTES = 68719476736L;
     public boolean RLVEnabled;
     public boolean advancedRendering;
@@ -751,7 +758,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             } else {
                 edit.putBoolean("high_quality_textures", true);
             }
-            int memLimit = (1L > totalMemory ? 1 : (1L == totalMemory ? 0 : -1)) <= 0 && (totalMemory > 524289L ? 1 : (totalMemory == 524289L ? 0 : -1)) < 0 ? 1024 : 2048;
+            int memLimit = (1L > totalMemory ? 1 : (1L == totalMemory ? 0 : -1)) <= 0 && (totalMemory > 524289L ? 1 : (totalMemory == 524289L ? 0 : -1)) < 0 ? 768 : 1024;
             edit.putString("texture_memory_limit", String.valueOf(memLimit));
             edit.putString("max_texture_downloads", "32");
             edit.putBoolean("system_defaults_set", true);
@@ -844,17 +851,17 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
             TextureCache.INSTANCE.getInstance().setMaxTextureDownloads(this.maxTextureDownloads);
         }
         this.terrainTextures = safePrefBoolean(sharedPreferences, "terrain_textures", true);
-        int memLimitMb = 2048;
+        int memLimitMb = 1024;
         try {
-            memLimitMb = Integer.parseInt(safePrefString(sharedPreferences, "texture_memory_limit", "2048"));
+            memLimitMb = Integer.parseInt(safePrefString(sharedPreferences, "texture_memory_limit", "1024"));
         } catch (Exception e4) {
         }
-        if (memLimitMb != 0 && memLimitMb < 2048) {
+        if (memLimitMb != 0 && memLimitMb < TEXTURE_MEMORY_FLOOR_MB) {
             try {
-                sharedPreferences.edit().putString("texture_memory_limit", "2048").apply();
+                sharedPreferences.edit().putString("texture_memory_limit", String.valueOf(TEXTURE_MEMORY_FLOOR_MB)).apply();
             } catch (Exception e5) {
             }
-            memLimitMb = 2048;
+            memLimitMb = TEXTURE_MEMORY_FLOOR_MB;
         }
         try {
             String string = safePrefString(sharedPreferences, "mesh_rendering", "high");

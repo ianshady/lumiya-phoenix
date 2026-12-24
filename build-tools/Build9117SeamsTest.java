@@ -153,7 +153,7 @@ public class Build9117SeamsTest {
         // Above target + min interval: due even with
         // no force/byte trigger (the _32/_33 hole).
         assertTrue(TextureCache.evictTriggerDue(false,
-            false, cap, cap, last + 20_000L, last));
+            false, cap, cap, last + 30_000L, last)); // 9.122 floor 30s
         // Above target inside min interval: not due
         // (caller parks pending + schedules).
         assertFalse(TextureCache.evictTriggerDue(false,

@@ -421,10 +421,9 @@ public class Build946SeamsTest {
         // (multiplier selector removed in 9.88).
         expectedPerf.put("gl_zerofg_presenter", "false");
         expectedPerf.put("gl_zerofg_generation", "false");
-        expectedPerf.put("avatarCountLimit", "5");
+        expectedPerf.put("avatarCountLimit", "12"); // 9.122 Firestorm cap
         // BUILD 9.108: avatar distance toggles, ON default.
         expectedPerf.put("gl_avatar_simplified", "true");
-        expectedPerf.put("gl_avatar_complexity", "true");
         expectedPerf.put("gl_avatar_throttle", "true");
         expectedPerf.put("mesh_rendering", "high");
         expectedPerf.put("gl_dynamic_lod", "true");
@@ -440,7 +439,7 @@ public class Build946SeamsTest {
         // BUILD 9.75: texture compression selector, ETC2 default
         // preserves 9.47-9.74 behaviour.
         expectedPerf.put("gl_texture_compression", "etc2");
-        expectedPerf.put("texture_memory_limit", "2048");
+        expectedPerf.put("texture_memory_limit", "1024"); // 9.122 native
         expectedPerf.put("max_texture_downloads", "32");
         assertEquals("same keys/defaults, tidied order",
                 expectedPerf, perf);

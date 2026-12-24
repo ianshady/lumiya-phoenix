@@ -17,12 +17,14 @@ public final class MyAvatarTreeNode extends InlineList<DrawListEntry> {
 
     public final void addDrawables(DrawList drawList) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
-        java.util.Set<DrawListEntry> cycleGuard =
-                java.util.Collections.newSetFromMap(
-                        new java.util.IdentityHashMap<>());
+        /* BUILD 9.122 GC: generation cycle guard,
+         * no per-rebuild IdentityHashMap. */
+        int gen = this.spatialTree.addGen;
         for (DrawListEntry entry = getFirst();
-                entry != null && cycleGuard.add(entry);
+                entry != null && entry.cycleGen != gen;
                 entry = entry.getNext()) {
+            entry.cycleGen = gen;
+            entry.inListGen = gen;
             entry.addToDrawList(drawList);
         }
     }

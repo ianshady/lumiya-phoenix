@@ -293,15 +293,22 @@ public class Build9120SeamsTest {
                         score, cx, limit, simplified, true,
                         AvatarDistancePolicy
                             .AGGREGATE_COMPLEXITY_BUDGET);
+                /* 9.122 intentional: simplified=true is
+                 * the impostor toggle -- near overflow
+                 * is clothed impostor, full = limit;
+                 * off = near overflow full (no naked). */
                 assertEquals("limit " + limit
                     + " simplified " + simplified,
-                    n, r.fullCount);
+                    simplified ? limit : n, r.fullCount);
                 assertEquals(0, r.simplifiedCount);
+                assertEquals(simplified ? n - limit : 0,
+                        r.impostorCount);
                 assertEquals(0, r.namesOnlyCount);
                 assertEquals(0, r.budgetDemotedCount);
                 for (int i = 0; i < n; i++) {
-                    assertEquals(AvatarDistancePolicy
-                        .TIER_FULL, r.tiers[i]);
+                    assertTrue(r.tiers[i]
+                        != AvatarDistancePolicy
+                            .TIER_SIMPLIFIED);
                 }
             }
         }
@@ -325,18 +332,22 @@ public class Build9120SeamsTest {
                 raw2, raw2, cx2, 5, true, true,
                 AvatarDistancePolicy
                     .AGGREGATE_COMPLEXITY_BUDGET);
+        /* 9.122 intentional: impostor overflow. */
         assertEquals(5, on.fullCount);
-        assertEquals(12, on.simplifiedCount);
-        assertEquals(3, on.namesOnlyCount);
+        assertEquals(0, on.simplifiedCount);
+        assertEquals(15, on.impostorCount);
+        assertEquals(0, on.namesOnlyCount);
         AvatarDistancePolicy.Result off =
             AvatarDistancePolicy.assignTiers(self2,
                 new boolean[m], new boolean[m], dist2,
                 raw2, raw2, cx2, 5, false, true,
                 AvatarDistancePolicy
                     .AGGREGATE_COMPLEXITY_BUDGET);
+        /* 9.122 intentional: impostors off, far
+         * overflow simplified cap then names. */
         assertEquals(5, off.fullCount);
-        assertEquals(0, off.simplifiedCount);
-        assertEquals(15, off.namesOnlyCount);
+        assertEquals(12, off.simplifiedCount);
+        assertEquals(3, off.namesOnlyCount);
         assertEquals(AvatarDistancePolicy.TIER_FULL,
             off.tiers[0]);
     }

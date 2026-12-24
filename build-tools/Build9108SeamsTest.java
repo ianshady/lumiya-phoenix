@@ -201,8 +201,10 @@ public class Build9108SeamsTest {
                 new float[]{0f, 30f, 30f},
                 new long[]{light, heavy, light},
                 2, true, true);
-        assertEquals(simp, r.tiers[1]);
-        assertEquals(full, r.tiers[2]);
+        /* 9.122 intentional: no slot-skip. */
+        assertEquals(full, r.tiers[1]);
+        assertEquals(AvatarDistancePolicy.TIER_IMPOSTOR,
+                r.tiers[2]);
         assertEquals(2, r.fullCount);
         // Heavy beside self (5 m, protected): full.
         r = assign9108(
@@ -223,7 +225,8 @@ public class Build9108SeamsTest {
                 new long[]{light, heavy, light},
                 2, true, true);
         assertEquals(full, r.tiers[1]);
-        assertEquals(simp, r.tiers[2]);
+        assertEquals(AvatarDistancePolicy.TIER_IMPOSTOR,
+                r.tiers[2]);
         // Heavy self / picked: demotion-protected, full
         // (but still counted -- see limit-1 picked case
         // in chatBubbleDedup). No friend flag exists
@@ -258,16 +261,20 @@ public class Build9108SeamsTest {
         }
         r = assign9108(self, new boolean[n], dist, cx,
                 5, true, true);
+        /* 9.122 intentional: impostor overflow;
+         * off = far simplified cap then names. */
+        assertEquals(5, r.fullCount);
+        assertEquals(0, r.simplifiedCount);
+        assertEquals(16, r.impostorCount);
+        assertEquals(0, r.namesOnlyCount);
+        assertEquals(AvatarDistancePolicy.TIER_IMPOSTOR,
+                r.tiers[n - 1]);
+        r = assign9108(self, new boolean[n], dist, cx,
+                5, false, true);
         assertEquals(5, r.fullCount);
         assertEquals(AvatarDistancePolicy
                 .SIMPLIFIED_EXTRA_CAP, r.simplifiedCount);
         assertEquals(4, r.namesOnlyCount);
-        assertEquals(names, r.tiers[n - 1]);
-        r = assign9108(self, new boolean[n], dist, cx,
-                5, false, true);
-        assertEquals(5, r.fullCount);
-        assertEquals(0, r.simplifiedCount);
-        assertEquals(n - 5, r.namesOnlyCount);
         // Complexity leg off: heavy inside limit full.
         r = assign9108(
                 new boolean[]{true, false, false},
@@ -408,7 +415,8 @@ public class Build9108SeamsTest {
         String prefs = new String(Files.readAllBytes(
             Paths.get("../app/src/main/res/xml/"
                     + "preferences_3d_perf.xml")), "UTF-8");
-        assertTrue(prefs.contains("Simplified distant avatars"));
+        /* 9.122 intentional: impostor row. */
+        assertTrue(prefs.contains("Avatar impostors"));
         assertTrue(prefs.contains("avatarCountLimit"));
         // Adaptive must not control LOD (9.94 rule stands).
         String adaptive = src("ui/render/AdaptiveGraphics.java");
@@ -455,10 +463,10 @@ public class Build9108SeamsTest {
                 new long[]{0L, 0L, 0L, 0L, 0L, 0L,
                         999999L, 0L},
                 5, true, true);
-        /* BUILD 9.114: all within 20 m, all full;
-         * the 3.2 m heavy is never simplified-naked. */
-        assertEquals(8, near.fullCount);
-        assertEquals(AvatarDistancePolicy.TIER_FULL,
+        /* 9.122 intentional: cap 5 full, near heavy
+         * clothed impostor, never simplified-naked. */
+        assertEquals(5, near.fullCount);
+        assertEquals(AvatarDistancePolicy.TIER_IMPOSTOR,
                 near.tiers[6]);
         // Same 3.2 m heavy avatar with slots to spare:
         // full, drawable + worn linksets (9.108 fence).

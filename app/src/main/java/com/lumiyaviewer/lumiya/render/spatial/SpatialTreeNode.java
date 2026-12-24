@@ -261,7 +261,11 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                                    float camX, float camY, float camZ,
                                    SLObjectInfo pickedObject) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
-        float[] scratch = new float[6];
+        /* BUILD 9.122 GC: shared scratch + generation
+         * cycle guard; was float[6] + IdentityHashMap
+         * set allocated per node per rebuild. */
+        float[] scratch = this.spatialTree.cullScratch;
+        int gen = this.spatialTree.addGen;
         /* BUILD 9.45: one timestamp + kill-switch read per
          * node walk; the tier decision itself is per prim,
          * beside the cull, on the same box/camera/exemptions
@@ -270,12 +274,10 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
         long nowMs = System.currentTimeMillis();
         boolean lodEnabled = GlobalOptions.INSTANCE.getInstance()
                 .dynamicLodEnabled;
-        java.util.Set<DrawListEntry> cycleGuard =
-                java.util.Collections.newSetFromMap(
-                        new java.util.IdentityHashMap<>());
         for (DrawListEntry first = getFirst();
-                first != null && cycleGuard.add(first);
+                first != null && first.cycleGen != gen;
                 first = first.getNext()) {
+            first.cycleGen = gen;
             if (cullPlanes != null
                     && first instanceof DrawListPrimEntry) {
                 SLObjectInfo obj =
@@ -301,10 +303,12 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                         camX, camY, camZ, lodExempt, lodEnabled);
                 float tan = LodTier.tanForBox(first.boundingBox,
                         camX, camY, camZ);
+                first.inListGen = gen;
                 ((DrawListPrimEntry) first).addToDrawList(drawList,
                         rawTier, tan, nowMs);
                 continue;
             }
+            first.inListGen = gen;
             first.addToDrawList(drawList);
         }
     }

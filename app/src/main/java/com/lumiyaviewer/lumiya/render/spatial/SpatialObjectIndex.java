@@ -84,14 +84,38 @@ public final class SpatialObjectIndex {
      * DrawList, so bounding dispatch bounds that GC
      * churn directly. */
     public static final long REBUILD_MIN_INTERVAL_MS = 50L;
+    /* BUILD 9.122 spatial rate (Moore: object-cause
+     * ~12.6/s in static captures, 7,443 rebuilds /
+     * 588 s; frustum suppression already works, the
+     * object cause dominates). Firestorm culls per
+     * frame but only dirty spatial groups rebuild
+     * their draw pools (MOVED gating + slop);
+     * Phoenix rebuilds the whole persistent list.
+     * Object-cause dispatch now coalesces to one per
+     * 100 ms (frustum stays 50 ms so camera turns
+     * stay responsive; forced bypasses both). Draw
+     * membership lag for a newly-visible object is
+     * bounded by 100 ms; positions are read live at
+     * draw, so nothing renders stale, only list
+     * membership waits. */
+    public static final long REBUILD_OBJECT_MIN_INTERVAL_MS
+            = 100L;
     private volatile long lastRebuildDispatchMs;
     private volatile boolean forcedRebuildPending;
     public volatile long rebuildsCoalesced;
     public static boolean rebuildDue(long nowMs,
             long lastDispatchMs, boolean forced) {
-        return forced || lastDispatchMs <= 0L
-                || nowMs - lastDispatchMs
-                        >= REBUILD_MIN_INTERVAL_MS;
+        return rebuildDue(nowMs, lastDispatchMs,
+                forced, 1);
+    }
+    public static boolean rebuildDue(long nowMs,
+            long lastDispatchMs, boolean forced,
+            int cause) {
+        if (forced || lastDispatchMs <= 0L) return true;
+        long interval = cause == 0
+                ? REBUILD_OBJECT_MIN_INTERVAL_MS
+                : REBUILD_MIN_INTERVAL_MS;
+        return nowMs - lastDispatchMs >= interval;
     }
     /* BUILD 9.118 (Firestorm spatial comparison):
      * Firestorm culls per frame, dirties per group,
@@ -120,6 +144,10 @@ public final class SpatialObjectIndex {
     public volatile long frustumSuppressed;
     public volatile long objectUpdatesSeen;
     public volatile long objectNoOpSuppressed;
+    /* BUILD 9.122: visible-moved suppressions (entry
+     * already in the last draw list, moved within its
+     * binned node -- membership unchanged, no rebuild). */
+    public volatile long objectVisibleMovedSuppressed;
     public volatile long rebuildsForced;
     public volatile long rebuildsFrustum;
     public volatile long rebuildsObject;
@@ -196,6 +224,53 @@ public final class SpatialObjectIndex {
         }
         return false;
     }
+    /* BUILD 9.122 visible-moved seam (Firestorm
+     * MOVED/slop shape): an entry that was IN the
+     * last completed draw list, is still indexed in
+     * the same binned node, exemption flags identical,
+     * matrix non-null, and whose bbox centre moved at
+     * most VISIBLE_MOVED_SLOP_M from the indexed
+     * snapshot does not change list membership by
+     * moving -- its world matrix is read live at
+     * draw. Suppressing its rebuild is what stops a
+     * standing crowd's avatar/attachment position
+     * updates rebuilding the whole list at coalesce
+     * rate. A culled entry (not in last list) never
+     * suppresses: culled->visible must rebuild (9.97
+     * fence). Snapshot refreshes on suppression, so
+     * slow drift accumulates in slop-sized steps and
+     * a genuinely travelling object rebuilds when it
+     * crosses nodes or the heartbeat/frustum walk
+     * re-culls. Avatar entries additionally set
+     * avatarMovedSinceRebuild so the 1 Hz heartbeat
+     * re-ranks tiers. */
+    public static final float VISIBLE_MOVED_SLOP_M = 4.0f;
+    public static boolean visibleMovedNoOp(
+            boolean snapshotValid, float[] snapshotBox,
+            float[] currentBox, int snapshotFlags,
+            int currentFlags, boolean sameNode,
+            boolean nodeBinned, boolean matrixNonNull,
+            boolean inLastDrawList) {
+        if (!snapshotValid || !sameNode || !nodeBinned
+                || !matrixNonNull || !inLastDrawList
+                || snapshotFlags != currentFlags
+                || snapshotBox == null
+                || currentBox == null
+                || snapshotBox.length < 6
+                || currentBox.length < 6) {
+            return false;
+        }
+        float dx = (currentBox[0] + currentBox[3]
+                - snapshotBox[0] - snapshotBox[3]) * 0.5f;
+        float dy = (currentBox[1] + currentBox[4]
+                - snapshotBox[1] - snapshotBox[4]) * 0.5f;
+        float dz = (currentBox[2] + currentBox[5]
+                - snapshotBox[2] - snapshotBox[5]) * 0.5f;
+        return dx * dx + dy * dy + dz * dz
+                <= VISIBLE_MOVED_SLOP_M
+                        * VISIBLE_MOVED_SLOP_M;
+    }
+
     public static boolean heartbeatDue(long nowMs,
             long lastRebuildMs, boolean frustumDiffers,
             boolean avatarsDiffer) {
@@ -540,6 +615,25 @@ public final class SpatialObjectIndex {
             }
             return false;
         }
+        /* BUILD 9.122 visible-moved suppression. */
+        if (visibleMovedNoOp(
+                drawListObjectEntry.indexedSnapshotValid,
+                drawListObjectEntry.indexedBoundingBox,
+                drawListObjectEntry.boundingBox,
+                drawListObjectEntry.indexedExemptionFlags,
+                flags, sameNode, nodeBinned,
+                obj.getWorldMatrix() != null,
+                drawListObjectEntry.inListGen != 0
+                        && drawListObjectEntry.inListGen
+                                == this.spatialTree.lastAddGen)) {
+            this.objectVisibleMovedSuppressed++;
+            drawListObjectEntry.snapshotIndexed(flags);
+            if (drawListObjectEntry
+                    instanceof DrawListAvatarEntry) {
+                this.avatarMovedSinceRebuild = true;
+            }
+            return false;
+        }
         this.spatialTree.updateObject(drawListObjectEntry);
         drawListObjectEntry.snapshotIndexed(flags);
         return false;
@@ -746,7 +840,8 @@ public final class SpatialObjectIndex {
         }
         long nowMs = System.currentTimeMillis();
         if (!rebuildDue(nowMs, this.lastRebuildDispatchMs,
-                this.forcedRebuildPending)) {
+                this.forcedRebuildPending,
+                this.pendingRebuildCause)) {
             this.rebuildsCoalesced++;
             return false;
         }

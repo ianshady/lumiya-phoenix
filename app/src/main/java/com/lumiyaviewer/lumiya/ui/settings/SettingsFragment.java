@@ -678,7 +678,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                         + " / target "
                         + Math.round(com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedTarget)
                         + "); avatars " + com.lumiyaviewer.lumiya.ui.render.AdaptiveGraphics.publishedAvatars + " (3-16), LOD not controlled"
-                    : "When busy areas slow down, dynamically grade resolution, texture size, draw distance and visible avatars (3-16) by FPS (draw distance capped 10-512 m; LOD not controlled)");
+                    : "When busy areas slow down, dynamically grade resolution, texture size, draw distance and full avatars (3-16, rest impostors) by FPS (draw distance capped 10-512 m; LOD not controlled)");
         }
         if (!adaptiveOn) {
             restoreAdaptiveSummaries996();
@@ -691,7 +691,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             }
             Preference avatarPref = findPreference("avatarCountLimit");
             if (avatarPref != null) {
-                avatarPref.setSummary("%s full avatars beyond 20 m (you count; avatars within 20 m always full, farther ones simplified or names only)");
+                avatarPref.setSummary("%s full avatars, largest on screen first (you count; picked avatar always full; past the limit clothed impostors, never naked)");
             }
             Preference dynPref = findPreference("gl_dynamic_lighting");
             if (dynPref != null) {

@@ -40,6 +40,14 @@ public final class SpatialTree {
      * next rebuild instead of up to 1 s later.
      * lastAvatarBudgetDemotedCount carries the scan
      * counter across the throttle window. */
+    /* BUILD 9.122: addDrawables generation + shared
+     * cull scratch (was: IdentityHashMap + float[6]
+     * allocated per node per rebuild). lastAddGen is
+     * the last COMPLETED generation; addGen is the
+     * in-progress one. Spatial-thread confined. */
+    public int addGen;
+    public int lastAddGen;
+    public final float[] cullScratch = new float[6];
     private int lastAvatarLimit = -1;
     private SLObjectInfo lastPickedForAvatars;
     private int lastAvatarBudgetDemotedCount;
@@ -124,7 +132,10 @@ public final class SpatialTree {
 
     public final void addDrawables(DrawList drawList) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
-        Debug.Printf("SpatialTree: adding drawables.", new Object[0]);
+        this.addGen++;
+        if (this.addGen == Integer.MAX_VALUE) {
+            this.addGen = 1;
+        }
         this.myAvatarTreeNode.addDrawables(drawList);
         for (SpatialTreeNode bin : this.bins) {
             for (SpatialTreeNode node = bin; node != null; node = node.getNextDepth()) {
@@ -156,6 +167,7 @@ public final class SpatialTree {
             drawList.avatarBudgetDemotedCount =
                     this.lastAvatarBudgetDemotedCount;
         }
+        this.lastAddGen = this.addGen;
         this.drawListChanged = false;
     }
 

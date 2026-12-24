@@ -24,6 +24,8 @@ public class Build9112AvatarSeamsTest {
             AvatarDistancePolicy.TIER_SIMPLIFIED;
     private static final int NAMES =
             AvatarDistancePolicy.TIER_NAMES_ONLY;
+    private static final int IMP =
+            AvatarDistancePolicy.TIER_IMPOSTOR;
     private static final long LIGHT = 10_000L;
     private static final long HEAVY = 200_000L;
 
@@ -82,29 +84,37 @@ public class Build9112AvatarSeamsTest {
                     limit, simplified, complexity,
                     AvatarDistancePolicy
                             .AGGREGATE_COMPLEXITY_BUDGET);
-            /* BUILD 9.114: near (<=20 m) avatars are
-             * always full, so full may exceed the
-             * limit by the protected set alone; the
-             * far full set keeps the hard limit. */
+            /* 9.122 intentional: impostor allocation.
+             * Protected = self/picked only; full <=
+             * max(limit, protected) with impostors on;
+             * off, near overflow stays full. Counts
+             * sum incl. impostor; demoted always 0. */
             int protectedCount = 0;
             for (int i = 0; i < self.length; i++) {
-                if (AvatarDistancePolicy.isTrimProtected(
-                        self[i], picked[i], wasFull[i],
-                        dist[i])) {
-                    protectedCount++;
+                if (self[i] || picked[i]) protectedCount++;
+                assertEquals(self[i] || picked[i],
+                        r.budgetProtected[i]);
+                assertFalse(r.budgetDemoted[i]);
+                if (r.tiers[i] == SIMP) {
+                    assertFalse(simplified);
+                    assertTrue(dist[i] > 20f);
                 }
             }
-            assertTrue("hard limit: full " + r.fullCount
-                    + " > limit " + limit,
-                    r.fullCount <= (simplified
-                            ? Math.max(Math.max(1, limit),
-                                    protectedCount)
-                            : Math.max(1, limit)));
+            assertEquals(0, r.budgetDemotedCount);
+            if (simplified) {
+                assertTrue(r.fullCount <= Math.max(
+                        Math.max(1, limit),
+                        protectedCount));
+            }
             assertTrue(r.simplifiedCount
                     <= AvatarDistancePolicy
                             .SIMPLIFIED_EXTRA_CAP);
+            assertTrue(r.impostorCount
+                    <= AvatarDistancePolicy
+                            .IMPOSTOR_EXTRA_CAP);
             assertEquals(self.length, r.fullCount
-                    + r.simplifiedCount + r.namesOnlyCount);
+                    + r.impostorCount + r.simplifiedCount
+                    + r.namesOnlyCount);
             return r;
         }
     }
@@ -119,20 +129,24 @@ public class Build9112AvatarSeamsTest {
         float[] d = {0f, 2f, 4f, 7f, 9f, 11f, 3f, 13f,
                 20f, 5f};
         for (int i = 0; i < 10; i++) b.dist(i, d[i]);
+        /* 9.122 intentional: cap binds near too,
+         * overflow clothed impostor. */
         Result r = b.go(5);
-        assertEquals(10, r.fullCount);
+        assertEquals(5, r.fullCount);
+        assertEquals(5, r.impostorCount);
         assertEquals(0, r.simplifiedCount);
         assertEquals(0, r.namesOnlyCount);
         for (int n : new int[]{8, 6}) {
             B v = new B(n);
             for (int i = 1; i < n; i++) v.dist(i, 3f + i);
             Result vr = v.go(5);
-            assertEquals(n, vr.fullCount);
+            assertEquals(5, vr.fullCount);
+            assertEquals(n - 5, vr.impostorCount);
             assertEquals(0, vr.simplifiedCount);
         }
         B near = new B(10);
         for (int i = 1; i < 10; i++) near.dist(i, 8f + i * 0.4f);
-        assertEquals(10, near.go(5).fullCount);
+        assertEquals(5, near.go(5).fullCount);
     }
 
     /* Case 2: self counts toward the limit. */
@@ -163,11 +177,10 @@ public class Build9112AvatarSeamsTest {
     @Test public void nearPriorityBounded() {
         B b = new B(9);
         for (int i = 1; i < 9; i++) b.dist(i, 0.5f * i);
+        /* 9.122 intentional: near overflow impostor. */
         Result r = b.go(5);
-        assertEquals(9, r.fullCount);
-        for (int i = 1; i < 9; i++) {
-            assertEquals(FULL, r.tiers[i]);
-        }
+        assertEquals(5, r.fullCount);
+        assertEquals(4, r.impostorCount);
         assertEquals(0, r.simplifiedCount);
         assertEquals(0, r.namesOnlyCount);
     }
@@ -180,9 +193,10 @@ public class Build9112AvatarSeamsTest {
         Result nearHeavy = new B(3).dist(1, 8f)
                 .cx(1, HEAVY).go(2);
         assertEquals(FULL, nearHeavy.tiers[1]);
+        /* 9.122 intentional: no complexity slot-skip. */
         Result r = new B(3).cx(1, HEAVY).go(2);
-        assertEquals(SIMP, r.tiers[1]);
-        assertEquals(FULL, r.tiers[2]);
+        assertEquals(FULL, r.tiers[1]);
+        assertEquals(IMP, r.tiers[2]);
         // Same heavy at 5 m / picked / self: full.
         assertEquals(FULL, new B(3).dist(1, 5f)
                 .cx(1, HEAVY).go(2).tiers[1]);
@@ -224,22 +238,17 @@ public class Build9112AvatarSeamsTest {
         for (int i = 1; i < 16; i++) {
             b.area(i, 100.0 + i, 100.0 + i);
         }
+        /* 9.122 intentional: no aggregate budget
+         * (Firestorm cap unlimited). */
         Result r = b.go(16);
-        assertEquals(7, r.budgetDemotedCount);
-        assertEquals(9, r.fullCount);
-        assertEquals(900_000L, r.fullComplexitySum);
+        assertEquals(0, r.budgetDemotedCount);
+        assertEquals(16, r.fullCount);
+        assertEquals(1_600_000L, r.fullComplexitySum);
         assertEquals(100_000L, r.protectedComplexitySum);
-        for (int i = 1; i <= 7; i++) {
-            assertEquals("demoted idx " + i, SIMP,
-                    r.tiers[i]);
-        }
-        for (int i = 8; i < 16; i++) {
+        for (int i = 0; i < 16; i++) {
             assertEquals(FULL, r.tiers[i]);
         }
-        assertEquals(FULL, r.tiers[0]);
-        // No backfill: freed slots stay empty even
-        // though simplified candidates exist.
-        assertEquals(7, r.simplifiedCount);
+        assertEquals(0, r.simplifiedCount);
     }
 
     /* Case 7: protected sum alone over budget stays;
@@ -249,16 +258,17 @@ public class Build9112AvatarSeamsTest {
         B b = new B(8);
         b.cx(0, 500_000L).picked(1).cx(1, 500_000L)
                 .dist(2, 3f).cx(2, 500_000L);
+        /* 9.122 intentional: budget retired. */
         Result r = b.go(5);
-        assertEquals(3, r.fullCount);
-        assertEquals(2, r.budgetDemotedCount);
-        assertEquals(1_500_000L, r.protectedComplexitySum);
-        assertEquals(1_500_000L, r.fullComplexitySum);
-        for (int i = 0; i < 3; i++) {
+        assertEquals(5, r.fullCount);
+        assertEquals(0, r.budgetDemotedCount);
+        assertEquals(1_000_000L, r.protectedComplexitySum);
+        assertEquals(1_520_000L, r.fullComplexitySum);
+        for (int i = 0; i < 5; i++) {
             assertEquals(FULL, r.tiers[i]);
         }
-        for (int i = 3; i < 8; i++) {
-            assertEquals(SIMP, r.tiers[i]);
+        for (int i = 5; i < 8; i++) {
+            assertEquals(IMP, r.tiers[i]);
         }
     }
 
@@ -273,10 +283,11 @@ public class Build9112AvatarSeamsTest {
             b.cx(i, cx[i - 1]).area(i, 100.0,
                     1000.0 - i);
         }
+        /* 9.122 intentional: budget retired. */
         Result r = b.go(9);
-        assertEquals(1, r.budgetDemotedCount);
-        assertEquals(SIMP, r.tiers[1]);
-        assertEquals(770_000L, r.fullComplexitySum);
+        assertEquals(0, r.budgetDemotedCount);
+        assertEquals(FULL, r.tiers[1]);
+        assertEquals(920_000L, r.fullComplexitySum);
         // Equal area + complexity: lowest priority
         // (smallest score area) demoted first.
         B t = new B(11).cx(0, 0L);
@@ -284,8 +295,8 @@ public class Build9112AvatarSeamsTest {
             t.cx(i, 100_000L).area(i, 100.0, 1000.0 - i);
         }
         Result tr = t.go(11);
-        assertEquals(1, tr.budgetDemotedCount);
-        assertEquals(SIMP, tr.tiers[10]);
+        assertEquals(0, tr.budgetDemotedCount);
+        assertEquals(FULL, tr.tiers[10]);
         assertEquals(FULL, tr.tiers[1]);
     }
 
@@ -293,12 +304,14 @@ public class Build9112AvatarSeamsTest {
      * while a far avatar holds a simplified slot. */
     @Test public void simplifiedCap() {
         B b = new B(40).picked(39).dist(38, 3f);
+        /* 9.122 intentional: impostor cap 48. */
         Result r = b.go(3);
         assertEquals(3, r.fullCount);
-        assertEquals(12, r.simplifiedCount);
-        assertEquals(25, r.namesOnlyCount);
+        assertEquals(0, r.simplifiedCount);
+        assertEquals(37, r.impostorCount);
+        assertEquals(0, r.namesOnlyCount);
         assertEquals(FULL, r.tiers[39]);
-        assertEquals(FULL, r.tiers[38]);
+        assertEquals(IMP, r.tiers[38]);
         // BUILD 9.114: crowd of near avatars all
         // full; the one far avatar is simplified,
         // never the reverse.
@@ -307,11 +320,12 @@ public class Build9112AvatarSeamsTest {
             crowd.dist(i, 0.25f * i);
         }
         crowd.dist(21, 60f);
+        /* 9.122 intentional: cap binds near crowd. */
         Result cr = crowd.go(3);
-        assertEquals(21, cr.fullCount);
-        assertEquals(1, cr.simplifiedCount);
-        assertEquals(SIMP, cr.tiers[21]);
-        assertEquals(FULL, cr.tiers[14]);
+        assertEquals(3, cr.fullCount);
+        assertEquals(19, cr.impostorCount);
+        assertEquals(IMP, cr.tiers[21]);
+        assertEquals(IMP, cr.tiers[14]);
     }
 
     /* Case 10: toggles. Simplified off: over-limit
@@ -320,10 +334,12 @@ public class Build9112AvatarSeamsTest {
      * within limit, budget inert. */
     @Test public void toggles() {
         B b = new B(10).allCx(HEAVY);
+        /* 9.122 intentional: impostors off, far
+         * overflow simplified. */
         Result off = b.go(5, false, true);
         assertEquals(5, off.fullCount);
-        assertEquals(0, off.simplifiedCount);
-        assertEquals(5, off.namesOnlyCount);
+        assertEquals(5, off.simplifiedCount);
+        assertEquals(0, off.namesOnlyCount);
         assertEquals(0, off.budgetDemotedCount);
         Result noCx = new B(16).allCx(100_000L)
                 .go(16, true, false);
@@ -348,10 +364,11 @@ public class Build9112AvatarSeamsTest {
         // fallback in distSelf; bands still allocate.
         B b = new B(6).noSelf();
         for (int i = 0; i < 6; i++) b.dist(i, 2f + i);
-        /* BUILD 9.114: all within 20 m of the
-         * fallback centre, all full at limit 2. */
+        /* 9.122 intentional: cap binds, impostor
+         * overflow at any distance. */
         Result r = b.go(2);
-        assertEquals(6, r.fullCount);
+        assertEquals(2, r.fullCount);
+        assertEquals(4, r.impostorCount);
         assertEquals(FULL, r.tiers[0]);
         assertEquals(FULL, r.tiers[1]);
         // Limit 0 / negative treated as 1, self full.
@@ -369,11 +386,12 @@ public class Build9112AvatarSeamsTest {
             z.cx(i, 100_000L).area(i, 100.0 + i,
                     1000.0 - i);
         }
+        /* 9.122 intentional: budget retired. */
         Result zr = z.go(12);
-        assertEquals(1, zr.budgetDemotedCount);
+        assertEquals(0, zr.budgetDemotedCount);
         assertEquals(FULL, zr.tiers[1]);
-        assertEquals(SIMP, zr.tiers[2]);
-        assertEquals(900_000L, zr.fullComplexitySum);
+        assertEquals(FULL, zr.tiers[2]);
+        assertEquals(1_000_000L, zr.fullComplexitySum);
     }
 
     /* Case 12: hysteresis preserved in band 4. The
@@ -386,13 +404,13 @@ public class Build9112AvatarSeamsTest {
         b.area(2, 120.0, 120.0);
         Result r = b.go(2);
         assertEquals(FULL, r.tiers[1]);
-        assertEquals(SIMP, r.tiers[2]);
+        assertEquals(IMP, r.tiers[2]);
         // Challenger >25% larger takes the slot.
         B c = new B(3);
         c.area(1, 100.0, 125.0);
         c.area(2, 130.0, 130.0);
         Result cr = c.go(2);
-        assertEquals(SIMP, cr.tiers[1]);
+        assertEquals(IMP, cr.tiers[1]);
         assertEquals(FULL, cr.tiers[2]);
     }
 
