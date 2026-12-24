@@ -1130,8 +1130,10 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                              * per-object camera-depth order
                              * (DrawList.buildAlphaOrder),
                              * not depth-bin reverse. */
-                            int[] alphaOrder9109 = com.lumiyaviewer.lumiya.render.spatial.DrawList.buildAlphaOrder(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
-                            for (int alphaK9109 = 0; alphaK9109 < alphaOrder9109.length; alphaK9109++) {
+                            /* BUILD 9.119: reusable alpha scratch (no per-frame arrays). */
+                            int alphaCount9119 = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
+                            int[] alphaOrder9109 = drawList.alphaScratchOrder();
+                            for (int alphaK9109 = 0; alphaK9109 < alphaCount9119; alphaK9109++) {
                                 i2 = alphaOrder9109[alphaK9109];
                                 try {
                                     c2 = 2;
@@ -1626,8 +1628,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         renderContext.clearFaceTexture();
                         /* BUILD 9.109: blended pass 2 in
                          * per-object camera-depth order. */
-                        int[] alphaOrder9109b = com.lumiyaviewer.lumiya.render.spatial.DrawList.buildAlphaOrder(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
-                        for (int alphaK9109b = 0; alphaK9109b < alphaOrder9109b.length; alphaK9109b++) {
+int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
+                        int[] alphaOrder9109b = drawList.alphaScratchOrder();
+                        for (int alphaK9109b = 0; alphaK9109b < alphaCount9119b; alphaK9109b++) {
                             i2 = alphaOrder9109b[alphaK9109b];
                             c2 = 2;
                             arrayList.get(i2).Draw(renderContext, 2);
@@ -2629,6 +2632,13 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     public final void setAvatarCountLimit(int limit) {
         this.avatarCountLimit = limit;
         SpatialIndex.INSTANCE.getInstance().setAvatarCountLimit(limit);
+    }
+
+    /* BUILD 9.120 restore fix passthrough: fresh
+     * avatar tier resort at the restored limit. */
+    public final void forceAvatarTierRefresh() {
+        SpatialIndex.INSTANCE.getInstance()
+                .forceAvatarTierRefresh();
     }
 
     public final void setDisplayedHUDid(int id) {

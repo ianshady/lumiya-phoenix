@@ -66,6 +66,17 @@ import java.util.UUID;
  * COMPLEXITY_DEMOTE_MIN_DIST_M of self; demotion
  * only beyond it. The hard count limit still bounds
  * the FAR full set exactly as 9.112/9.113.
+ *
+ * BUILD 9.120: the protected-first pass no longer
+ * depends on the simplified-tier toggle. Before,
+ * simplified OFF fell back to one legacy hard-limit
+ * pass for everyone, so a near crowd over the limit
+ * (default 5) became names-only despite the 20 m
+ * rule and the settings promise. Now self / picked /
+ * within-20 m avatars are always full; the simplified
+ * toggle only chooses the FAR overflow tier
+ * (simplified body vs names-only). Complexity and
+ * budget victims remain far-only.
  */
 public final class AvatarDistancePolicy {
 
@@ -360,8 +371,8 @@ public final class AvatarDistancePolicy {
          *  COMPLEXITY_DEMOTE_MIN_DIST_M of self, exit
          *  22 m for incumbents; 9.113 bounded it to
          *  self + picked + nearest-1 within 4 m).
-         *  Protected avatars are always full (when
-         *  the simplified tier is enabled) and never
+         *  Protected avatars are always full (whether
+         *  or not the simplified tier is enabled) and never
          *  complexity/budget/count trimmed. Computed
          *  at resort time; DrawList stores it per
          *  entry because it cannot be re-derived per
@@ -450,11 +461,11 @@ public final class AvatarDistancePolicy {
 
     /**
      * BUILD 9.112: one pure allocation replaces the
-     * sequential tierFor. BUILD 9.114 invariants:
+     * sequential tierFor. BUILD 9.114/9.120 invariants:
      * every trim-protected avatar (self / picked /
      * within COMPLEXITY_DEMOTE_MIN_DIST_M of self,
      * incumbents to the 22 m exit radius) is FULL
-     * whenever the simplified tier is enabled --
+     * regardless of the simplified-tier toggle --
      * no complexity slot-skip, no budget demotion,
      * no count-limit overflow, never simplified --
      * so fullCount may exceed fullLimit by the near
@@ -466,12 +477,12 @@ public final class AvatarDistancePolicy {
      * only complexity/budget victims, and are the
      * only simplified assignees
      * (simplifiedCount &lt;= SIMPLIFIED_EXTRA_CAP).
-     * With simplified off the legacy toggle promise
-     * is unchanged: hard limit for everyone,
-     * over-limit names-only, both complexity legs
-     * inert. (Names-only draws no body, so the
-     * naked-simplified harm Nessa ruled on does not
-     * arise on that path.)
+     * BUILD 9.120: with simplified off, protected
+     * near avatars still draw full and only FAR
+     * overflow is names-only; both complexity legs
+     * remain inert on that path. The toggle chooses
+     * the far overflow presentation, never whether
+     * a near avatar draws.
      *
      * Priority: band, then band 2 closest-to-self
      * first (effective distance, incumbents
@@ -575,24 +586,23 @@ public final class AvatarDistancePolicy {
                     flag(wasFull, i), dist(distSelfM, i));
         }
 
-        /* Full admission, two passes when the
-         * simplified tier is enabled: every protected
-         * (near / self / picked) avatar is full
-         * first, however many there are and however
-         * heavy; far avatars then fill only the
-         * slots left under the hard limit, with
-         * per-avatar complexity slot-passing. With
-         * simplified off, one legacy pass: hard limit
-         * for everyone, over-limit names-only. */
+        /* BUILD 9.120 full admission, always two
+         * passes: every protected (near / self /
+         * picked) avatar is full first, however many
+         * there are, however heavy, and whether or
+         * not simplified distant avatars are enabled;
+         * far avatars then fill only the slots left
+         * under the hard limit, with per-avatar
+         * complexity slot-passing when those legs are
+         * on. Simplified off changes only far
+         * overflow (names-only below). */
         boolean[] full = new boolean[n];
         int fullUsed = 0;
-        if (simplifiedEnabled) {
-            for (int r = 0; r < n; r++) {
-                int i = order[r];
-                if (result.budgetProtected[i]) {
-                    full[i] = true;
-                    fullUsed++;
-                }
+        for (int r = 0; r < n; r++) {
+            int i = order[r];
+            if (result.budgetProtected[i]) {
+                full[i] = true;
+                fullUsed++;
             }
         }
         for (int r = 0; r < n && fullUsed < limit; r++) {

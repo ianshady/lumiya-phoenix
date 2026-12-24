@@ -122,6 +122,8 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     private volatile int watchdogFirings;
     private volatile boolean loadedIntermediate;
     private long lastDiskTouchMs;
+    public static final long DISK_TOUCH_THROTTLE_MS =
+            30_000L;
 
     public final boolean isTextureRequested() {
         return this.textureRequested;
@@ -219,10 +221,38 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
             float y = mv[off + 13];
             float z = mv[off + 14];
             float dist = (float) Math.sqrt(x * x + y * y + z * z);
-            com.lumiyaviewer.lumiya.res.textures
-                    .TexturePriorityHints.noteVisible(
-                            this.drawableTextureParams.getUuid(),
-                            dist);
+            /* BUILD 9.118: HUD pass (active projection
+             * is the HUD matrix) notes the HUD flag;
+             * material maps are DrawableFaceTextures too,
+             * so drawn maps re-note/touch on this same
+             * path as diffuse. */
+            if (renderContext.getActiveProjectionMatrix()
+                    == renderContext.projectionHUDMatrix) {
+                com.lumiyaviewer.lumiya.res.textures
+                        .TexturePriorityHints.noteHud(
+                                this.drawableTextureParams
+                                        .getUuid());
+            } else {
+                com.lumiyaviewer.lumiya.res.textures
+                        .TexturePriorityHints.noteVisible(
+                                this.drawableTextureParams
+                                        .getUuid(), dist);
+            }
+            /* BUILD 9.118: baked/sculpt re-note while
+             * drawn (registration was admit/decode only,
+             * 60 s TTL, so a long-drawn baked/sculpt
+             * bundle lost protection mid-session). */
+            if (this.drawableTextureParams.getTextureClass()
+                    == TextureClass.Baked
+                    || this.drawableTextureParams
+                            .getTextureClass()
+                            == TextureClass.Sculpt) {
+                com.lumiyaviewer.lumiya.res.textures
+                        .TexturePriorityHints
+                        .noteProtectedClass(
+                                this.drawableTextureParams
+                                        .getUuid());
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -284,7 +314,13 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                      * at 600 s a continuously drawn
                      * bundle was pass-3-eligible (60 s
                      * floor) for ~90% of its cycle. */
-                    if (now - this.lastDiskTouchMs > 120_000L) {
+                    /* BUILD 9.118: holder throttle
+                     * 120 s -> 30 s (double throttle with
+                     * touchCacheFile's gate defeated the
+                     * 150 s emergency floor; drawn mtime
+                     * age now bounded under 75 s). */
+                    if (now - this.lastDiskTouchMs
+                            > DISK_TOUCH_THROTTLE_MS) {
                         this.lastDiskTouchMs = now;
                         try {
                             TextureCache.INSTANCE.getInstance()

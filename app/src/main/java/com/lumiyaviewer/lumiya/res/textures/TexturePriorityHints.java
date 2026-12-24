@@ -33,14 +33,23 @@ public final class TexturePriorityHints {
     private static final long HINT_TTL_MS = 60_000L;
     private static final int CAP = 8192;
     /* packed: bucket (0 close,1 medium,2 far) in low
-     * bits, selected flag bit 3, expiry ms above. */
+     * bits, selected flag bit 3, HUD flag bit 4
+     * (BUILD 9.118), expiry ms above bit 5. */
     private static final ConcurrentHashMap<UUID, Long> hints =
             new ConcurrentHashMap<>();
 
     private static long pack(int bucket, boolean selected,
             long nowMs) {
-        return ((nowMs + HINT_TTL_MS) << 4)
+        return pack(bucket, selected, false, nowMs);
+    }
+    private static long pack(int bucket, boolean selected,
+            boolean hud, long nowMs) {
+        return ((nowMs + HINT_TTL_MS) << 5)
+                | (hud ? 16L : 0L)
                 | (selected ? 8L : 0L) | (bucket & 7L);
+    }
+    private static boolean live(long v, long nowMs) {
+        return (v >>> 5) > nowMs;
     }
 
     public static int bucketForDistance(float distMeters) {
@@ -53,8 +62,9 @@ public final class TexturePriorityHints {
         if (uuid == null) return;
         long now = System.currentTimeMillis();
         Long old = hints.get(uuid);
-        boolean live = old != null && (old >>> 4) > now;
+        boolean live = old != null && live(old, now);
         boolean selected = live && (old & 8L) != 0;
+        boolean hud = live && (old & 16L) != 0;
         /* BUILD 9.110: keep the CLOSEST live bucket.
          * Last-writer-wins let any far prim sharing the
          * texture downgrade a near/worn face (Yoshidino
@@ -69,7 +79,28 @@ public final class TexturePriorityHints {
             bucket = Math.min(bucket, (int) (old & 7L));
         }
         if (hints.size() > CAP) hints.clear();
-        hints.put(uuid, pack(bucket, selected, now));
+        hints.put(uuid, pack(bucket, selected, hud, now));
+    }
+
+    /* BUILD 9.118: HUD textures are on screen by
+     * construction; the flag keeps them in the
+     * protected set even if a world-space note for
+     * the same UUID carries a far bucket. Bucket 0
+     * (close) for fetch/decode priority. */
+    public static void noteHud(UUID uuid) {
+        if (uuid == null) return;
+        long now = System.currentTimeMillis();
+        Long old = hints.get(uuid);
+        boolean selected = old != null && live(old, now)
+                && (old & 8L) != 0;
+        if (hints.size() > CAP) hints.clear();
+        hints.put(uuid, pack(0, selected, true, now));
+    }
+    public static boolean isHud(UUID uuid) {
+        if (uuid == null) return false;
+        Long v = hints.get(uuid);
+        return v != null && (v & 16L) != 0
+                && live(v, System.currentTimeMillis());
     }
 
     public static void noteSelected(UUID uuid) {
@@ -79,16 +110,19 @@ public final class TexturePriorityHints {
          * construction; do not preserve a stale far
          * bucket under the selected flag (the scan
          * read bucket=2 selected=true for the tail). */
+        Long old = hints.get(uuid);
+        boolean hud = old != null && live(old, now)
+                && (old & 16L) != 0;
         if (hints.size() > CAP) hints.clear();
-        hints.put(uuid, pack(0, true, now));
+        hints.put(uuid, pack(0, true, hud, now));
     }
 
     /** -1 = no live hint (invisible/unknown), else 0/1/2. */
     public static int bucketFor(UUID uuid) {
         if (uuid == null) return -1;
         Long v = hints.get(uuid);
-        if (v == null || (v >>> 4)
-                <= System.currentTimeMillis()) {
+        if (v == null || !live(v,
+                System.currentTimeMillis())) {
             return -1;
         }
         return (int) (v & 7L);
@@ -98,7 +132,7 @@ public final class TexturePriorityHints {
         if (uuid == null) return false;
         Long v = hints.get(uuid);
         return v != null && (v & 8L) != 0
-                && (v >>> 4) > System.currentTimeMillis();
+                && live(v, System.currentTimeMillis());
     }
 
     /** HTTP-queue priority for a Prim texture (lower =
@@ -237,17 +271,20 @@ public final class TexturePriorityHints {
                 System.currentTimeMillis() + HINT_TTL_MS);
     }
 
-    /** Lowercase UUID stems with a live selected/close
-     * hint or a live baked/sculpt registration. */
+    /** BUILD 9.118: lowercase UUID stems with ANY live
+     * hint (buckets 0/1/2, selected, HUD -- drawn
+     * material maps ride the same DrawableFaceTexture
+     * note path as diffuse) or a live baked/sculpt
+     * registration. Was selected/close only, so a
+     * drawn medium/far bundle was eviction-eligible
+     * while on screen. */
     public static java.util.Set<String> protectedStems() {
         long now = System.currentTimeMillis();
         java.util.Set<String> out =
                 new java.util.HashSet<>();
         for (java.util.Map.Entry<UUID, Long> e
                 : hints.entrySet()) {
-            long v = e.getValue();
-            if ((v >>> 4) > now
-                    && ((v & 8L) != 0 || (v & 7L) == 0)) {
+            if (live(e.getValue(), now)) {
                 out.add(e.getKey().toString()
                         .toLowerCase(java.util.Locale.US));
             }
@@ -255,6 +292,24 @@ public final class TexturePriorityHints {
         for (java.util.Map.Entry<UUID, Long> e
                 : protectedClass.entrySet()) {
             if (e.getValue() > now) {
+                out.add(e.getKey().toString()
+                        .toLowerCase(java.util.Locale.US));
+            }
+        }
+        return out;
+    }
+
+    /** BUILD 9.118: selected subset of protectedStems,
+     * exempt even above the evictor's pass-3 hard
+     * ceiling. */
+    public static java.util.Set<String> selectedStems() {
+        long now = System.currentTimeMillis();
+        java.util.Set<String> out =
+                new java.util.HashSet<>();
+        for (java.util.Map.Entry<UUID, Long> e
+                : hints.entrySet()) {
+            long v = e.getValue();
+            if (live(v, now) && (v & 8L) != 0) {
                 out.add(e.getKey().toString()
                         .toLowerCase(java.util.Locale.US));
             }

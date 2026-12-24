@@ -92,12 +92,14 @@ public class Build9114AvatarSeamsTest {
                     assertTrue("demoted near idx " + i,
                             dist[i] > 20f);
                 }
+                /* 9.120 intentional: protected near is
+                 * full with simplified on OR off. */
+                if (prot) {
+                    assertEquals("protected not full"
+                            + " idx " + i,
+                            FULL, r.tiers[i]);
+                }
                 if (simplified) {
-                    if (prot) {
-                        assertEquals("protected not full"
-                                + " idx " + i,
-                                FULL, r.tiers[i]);
-                    }
                     if (r.tiers[i] == SIMP) {
                         assertFalse("simplified protected"
                                 + " idx " + i, prot);
@@ -107,24 +109,22 @@ public class Build9114AvatarSeamsTest {
                     }
                 }
             }
-            if (simplified) {
-                /* Near overflow only: full may exceed
-                 * the limit by the protected set alone;
-                 * the far full set keeps the hard
-                 * limit exactly. */
-                assertTrue("full " + r.fullCount
-                        + " > max(limit, protected)",
-                        r.fullCount <= Math.max(
-                                Math.max(1, limit),
-                                protectedCount));
-                assertTrue("farFull " + farFull,
-                        farFull <= Math.max(0,
-                                Math.max(1, limit)
-                                        - protectedCount));
-            } else {
-                assertTrue("simplified-off hard limit",
-                        r.fullCount
-                                <= Math.max(1, limit));
+            /* 9.120 intentional: near overflow only,
+             * simplified on or off. Full may exceed
+             * the limit by the protected set alone;
+             * the far full set keeps the hard limit
+             * exactly. Simplified off only removes
+             * the far simplified tier. */
+            assertTrue("full " + r.fullCount
+                    + " > max(limit, protected)",
+                    r.fullCount <= Math.max(
+                            Math.max(1, limit),
+                            protectedCount));
+            assertTrue("farFull " + farFull,
+                    farFull <= Math.max(0,
+                            Math.max(1, limit)
+                                    - protectedCount));
+            if (!simplified) {
                 assertEquals(0, r.simplifiedCount);
                 assertEquals(0, r.budgetDemotedCount);
             }
@@ -258,20 +258,25 @@ public class Build9114AvatarSeamsTest {
         assertEquals(SIMP, r.tiers[5]);
     }
 
-    /* Case 6: simplified off keeps the legacy toggle
-     * promise exactly: hard limit for everyone,
-     * over-limit names-only (no body, no naked),
-     * legs inert, even in a dense near crowd. */
-    @Test public void simplifiedOffLegacy() {
+    /* Case 6 (9.120 intentional, supersedes the
+     * 9.114 simplified-off legacy pin): simplified
+     * off must not names-only a near crowd. Self +
+     * 7 heavy avatars within 20 m at limit 3 all
+     * draw full; the toggle only decides far
+     * overflow presentation. */
+    @Test public void simplifiedOffNearProtected() {
         B b = new B(8);
         for (int i = 1; i < 8; i++) {
             b.dist(i, 1f + i).cx(i, 300_000L);
         }
         Result r = b.go(3, false, true);
-        assertEquals(3, r.fullCount);
+        assertEquals(8, r.fullCount);
         assertEquals(0, r.simplifiedCount);
-        assertEquals(5, r.namesOnlyCount);
+        assertEquals(0, r.namesOnlyCount);
         assertEquals(0, r.budgetDemotedCount);
+        for (int i = 0; i < 8; i++) {
+            assertEquals(FULL, r.tiers[i]);
+        }
     }
 
     /* Case 7: complexity off, simplified on: near

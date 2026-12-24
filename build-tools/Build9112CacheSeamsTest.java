@@ -114,7 +114,10 @@ public class Build9112CacheSeamsTest {
                         9000L, 900_000L, now);
         assertTrue("pass3Deleted=" + r.pass3Deleted,
                 r.pass3Deleted > 0);
-        assertTrue(r.bytesAfter <= 8100L);
+        /* 9.120 intentional: latched purge floor
+         * 0.90xcap (8100) deletes to 8000 and the
+         * latch clears. */
+        assertEquals(8000L, r.bytesAfter);
         assertFalse(TextureCache.emergencyLatched);
 
         /* Same fixture unlatched: zero-delete (pass 6
@@ -142,8 +145,11 @@ public class Build9112CacheSeamsTest {
                 TextureCache.runEvictPass(
                         Arrays.asList(dir3), "byte",
                         10000L, 900_000L, now);
-        assertTrue(r3.filesDeleted > 0);
-        assertTrue(r3.bytesAfter <= 9000L);
+        /* 9.120 intentional: latched at 0.97xcap
+         * purge floor 0.90xcap converges (7 files),
+         * latch can clear. */
+        assertEquals(7, r3.filesDeleted);
+        assertEquals(9000L, r3.bytesAfter);
 
         TextureCache.clearDiskEvictHistoryForTest();
         File dir4 = fixture(97, 100, 180_000L);
@@ -161,10 +167,10 @@ public class Build9112CacheSeamsTest {
      * effective cap is 4 and resizing the HTTP pool
      * to it sticks in both directions. */
     @Test public void httpPoolSqueeze() {
-        /* 9.117 intentional: latched floor 4 -> 8. */
-        assertEquals(8, TextureCompressedCache
+        /* 9.120 intentional: latched squeeze 8 -> 16. */
+        assertEquals(16, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, true));
-        assertEquals(128, TextureCompressedCache
+        assertEquals(32, TextureCompressedCache /* 9.119 intentional: concurrency ceiling */
                 .effectiveDownloadCap(128, 0, false));
         HTTPFetchExecutor pool =
                 HTTPFetchExecutor.INSTANCE.getInstance();
@@ -174,18 +180,19 @@ public class Build9112CacheSeamsTest {
             TextureCompressedCache.resizeHttpPool(
                     TextureCompressedCache
                             .effectiveDownloadCap(128, 0, true));
-            assertEquals(8, pool.getCorePoolSize());
-            assertEquals(8, pool.getMaximumPoolSize());
+            assertEquals(16, pool.getCorePoolSize());
+            assertEquals(16, pool.getMaximumPoolSize());
             /* Settings touch to 128 while latched still
              * computes effective 4 (setMaxTextureDownloads
              * applies effective, never the raw cap). */
             TextureCompressedCache.resizeHttpPool(
                     TextureCompressedCache
                             .effectiveDownloadCap(128, 0, true));
-            assertEquals(8, pool.getMaximumPoolSize());
+            assertEquals(16, pool.getMaximumPoolSize());
+            /* 9.119 intentional: resize clamps to 32. */
             TextureCompressedCache.resizeHttpPool(128);
-            assertEquals(128, pool.getCorePoolSize());
-            assertEquals(128, pool.getMaximumPoolSize());
+            assertEquals(32, pool.getCorePoolSize());
+            assertEquals(32, pool.getMaximumPoolSize());
         } finally {
             TextureCompressedCache.resizeHttpPool(
                     Math.max(origCore, origMax));

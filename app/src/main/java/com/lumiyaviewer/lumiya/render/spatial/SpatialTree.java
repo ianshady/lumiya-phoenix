@@ -66,6 +66,27 @@ public final class SpatialTree {
         return this.rootNode.findNode$app_debug(drawListEntry.boundingBox);
     }
 
+    /* BUILD 9.118: node an entry would index into,
+     * without creating nodes (findNode creates
+     * children as a side effect; a no-op check must
+     * not mutate the tree). Null when the entry is
+     * not currently in that node. MyAvatar entries
+     * resolve to the MyAvatar node, same guard. */
+    public final InlineList<DrawListEntry>
+            peekNodeForObject(DrawListEntry drawListEntry) {
+        if ((drawListEntry instanceof DrawListAvatarEntry)
+                && ((DrawListAvatarEntry) drawListEntry)
+                        .getObjectAvatarInfo()
+                        .getIsMyAvatarField()) {
+            return this.myAvatarTreeNode;
+        }
+        return this.rootNode.peekNode(
+                drawListEntry.boundingBox);
+    }
+    public final MyAvatarTreeNode getMyAvatarTreeNode() {
+        return this.myAvatarTreeNode;
+    }
+
     private final void setEntryBin(SpatialTreeNode spatialTreeNode, int newBin) {
         if (newBin != spatialTreeNode.getDepthBin()) {
             if (spatialTreeNode.getDepthBin() != -1) {
@@ -163,6 +184,21 @@ public final class SpatialTree {
 
     public final void setDrawListChanged() {
         this.drawListChanged = true;
+    }
+
+    /* BUILD 9.120 restore fix: forget the last
+     * avatar resort so the next finalizeAvatars
+     * re-assigns every tier at the restored limit,
+     * even when the limit value equals the last
+     * resort's (Adaptive/thermal grade-down then
+     * toggle-off left >5 avatars names-only until
+     * restart; entry lastTier state must not
+     * outlive the grading that produced it). */
+    public final void invalidateAvatarTiers() {
+        this.lastAvatarLimit = -1;
+        this.lastAvatarResortMs = 0L;
+        this.lastPickedForAvatars = null;
+        setDrawListChanged();
     }
 
     public final void setEntryDepth(SpatialTreeNode spatialTreeNode, float distance) {

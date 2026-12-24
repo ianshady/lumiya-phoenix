@@ -24,7 +24,7 @@ import java.nio.file.Paths;
  *   emergency floor 150 s past the 120 s touch gate
  *   (refetch-after-evict of the touched set).
  * - Thermal: opt-in Thermal protection toggle
- *   (default OFF) + Adaptive-only, never mesh/
+ *   (default OFF), standalone since 9.120, never mesh/
  *   Materials; moderate status 2 floors at 1
  *   unless headroom+FPS corroborate (90 FPS shed
  *   to scale 40/Materials off in _33).
@@ -103,23 +103,22 @@ public class Build9117SeamsTest {
     }
 
     @Test public void agedTrickleEarlier() {
-        // Sandness _32 shape: oldest 27 s must admit.
+        /* 9.118 intentional: aged admission is now
+         * near-only anti-deadlock (bucket0/1/selected,
+         * 1/drain, >=60 s); the 20 s/4-per-drain
+         * trickle was a turnstile for far/unseen. */
         assertFalse(TextureCompressedCache.agedAdmit(
-            19_999L, 0));
+            59_999L, 0));
         assertTrue(TextureCompressedCache.agedAdmit(
-            20_000L, 0));
-        assertTrue(TextureCompressedCache.agedAdmit(
-            27_000L, 0));
-        // Per-drain bound unchanged (no flood).
-        assertTrue(TextureCompressedCache.agedAdmit(
-            600_000L, 3));
+            60_000L, 0));
         assertFalse(TextureCompressedCache.agedAdmit(
-            600_000L, 4));
+            600_000L, 1));
     }
 
     @Test public void downloadCapFloor() {
-        // Latched / deep-decode floor is 8, not 4.
-        assertEquals(8, TextureCompressedCache
+        // 9.120 intentional: latched squeeze 16;
+        // deep-decode floor stays 8.
+        assertEquals(16, TextureCompressedCache
             .effectiveDownloadCap(128, 0, true, false, 0));
         assertEquals(8, TextureCompressedCache
             .effectiveDownloadCap(128, 200, false, false, 0));
@@ -138,7 +137,7 @@ public class Build9117SeamsTest {
         // User cap below the floor is never raised.
         assertEquals(2, TextureCompressedCache
             .effectiveDownloadCap(2, 0, true, false, 0));
-        assertEquals(128, TextureCompressedCache
+        assertEquals(32, TextureCompressedCache /* 9.119 intentional: concurrency ceiling */
             .effectiveDownloadCap(128, 0, false, false, 0));
     }
 
@@ -235,15 +234,18 @@ public class Build9117SeamsTest {
             .avatarLimitFor(16, 1) >= 12);
     }
 
-    @Test public void thermalToggleAdaptiveOnly() {
-        // Nessa correction: toggle default OFF and
-        // Adaptive-only. Adaptive off: NEVER engages,
-        // severe/critical included, toggle or not.
+    @Test public void thermalToggleStandalone() {
+        // 9.120 intentional (supersedes 9.117
+        // Adaptive-only): toggle default OFF; toggle
+        // on engages standalone with Adaptive off,
+        // toggle off never sheds.
         for (int floor = 0; floor <= 4; floor++) {
-            assertEquals(0, AdaptiveGraphics
+            assertEquals(floor, AdaptiveGraphics
                 .effectiveLevel(0, floor, false, true));
-            assertEquals(0, AdaptiveGraphics
+            assertEquals(floor, AdaptiveGraphics
                 .effectiveLevel(4, floor, false, true));
+            assertEquals(0, AdaptiveGraphics
+                .effectiveLevel(4, floor, false, false));
         }
         // Toggle off + Adaptive on: FPS level only.
         assertEquals(0, AdaptiveGraphics
@@ -265,7 +267,8 @@ public class Build9117SeamsTest {
     @Test public void thermalToggleWiring()
             throws Exception {
         // Default OFF, device-global like Adaptive,
-        // dependency-greyed while Adaptive is off.
+        // standalone since 9.120: no dependency on
+        // the Adaptive toggle.
         String xml = new String(Files.readAllBytes(
             Paths.get("../app/src/main/res/xml/"
                 + "preferences_3d_perf.xml")), "UTF-8");
@@ -273,13 +276,12 @@ public class Build9117SeamsTest {
             "android:title=\"Thermal protection\""));
         assertTrue(xml.contains(
             "android:key=\"gl_thermal_floor\""));
-        assertTrue(xml.contains(
+        assertFalse(xml.contains(
             "android:dependency=\"gl_adaptive_graphics\""));
         pin("ui/render/RenderSettings.java",
             "getBoolean(\"gl_thermal_floor\", false)");
         pin("ui/render/WorldViewActivity.java",
-            "rs.adaptiveGraphicsEnabled\n"
-            + "                && rs.thermalFloorEnabled");
+            "boolean thermalActive = rs.thermalFloorEnabled;");
         pin("ui/render/WorldViewActivity.java",
             "adaptiveGraphics.clearThermalFloor()");
         // Thermal raise never drives GlobalOptions
@@ -313,6 +315,6 @@ public class Build9117SeamsTest {
         pin("ui/render/WorldViewActivity.java",
             "thermalFpsRatio, nowMs)");
         pin("ui/render/AdaptiveGraphics.java",
-            "if (!adaptiveEnabled) return 0;");
+            "int base = adaptiveEnabled");
     }
 }

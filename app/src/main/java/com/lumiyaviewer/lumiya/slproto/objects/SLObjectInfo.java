@@ -250,6 +250,64 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             applyTextureAnim(data, "compressed");
         }
     }
+
+    /* BUILD 9.121: compressed TextureAnim wire shape.
+     * Scan _43 selected '1 Prim Mesh Snow by Felix':
+     * mode=16 face=0 size=0x0 start=9.1503E-41
+     * length=0 rate=1.0, raw=1000000013ff0000
+     * 000000000000803f -- frozen snow. The compressed
+     * route read the 16-byte block AT teEnd, but the
+     * wire carries a U32 length prefix (16) first:
+     * 10 00 00 00 | 13 ff 00 00 (mode 0x13 =
+     * ON|LOOP|SMOOTH, face -1, size 0x0) | start 0.0
+     * | length 1.0 | rate. Reading at teEnd shifted
+     * every field by 4 (mode 0x10 = SMOOTH without
+     * ON, length 0), so the animation never ran.
+     * Validate the prefix: anything but 16 (or a
+     * truncated block) is malformed -- return null so
+     * applyCompressedTextureAnim keeps held state
+     * instead of clearing/misparsing a live anim.
+     * Prefix read little-endian by hand so the check
+     * does not depend on buffer order. Full route
+     * unaffected (its block arrives length-stripped). */
+    public static byte[] compressedTextureAnimBlock(
+            ByteBuffer buffer, int teEnd) {
+        if (buffer == null || teEnd < 0
+                || teEnd + 4 + TextureAnimState.WIRE_LENGTH
+                        > buffer.capacity()) {
+            return null;
+        }
+        int len = (buffer.get(teEnd) & 255)
+                | ((buffer.get(teEnd + 1) & 255) << 8)
+                | ((buffer.get(teEnd + 2) & 255) << 16)
+                | ((buffer.get(teEnd + 3) & 255) << 24);
+        if (len != TextureAnimState.WIRE_LENGTH) {
+            return null;
+        }
+        byte[] block =
+                new byte[TextureAnimState.WIRE_LENGTH];
+        for (int k = 0; k < block.length; k++) {
+            block[k] = buffer.get(teEnd + 4 + k);
+        }
+        return block;
+    }
+
+    /* BUILD 9.121: the 0x400 new-format particle
+     * block follows the TE, plus the whole compressed
+     * TextureAnim field when flag 0x40 is present:
+     * U32 length prefix + 16-byte block = 20, not the
+     * 16 assumed before (that landed the particle
+     * validation 4 bytes early whenever both flags
+     * were present). Particle-only (no 0x40) is
+     * unchanged: block starts at teEnd. The 94-98
+     * remaining / getInt==68 validation at the call
+     * site is unchanged and now measures from the
+     * true particle start. */
+    public static int compressedParticleBlockOffset(
+            int teEnd, boolean hasTextureAnim) {
+        return teEnd + (hasTextureAnim
+                ? 4 + TextureAnimState.WIRE_LENGTH : 0);
+    }
     /* BUILD 9.108: cabinet PBR recovery. Nessa confirms
      * the cabinets are authored PBR, but no 128 block is
      * held for any cabinet prim. Two defences:
@@ -2000,23 +2058,21 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         // never produced particles either. Validate the
         // block shape before applying so a misaligned
         // read cannot clear a live system.
-        // BUILD 9.110: flag 0x40's 16-byte TextureAnim
-        // block sits between the TE and the 0x400
-        // particle block; it was skipped unread.
-        // Absent flag clears held anim (Firestorm);
-        // present-but-unlocatable keeps it (see
+        // BUILD 9.110: flag 0x40's TextureAnim block
+        // sits between the TE and the 0x400 particle
+        // block; it was skipped unread. Absent flag
+        // clears held anim (Firestorm); present-but-
+        // unlocatable keeps it (see
         // applyCompressedTextureAnim).
+        // BUILD 9.121: the field is U32 length (16) +
+        // 16-byte block (snow scan _43); reading the
+        // block at teEnd froze the animation. See
+        // compressedTextureAnimBlock.
         if ((i & 64) != 0) {
             byte[] animBlock = null;
             try {
-                if (teEnd >= 0 && teEnd + 16
-                        <= byteBuffer.capacity()) {
-                    animBlock = new byte[16];
-                    for (int k = 0; k < 16; k++) {
-                        animBlock[k] =
-                                byteBuffer.get(teEnd + k);
-                    }
-                }
+                animBlock = compressedTextureAnimBlock(
+                        byteBuffer, teEnd);
             } catch (Exception eAnim) {
                 animBlock = null;
             }
@@ -2026,10 +2082,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
         if ((i & 1024) != 0) {
             try {
-                int pos = teEnd;
-                if ((i & 64) != 0) {
-                    pos += 16;
-                }
+                int pos = compressedParticleBlockOffset(
+                        teEnd, (i & 64) != 0);
                 int remaining = byteBuffer.capacity() - pos;
                 if (pos >= 0 && remaining >= 94 && remaining <= 98
                         && byteBuffer.getInt(pos) == 68) {

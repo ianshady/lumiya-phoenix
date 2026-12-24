@@ -69,17 +69,17 @@ public class Build9110SeamsTest {
         assertEquals(150 * MIB, r.bytesBefore);
         assertEquals(0, r.pass1Deleted);
         assertEquals(0, r.pass2Deleted);
-        // 150 -> 90 MiB in 6 deletions, <= 0.95xcap.
-        assertEquals(6, r.pass3Deleted);
-        assertEquals(90 * MIB, r.bytesAfter);
-        assertTrue(r.bytesAfter <= (long) (cap * 0.95));
+        /* 9.118 intentional: only-copy deletions
+         * stop at cap -- 150 -> 100 MiB in 5. */
+        assertEquals(5, r.pass3Deleted);
+        assertEquals(100 * MIB, r.bytesAfter);
         assertEquals(0, r.blockedBytes);
         assertEquals(0, r.nextEligibleMs);
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 5; i++) {
             assertFalse("oldest first " + i,
                 files.get(i).exists());
         }
-        for (int i = 6; i < 14; i++) {
+        for (int i = 5; i < 14; i++) {
             assertTrue(files.get(i).exists());
         }
         assertTrue("temp survives pass 3", temp.exists());
@@ -186,8 +186,9 @@ public class Build9110SeamsTest {
             TextureDiskCacheEvictor.evictIfNeeded(
                 Arrays.asList(base2), 1000, now,
                 15 * 60_000L);
-        assertTrue("pass1 to <=850 target",
-            r2.bytesAfter <= 850);
+        /* 9.118 intentional: pass1 only-copy floor
+         * is cap, not the 850 target (1200->900). */
+        assertEquals(900, r2.bytesAfter);
         assertTrue(r2.pass1Deleted > 0);
         assertEquals(0, r2.pass3Deleted);
     }

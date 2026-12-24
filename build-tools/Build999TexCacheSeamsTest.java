@@ -228,12 +228,15 @@ public class Build999TexCacheSeamsTest {
             TextureDiskCacheEvictor.evictIfNeeded(
                 java.util.Arrays.asList(tex2, textures),
                 1000, now, 15 * 60_000L);
+        /* 9.118 intentional: only-copy derived
+         * (old raw, mid sidecar) go before only-copy
+         * jp2, stopping at cap. */
         assertFalse(oldest.exists());
-        assertFalse(older.exists());
+        assertTrue(older.exists());
+        assertFalse(sidecar.exists());
         assertFalse(staleTemp.exists());
         assertTrue(fresh.exists());
-        assertTrue(r.bytesAfter <= 850 + 400); // sidecar may stay
-        assertTrue(r.bytesAfter <= 1000);
+        assertEquals(800, r.bytesAfter);
         assertTrue(r.filesDeleted >= 3);
         // Under cap now: a second pass deletes nothing fresh.
         TextureDiskCacheEvictor.Result r2 =
@@ -242,7 +245,7 @@ public class Build999TexCacheSeamsTest {
                 1000, now, 15 * 60_000L);
         assertEquals(0, r2.filesDeleted);
         assertTrue(fresh.exists());
-        assertTrue(sidecar.exists() || r.bytesAfter <= 850);
+        assertTrue(older.exists());
     }
 
     @Test public void diskEvictionWiredAndTouched()

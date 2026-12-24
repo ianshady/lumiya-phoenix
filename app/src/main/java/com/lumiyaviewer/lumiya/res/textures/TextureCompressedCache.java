@@ -77,12 +77,23 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         final boolean http;
         final long sequence;
         final long parkedAtMs;
+        /* BUILD 9.120: bucket at park time. The live
+         * hint TTL is 60 s, exactly the aged-admit
+         * threshold, and an undrawn parked texture is
+         * not re-noted -- by the time it aged, its
+         * bucket had decayed to -1 and the near-only
+         * aged floor could never fire for it
+         * (aged-admitted 0 at 170 s in scan _41). */
+        final int parkedBucket;
         DeferredFetch(TextureFetchRequest r, boolean http,
                 long seq) {
             this.request = r;
             this.http = http;
             this.sequence = seq;
             this.parkedAtMs = System.currentTimeMillis();
+            this.parkedBucket = TexturePriorityHints
+                    .bucketFor(r.getParams$app_debug()
+                            .getUuid());
         }
     }
     private final Object deferredLock = new Object();
@@ -104,6 +115,14 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
     private final java.util.concurrent.atomic.AtomicLong
             deferredAgedAdmittedTotal =
             new java.util.concurrent.atomic.AtomicLong();
+    /* BUILD 9.119 bound-park counter (fetch flood). */
+    private final java.util.concurrent.atomic.AtomicLong
+            boundParkedTotal =
+            new java.util.concurrent.atomic.AtomicLong();
+    /* BUILD 9.120 stall-floor counter. */
+    private final java.util.concurrent.atomic.AtomicLong
+            stallFloorAdmittedTotal =
+            new java.util.concurrent.atomic.AtomicLong();
     /* BUILD 9.116 admission-stall floor (Sandness:
      * 1027 parked, zero admitted). Latched at/over
      * cap+32MiB denies even close bucket; if the
@@ -119,21 +138,58 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
      * cap/eviction still bound total bytes; aged
      * admits are counted so scans see the floor
      * working instead of a silent stall. */
-    /* BUILD 9.117: 60 s -> 20 s. Sandness _32 parked
-     * 625 with oldest 27 s and agedAdmitted=0 -- the
-     * floor existed but had not fired yet, so the
-     * stall read as zero-admitted again. 20 s still
-     * leaves admission/eviction first move; the
-     * per-drain bound (4, drain on the 1 s tick)
-     * still caps aged inflow, and the download cap
-     * still gates execution of admitted work. */
-    public static final long AGED_ADMIT_MS = 20_000L;
-    public static final int AGED_ADMIT_PER_DRAIN = 4;
+    /* BUILD 9.117: 60 s -> 20 s, 4/drain (Sandness
+     * stall). BUILD 9.118 (Firestorm comparison):
+     * that trickle became a turnstile -- far/unseen
+     * parked work aged-admitted 4/s on the 1 s tick
+     * straight through the latch, refilling what the
+     * evictor just freed. Aged admission is now the
+     * anti-deadlock floor for near work only:
+     * bucket 0/1 or selected, 1 per drain, parked
+     * >=60 s, estimate below cap+32 MiB. Far/unseen
+     * never age-admit; they stay parked while
+     * latched/pressured and leave by admission when
+     * the estimate falls or by stale-demand drop
+     * (holders re-request if drawn again). */
+    public static final long AGED_ADMIT_MS = 60_000L;
+    public static final int AGED_ADMIT_PER_DRAIN = 1;
     public static boolean agedAdmit(long parkedAgeMs,
             int agedAdmittedThisDrain) {
         return parkedAgeMs >= AGED_ADMIT_MS
                 && agedAdmittedThisDrain
                         < AGED_ADMIT_PER_DRAIN;
+    }
+    public static boolean agedAdmit(long parkedAgeMs,
+            int agedAdmittedThisDrain, int bucket,
+            boolean selected, long estimatedBytes,
+            long capBytes) {
+        return agedAdmit(parkedAgeMs,
+                        agedAdmittedThisDrain)
+                && (selected || bucket == 0 || bucket == 1)
+                && capBytes > 0L
+                && estimatedBytes < capBytes
+                        + 32L * 1024L * 1024L;
+    }
+    private boolean agedAdmitNow(DeferredFetch d,
+            long nowMs, int agedAdmittedThisDrain) {
+        DrawableTextureParams params =
+                d.request.getParams$app_debug();
+        int liveBucket = TexturePriorityHints.bucketFor(
+                params.getUuid());
+        /* BUILD 9.120: closest of live / parked bucket
+         * (hint expiry must not demote aged near work
+         * to unseen; see DeferredFetch.parkedBucket). */
+        int bucket = liveBucket < 0 ? d.parkedBucket
+                : (d.parkedBucket < 0 ? liveBucket
+                        : Math.min(liveBucket,
+                                d.parkedBucket));
+        return agedAdmit(nowMs - d.parkedAtMs,
+                agedAdmittedThisDrain,
+                bucket,
+                TexturePriorityHints.isSelected(
+                        params.getUuid()),
+                TextureCache.estimatedCacheBytes(),
+                TextureCache.diskCapBytes());
     }
     public final long deferredOldestAgeMs() {
         long now = System.currentTimeMillis();
@@ -175,17 +231,29 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
             boolean bypassClass, int bucket,
             boolean pressure) {
         if (bypassClass) return true;
+        /* BUILD 9.118 pressure bands (brakes released
+         * during refill): while pressured, far/unseen
+         * defer from 0.85xcap and medium from
+         * 0.95xcap, latched or not; close always
+         * admits (selected/baked/sculpt are bypass).
+         * Was far/unseen only, from 0.90, unlatched
+         * only -- refill crossed the band unsqueezed. */
+        if (pressure && capBytes > 0L) {
+            if ((bucket == 2 || bucket < 0)
+                    && estimatedBytes >= (long) (capBytes
+                            * TextureDiskCacheEvictor
+                                    .TARGET_FRACTION)) {
+                return false;
+            }
+            if (bucket == 1 && estimatedBytes
+                    >= (long) (capBytes * 0.95)) {
+                return false;
+            }
+        }
         if (latched) {
             if (estimatedBytes < capBytes) return true;
             return bucket == 0 && estimatedBytes
                     < capBytes + 32L * 1024L * 1024L;
-        }
-        if (pressure && (bucket == 2 || bucket < 0)
-                && capBytes > 0L
-                && estimatedBytes >= (long) (capBytes
-                        * TextureDiskCacheEvictor
-                                .EMERGENCY_TARGET_FRACTION)) {
-            return false;
         }
         return true;
     }
@@ -212,13 +280,141 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 params.getUuid());
         return admitFetch(TextureCache.emergencyLatched(),
                 TextureCache.estimatedCacheBytes(),
-                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES,
+                TextureCache.diskCapBytes(),
                 bypass, bucket,
                 TextureCache.cachePressureActive());
     }
 
+    /* BUILD 9.119 fetch-flood bound (ElvenMyst scan:
+     * compressed pending 1175, httpPoolActive 104 /
+     * queued 1141 against effective cap 32, deferred
+     * 0, 217 threads). Admission previously checked
+     * only cache latch/pressure, so a login/crowd
+     * burst submitted everything to the pool at once;
+     * the pool had been constructed at the raw user
+     * cap (128) and shrinking it cannot stop already
+     * running fetches. Firestorm gates HTTP texture
+     * work on a semaphore (non-pipelined high water
+     * 40, low 20) and releases waiters in priority
+     * order (lltexturefetch.cpp acquireHttpSemaphore
+     * / releaseHttpWaiters); Phoenix OkHttp calls are
+     * synchronous per thread (no pipelining), so the
+     * mobile high water is 32. In-system HTTP work
+     * (active+queued) is bounded at 4x the effective
+     * cap; beyond that medium/far/unseen park in the
+     * existing deferred queue, whose drain sorts by
+     * LIVE priority and drops stale demand, instead
+     * of freezing priority in the pool heap. Bypass
+     * (selected/baked/sculpt) and close bucket 0
+     * always admit: near-crowd textures are never
+     * parked behind far bulk. Drain refills on every
+     * completion and the 1 s tick. */
+    public static final int MAX_HTTP_CONCURRENCY = 32;
+    public static int fetchInSystemBound(int effective) {
+        return Math.max(MAX_HTTP_CONCURRENCY,
+                Math.max(1, effective) * 4);
+    }
+    public static boolean admitWithinBound(
+            boolean bypass, int bucket,
+            int inSystem, int bound) {
+        return bypass || bucket == 0 || inSystem < bound;
+    }
+    private boolean bypassClass(TextureFetchRequest req) {
+        DrawableTextureParams params =
+                req.getParams$app_debug();
+        return params.getTextureClass()
+                        == TextureClass.Baked
+                || params.getTextureClass()
+                        == TextureClass.Sculpt
+                || TexturePriorityHints.isSelected(
+                        params.getUuid());
+    }
+    private int httpInSystem() {
+        int active = httpPoolActive();
+        int queued = httpPoolQueued();
+        if (active < 0 || queued < 0) return 0;
+        return active + queued;
+    }
+    private boolean admitWithinBoundNow(
+            TextureFetchRequest req) {
+        int effective = this.downloadExecutor
+                .maxConcurrentTasks();
+        return admitWithinBound(bypassClass(req),
+                TexturePriorityHints.bucketFor(
+                        req.getParams$app_debug()
+                                .getUuid()),
+                httpInSystem(),
+                fetchInSystemBound(effective));
+    }
+
+    /* BUILD 9.120 fetch-stall floor (scans _40/_41:
+     * 7 parked 58 s at 101 FPS pool idle; ElvenMyst
+     * 1076 parked, httpPoolActive/Queued 0,
+     * in-system 0, aged-admitted 0, cache pinned at
+     * the scaled cap, latch on). Convicted
+     * interaction, not the 9.119 in-system bound
+     * (boundParked 20, in-system 0 of bound 32):
+     * (1) a full cache is the steady state, but the
+     * latch clears only at <=0.90xcap while the
+     * evictor's only-copy floor stopped at cap, so
+     * the latch could never clear once full;
+     * (2) latched admission denies bucket 1/2/unseen
+     * at estimate >= cap outright; (3) the aged
+     * floor is near-only and its 60 s threshold
+     * equals the hint TTL, so parked buckets decayed
+     * to unseen before ageing (parkedBucket above).
+     * Firestorm has no cache-full admission gate:
+     * purge LRU to 0.80 (TEXTURE_CACHE_PURGE_AMOUNT
+     * 0.20, lltexturecache.cpp purgeTextures) and
+     * the HTTP semaphore alone bounds concurrency,
+     * waiters released in priority order
+     * (lltexturefetch.cpp releaseHttpWaiters).
+     * Phoenix form: admission may defer bulk, but
+     * never to zero while work is pending and the
+     * pool has idle slots -- the drain (1 s tick,
+     * completion, backpressure) fills the pool to
+     * the effective cap in live priority order,
+     * whatever the latch/pressure/bucket state.
+     * Throughput stays bounded by the effective cap
+     * and the 9.119 in-system bound; cache bytes
+     * stay bounded by cap + eviction (9.120 evictor
+     * purge floor). Stale demand still drops first. */
+    public static int stallFloorSlots(int inSystem,
+            int effectiveCap) {
+        int cap = Math.max(1, Math.min(effectiveCap,
+                MAX_HTTP_CONCURRENCY));
+        return Math.max(0, cap - Math.max(0, inSystem));
+    }
+    public static boolean stallFloorAdmit(int inSystem,
+            int effectiveCap) {
+        return stallFloorSlots(inSystem, effectiveCap) > 0;
+    }
+    /* New-request form: only when nothing is parked
+     * (a new far texture must not jump parked near
+     * work; the drain owns priority order then). */
+    private boolean stallFloorNow(boolean http) {
+        if (deferredFetchCount() > 0) return false;
+        int effective = this.downloadExecutor
+                .maxConcurrentTasks();
+        boolean ok = http
+                ? stallFloorAdmit(httpInSystem(), effective)
+                : stallFloorAdmit(
+                        this.downloadExecutor.activeCount()
+                                + this.downloadExecutor
+                                        .waitingCount(),
+                        effective);
+        if (ok) {
+            this.stallFloorAdmittedTotal
+                    .incrementAndGet();
+        }
+        return ok;
+    }
+
     private void parkDeferred(TextureFetchRequest req,
-            boolean http) {
+            boolean http, boolean boundPark) {
+        if (boundPark) {
+            this.boundParkedTotal.incrementAndGet();
+        }
         synchronized (this.deferredLock) {
             for (DeferredFetch d : this.deferredFetches) {
                 if (d.request == req) {
@@ -229,6 +425,11 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                     req, http, ++this.deferredSequence));
         }
         this.deferredParkedTotal.incrementAndGet();
+    }
+
+    private void parkDeferred(TextureFetchRequest req,
+            boolean http) {
+        parkDeferred(req, http, false);
     }
 
     private void removeDeferred(TextureFetchRequest req) {
@@ -281,11 +482,21 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 boolean anyActionable = false;
                 long drainNowMs =
                         System.currentTimeMillis();
+                /* BUILD 9.120: idle pool slots make the
+                 * queue actionable by themselves. */
+                int floorBudget = stallFloorSlots(
+                        httpInSystem(),
+                        this.downloadExecutor
+                                .maxConcurrentTasks());
                 for (DeferredFetch d : snapshot) {
                     if (d.request.isStaleDemand()
-                            || admitFetchNow(d.request)
-                            || agedAdmit(drainNowMs
-                                    - d.parkedAtMs, 0)) {
+                            || (admitFetchNow(d.request)
+                                && (!d.http
+                                    || admitWithinBoundNow(
+                                            d.request)))
+                            || agedAdmitNow(d, drainNowMs,
+                                    0)
+                            || floorBudget > 0) {
                         anyActionable = true;
                         break;
                     }
@@ -311,12 +522,44 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 for (DeferredFetch d : snapshot) {
                     boolean stale = d.request.isStaleDemand();
                     boolean aged = !stale
-                            && agedAdmit(drainNowMs
-                                    - d.parkedAtMs,
+                            && agedAdmitNow(d, drainNowMs,
                                     agedAdmitted);
-                    if (!stale && !aged
-                            && !admitFetchNow(d.request)) {
+                    boolean admitted = stale || aged
+                            || admitFetchNow(d.request);
+                    /* BUILD 9.120 stall floor: fill idle
+                     * pool slots in priority order even
+                     * when latch/pressure denies every
+                     * bucket. HTTP re-checks live
+                     * in-system (normal admits above may
+                     * have filled the pool); UDP spends
+                     * the shared floor budget. */
+                    boolean floor = false;
+                    if (!admitted && floorBudget > 0
+                            && (!d.http || stallFloorAdmit(
+                                    httpInSystem(),
+                                    this.downloadExecutor
+                                            .maxConcurrentTasks()))) {
+                        floor = true;
+                        admitted = true;
+                    }
+                    if (!admitted) {
                         continue;
+                    }
+                    /* BUILD 9.119: drain refills only to
+                     * the in-system bound (aged near
+                     * trickle exempt, 1/drain). BUILD
+                     * 9.120: stall floor is inside the
+                     * bound by construction (in-system
+                     * below effective <= bound). */
+                    if (!stale && !aged && !floor && d.http
+                            && !admitWithinBoundNow(
+                                    d.request)) {
+                        continue;
+                    }
+                    if (floor) {
+                        floorBudget--;
+                        this.stallFloorAdmittedTotal
+                                .incrementAndGet();
                     }
                     if (aged && !admitFetchNow(d.request)) {
                         agedAdmitted++;
@@ -368,7 +611,7 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
     /* BUILD 9.112: UDP fetch start parks the same way
      * instead of holding a downloadExecutor slot. */
     private void queueUdpOrDefer(TextureFetchRequest req) {
-        if (admitFetchNow(req)) {
+        if (admitFetchNow(req) || stallFloorNow(false)) {
             this.downloadExecutor.queueRequest(req);
         } else {
             parkDeferred(req, false);
@@ -511,10 +754,17 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
              * joined, cancel/stale still reach them) and
              * drain on latch clear / pass end /
              * completion. */
-            if (this.this$0.admitFetchNow(this)) {
-                this.this$0.submitHttpFetch(this);
-            } else {
+            if (!this.this$0.admitFetchNow(this)
+                    && !this.this$0.stallFloorNow(true)) {
                 this.this$0.parkDeferred(this, true);
+            } else if (!this.this$0
+                    .admitWithinBoundNow(this)) {
+                /* BUILD 9.119: bound park, not pool
+                 * flood; drain releases by live
+                 * priority / stale-drops. */
+                this.this$0.parkDeferred(this, true, true);
+            } else {
+                this.this$0.submitHttpFetch(this);
             }
         }
 
@@ -995,7 +1245,20 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
                 + " deferredAgedAdmittedTotal="
                 + this.deferredAgedAdmittedTotal.get()
                 + " deferredOldestAgeMs="
-                + deferredOldestAgeMs();
+                + deferredOldestAgeMs()
+                + " httpInSystem=" + httpInSystem()
+                + " fetchInSystemBound="
+                + fetchInSystemBound(
+                        this.downloadExecutor
+                                .maxConcurrentTasks())
+                + " boundParkedTotal="
+                + this.boundParkedTotal.get()
+                + " stallFloorAdmittedTotal="
+                + this.stallFloorAdmittedTotal.get()
+                + " stallFloorSlots="
+                + stallFloorSlots(httpInSystem(),
+                        this.downloadExecutor
+                                .maxConcurrentTasks());
     }
     private static int httpPoolCore() {
         try {
@@ -1045,7 +1308,7 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
      * bypass in StartingExecutor. Recomputed on every
      * fetch completion and cap change. */
     public static int effectiveDownloadCap(int userCap,
-            int decodeDepth) { return effectiveDownloadCap(userCap, decodeDepth, TextureCache.emergencyLatched(), TextureCache.cachePressureActive(), TextureCache.thermalShedLevel()); }
+            int decodeDepth) { return effectiveDownloadCap(userCap, decodeDepth, TextureCache.emergencyLatched(), TextureCache.cachePressureActive(), TextureCache.thermalShedLevel(), TextureCache.estimatedCacheBytes(), TextureCache.diskCapBytes()); }
     public static int effectiveDownloadCap(int userCap,
             int decodeDepth, boolean latched) {
         return effectiveDownloadCap(userCap, decodeDepth,
@@ -1074,7 +1337,39 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
     public static int effectiveDownloadCap(int userCap,
             int decodeDepth, boolean latched,
             boolean pressure, int thermalShedLevel) {
-        int cap = userCap;
+        return effectiveDownloadCap(userCap, decodeDepth,
+                latched, pressure, thermalShedLevel, 0L, 0L);
+    }
+    /* BUILD 9.118: download cap <=8 while the cache
+     * estimate is above 0.90xcap, whatever the latch/
+     * pressure state -- refill inflow is bounded by
+     * cache headroom, not only by brake state. */
+    public static int effectiveDownloadCap(int userCap,
+            int decodeDepth, boolean latched,
+            boolean pressure, int thermalShedLevel,
+            long estimatedBytes, long capBytes) {
+        /* BUILD 9.119: hard concurrency ceiling.
+         * User cap 128 constructed a 128-thread pool;
+         * Firestorm non-pipelined high water is 40 on
+         * desktop, Phoenix sync-OkHttp mobile form 32.
+         * Lower user caps still win; squeezes below
+         * unchanged. */
+        int cap = Math.min(userCap,
+                MAX_HTTP_CONCURRENCY);
+        /* BUILD 9.120 throughput under pressure:
+         * cache-full is steady state (scans _40/_41
+         * pinned at the scaled cap, download squeezed
+         * to 8 = quarter of the 32 ceiling, Firestorm
+         * non-pipelined low water 20). Latched /
+         * headroom squeeze is 16 (half ceiling, the
+         * pressure value); decode-depth and thermal
+         * squeezes below still win. Admission floor
+         * + in-system bound + eviction bound bytes. */
+        if (capBytes > 0L && estimatedBytes > (long) (
+                capBytes * TextureDiskCacheEvictor
+                        .EMERGENCY_TARGET_FRACTION)) {
+            cap = Math.min(cap, 16);
+        }
         /* BUILD 9.117 throughput floor: latched cap
          * 4 -> 8 and decode-depth>128 cap 4 -> 8.
          * Scan _33: admission drained (aged admits
@@ -1085,7 +1380,7 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
          * 128 user cap; admission deferral, the cache
          * cap and eviction still bound total bytes.
          * Thermal critical (4) keeps 4: heat wins. */
-        if (latched) cap = Math.min(cap, 8);
+        if (latched) cap = Math.min(cap, 16);
         else if (pressure) cap = Math.min(cap, 16);
         if (thermalShedLevel >= 4) cap = Math.min(cap, 4);
         else if (thermalShedLevel >= 3) {
@@ -1108,7 +1403,10 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
      * queued work drains at squeezed concurrency in
      * priority order. */
     public static void resizeHttpPool(int effective) {
-        int size = Math.max(1, effective);
+        /* BUILD 9.119: no caller can re-expand the
+         * pool past the ceiling (settings touch). */
+        int size = Math.max(1, Math.min(effective,
+                MAX_HTTP_CONCURRENCY));
         HTTPFetchExecutor pool = HTTPFetchExecutor.INSTANCE
                 .getInstance();
         if (size > pool.getMaximumPoolSize()) {

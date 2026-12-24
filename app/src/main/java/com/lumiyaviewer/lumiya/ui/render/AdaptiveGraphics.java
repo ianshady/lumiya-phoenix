@@ -150,36 +150,38 @@ public final class AdaptiveGraphics {
         return effectiveLevel(fpsLevel, thermalFloor,
                 adaptiveEnabled, false);
     }
-    /* BUILD 9.117 (Nessa correction, overriding
-     * 9.116): the thermal floor is Adaptive-only and
-     * opt-in. It NEVER engages with Adaptive off --
-     * severe included, removing 9.116's Adaptive-off
-     * engagement -- and never engages at all unless
-     * the separate Thermal protection toggle
-     * (gl_thermal_floor, default OFF) is on. Toggle
-     * on + Adaptive on: the floor may only raise the
-     * Adaptive level for scale/draw/texture/avatars
-     * grading and decode/fetch backpressure; the
+    /* BUILD 9.120 (Nessa fold-in, superseding the
+     * 9.117 Adaptive-only rule): Thermal protection
+     * is a standalone opt-in toggle
+     * (gl_thermal_floor, default OFF). Toggle OFF:
+     * no thermal shed of any kind, whatever Adaptive
+     * does. Toggle ON + Adaptive OFF: the thermal
+     * floor alone grades scale/draw/texture/avatars
+     * and decode/fetch backpressure. Toggle ON +
+     * Adaptive ON: effective level is max(FPS level,
+     * thermal floor). In every combination the
      * GlobalOptions extras (mesh rendering, Materials,
      * glow, clouds, physics, terrain, FXAA, shadows,
      * dynamic lighting, particles, hover text) ride
-     * the FPS level only, so thermal shed can never
-     * touch mesh LOD or the Materials toggle. Exact
-     * restore: toggle/Adaptive off or cool floor
-     * returns the FPS level (0 with Adaptive off)
-     * and the tick restores user settings. */
+     * the FPS level only (0 when Adaptive is off), so
+     * thermal shed can never touch mesh LOD/detail
+     * or the Materials toggle. Exact restore: toggle
+     * off or a cool floor returns the FPS level
+     * (0 with Adaptive off) and the tick restores
+     * user settings. */
     public static int effectiveLevel(int fpsLevel,
             int thermalFloor, boolean adaptiveEnabled,
             boolean thermalEnabled) {
-        if (!adaptiveEnabled) return 0;
-        int base = clamp(fpsLevel);
+        int base = adaptiveEnabled
+                ? clamp(fpsLevel) : 0;
         return thermalEnabled
                 ? Math.max(base, clamp(thermalFloor))
                 : base;
     }
-    /* BUILD 9.117: immediate floor clear when the
-     * toggle or Adaptive turns off -- no hysteresis
-     * dwell on a user opt-out. */
+    /* BUILD 9.117/9.120: immediate floor clear when
+     * the Thermal protection toggle turns off -- no
+     * hysteresis dwell on a user opt-out. Adaptive
+     * state alone no longer clears it. */
     public void clearThermalFloor() {
         thermalFloor = 0;
         thermalCoolSamples = 0;

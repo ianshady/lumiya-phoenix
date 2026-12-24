@@ -198,9 +198,9 @@ public class Build9116SeamsTest {
             .thermalFloorFor(0, Float.NaN));
         assertEquals(0, AdaptiveGraphics
             .thermalFloorFor(-1, Float.NaN));
-        // 9.117 intentional (Nessa correction):
-        // thermal floor is opt-in + Adaptive-only;
-        // the 3-arg seam defaults thermal OFF.
+        // 9.120 intentional: thermal is standalone
+        // opt-in; the 3-arg seam defaults thermal
+        // OFF, so Adaptive-off still reads 0 there.
         assertEquals(0, AdaptiveGraphics
             .effectiveLevel(0, 3, false));
         assertEquals(0, AdaptiveGraphics
@@ -259,14 +259,14 @@ public class Build9116SeamsTest {
         assertEquals(1, TextureCache
             .thermalGateSlots(2, 3));
         // Fetch cap: thermal term only tightens.
-        assertEquals(128, TextureCompressedCache
+        assertEquals(32, TextureCompressedCache /* 9.119 intentional: concurrency ceiling */
             .effectiveDownloadCap(128, 0, false, false, 0));
         assertEquals(8, TextureCompressedCache
             .effectiveDownloadCap(128, 0, false, false, 3));
         assertEquals(4, TextureCompressedCache
             .effectiveDownloadCap(128, 0, false, false, 4));
-        // Latched squeeze (9.117 floor 8).
-        assertEquals(8, TextureCompressedCache
+        // Latched squeeze (9.120 intentional: 16).
+        assertEquals(16, TextureCompressedCache
             .effectiveDownloadCap(128, 0, true, false, 0));
         // Old 4-arg seam unchanged at thermal 0.
         assertEquals(16, TextureCompressedCache
@@ -288,15 +288,14 @@ public class Build9116SeamsTest {
         // Sandness: parked must age-admit as a bounded
         // trickle, never zero-admitted forever, never
         // a flood.
-        /* 9.117 intentional: aged threshold 20 s. */
+        /* 9.118 intentional: aged >=60 s, 1/drain,
+         * near buckets only (see Build9118 seams). */
         assertFalse(TextureCompressedCache.agedAdmit(
-            19_999L, 0));
+            59_999L, 0));
         assertTrue(TextureCompressedCache.agedAdmit(
-            20_000L, 0));
-        assertTrue(TextureCompressedCache.agedAdmit(
-            600_000L, 3));
+            60_000L, 0));
         assertFalse(TextureCompressedCache.agedAdmit(
-            600_000L, 4));
+            600_000L, 1));
         // Latched denial shape that caused the stall
         // is unchanged for fresh entries; bypass and
         // close-under-ceiling still admit at once.

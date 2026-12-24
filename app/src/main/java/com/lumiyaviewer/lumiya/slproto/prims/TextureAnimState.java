@@ -31,6 +31,11 @@ package com.lumiyaviewer.lumiya.slproto.prims;
  * Wire layout (16 bytes, both routes): mode u8,
  * face s8 (-1 = all sides), sizeX u8, sizeY u8, then
  * start/length/rate as little-endian f32 at 4/8/12.
+ * BUILD 9.121: on the compressed route the 16-byte
+ * block is preceded by a U32 length prefix (16) at
+ * teEnd (snow scan _43); SLObjectInfo strips and
+ * validates it before parse. The full route's block
+ * arrives already length-stripped.
  * BUILD 9.113 (materials desk P2): the floats were
  * read big-endian in 9.110; the scan _21 fake legacy
  * IDs were TextureAnim blocks misread by the TE

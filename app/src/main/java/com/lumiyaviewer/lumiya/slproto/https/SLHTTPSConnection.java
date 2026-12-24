@@ -44,7 +44,7 @@ public class SLHTTPSConnection {
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
     private static X509ExtendedTrustManager trustManager = TlsPolicy.INSTANCE.createTrustManager();
-    private static OkHttpClient okHttpClient = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(new SLDNS()).connectionPool(new ConnectionPool(8, 5, TimeUnit.MINUTES)).connectTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).hostnameVerifier(TlsPolicy.INSTANCE.createHostnameVerifier()).addNetworkInterceptor(new CharsetStripInterceptor()).sslSocketFactory(INSTANCE.getSocketFactory(), trustManager).build();
+    private static OkHttpClient okHttpClient = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(new SLDNS()).connectionPool(new ConnectionPool(16, 5, TimeUnit.MINUTES) /* BUILD 9.119: idle pool matched to bounded fetch concurrency; 8 forced TLS re-handshake churn under burst */).connectTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).hostnameVerifier(TlsPolicy.INSTANCE.createHostnameVerifier()).addNetworkInterceptor(new CharsetStripInterceptor()).sslSocketFactory(INSTANCE.getSocketFactory(), trustManager).build();
 
     @JvmStatic
     public static final OkHttpClient getOkHttpClient() {

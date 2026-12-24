@@ -118,6 +118,15 @@ public final class SpatialIndex {
         }
     }
 
+    /* BUILD 9.120 restore fix passthrough. */
+    public final void forceAvatarTierRefresh() {
+        SpatialObjectIndex spatialObjectIndex =
+                this.objectIndex;
+        if (spatialObjectIndex != null) {
+            spatialObjectIndex.forceAvatarTierRefresh();
+        }
+    }
+
     public final void updateTerrainPatch(int x, int y, TerrainData terrainData) {
         Intrinsics.checkNotNullParameter(terrainData, "terrainData");
         SpatialObjectIndex spatialObjectIndex = this.objectIndex;

@@ -195,11 +195,18 @@ public class Build9109SeamsTest {
         TextureDiskCacheEvictor.Result r =
             TextureDiskCacheEvictor.evictIfNeeded(
                 Arrays.asList(base), 1000, now, grace);
-        assertFalse("oldest band evicted first",
+        /* 9.118 intentional: redundant raw goes
+         * first, jp2 demotes to only-copy-last and
+         * is kept; only-copy old raw goes before it
+         * to reach cap. Canonical jp2 survives. */
+        assertFalse("only-copy raw evicted",
             oldRaw.exists());
-        assertTrue("jp2 kept: band + bundle",
-            jp2.exists() && jp2Raw.exists());
-        assertEquals(1, r.deletedByClass[1]);
+        assertTrue("jp2 canonical kept", jp2.exists());
+        assertFalse("redundant raw evicted",
+            jp2Raw.exists());
+        assertEquals(2, r.deletedByClass[1]);
+        assertEquals(0, r.deletedByClass[0]);
+        assertEquals(600, r.bytesAfter);
         // Bundle stem parsing.
         assertEquals(uuid, TextureDiskCacheEvictor
             .bundleStem(uuid + ".jp2"));

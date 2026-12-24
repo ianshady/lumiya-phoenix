@@ -298,7 +298,7 @@ public class Build9108SeamsTest {
         assertTrue(TextureCache.decodeThreadsForCores(1) >= 2);
         // Backpressure: deep decode queue caps downloads;
         // shallow queue leaves the user cap alone.
-        assertEquals(128, TextureCompressedCache
+        assertEquals(32, TextureCompressedCache /* 9.119 intentional: ceiling */
                 .effectiveDownloadCap(128, 0));
         assertTrue(TextureCompressedCache
                 .effectiveDownloadCap(128, 200) <= 8);
@@ -361,10 +361,13 @@ public class Build9108SeamsTest {
             TextureDiskCacheEvictor.evictIfNeeded(
                 Arrays.asList(dir), 1000L, now,
                 TextureDiskCacheEvictor.DEFAULT_GRACE_MS);
-        assertFalse("jp2 evicted first", jp2.exists());
-        assertTrue("raw kept", raw.exists());
-        assertTrue("sidecar kept", side.exists());
-        assertTrue(r.bytesAfter <= 850L);
+        /* 9.118 intentional: derived-first -- sidecar
+         * then raw (redundant) go, jp2 canonical is
+         * kept as only copy. */
+        assertTrue("jp2 kept", jp2.exists());
+        assertFalse("raw evicted", raw.exists());
+        assertFalse("sidecar evicted", side.exists());
+        assertEquals(600L, r.bytesAfter);
         // Legacy partial-unanswered: no retries, TTL kept.
         assertEquals(0, SLMaterialStore
                 .partialUnansweredMaxRetries());
@@ -502,8 +505,15 @@ public class Build9108SeamsTest {
         String gltf = src("slproto/prims/GLTFMaterialStore.java");
         assertTrue(gltf.contains("scheduleInFlightWatchdog"));
         assertTrue(gltf.contains("inflight-watchdog-exhausted"));
-        // Clean tree: no dev tool.
-        assertFalse(new File("../app/src/main/java/com/"
+        // BUILD 9.121 pin correction: tree-aware.
+        // Clean tree (no Dev hook in WorldViewActivity):
+        // no dev tool. Dev tree (hook present): DevScan
+        // must exist -- the 9.120-dev failure was the
+        // reverse (DevScan present, hook wiped).
+        boolean devHook = src("ui/render/WorldViewActivity.java")
+            .contains("setupDevScanButton");
+        assertEquals(devHook, new File(
+            "../app/src/main/java/com/"
             + "lumiyaviewer/lumiya/ui/render/DevScan.java")
             .exists());
     }

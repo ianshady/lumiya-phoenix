@@ -245,6 +245,11 @@ public final class WorldSurfaceView extends GLSurfaceView {
         this.renderer.setAvatarCountLimit(i);
     }
 
+    /* BUILD 9.120 restore fix passthrough. */
+    public final void forceAvatarTierRefresh() {
+        this.renderer.forceAvatarTierRefresh();
+    }
+
     /* BUILD 9.22: the frame-cap control's entry point, called
      * from WorldViewActivity.onResume with the RenderSettings
      * value, so a changed setting takes effect on entering

@@ -72,10 +72,12 @@ public final class RenderSettings {
      * graphics toggle (key gl_adaptive_graphics, default OFF). */
     public final int zeroFgMultiplier;
     public final boolean adaptiveGraphicsEnabled;
-    /* BUILD 9.117: Thermal protection toggle (key
-     * gl_thermal_floor, default OFF, device-global
-     * like gl_adaptive_graphics). Opt-in only;
-     * engages solely inside Adaptive graphics. */
+    /* BUILD 9.117/9.120: Thermal protection toggle
+     * (key gl_thermal_floor, default OFF,
+     * device-global like gl_adaptive_graphics).
+     * Opt-in and standalone: works with Adaptive
+     * on or off when the user enables it; no shed
+     * at all while it is off. */
     public final boolean thermalFloorEnabled;
     public final boolean avatarPhysicsEnabled;
     public final int avatarPhysicsStrengthLevel;

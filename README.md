@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.117** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.121** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.117** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.121** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -426,7 +426,7 @@ parsed and dropped. Phoenix implements it:
   faceted kitchen cabinets were fixed by the 9.115 blend-pool parity
   (developer verdict: cabinets fixed); a marble countertop whose glTF
   base colour is still not delivered renders pale neutral rather than
-  marble, verdict pending.
+  marble (developer verdict: fine).
 
 - Progressive sluggishness after ~30 minutes in crowded areas (UI
   switching lag, eventual crash) was reported on both the S24 and
@@ -479,8 +479,21 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.117** is the current release. It is a clean build with no
-dev tools (verified in the shipped dex). Since 9.113: near-avatar
+**Build 9.121** is the current release. Since 9.117: cache eviction
+that protects textures still in use and removes redundant forms
+before the only copy, with the cache cap scaled to available storage,
+and suppression of unchanged object/camera updates (9.118); bounded
+texture downloads so login and crowded-area bursts cannot flood the
+device (9.119); stalled parked textures admitted again when download
+slots are idle, nearby avatars within 20 m always drawing in full,
+full restoration of settings and avatar drawing when Adaptive and
+Thermal protection are turned off, and the opt-in Thermal protection
+toggle usable on its own as well as with Adaptive (9.120); and
+compressed-route animated-texture blocks read at the correct offset,
+restoring scrolling effects such as falling snow (developer verdict:
+animated snow functional) (9.121). Apart from the snow verdict, these
+are built and rig-verified with device verdicts pending.
+Build 9.117 before it, since 9.113: near-avatar
 trim protection — nobody within 20 m is simplified (9.114); legacy
 blend-pool parity that fixed the faceted PBR kitchen cabinets
 (developer verdict: cabinets fixed), handshake/ObjectDeselect parity
@@ -488,9 +501,9 @@ blend-pool parity that fixed the faceted PBR kitchen cabinets
 fetch-admission deadlock fix and spatial rebuild coalescing (9.116);
 and in 9.117 the fallback widened to absent-material-block faces,
 fetch/cache throughput and eviction fixes, and an opt-in Thermal
-protection toggle (default off, Adaptive-only, never sheds mesh
-detail or Materials). Apart from the cabinets verdict, these are
-built and rig-verified with device verdicts pending.
+protection toggle (default off, never sheds mesh detail or
+Materials). Apart from the cabinets verdict, these are built and
+rig-verified with device verdicts pending.
 Build 9.113 before it, since 9.104: texture
 fetch/cache stranded-request and visible-texture unload fixes (9.105);
 materials/PBR/name fixes (9.106); a PrimCompute list-cycle wedge that
@@ -509,10 +522,8 @@ failures went to zero in the developer's crowd scan), TextureAnim
 endian correction, cache-thrash braking, a complexity budget that can
 demote, and removal of the zero-yield PBR background sweep. The
 developer verdict on the 9.113 crowd run was positive.
-Build 9.104 before it is the clean build: the
-9.103 release shipped with a developer diagnostic tool by mistake and
-has been withdrawn (release and tag deleted); 9.104 contains no dev
-tools. Since 9.93: Adaptive grades
+Build 9.104 before it: the 9.103 release was withdrawn (release and
+tag deleted). Since 9.93: Adaptive grades
 visible avatars 16→3 and no longer controls LOD (9.94); dynamic
 lighting and sun shadows, default off and Adaptive-controlled, plus a
 frame-generation guard that stops flapping (9.95); a deep-dive pass
@@ -559,7 +570,7 @@ plus the frame-generation heat detector turned off (see Known
 issues). Built and rig-verified; device verdict pending.
 Build 9.90 before it, since 9.81: an experimental
 Vulkan presenter (9.82, default off, capability-gated, fail-open) with
-the presenter moved to its own thread after a diagnostic log convicted
+the presenter moved to its own thread after a log convicted
 synchronous submit blocking the GL thread and starving rezzing (9.84);
 that log's selected-prim scan also convicted the hollow-prim inner-face
 geometry bug behind the wedge artifacts, fixed in 9.84. ZeroFG x2 frame

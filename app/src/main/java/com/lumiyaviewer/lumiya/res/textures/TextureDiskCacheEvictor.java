@@ -95,6 +95,57 @@ public final class TextureDiskCacheEvictor {
      * is how a latch sticks or flaps. Pass 1 target
      * stays TARGET_FRACTION (0.85). */
     public static final double EMERGENCY_TARGET_FRACTION = 0.90;
+    /* BUILD 9.118 (Firestorm cache comparison):
+     * protected/live stems are exempt in passes 1-2;
+     * pass 3 may delete protected non-selected only
+     * while the total is above this hard ceiling
+     * (cap + 128 MiB), oldest/rank order. Selected
+     * stems are exempt in every pass. Only-copy
+     * deletions stop at cap in every pass (never
+     * down to the 0.85 target): deleting the last
+     * form to buy hysteresis is refetch churn. */
+    public static final long PROTECTED_CEILING_EXTRA_BYTES =
+            128L * 1024L * 1024L;
+    /* BUILD 9.118 eviction rank, all passes (Firestorm
+     * keeps one form per texture; Phoenix keeps up to
+     * three, so redundant derived forms go first and
+     * the canonical jp2 last): 0 redundant sidecar,
+     * 1 redundant raw, 2 redundant jp2, 3 only-copy
+     * derived (raw/sidecar), 4 only-copy jp2. Rank is
+     * re-evaluated with the live form count as a pass
+     * deletes, so a jp2 whose derived forms were just
+     * deleted demotes to rank 4 in the same pass.
+     * cls is evictionClass: 0 jp2, 1 raw, 2 sidecar. */
+    public static int evictionRank(int cls, int formCount) {
+        if (formCount >= 2) {
+            if (cls == 2) return 0;
+            if (cls == 1) return 1;
+            return 2;
+        }
+        return cls == 0 ? 4 : 3;
+    }
+    /* BUILD 9.118 cap scaling (Firestorm 2048 MB cap,
+     * purge to 0.80; Phoenix was a flat 768 MiB for
+     * all forms): min(1536 MiB, max(768 MiB, free/8)),
+     * reserving free-2 GiB. The reserve can pull the
+     * cap below 768 MiB on a nearly-full volume
+     * (floor 256 MiB) -- a full disk greys more than
+     * a smaller cache. Unknown free (<=0) keeps the
+     * 768 MiB base. Pure seam; TextureCache supplies
+     * measured free space and logs it in the scan. */
+    public static final long MAX_CAP_BYTES =
+            1536L * 1024L * 1024L;
+    public static final long MIN_CAP_BYTES =
+            256L * 1024L * 1024L;
+    public static long scaledCapBytes(long freeBytes) {
+        if (freeBytes <= 0L) return DEFAULT_CAP_BYTES;
+        long cap = Math.min(MAX_CAP_BYTES,
+                Math.max(DEFAULT_CAP_BYTES, freeBytes / 8L));
+        cap = Math.min(cap,
+                freeBytes - 2L * 1024L * 1024L * 1024L);
+        return Math.max(MIN_CAP_BYTES,
+                Math.min(MAX_CAP_BYTES, cap));
+    }
 
     /* Severity gate: materially over cap, not 1 byte. */
     public static boolean emergencyPass3Applies(
@@ -170,7 +221,10 @@ public final class TextureDiskCacheEvictor {
                 || path.contains("/sculpt2-raw/");
     }
 
-    /* BUILD 9.113 fresh-pool tier (desk D): 1 redundant
+    /* BUILD 9.118: superseded by evictionRank +
+     * protected exemption (kept as a seam for the
+     * 9.113 pin; production no longer tiers by it).
+     * BUILD 9.113 fresh-pool tier (desk D): 1 redundant
      * forms of unprotected bundles, 2 only-copy
      * unprotected, 3 redundant protected, 4 only-copy
      * protected / baked/sculpt raw. Tiers demote, never
@@ -395,19 +449,25 @@ public final class TextureDiskCacheEvictor {
     /* BUILD 9.113 (cache desk D): protectedStems =
      * live selected/close + baked/sculpt jp2 stems
      * (TexturePriorityHints.protectedStems); rig calls
-     * with explicit sets. Null = none protected. */
+     * with explicit sets. Null = none protected.
+     * BUILD 9.118: protectedStems is every live hint
+     * (buckets 0/1/2, selected, HUD) + baked/sculpt;
+     * selectedStems is the selected subset, exempt
+     * even above the pass-3 hard ceiling. */
     public static Result evictIfNeeded(List<File> roots,
             long capBytes, long nowMs, long graceMs,
             boolean latched,
             java.util.Set<String> protectedStems) {
+        return evictIfNeeded(roots, capBytes, nowMs, graceMs,
+                latched, protectedStems, null);
+    }
+    public static Result evictIfNeeded(List<File> roots,
+            long capBytes, long nowMs, long graceMs,
+            boolean latched,
+            java.util.Set<String> protectedStems,
+            java.util.Set<String> selectedStems) {
         List<File> files = new ArrayList<>();
         if (roots != null) {
-            /* BUILD 9.105: dedupe roots/files by canonical
-             * path -- overlapping roots (same base listed
-             * twice, tex2 nested under another root) double-
-             * counted bytes and could evict to a phantom
-             * total. Both trees (tex2 + textures, every
-             * cache base) share the one cap. */
             java.util.Set<String> seenRoots =
                     new java.util.HashSet<>();
             for (File root : roots) {
@@ -423,10 +483,6 @@ public final class TextureDiskCacheEvictor {
                     }
                 }
             }
-            /* BUILD 9.107: dedupe files by absolute path
-             * (roots already canonical-deduped; per-file
-             * canonicalisation of ~2,200 files per pass
-             * competed with decode/download IO). */
             java.util.Set<String> seenFiles =
                     new java.util.HashSet<>();
             List<File> deduped = new ArrayList<>();
@@ -436,10 +492,6 @@ public final class TextureDiskCacheEvictor {
                 }
             }
             files = deduped;
-            /* BUILD 9.105: future mtimes (clock skew, restored
-             * cache) were hard-floor-exempt forever. Clamp to
-             * now so they age normally and a later pass can
-             * recycle them. */
             for (File file : files) {
                 if (file.lastModified() > nowMs) {
                     try {
@@ -449,39 +501,20 @@ public final class TextureDiskCacheEvictor {
                 }
             }
         }
-        /* BUILD 9.108: snapshot (mtime, length, class)
-         * once. BUILD 9.109 (cache desk C2): jp2-first
-         * no longer overrides LRU globally -- it applies
-         * only within an LRU age band (grace-sized), so
-         * a fresh jp2 is never evicted ahead of a much
-         * older raw, and a jp2 with no raw sibling in
-         * the cache (its only copy; deleting it forces
-         * a full re-download) is demoted out of class 0.
-         * Pass 2 (fresh pool) sorts pure mtime. */
+        /* BUILD 9.118: snapshot true class (jp2/raw/
+         * sidecar) -- the 9.109 demotion of an only-copy
+         * jp2 into the raw class is replaced by
+         * evictionRank's live form count, and
+         * deletedByClass now reports the true form. */
         final java.util.Map<File, long[]> snapshot =
                 new java.util.IdentityHashMap<>();
-        java.util.Set<String> rawStems =
-                new java.util.HashSet<>();
-        for (File file : files) {
-            if (evictionClass(file.getName()) == 1
-                    && !isTempName(file.getName())) {
-                rawStems.add(bundleStem(file.getName()));
-            }
-        }
-        long total = 0;
-        /* BUILD 9.113: bundle form-count per stem
-         * (non-temp files) + temp bytes, from the same
-         * snapshot the passes delete from. */
         final java.util.Map<String, Integer> formCounts =
                 new java.util.HashMap<>();
+        long total = 0;
         long tempBytesBefore = 0L;
         for (File file : files) {
             long length = Math.max(0L, file.length());
             int cls = evictionClass(file.getName());
-            if (cls == 0 && !rawStems.contains(
-                    bundleStem(file.getName()))) {
-                cls = 1;
-            }
             snapshot.put(file, new long[]{
                     file.lastModified(), length, cls});
             total += length;
@@ -498,300 +531,129 @@ public final class TextureDiskCacheEvictor {
                 protectedStems == null
                         ? java.util.Collections.<String>emptySet()
                         : protectedStems;
+        final java.util.Set<String> selectedSet =
+                selectedStems == null
+                        ? java.util.Collections.<String>emptySet()
+                        : selectedStems;
         long bytesBefore = total;
-        int deleted = 0;
-        long bytesDeleted = 0L;
-        int failedDeletes = 0;
-        int[] deletedByClass = new int[3];
-        long[] bytesDeletedByClass = new long[3];
-        int pass1Deleted = 0;
-        long pass1BytesDeleted = 0L;
-        int pass2Deleted = 0;
-        long pass2BytesDeleted = 0L;
-        int pass3Deleted = 0;
-        long pass3BytesDeleted = 0L;
-        int goneDeletes = 0;
-        long failedBytes = 0L;
-        int protectedDeleted = 0;
-        int onlyCopyDeleted = 0;
-        java.util.List<String> deletedStems =
-                new ArrayList<>();
-        /* BUILD 9.112: files whose delete already failed
-         * once this pass; a later pass retrying the same
-         * file must not double-count the failure. */
-        java.util.Set<File> deleteAttemptedFailed =
-                java.util.Collections.newSetFromMap(
-                        new java.util.IdentityHashMap<>());
-        /* BUILD 9.110: identity set of deleted files so
-         * pass 3 / blocked accounting never recounts a
-         * pass-1/2 deletion. */
-        java.util.Set<File> deletedFiles =
-                java.util.Collections.newSetFromMap(
-                        new java.util.IdentityHashMap<>());
-        final long bandMs = Math.max(1L, graceMs);
-
+        PassState st = new PassState();
+        st.total = total;
+        // Oldest-first within every rank phase.
         Collections.sort(files, new Comparator<File>() {
             @Override
             public int compare(File a, File b) {
-                long[] sa = snapshot.get(a);
-                long[] sb = snapshot.get(b);
-                long bandA = sa[0] / bandMs;
-                long bandB = sb[0] / bandMs;
-                if (bandA != bandB) {
-                    return bandA < bandB ? -1 : 1;
-                }
-                if (sa[2] != sb[2]) {
-                    return sa[2] < sb[2] ? -1 : 1;
-                }
-                return sa[0] < sb[0] ? -1
-                        : (sa[0] == sb[0] ? 0 : 1);
+                long ma = snapshot.get(a)[0];
+                long mb = snapshot.get(b)[0];
+                return ma < mb ? -1 : (ma == mb ? 0 : 1);
             }
         });
-
-        // Reap orphaned temps past the grace window even
-        // when under cap.
+        // Reap orphaned temps past grace even under cap.
         List<File> remaining = new ArrayList<>();
         for (File file : files) {
             if (isTempName(file.getName())
                     && nowMs - snapshot.get(file)[0] > graceMs) {
-                long length = snapshot.get(file)[1];
-                boolean reaped = file.delete();
-                int reapCls = classifyDeleteResult(reaped,
-                        !reaped && file.exists());
-                if (reapCls != 2) {
-                    if (reapCls == 1) goneDeletes++;
-                    total -= length;
-                    deleted++;
-                    bytesDeleted += length;
-                    deletedFiles.add(file);
-                    int cls = (int) snapshot.get(file)[2];
-                    deletedByClass[cls]++;
-                    bytesDeletedByClass[cls] += length;
+                if (st.delete(file, snapshot, formCounts,
+                        protectedSet, 0)) {
                     continue;
-                } else if (deleteAttemptedFailed.add(file)) {
-                    failedDeletes++;
-                    failedBytes += length;
                 }
             }
             remaining.add(file);
         }
-
-        /* BUILD 9.112: latched outer gate. A latched
-         * pass starting between the emergency target
-         * (0.90xcap since 9.113) and cap must still
-         * converge to it, or the squeeze
-         * (cap 4, derived off, admission deferral)
-         * sticks until growth crosses cap -- forever
-         * for a seated user. */
         long emergencyTarget = emergencyTargetBytes(
                 bytesBefore, capBytes);
-        if (total > capBytes
-                || (latched && total > emergencyTarget)) {
+        if (st.total > capBytes
+                || (latched && st.total > emergencyTarget)) {
             long target = (long) (capBytes * TARGET_FRACTION);
-            // Pass 1: grace-eligible, age-banded jp2-first.
+            List<File> graceEligible = new ArrayList<>();
             List<File> fresh = new ArrayList<>();
             for (File file : remaining) {
-                if (total <= target) {
-                    break;
-                }
-                if (nowMs - snapshot.get(file)[0] <= graceMs) {
+                if (nowMs - snapshot.get(file)[0] > graceMs) {
+                    graceEligible.add(file);
+                } else {
                     fresh.add(file);
-                    continue;
-                }
-                long length = snapshot.get(file)[1];
-                boolean del1 = file.delete();
-                int cls1 = classifyDeleteResult(del1,
-                        !del1 && file.exists());
-                if (cls1 != 2) {
-                    if (cls1 == 1) goneDeletes++;
-                    total -= length;
-                    deleted++;
-                    bytesDeleted += length;
-                    pass1Deleted++;
-                    pass1BytesDeleted += length;
-                    deletedFiles.add(file);
-                    { String stem1 = bundleStem(file.getName());
-                      deletedStems.add(stem1);
-                      Integer fc1 = formCounts.get(stem1);
-                      if (protectedSet.contains(stem1)
-                              || isProtectedClassRaw(file)) {
-                          protectedDeleted++;
-                      }
-                      if (fc1 == null || fc1 <= 1) {
-                          onlyCopyDeleted++;
-                      } }
-                    int cls = (int) snapshot.get(file)[2];
-                    deletedByClass[cls]++;
-                    bytesDeletedByClass[cls] += length;
-                } else if (deleteAttemptedFailed.add(file)) {
-                    failedDeletes++;
-                    failedBytes += length;
                 }
             }
-            /* BUILD 9.109 pass 2 (cache desk C3): still
-             * over cap -- delete fresh files only down
-             * TO CAP, not to target (1 byte over cap used
-             * to authorise gutting ~121 MB of fresh
-             * working set), pure mtime order (no jp2
-             * override in the fresh pool), hard floor
-             * 5 min. Ending over cap is handled by the
-             * retry timer, as before. */
-            /* BUILD 9.112: latched pass 2 breaks at the
+            /* BUILD 9.120 purge floor (scans _40/_41:
+             * cache pinned at/over the scaled cap,
+             * latch never clearing, passes deleting a
+             * few MB to ~cap). Latch clears only at
+             * <=0.90xcap, but only-copy deletions
+             * stopped at cap in every pass (9.118), so
+             * a cache whose bytes are mostly only-copy
+             * could never reach the clear threshold --
+             * permanent latch, permanent admission
+             * denial. Firestorm purgeTextures deletes
+             * LRU entries (its only form) down to 0.80
+             * of max (TEXTURE_CACHE_PURGE_AMOUNT 0.20).
+             * Phoenix form, latched only: only-copy
+             * unprotected floor is the emergency target
+             * 0.90xcap (rank order still redundant
+             * first, oldest first; protected exempt to
+             * cap+128MiB, selected always exempt,
+             * grace/hard/emergency age floors
+             * unchanged). Unlatched passes keep the
+             * 9.118 only-copy-to-cap floor. */
+            long onlyCopyFloor = latched
+                    ? emergencyTarget : capBytes;
+            /* Pass 1: grace-eligible. Redundant forms to
+             * the 0.85 target, only-copy to its floor,
+             * protected/selected exempt. */
+            st.runPass(graceEligible, snapshot, formCounts,
+                    protectedSet, selectedSet, 1,
+                    target, onlyCopyFloor, Long.MAX_VALUE);
+            /* Pass 2: fresh pool past the 5 min hard
+             * floor. Redundant to cap (latched: to the
              * emergency target so >5 min files alone can
-             * clear the latch without touching the 60 s
-             * pool. Unlatched floor stays cap (C3 fence). */
-            long pass2Floor = latched ? emergencyTarget
-                    : capBytes;
-            /* BUILD 9.113 (cache desk D): fresh pool is
-             * tier-ordered (protected/only-copy demoted),
-             * mtime within tier -- pure mtime deleted
-             * in-use bundles whole (jp2 oldest, raw
-             * seconds later, sidecar last) and converted
-             * the next memory eviction into re-download
-             * + re-decode + derived rewrite. Sorted
-             * unconditionally so pass 3 never depends on
-             * pass 2 having entered. Eligibility stays
-             * age-based; tiers only reorder. */
-            Collections.sort(fresh, new Comparator<File>() {
-                @Override
-                public int compare(File a, File b) {
-                    int ta = freshTier(
-                            protectedSet.contains(
-                                    bundleStem(a.getName())),
-                            isProtectedClassRaw(a),
-                            formCountOf(formCounts, a));
-                    int tb = freshTier(
-                            protectedSet.contains(
-                                    bundleStem(b.getName())),
-                            isProtectedClassRaw(b),
-                            formCountOf(formCounts, b));
-                    if (ta != tb) return ta < tb ? -1 : 1;
-                    long ma = snapshot.get(a)[0];
-                    long mb = snapshot.get(b)[0];
-                    return ma < mb ? -1
-                            : (ma == mb ? 0 : 1);
-                }
-            });
-            if (total > pass2Floor) {
-                for (File file : fresh) {
-                    if (total <= pass2Floor) {
-                        break;
-                    }
-                    if (isTempName(file.getName())
-                            || nowMs - snapshot.get(file)[0]
-                            <= HARD_FLOOR_MS) {
-                        continue;
-                    }
-                    long length = snapshot.get(file)[1];
-                    boolean del2 = file.delete();
-                    int cls2 = classifyDeleteResult(del2,
-                            !del2 && file.exists());
-                    if (cls2 != 2) {
-                        if (cls2 == 1) goneDeletes++;
-                        total -= length;
-                        deleted++;
-                        bytesDeleted += length;
-                        pass2Deleted++;
-                        pass2BytesDeleted += length;
-                        deletedFiles.add(file);
-                        { String stem2 = bundleStem(file.getName());
-                          deletedStems.add(stem2);
-                          Integer fc2 = formCounts.get(stem2);
-                          if (protectedSet.contains(stem2)
-                                  || isProtectedClassRaw(file)) {
-                              protectedDeleted++;
-                          }
-                          if (fc2 == null || fc2 <= 1) {
-                              onlyCopyDeleted++;
-                          } }
-                        int cls = (int) snapshot.get(file)[2];
-                        deletedByClass[cls]++;
-                        bytesDeletedByClass[cls] += length;
-                    } else if (deleteAttemptedFailed
-                            .add(file)) {
-                        failedDeletes++;
-                        failedBytes += length;
-                    }
+             * clear the latch), only-copy to cap,
+             * protected/selected exempt. */
+            List<File> pass2 = new ArrayList<>();
+            for (File file : fresh) {
+                if (!isTempName(file.getName())
+                        && nowMs - snapshot.get(file)[0]
+                                > HARD_FLOOR_MS) {
+                    pass2.add(file);
                 }
             }
-            /* BUILD 9.110 emergency pass 3 (see
-             * EMERGENCY_FLOOR_MS): still over cap after
-             * pass 2 and materially over at pass start --
-             * delete oldest non-temp fresh files past the
-             * 60 s floor to the emergency target. The
-             * fresh list is mtime-sorted by pass 2 above
-             * (entered whenever pass 1 ends over cap) and
-             * complete for the same reason. */
-            /* BUILD 9.112: latched pass 3 also enters
-             * under cap (above the emergency target)
-             * -- pass 2 may
-             * have ended there with only 60 s-pool files
-             * left. */
-            if ((total > capBytes && emergencyPass3Applies(
+            st.runPass(pass2, snapshot, formCounts,
+                    protectedSet, selectedSet, 2,
+                    latched ? emergencyTarget : capBytes,
+                    onlyCopyFloor, Long.MAX_VALUE);
+            /* Pass 3: emergency pool past the 150 s
+             * floor, materially over cap at pass start
+             * (or latched above the emergency target).
+             * Redundant to the emergency target,
+             * only-copy to cap, protected non-selected
+             * only above the cap+128 MiB hard ceiling,
+             * selected exempt. */
+            if ((st.total > capBytes && emergencyPass3Applies(
                     bytesBefore, capBytes, latched))
                     || (latched
-                            && total > emergencyTarget)) {
+                            && st.total > emergencyTarget)) {
+                List<File> pass3 = new ArrayList<>();
                 for (File file : fresh) {
-                    if (total <= emergencyTarget) {
-                        break;
-                    }
-                    if (deletedFiles.contains(file)
-                            || isTempName(file.getName())) {
-                        continue;
-                    }
-                    if (nowMs - snapshot.get(file)[0]
-                            <= EMERGENCY_FLOOR_MS) {
-                        continue;
-                    }
-                    long length = snapshot.get(file)[1];
-                    boolean del3 = file.delete();
-                    int cls3 = classifyDeleteResult(del3,
-                            !del3 && file.exists());
-                    if (cls3 != 2) {
-                        if (cls3 == 1) goneDeletes++;
-                        total -= length;
-                        deleted++;
-                        bytesDeleted += length;
-                        pass3Deleted++;
-                        pass3BytesDeleted += length;
-                        deletedFiles.add(file);
-                        { String stem3 = bundleStem(file.getName());
-                          deletedStems.add(stem3);
-                          Integer fc3 = formCounts.get(stem3);
-                          if (protectedSet.contains(stem3)
-                                  || isProtectedClassRaw(file)) {
-                              protectedDeleted++;
-                          }
-                          if (fc3 == null || fc3 <= 1) {
-                              onlyCopyDeleted++;
-                          } }
-                        int cls = (int) snapshot.get(file)[2];
-                        deletedByClass[cls]++;
-                        bytesDeletedByClass[cls] += length;
-                    } else if (deleteAttemptedFailed
-                            .add(file)) {
-                        failedDeletes++;
-                        failedBytes += length;
+                    if (!isTempName(file.getName())
+                            && nowMs - snapshot.get(file)[0]
+                                    > EMERGENCY_FLOOR_MS) {
+                        pass3.add(file);
                     }
                 }
+                st.runPass(pass3, snapshot, formCounts,
+                        protectedSet, selectedSet, 3,
+                        emergencyTarget, onlyCopyFloor,
+                        capBytes + PROTECTED_CEILING_EXTRA_BYTES);
             }
         }
-        /* BUILD 9.110: blocked accounting. Ending over
-         * cap means every eligible file was tried, so
-         * the overage is floor/temp-blocked (or failed
-         * deletes); report the earliest eligibility so
-         * the caller retries then, not on a fixed timer. */
+        total = st.total;
+        /* Blocked accounting: ending over cap (or
+         * latched over the emergency target) reports
+         * the overage and when enough age-blocked
+         * files cross their floor to cover it.
+         * Protected/selected/only-copy-floor residue
+         * is not age-blocked and stays out of the
+         * cumulative sum (time alone will not free
+         * it; admission/pressure own that brake). */
         long blockedBytes = 0L;
         long nextEligibleMs = 0L;
-        /* BUILD 9.112: blocked is measured against the
-         * latched target too (a latched pass ending
-         * above it is blocked, not done), the floor is
-         * the 60 s emergency floor whenever latched,
-         * and nextEligible is cumulative (enough files
-         * eligible to cover blockedBytes), not the
-         * earliest single file. Temps keep the grace
-         * floor and stay out of the cumulative sum:
-         * their reap does not reliably free overage. */
         if (total > capBytes
                 || (latched && total > emergencyTarget)) {
             blockedBytes = total - (latched
@@ -801,8 +663,22 @@ public final class TextureDiskCacheEvictor {
                             bytesBefore, capBytes, latched);
             List<long[]> eligible = new ArrayList<>();
             for (File file : remaining) {
-                if (deletedFiles.contains(file)
+                if (st.deletedFiles.contains(file)
                         || isTempName(file.getName())) {
+                    continue;
+                }
+                String stem = bundleStem(file.getName());
+                if (selectedSet.contains(stem)) continue;
+                boolean prot = protectedSet.contains(stem)
+                        || isProtectedClassRaw(file);
+                if (prot && total <= capBytes
+                        + PROTECTED_CEILING_EXTRA_BYTES) {
+                    continue;
+                }
+                if (formCountOf(formCounts, file) <= 1
+                        && total <= (latched
+                                ? emergencyTarget
+                                : capBytes)) {
                     continue;
                 }
                 long floorMs = severe ? EMERGENCY_FLOOR_MS
@@ -817,15 +693,146 @@ public final class TextureDiskCacheEvictor {
             nextEligibleMs = cumulativeEligibleMs(
                     eligible, blockedBytes);
         }
-        return new Result(bytesBefore, total, deleted,
-                files.size(), bytesDeleted, failedDeletes,
-                deletedByClass, bytesDeletedByClass,
-                pass1Deleted, pass1BytesDeleted,
-                pass2Deleted, pass2BytesDeleted,
-                pass3Deleted, pass3BytesDeleted,
-                blockedBytes, nextEligibleMs,
-                goneDeletes, failedBytes,
-                protectedDeleted, onlyCopyDeleted,
-                tempBytesBefore, deletedStems);
+        return new Result(bytesBefore, total, st.deleted,
+                files.size(), st.bytesDeleted,
+                st.failedDeletes, st.deletedByClass,
+                st.bytesDeletedByClass, st.pass1Deleted,
+                st.pass1BytesDeleted, st.pass2Deleted,
+                st.pass2BytesDeleted, st.pass3Deleted,
+                st.pass3BytesDeleted, blockedBytes,
+                nextEligibleMs, st.goneDeletes,
+                st.failedBytes, st.protectedDeleted,
+                st.onlyCopyDeleted, tempBytesBefore,
+                st.deletedStems);
+    }
+
+    /* BUILD 9.118: mutable pass accounting shared by
+     * the temp reap and passes 1-3 (one delete path,
+     * one classification, live form-count decrement
+     * so rank/floor decisions see deletions made
+     * earlier in the same pass). */
+    private static final class PassState {
+        long total;
+        int deleted;
+        long bytesDeleted;
+        int failedDeletes;
+        final int[] deletedByClass = new int[3];
+        final long[] bytesDeletedByClass = new long[3];
+        int pass1Deleted;
+        long pass1BytesDeleted;
+        int pass2Deleted;
+        long pass2BytesDeleted;
+        int pass3Deleted;
+        long pass3BytesDeleted;
+        int goneDeletes;
+        long failedBytes;
+        int protectedDeleted;
+        int onlyCopyDeleted;
+        final java.util.List<String> deletedStems =
+                new ArrayList<>();
+        final java.util.Set<File> deletedFiles =
+                java.util.Collections.newSetFromMap(
+                        new java.util.IdentityHashMap<>());
+        final java.util.Set<File> deleteAttemptedFailed =
+                java.util.Collections.newSetFromMap(
+                        new java.util.IdentityHashMap<>());
+
+        /* Returns true when the file is gone (deleted
+         * or vanished under us). pass 0 = temp reap. */
+        boolean delete(File file,
+                java.util.Map<File, long[]> snapshot,
+                java.util.Map<String, Integer> formCounts,
+                java.util.Set<String> protectedSet,
+                int pass) {
+            long length = snapshot.get(file)[1];
+            boolean del = file.delete();
+            int cls = classifyDeleteResult(del,
+                    !del && file.exists());
+            if (cls == 2) {
+                if (deleteAttemptedFailed.add(file)) {
+                    failedDeletes++;
+                    failedBytes += length;
+                }
+                return false;
+            }
+            if (cls == 1) goneDeletes++;
+            total -= length;
+            deleted++;
+            bytesDeleted += length;
+            deletedFiles.add(file);
+            int formCls = (int) snapshot.get(file)[2];
+            deletedByClass[formCls]++;
+            bytesDeletedByClass[formCls] += length;
+            if (pass == 1) {
+                pass1Deleted++;
+                pass1BytesDeleted += length;
+            } else if (pass == 2) {
+                pass2Deleted++;
+                pass2BytesDeleted += length;
+            } else if (pass == 3) {
+                pass3Deleted++;
+                pass3BytesDeleted += length;
+            }
+            if (pass != 0) {
+                String stem = bundleStem(file.getName());
+                deletedStems.add(stem);
+                Integer fc = formCounts.get(stem);
+                if (protectedSet.contains(stem)
+                        || isProtectedClassRaw(file)) {
+                    protectedDeleted++;
+                }
+                if (fc == null || fc <= 1) {
+                    onlyCopyDeleted++;
+                }
+                if (fc != null) {
+                    formCounts.put(stem,
+                            Math.max(0, fc - 1));
+                }
+            }
+            return true;
+        }
+
+        /* Rank phases 0..4, oldest-first within rank.
+         * A file deletes only while total is above its
+         * floor: redundantFloor for redundant forms,
+         * onlyCopyFloor for a bundle's last form,
+         * protectedFloor for protected non-selected
+         * (Long.MAX_VALUE = exempt). Selected never
+         * deletes. */
+        void runPass(List<File> candidates,
+                java.util.Map<File, long[]> snapshot,
+                java.util.Map<String, Integer> formCounts,
+                java.util.Set<String> protectedSet,
+                java.util.Set<String> selectedSet,
+                int pass, long redundantFloor,
+                long onlyCopyFloor, long protectedFloor) {
+            for (int rank = 0; rank <= 4; rank++) {
+                for (File file : candidates) {
+                    if (deletedFiles.contains(file)) {
+                        continue;
+                    }
+                    String stem = bundleStem(file.getName());
+                    if (selectedSet.contains(stem)) {
+                        continue;
+                    }
+                    int formCount = formCountOf(
+                            formCounts, file);
+                    int cls = (int) snapshot.get(file)[2];
+                    if (evictionRank(cls, formCount) != rank) {
+                        continue;
+                    }
+                    boolean prot = protectedSet.contains(stem)
+                            || isProtectedClassRaw(file);
+                    long floor = prot ? protectedFloor
+                            : (formCount <= 1 ? onlyCopyFloor
+                                    : redundantFloor);
+                    if (total <= floor) {
+                        continue;
+                    }
+                    delete(file, snapshot, formCounts,
+                            protectedSet, pass);
+                }
+            }
+        }
     }
 }

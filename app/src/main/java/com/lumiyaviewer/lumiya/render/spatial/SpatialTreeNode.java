@@ -386,6 +386,36 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
         return spatialTreeNode.findNode$app_debug(floats);
     }
 
+    /* BUILD 9.118: findNode without creating
+     * children -- same descent arithmetic, but a
+     * missing child stops at this node instead of
+     * allocating it. Used only to test whether an
+     * entry is already indexed in the node it would
+     * move to (no-op suppression). */
+    public final SpatialTreeNode peekNode(float[] floats) {
+        if (this.leaf) {
+            return this;
+        }
+        float f2 = Float.POSITIVE_INFINITY;
+        int i3 = -1;
+        for (int i2 = 0; i2 < 3; i2++) {
+            float f3 = (this.position[(this.splitAxis + 6) + 3] - this.position[this.splitAxis + 6]) / MIN_SIZE;
+            float f4 = this.position[this.splitAxis + 6] + ((f3 / MIN_SIZE) * i2);
+            if (floats[this.splitAxis] >= f4 && floats[this.splitAxis + 3] <= f4 + f3) {
+                float f = Math.abs(((f3 / MIN_SIZE) + f4) - ((floats[this.splitAxis] + floats[this.splitAxis + 3]) / MIN_SIZE));
+                if (f < f2) {
+                    f2 = f;
+                    i3 = i2;
+                }
+            }
+        }
+        if (i3 == -1 || this.children == null
+                || this.children[i3] == null) {
+            return this;
+        }
+        return this.children[i3].peekNode(floats);
+    }
+
     @Override // com.lumiyaviewer.lumiya.utils.InlineList
     public void removeEntry(DrawListEntry drawListEntry) {
         Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");

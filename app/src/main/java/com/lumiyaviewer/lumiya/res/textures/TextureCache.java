@@ -296,6 +296,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      * eviction grace (a file used 50 min ago kept its old
      * mtime, was grace-eligible, and evicted despite recent
      * use); future mtimes clamp to now. */
+    public static final long TOUCH_AGE_GATE_MS = 30_000L;
     public static void touchCacheFile(File file) {
         if (file == null) {
             return;
@@ -303,12 +304,17 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         try {
             long now = System.currentTimeMillis();
             long mtime = file.lastModified();
-            /* BUILD 9.109: touch age-gate 10 min -> 2 min
-             * (cache desk C4: mtime lagged real use by up
-             * to ~20 min, past the 15 min grace, so a
-             * continuously-drawn texture was grace-
-             * eligible while on screen). */
-            if (mtime > now || now - mtime > 120_000L) {
+            /* BUILD 9.109: touch age-gate 10 min -> 2 min.
+             * BUILD 9.118: 120 s -> 30 s. The holder
+             * throttle was also 120 s (DrawableFaceTexture),
+             * so a drawn file's mtime age cycled up to
+             * ~240 s and crossed the 150 s emergency
+             * floor mid-cycle -- the double throttle
+             * defeated the floor. Holder 30 s + gate
+             * 30 s + 10 s draw-check cadence bounds a
+             * drawn file's mtime age under 75 s. */
+            if (mtime > now || now - mtime
+                    > TOUCH_AGE_GATE_MS) {
                 file.setLastModified(now);
             }
         } catch (Exception ignored) {
@@ -416,6 +422,84 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         long until = nowMs + CACHE_PRESSURE_DWELL_MS;
         if (until > cachePressureUntilMs) {
             cachePressureUntilMs = until;
+        }
+    }
+
+    /* BUILD 9.118 pressure refresh (brakes released
+     * during refill): refresh the dwell on any pass
+     * deleting >32 MiB, and on any pass ending at or
+     * below the 0.85 target after starting over cap
+     * (the refill that follows is exactly when the
+     * brakes must stay on). Pass-3 deletion refresh
+     * (9.113) is kept in recordDiskEvictPass. */
+    public static boolean pressureRefreshDue(
+            long bytesBefore, long bytesAfter,
+            long bytesDeleted, long capBytes) {
+        if (bytesDeleted > 32L * 1024L * 1024L) {
+            return true;
+        }
+        return capBytes > 0L && bytesBefore > capBytes
+                && bytesAfter <= (long) (capBytes
+                        * TextureDiskCacheEvictor
+                                .TARGET_FRACTION);
+    }
+
+    /* BUILD 9.118 cap scaling: measured free space
+     * (minimum usable across cache roots, cached
+     * 30 s so per-commit triggers never stat) feeds
+     * TextureDiskCacheEvictor.scaledCapBytes. Logged
+     * in diskEvictHistorySummary. Any failure keeps
+     * the 768 MiB base. */
+    private static volatile long capFreeBytes;
+    private static volatile long capComputedMs;
+    private static volatile long capCachedBytes =
+            TextureDiskCacheEvictor.DEFAULT_CAP_BYTES;
+    public static long diskCapBytes() {
+        long now = System.currentTimeMillis();
+        if (now - capComputedMs < 30_000L
+                && capComputedMs > 0L) {
+            return capCachedBytes;
+        }
+        try {
+            long free = Long.MAX_VALUE;
+            for (File root : INSTANCE.getInstance()
+                    .diskCacheRoots()) {
+                File dir = root;
+                while (dir != null && !dir.exists()) {
+                    dir = dir.getParentFile();
+                }
+                if (dir != null) {
+                    long usable = dir.getUsableSpace();
+                    if (usable > 0L) {
+                        free = Math.min(free, usable);
+                    }
+                }
+            }
+            if (free != Long.MAX_VALUE) {
+                capFreeBytes = free;
+                capCachedBytes = TextureDiskCacheEvictor
+                        .scaledCapBytes(free);
+            }
+        } catch (Throwable ignored) {
+        }
+        capComputedMs = now;
+        return capCachedBytes;
+    }
+    public static long diskCapFreeBytes() {
+        return capFreeBytes;
+    }
+
+    /* BUILD 9.118 scan seams: when the pending flag
+     * was first set, and when the next delayed/retry
+     * wake is scheduled (0 = none). Suppression is
+     * derived in the summary from the eligibility
+     * seam, not stored. */
+    public static volatile long diskEvictPendingSinceMs;
+    public static volatile long diskEvictNextWakeMs;
+    static void noteDiskEvictPending() {
+        if (!DISK_EVICT_PENDING.getAndSet(true)) {
+            diskEvictPendingSinceMs =
+                    System.currentTimeMillis();
         }
     }
 
@@ -703,8 +787,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             String trigger, TextureDiskCacheEvictor.Result r,
             int roots, long startedMs, long endedMs) {
         return recordDiskEvictPass(trigger, r, roots,
-                startedMs, endedMs,
-                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES);
+                startedMs, endedMs, diskCapBytes());
     }
     static DiskEvictSnapshot recordDiskEvictPass(
             String trigger, TextureDiskCacheEvictor.Result r,
@@ -740,8 +823,12 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         /* BUILD 9.113 (desk C/D): any pass-3 deletion
          * refreshes the pressure dwell so brakes stay
          * on through refill; deleted stems feed the
-         * refetch counter. */
-        if (r.pass3Deleted > 0) {
+         * refetch counter. BUILD 9.118: also any
+         * >32 MiB pass and any pass ending <=target
+         * after starting over cap. */
+        if (r.pass3Deleted > 0 || pressureRefreshDue(
+                r.bytesBefore, r.bytesAfter,
+                r.bytesDeleted, capBytes)) {
             refreshCachePressure(endedMs);
         }
         noteEvictedStems(r.deletedStems);
@@ -765,7 +852,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 TextureDiskCacheEvictor.evictIfNeeded(
                         roots, capBytes, nowMs, graceMs,
                         emergencyLatched,
-                        TexturePriorityHints.protectedStems());
+                        TexturePriorityHints.protectedStems(),
+                        TexturePriorityHints.selectedStems());
         recordDiskEvictPass(trigger, result,
                 roots == null ? 0 : roots.size(), nowMs,
                 System.currentTimeMillis(), capBytes);
@@ -791,6 +879,13 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         emergencyLatched = false;
         /* BUILD 9.113: pressure + refetch state too. */
         cachePressureUntilMs = 0L;
+        /* BUILD 9.118: pending/nextWake + cap cache. */
+        diskEvictPendingSinceMs = 0L;
+        diskEvictNextWakeMs = 0L;
+        capComputedMs = 0L;
+        capFreeBytes = 0L;
+        capCachedBytes =
+                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES;
         synchronized (EVICTED_STEMS) {
             EVICTED_STEMS.clear();
         }
@@ -805,10 +900,13 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
           .append(" cumulativeBytesDeleted=")
           .append(DISK_EVICT_CUMULATIVE_BYTES.get())
           .append(" capBytes=")
+          .append(diskCapBytes())
+          .append(" capBaseBytes=")
           .append(TextureDiskCacheEvictor.DEFAULT_CAP_BYTES)
+          .append(" capFreeBytes=")
+          .append(diskCapFreeBytes())
           .append(" targetBytes=")
-          .append((long) (TextureDiskCacheEvictor
-                  .DEFAULT_CAP_BYTES
+          .append((long) (diskCapBytes()
                   * TextureDiskCacheEvictor.TARGET_FRACTION))
           .append(" emergencyLatched=")
           .append(emergencyLatched)
@@ -824,6 +922,36 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
           .append(DISK_BYTES_SINCE_EVICT.get())
           .append(" pending=").append(DISK_EVICT_PENDING.get())
           .append(" running=").append(DISK_EVICT_RUNNING.get())
+          /* BUILD 9.118: pendingSince/nextWake/
+           * suppression so a stuck-looking cache state
+           * is diagnosable from one scan. */
+          .append(" pendingSinceMs=")
+          .append(diskEvictPendingSinceMs)
+          .append(" pendingAgeMs=")
+          .append(DISK_EVICT_PENDING.get()
+                  && diskEvictPendingSinceMs > 0L
+                  ? System.currentTimeMillis()
+                          - diskEvictPendingSinceMs
+                  : 0L)
+          .append(" nextWakeMs=").append(diskEvictNextWakeMs)
+          .append(" nextWakeInMs=")
+          .append(diskEvictNextWakeMs > 0L
+                  ? diskEvictNextWakeMs
+                          - System.currentTimeMillis()
+                  : 0L)
+          .append(" suppressionEligibleAtMs=")
+          .append(evictEligibleAtMs(
+                  lastDiskEvictNextEligibleMs,
+                  LAST_DISK_EVICT_MS.get(),
+                  emergencyLatched))
+          .append(" suppressionActive=")
+          .append(lastDiskEvictOverCap
+                  && lastDiskEvictDeleted == 0
+                  && System.currentTimeMillis()
+                          < evictEligibleAtMs(
+                                  lastDiskEvictNextEligibleMs,
+                                  LAST_DISK_EVICT_MS.get(),
+                                  emergencyLatched))
           .append("\n");
         synchronized (DISK_EVICT_RING) {
             for (DiskEvictSnapshot snap : DISK_EVICT_RING) {
@@ -1115,8 +1243,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         if (!emergencyLatched && lastDiskEvictMs > 0L
                 && latchOnEstimate(false,
                         estimatedCacheBytes(),
-                        TextureDiskCacheEvictor
-                                .DEFAULT_CAP_BYTES)) {
+                        diskCapBytes())) {
             emergencyLatched = true;
             /* BUILD 9.113 (desk C): crossing also starts
              * the pressure dwell. */
@@ -1132,16 +1259,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         boolean byteTrigger = DISK_BYTES_SINCE_EVICT.get()
                 >= DISK_EVICT_BYTE_TRIGGER;
         if (!evictTriggerDue(force, byteTrigger,
-                estimatedCacheBytes(),
-                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES,
+                estimatedCacheBytes(), diskCapBytes(),
                 now, LAST_DISK_EVICT_MS.get())) {
             /* BUILD 9.117: above target but inside the
              * min interval -- park pending + schedule,
              * never forget (pending-not-running hole). */
             if (evictAboveTarget(estimatedCacheBytes(),
-                    TextureDiskCacheEvictor
-                            .DEFAULT_CAP_BYTES)) {
-                DISK_EVICT_PENDING.set(true);
+                    diskCapBytes())) {
+                noteDiskEvictPending();
                 long waitMs = DISK_EVICT_MIN_INTERVAL_MS
                         - (now - LAST_DISK_EVICT_MS.get())
                         + 100L;
@@ -1160,7 +1285,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 lastDiskEvictNextEligibleMs,
                 LAST_DISK_EVICT_MS.get(),
                 emergencyLatched)) {
-            DISK_EVICT_PENDING.set(true);
+            noteDiskEvictPending();
             long eligibleAt = evictEligibleAtMs(
                     lastDiskEvictNextEligibleMs,
                     LAST_DISK_EVICT_MS.get(),
@@ -1178,14 +1303,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
          * lastDiskEvictOverCap above). */
         long minIntervalMs = evictMinIntervalMs(
                 emergencyLatched, estimatedCacheBytes(),
-                TextureDiskCacheEvictor.DEFAULT_CAP_BYTES);
+                diskCapBytes());
         if (("byte".equals(trigger)
                 || "pending".equals(trigger))
                 && !lastDiskEvictOverCap
                 && LAST_DISK_EVICT_MS.get() > 0L
                 && now - LAST_DISK_EVICT_MS.get()
                         < minIntervalMs) {
-            DISK_EVICT_PENDING.set(true);
+            noteDiskEvictPending();
             scheduleDiskEvictDelayed(
                     minIntervalMs
                             - (now - LAST_DISK_EVICT_MS.get())
@@ -1194,7 +1319,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         }
         if (!DISK_EVICT_RUNNING.compareAndSet(false, true)) {
             /* Dropped pass is no longer forgotten. */
-            DISK_EVICT_PENDING.set(true);
+            noteDiskEvictPending();
             return;
         }
         final long bytesAtSnapshot =
@@ -1204,7 +1329,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             roots = diskCacheRoots();
         } catch (Exception e) {
             DISK_EVICT_RUNNING.set(false);
-            DISK_EVICT_PENDING.set(true);
+            noteDiskEvictPending();
             return;
         }
         Thread thread = new Thread(new Runnable() {
@@ -1217,8 +1342,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                      * called the latched=false overload). */
                     TextureDiskCacheEvictor.Result result =
                             runEvictPass(roots, trigger,
-                                    TextureDiskCacheEvictor
-                                            .DEFAULT_CAP_BYTES,
+                                    diskCapBytes(),
                                     TextureDiskCacheEvictor
                                             .DEFAULT_GRACE_MS,
                                     startedMs);
@@ -1281,7 +1405,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                             maybeEvictDiskCache(true, 0L,
                                     "pending");
                         } else {
-                            DISK_EVICT_PENDING.set(true);
+                            noteDiskEvictPending();
                             /* BUILD 9.117: schedule the
                              * eligibility wake here too;
                              * relying on the retry thread
@@ -1317,6 +1441,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 .compareAndSet(false, true)) {
             return;
         }
+        diskEvictNextWakeMs = System.currentTimeMillis()
+                + Math.max(100L, delayMs);
         Thread retry = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1347,6 +1473,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 lastDiskEvictNextEligibleMs,
                 System.currentTimeMillis(),
                 emergencyLatched);
+        diskEvictNextWakeMs = System.currentTimeMillis()
+                + delayMs;
         Thread retry = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1402,8 +1530,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                             || DISK_EVICT_PENDING.get()
                             || evictAboveTarget(
                                     estimatedCacheBytes(),
-                                    TextureDiskCacheEvictor
-                                            .DEFAULT_CAP_BYTES)) {
+                                    diskCapBytes())) {
                         /* Non-force: evictTriggerDue
                          * bounds walk frequency. */
                         maybeEvictDiskCache(false, 0L, "timer");

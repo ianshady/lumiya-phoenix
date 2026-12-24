@@ -20,6 +20,30 @@ public abstract class DrawListObjectEntry extends DrawListEntry {
         return this.objectInfo;
     }
 
+    /* BUILD 9.118 (Firestorm spatial comparison):
+     * last-indexed snapshot for no-op suppression.
+     * Firestorm culls per frame and only re-groups
+     * on MOVED; Phoenix invalidated the persistent
+     * DrawList on every object update, even when
+     * nothing spatial changed. The snapshot is the
+     * bbox + exemption flags at the last real index
+     * update -- never refreshed by a suppressed
+     * update, so slow drift accumulates against it
+     * and crosses the epsilon instead of creeping
+     * forever under it. */
+    public final float[] indexedBoundingBox = new float[6];
+    public int indexedExemptionFlags;
+    public boolean indexedSnapshotValid;
+    public void snapshotIndexed(int exemptionFlags) {
+        System.arraycopy(this.boundingBox, 0,
+                this.indexedBoundingBox, 0, 6);
+        this.indexedExemptionFlags = exemptionFlags;
+        this.indexedSnapshotValid = true;
+    }
+    public void clearIndexedSnapshot() {
+        this.indexedSnapshotValid = false;
+    }
+
     public final void updateBoundingBox() {
         float[] worldMatrix = this.objectInfo.getWorldMatrix();
         if (worldMatrix == null) {

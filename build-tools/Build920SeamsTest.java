@@ -181,16 +181,25 @@ public class Build920SeamsTest {
         obj.ApplyObjectUpdate(compressed(0x400, null, newBlock(0x23456789)));
         assertParticles(obj, 0x23456789);
 
-        // Texture-anim block (16 bytes) precedes the new
-        // particle block when both flags are present.
-        byte[] trailing = new byte[16 + 94];
-        trailing[0] = 1; // mode
-        trailing[1] = -1; // face
-        trailing[2] = 4;
-        trailing[3] = 4;
-        System.arraycopy(newBlock(0x3456789A), 0, trailing, 16, 94);
+        // BUILD 9.121 fixture correction: the texture-
+        // anim field preceding the new particle block
+        // is U32 length (16) + 16-byte block (snow scan
+        // _43), not 16 raw bytes. This fixture encoded
+        // the old misread shape, which froze TextureAnim
+        // and landed the particle read 4 bytes early.
+        byte[] trailing = new byte[20 + 94];
+        trailing[0] = 16; // U32 length, little-endian
+        trailing[4] = 1; // mode ON
+        trailing[5] = -1; // face
+        trailing[6] = 4;
+        trailing[7] = 4;
+        System.arraycopy(newBlock(0x3456789A), 0, trailing, 20, 94);
         obj.ApplyObjectUpdate(compressed(0x40 | 0x400, null, trailing));
         assertParticles(obj, 0x3456789A);
+        assertNotNull(obj.textureAnim);
+        assertEquals(1, obj.textureAnim.mode);
+        assertEquals(-1, obj.textureAnim.face);
+        assertEquals("compressed", obj.texAnimLastRoute);
     }
 
     @Test

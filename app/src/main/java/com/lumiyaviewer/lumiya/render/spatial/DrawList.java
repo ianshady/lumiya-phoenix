@@ -376,6 +376,64 @@ public final class DrawList {
         return order;
     }
 
+    /* BUILD 9.119 crowd frame cost: reusable alpha
+     * scratch. buildAlphaOrder allocated distSq +
+     * keys + order arrays every frame over the whole
+     * object list (703 in scan) and computed distances
+     * for unflagged objects too. alphaOrderInto reuses
+     * instance buffers, distances only for flagged,
+     * identical output order (same packed-key sort,
+     * equal-depth reverse list). Render-thread only,
+     * like the draw pass that consumes it. */
+    private long[] alphaScratchKeys;
+    private int[] alphaScratchOrder;
+    public int[] alphaScratchOrder() {
+        return this.alphaScratchOrder;
+    }
+    public int alphaOrderInto(
+            java.util.List<DrawableObject> objects,
+            int[] renderPasses,
+            float camX, float camY, float camZ) {
+        int n = objects == null ? 0 : objects.size();
+        if (this.alphaScratchKeys == null
+                || this.alphaScratchKeys.length < n) {
+            this.alphaScratchKeys = new long[n];
+            this.alphaScratchOrder = new int[n];
+        }
+        long[] keys = this.alphaScratchKeys;
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            if (renderPasses == null
+                    || i >= renderPasses.length
+                    || (renderPasses[i] & 2) == 0) {
+                continue;
+            }
+            float d = 0.0f;
+            try {
+                float[] wm = objects.get(i).getObjInfo()
+                        .getWorldMatrix();
+                if (wm != null && wm.length >= 15) {
+                    float dx = wm[12] - camX;
+                    float dy = wm[13] - camY;
+                    float dz = wm[14] - camZ;
+                    d = dx * dx + dy * dy + dz * dz;
+                }
+            } catch (Throwable ignored) {
+            }
+            int bits = Float.floatToIntBits(d);
+            int sortable = bits ^ ((bits >> 31)
+                    & 0x7fffffff);
+            keys[m++] = ((long) sortable << 32)
+                    | (i & 0xffffffffL);
+        }
+        java.util.Arrays.sort(keys, 0, m);
+        for (int i = 0; i < m; i++) {
+            this.alphaScratchOrder[i] =
+                    (int) keys[m - 1 - i];
+        }
+        return m;
+    }
+
     public static int[] buildAlphaOrder(
             java.util.List<DrawableObject> objects,
             int[] renderPasses,

@@ -24,7 +24,18 @@ public final class HTTPFetchExecutor extends WeakExecutor {
     }
 
     private HTTPFetchExecutor() {
-        super("ResourceHTTPFetch", GlobalOptions.INSTANCE.getInstance().maxTextureDownloads, new PriorityBlockingQueue());
+        /* BUILD 9.119: construct at the bounded
+         * concurrency, never the raw user cap (128
+         * threads at login burst; shrinking a pool
+         * cannot stop running fetches). resizeHttpPool
+         * may grow it only to the same ceiling. */
+        super("ResourceHTTPFetch", Math.max(1, Math.min(
+                GlobalOptions.INSTANCE.getInstance()
+                        .maxTextureDownloads,
+                com.lumiyaviewer.lumiya.res.textures
+                        .TextureCompressedCache
+                        .MAX_HTTP_CONCURRENCY)),
+                new PriorityBlockingQueue());
     }
 
     /* JADX INFO: compiled from: HTTPFetchExecutor.kt */

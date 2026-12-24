@@ -5786,13 +5786,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
          * moderate/light thermal floor -- ratio to
          * the Adaptive target when on, to 60 FPS when
          * off (90 FPS healthy must not shed hard). */
-        /* BUILD 9.117 (Nessa correction): thermal
-         * floor is opt-in (Thermal protection toggle,
-         * default off) AND Adaptive-only. Either off:
-         * floor cleared at once, no shed of any kind,
-         * severe included. */
-        boolean thermalActive = rs.adaptiveGraphicsEnabled
-                && rs.thermalFloorEnabled;
+        /* BUILD 9.120 (Nessa fold-in): thermal floor
+         * is opt-in (Thermal protection toggle,
+         * default off) and standalone. Toggle off:
+         * floor cleared at once, no shed of any kind.
+         * Toggle on: sampled and applied whether or
+         * not Adaptive graphics is on. */
+        boolean thermalActive = rs.thermalFloorEnabled;
         float thermalFps = mGLView.getCurrentFps();
         float thermalTarget = rs.adaptiveTargetFps();
         float thermalFpsRatio = thermalFps > 0.0f
@@ -5836,11 +5836,36 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
         if (!rs.adaptiveGraphicsEnabled) {
             adaptiveGraphics.forceRelease();
-            /* BUILD 9.117: Adaptive off = no thermal
-             * engagement ever; exact restore. */
-            if (lastAdaptiveSignature
-                    != Integer.MIN_VALUE) {
+            /* BUILD 9.120: standalone thermal. Toggle
+             * on + hot floor grades scale/draw/texture/
+             * avatars at the thermal level while the
+             * GlobalOptions extras ride FPS level 0,
+             * so mesh detail and Materials are never
+             * shed. Toggle off / cool floor: exact
+             * restore of user settings. */
+            if (thermalActive && thermalFloor > 0) {
+                applyAdaptiveEffective(rs, thermalFloor,
+                        0, mGLView.getCurrentFps(),
+                        rs.adaptiveTargetFps());
+                return;
+            }
+            /* BUILD 9.120 restore fix (Nessa: >5
+             * avatars not drawing after Adaptive +
+             * thermal on then off, restart cured it):
+             * restore is no longer signature-gated.
+             * The first both-off/cool tick runs the
+             * full restore (user limit/scale/draw,
+             * extras, thermal shed, forced avatar
+             * tier resort); later ticks cheaply
+             * re-assert the user setters so no stale
+             * graded value can stand. */
+            if (!adaptiveRestored) {
                 restoreAdaptiveGraphics();
+            } else {
+                mGLView.setRenderScale(rs.renderScale);
+                mGLView.setDrawDistance(rs.drawDistance);
+                mGLView.setAvatarCountLimit(
+                        rs.avatarCountLimit);
             }
             AdaptiveGraphics.publish(0, rs.renderScale,
                     rs.drawDistance, rs.textureSize,
@@ -5872,16 +5897,23 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * graded 3-16 from the pref value (9.94); LOD untouched. */
     private long lastAdaptiveApplyMs;
     private int lastAdaptiveSignature = Integer.MIN_VALUE;
+    /* BUILD 9.120 restore fix: true only after a
+     * full restoreAdaptiveGraphics; any graded
+     * apply (Adaptive and/or standalone thermal)
+     * clears it, so toggling both off always
+     * restores exactly once, ungated. */
+    private boolean adaptiveRestored = true;
     private void applyAdaptiveEffective(RenderSettings rs, int lvl,
             float fps, float target) {
         applyAdaptiveEffective(rs, lvl, lvl, fps, target);
     }
-    /* BUILD 9.117: lvl grades scale/draw/texture/
-     * avatars (FPS level possibly raised by the
-     * opt-in thermal floor); fpsLevel alone drives
-     * the GlobalOptions extras, so a thermal raise
-     * can never shed mesh rendering, Materials, or
-     * any other extra. */
+    /* BUILD 9.117/9.120: lvl grades scale/draw/
+     * texture/avatars (FPS level possibly raised
+     * by the opt-in thermal floor, or the thermal
+     * floor alone with Adaptive off); fpsLevel
+     * alone drives the GlobalOptions extras, so a
+     * thermal raise can never shed mesh rendering,
+     * Materials, or any other extra. */
     private void applyAdaptiveEffective(RenderSettings rs, int lvl,
             int fpsLevel, float fps, float target) {
         int scale = AdaptiveGraphics.renderScaleFor(rs.renderScale, lvl);
@@ -5915,6 +5947,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }
         lastAdaptiveSignature = signature;
         lastAdaptiveApplyMs = nowMs;
+        adaptiveRestored = false;
         com.lumiyaviewer.lumiya.GlobalOptions opts =
                 com.lumiyaviewer.lumiya.GlobalOptions.getInstance();
         try {
@@ -5934,8 +5967,29 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         AdaptiveGraphics.publish(lvl, scale, draw, tex, fps, target, avatars);
     }
 
+    /* BUILD 9.120 restore fix: FULL restore, no
+     * gates. Clears the FPS level, the thermal
+     * floor and its TextureCache shed, the
+     * GlobalOptions extras floor, and re-asserts
+     * exact user render scale / draw distance /
+     * avatar limit (prefs never written), then
+     * forces a fresh avatar tier resort so graded
+     * tiers cannot outlive the toggle-off (the
+     * >5-avatars-not-drawing-until-restart bug).
+     * Standalone thermal re-samples on the next
+     * tick and re-engages at once if still hot. */
     private void restoreAdaptiveGraphics() {
         lastAdaptiveSignature = Integer.MIN_VALUE;
+        adaptiveRestored = true;
+        adaptiveGraphics.forceRelease();
+        adaptiveGraphics.clearThermalFloor();
+        lastThermalShedApplied = 0;
+        try {
+            com.lumiyaviewer.lumiya.res.textures
+                    .TextureCache.getInstance()
+                    .setThermalShedLevel(0);
+        } catch (Throwable ignored) {
+        }
         RenderSettings rs = adaptiveSettings;
         com.lumiyaviewer.lumiya.GlobalOptions opts =
                 com.lumiyaviewer.lumiya.GlobalOptions.getInstance();
@@ -5951,6 +6005,15 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             mGLView.setDrawDistance(rs.drawDistance);
             // Restore exact user avatar limit (pref never written).
             mGLView.setAvatarCountLimit(rs.avatarCountLimit);
+            if (zeroFgController != null) {
+                zeroFgController.setRenderScalePercent(
+                        rs.renderScale);
+            }
+            mGLView.forceAvatarTierRefresh();
+            AdaptiveGraphics.publish(0, rs.renderScale,
+                    rs.drawDistance, rs.textureSize,
+                    mGLView.getCurrentFps(), 0,
+                    rs.avatarCountLimit);
         }
     }
 
@@ -6169,10 +6232,39 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             // BUILD 9.92: resume re-asserted user scale/draw
             // above, so force the Adaptive reapply past the
             // unchanged-signature guard.
+            // BUILD 9.120: resume applies the EFFECTIVE
+            // level (thermal floor included when its
+            // toggle is on) with extras on the FPS
+            // level only -- the old resume call graded
+            // extras by the FPS level alone and dropped
+            // the thermal raise until the first tick.
+            lastAdaptiveSignature = Integer.MIN_VALUE;
+            if (!renderSettings.thermalFloorEnabled) {
+                adaptiveGraphics.clearThermalFloor();
+            }
+            applyAdaptiveEffective(renderSettings,
+                    AdaptiveGraphics.effectiveLevel(
+                            adaptiveGraphics.level(),
+                            adaptiveGraphics.thermalFloor(),
+                            true,
+                            renderSettings
+                                    .thermalFloorEnabled),
+                    adaptiveGraphics.level(), 0, 0);
+        } else if (renderSettings.thermalFloorEnabled
+                && adaptiveGraphics.thermalFloor() > 0) {
+            // BUILD 9.120 standalone thermal: Adaptive
+            // off, thermal on and hot -- keep grading
+            // at the thermal floor, extras at 0.
             lastAdaptiveSignature = Integer.MIN_VALUE;
             applyAdaptiveEffective(renderSettings,
-                    adaptiveGraphics.level(), 0, 0);
-        } else if (adaptiveGraphics.forceRelease()) {
+                    adaptiveGraphics.thermalFloor(),
+                    0, 0, 0);
+        } else {
+            // BUILD 9.120 restore fix: unconditional
+            // full restore on return with Adaptive
+            // off (was gated on forceRelease(), so a
+            // thermal-only grade-down with FPS level
+            // 0 never restored on resume).
             restoreAdaptiveGraphics();
         }
         mHandler.removeCallbacks(adaptivePoll);

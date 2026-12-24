@@ -97,6 +97,9 @@ public class Build9113CacheSeamsTest {
                         Arrays.asList(dir), "byte",
                         9000L, 900_000L, now);
         assertTrue(r.pass3Deleted > 0);
+        /* 9.120 intentional: latched purge floor
+         * 0.90xcap clears the latch; pressure still
+         * refreshes. */
         assertFalse(TextureCache.emergencyLatched);
         assertTrue(TextureCache.cachePressureActive());
         assertTrue(TextureCache.cachePressureUntilMs
@@ -131,7 +134,10 @@ public class Build9113CacheSeamsTest {
         assertEquals(0, r.pass2Deleted);
         assertTrue("pass3=" + r.pass3Deleted,
                 r.pass3Deleted > 0);
-        assertTrue(r.bytesAfter <= (long) (cap * 0.90));
+        /* 9.120 intentional: latched only-copy jp2
+         * purge floor is 0.90xcap (Firestorm purge
+         * shape), reaching the latch-clear line. */
+        assertEquals(90 * MIB, r.bytesAfter);
         assertEquals(10 * MIB, r.tempBytesBefore);
         assertTrue("temp survives", temp.exists());
 
@@ -205,15 +211,19 @@ public class Build9113CacheSeamsTest {
                 TextureDiskCacheEvictor.evictIfNeeded(
                         Arrays.asList(f.get("dir")), 5000L,
                         now, 900_000L, true, prot);
+        /* 9.120 intentional: redundant A raw goes,
+         * then latched purge floor 0.90xcap takes
+         * oldest only-copy jp2 (B); protected C/D
+         * exempt, A jp2 survives. */
         assertEquals(4000L, r.bytesAfter);
-        assertFalse(f.get("aJp2").exists());
+        assertTrue(f.get("aJp2").exists());
         assertFalse(f.get("aRaw").exists());
-        assertTrue(f.get("bJp2").exists());
+        assertFalse(f.get("bJp2").exists());
         assertTrue(f.get("cJp2").exists());
         assertTrue(f.get("cRaw").exists());
         assertTrue(f.get("dRaw").exists());
         assertEquals(0, r.protectedDeleted);
-        assertEquals(0, r.onlyCopyDeleted);
+        assertEquals(1, r.onlyCopyDeleted);
 
         /* cap 1500, target 1350: A -> B -> C reaches
          * 1000; D (tier 4, oldest file) still last. */
@@ -221,13 +231,16 @@ public class Build9113CacheSeamsTest {
         r = TextureDiskCacheEvictor.evictIfNeeded(
                 Arrays.asList(f.get("dir")), 1500L,
                 now, 900_000L, true, prot);
-        assertEquals(1000L, r.bytesAfter);
+        /* 9.118 intentional: protected C/D exempt
+         * below cap+128MiB; A raw + B/A only-copy
+         * jp2 go, residue is the protected set. */
+        assertEquals(3000L, r.bytesAfter);
         assertFalse(f.get("bJp2").exists());
-        assertFalse(f.get("cJp2").exists());
-        assertFalse(f.get("cRaw").exists());
+        assertTrue(f.get("cJp2").exists());
+        assertTrue(f.get("cRaw").exists());
         assertTrue(f.get("dRaw").exists());
-        assertEquals(2, r.protectedDeleted);
-        assertEquals(1, r.onlyCopyDeleted);
+        assertEquals(0, r.protectedDeleted);
+        assertEquals(2, r.onlyCopyDeleted);
 
         /* cap 1000, target 900: tiers demote, never
          * exempt -- everything goes, cap enforced. */
@@ -235,9 +248,11 @@ public class Build9113CacheSeamsTest {
         r = TextureDiskCacheEvictor.evictIfNeeded(
                 Arrays.asList(f.get("dir")), 1000L,
                 now, 900_000L, true, prot);
-        assertEquals(0L, r.bytesAfter);
-        assertFalse(f.get("dRaw").exists());
-        assertEquals(3, r.protectedDeleted);
+        /* 9.118 intentional: protected residue stays
+         * (hard ceiling is cap+128MiB, not cap). */
+        assertEquals(3000L, r.bytesAfter);
+        assertTrue(f.get("dRaw").exists());
+        assertEquals(0, r.protectedDeleted);
         assertEquals(2, r.onlyCopyDeleted);
 
         /* Tier seam + protected-class path seam. */
@@ -298,9 +313,10 @@ public class Build9113CacheSeamsTest {
                 false, at91, CAP, false, 0, true));
         assertTrue(TextureCompressedCache.admitFetch(
                 false, at91, CAP, true, 2, true));
-        /* Estimate below target, or pressure expired:
-         * far admits (drain re-checks the same seam). */
-        assertTrue(TextureCompressedCache.admitFetch(
+        /* 9.118 intentional: far band starts at
+         * 0.85, so at89 pressured defers; pressure
+         * expired admits. */
+        assertFalse(TextureCompressedCache.admitFetch(
                 false, at89, CAP, false, 2, true));
         assertTrue(TextureCompressedCache.admitFetch(
                 false, at91, CAP, false, 2, false));
@@ -318,8 +334,12 @@ public class Build9113CacheSeamsTest {
                 true, CAP, CAP, false, 1, true));
         assertFalse(TextureCompressedCache.admitFetch(
                 true, CAP, CAP, false, 2, false));
-        assertTrue(TextureCompressedCache.admitFetch(
+        /* 9.118 intentional: pressure band applies
+         * latched too (far at ~cap defers). */
+        assertFalse(TextureCompressedCache.admitFetch(
                 true, CAP - 1, CAP, false, 2, true));
+        assertTrue(TextureCompressedCache.admitFetch(
+                true, CAP - 1, CAP, false, 2, false));
     }
 
     /* Desk case 6: download squeeze under pressure;
@@ -327,12 +347,12 @@ public class Build9113CacheSeamsTest {
     @Test public void downloadCapWithPressure() {
         assertEquals(16, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, false, true));
-        /* 9.117 intentional: latched floor 4 -> 8. */
-        assertEquals(8, TextureCompressedCache
+        /* 9.120 intentional: latched squeeze 8 -> 16. */
+        assertEquals(16, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, true, true));
-        assertEquals(8, TextureCompressedCache
+        assertEquals(16, TextureCompressedCache
                 .effectiveDownloadCap(128, 0, true, false));
-        assertEquals(128, TextureCompressedCache
+        assertEquals(32, TextureCompressedCache /* 9.119 intentional: concurrency ceiling */
                 .effectiveDownloadCap(128, 0, false,
                         false));
         assertEquals(8, TextureCompressedCache
@@ -381,8 +401,8 @@ public class Build9113CacheSeamsTest {
         assertTrue(TextureCache.diskEvictHistorySummary()
                 .contains("cachePressure"));
 
-        /* Registry: close/selected/protected-class in,
-         * far out. */
+        /* Registry: 9.118 live buckets 0/1/2 +
+         * selected/protected-class all in. */
         UUID close = UUID.randomUUID();
         UUID far = UUID.randomUUID();
         UUID sel = UUID.randomUUID();
@@ -395,7 +415,7 @@ public class Build9113CacheSeamsTest {
                 TexturePriorityHints.protectedStems();
         assertTrue(stems.contains(
                 close.toString().toLowerCase(Locale.US)));
-        assertFalse(stems.contains(
+        assertTrue(stems.contains(
                 far.toString().toLowerCase(Locale.US)));
         assertTrue(stems.contains(
                 sel.toString().toLowerCase(Locale.US)));

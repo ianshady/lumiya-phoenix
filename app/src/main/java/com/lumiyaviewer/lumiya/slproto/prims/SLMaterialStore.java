@@ -73,8 +73,25 @@ public final class SLMaterialStore {
         LLSDNode post(String capURL, LLSDNode request) throws Exception;
     }
 
+    /* BUILD 9.119 legacy drain: Firestorm GET queue
+     * posts one 50-ID batch per region per idle frame
+     * over async HTTP (llmaterialmgr.cpp processGetQueue
+     * / onIdle); the 1 s throttle there is PUT-only
+     * (MATERIALS_PUT_THROTTLE_SECS). Phoenix had a
+     * single thread + synchronous POST + 1 s spacing
+     * = 50 IDs/s ceiling (699 inFlight in scan, >=14 s
+     * of batches plus serial latency). Bounded form:
+     * 4 fetch threads, 250 ms POST spacing (<=4 POST/s,
+     * <=200 IDs/s), claim/coalesce discipline unchanged. */
+    public static final int LEGACY_FETCH_THREADS = 4;
+    public static final long LEGACY_POST_SPACING_MS = 250L;
+    public static boolean coalesceNeeded(
+            int unclaimedCount) {
+        return unclaimedCount < MAX_IDS_PER_REQUEST;
+    }
     private static final ExecutorService fetchExecutor =
-            Executors.newSingleThreadExecutor(new ThreadFactory() {
+            Executors.newFixedThreadPool(
+                    LEGACY_FETCH_THREADS, new ThreadFactory() {
                 @Override
                 public Thread newThread(Runnable r) {
                     Thread t = new Thread(r, "legacy-material-fetch");
@@ -168,7 +185,8 @@ public final class SLMaterialStore {
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, String> failedReason =
             new ConcurrentHashMap<>();
-    private volatile long postThrottleMs = 1000L;
+    private volatile long postThrottleMs =
+            LEGACY_POST_SPACING_MS;
     private long lastPostAtMs = 0L;
     private final Object postThrottleLock = new Object();
     private final java.util.concurrent.ScheduledExecutorService
@@ -649,15 +667,19 @@ public final class SLMaterialStore {
                  * Wait briefly for siblings, or a full
                  * batch, before claiming. */
                 long window = coalesceWindowMs;
-                if (window > 0
-                        && inFlight.size()
-                                < MAX_IDS_PER_REQUEST) {
+                /* BUILD 9.119: coalesce only while fewer
+                 * than a full batch is unclaimed; with a
+                 * burst backlog every runnable sleeping
+                 * the window serialised the tail. */
+                if (window > 0 && coalesceNeeded(
+                        inFlight.size() - claimed.size())) {
                     long deadline = System.currentTimeMillis()
                             + window;
                     while (System.currentTimeMillis()
                             < deadline
-                            && inFlight.size()
-                                    < MAX_IDS_PER_REQUEST) {
+                            && coalesceNeeded(
+                                    inFlight.size()
+                                            - claimed.size())) {
                         try {
                             Thread.sleep(10L);
                         } catch (InterruptedException e) {

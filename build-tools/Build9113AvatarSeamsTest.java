@@ -81,8 +81,9 @@ public class Build9113AvatarSeamsTest {
                     score, cx, limit, simplified,
                     complexity, AvatarDistancePolicy
                             .AGGREGATE_COMPLEXITY_BUDGET);
-            /* BUILD 9.114: full may exceed the limit
-             * by the <=20 m protected set alone. */
+            /* BUILD 9.114/9.120: full may exceed the
+             * limit by the <=20 m protected set alone,
+             * simplified on or off. */
             int protectedCount = 0;
             for (int i = 0; i < self.length; i++) {
                 if (AvatarDistancePolicy.isTrimProtected(
@@ -93,10 +94,9 @@ public class Build9113AvatarSeamsTest {
             }
             assertTrue("hard limit: full " + r.fullCount
                     + " > limit " + limit,
-                    r.fullCount <= (simplified
-                            ? Math.max(Math.max(1, limit),
-                                    protectedCount)
-                            : Math.max(1, limit)));
+                    r.fullCount <= Math.max(
+                            Math.max(1, limit),
+                            protectedCount));
             assertTrue(r.simplifiedCount
                     <= AvatarDistancePolicy
                             .SIMPLIFIED_EXTRA_CAP);
@@ -345,17 +345,20 @@ public class Build9113AvatarSeamsTest {
         }
     }
 
-    /* Case 9: unchanged legs. Toggles off: demoted
-     * 0, hard limit stands. Complexity-0 full avatar
+    /* Case 9: unchanged legs. Simplified off:
+     * demoted 0, near crowd still full (9.120),
+     * far overflow names-only. Complexity-0 avatar
      * never victim. wasFull=null (and short) behaves
      * as all-false. Degenerate n=0 / limit<=0 as
      * 9.112. Wiring pins folded in. */
     @Test public void unchangedLegs() throws Exception {
         B dense = denseHeavyNear(10);
         Result simpOff = denseHeavyNear(10).go(5, false, true);
-        assertEquals(5, simpOff.fullCount);
+        /* 9.120 intentional: 9 near full over limit 5,
+         * 1 far names-only (was 5 full / 5 names). */
+        assertEquals(9, simpOff.fullCount);
         assertEquals(0, simpOff.simplifiedCount);
-        assertEquals(5, simpOff.namesOnlyCount);
+        assertEquals(1, simpOff.namesOnlyCount);
         assertEquals(0, simpOff.budgetDemotedCount);
         /* BUILD 9.114: complexity off, simplified
          * on -- near crowd still all full. */

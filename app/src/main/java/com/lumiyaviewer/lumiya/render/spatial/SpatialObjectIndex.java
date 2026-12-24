@@ -93,6 +93,143 @@ public final class SpatialObjectIndex {
                 || nowMs - lastDispatchMs
                         >= REBUILD_MIN_INTERVAL_MS;
     }
+    /* BUILD 9.118 (Firestorm spatial comparison):
+     * Firestorm culls per frame, dirties per group,
+     * gates on MOVED with slop. Phoenix rebuilt the
+     * persistent DrawList on every object update
+     * (unconditional invalidation) and every frustum
+     * change (exact equality). Three gates, forced
+     * paths untouched, coalesce interval unchanged:
+     * (A) object no-op suppression vs the indexed
+     * snapshot (bbox epsilon 0.02 m, exemption flags
+     * identical, already indexed in the same binned
+     * node / MyAvatar node, matrix non-null);
+     * (B) frustum epsilon vs the last WALKED frustum
+     * (camera >0.05 m, any viewDistance change, or
+     * MVP element delta >0.0005) -- freshest planes
+     * always stored, lastWalked moves only on walk;
+     * (C) 1 s heartbeat ordinary rebuild when no
+     * rebuild happened and frustum/avatars differ
+     * from the last rebuild. Cause counters for the
+     * dev scan. */
+    public static final float OBJECT_BBOX_EPSILON_M = 0.02f;
+    public static final float FRUSTUM_CAMERA_EPSILON_M = 0.05f;
+    public static final float FRUSTUM_MVP_EPSILON = 0.0005f;
+    public static final long HEARTBEAT_MS = 1_000L;
+    public volatile long frustumRequests;
+    public volatile long frustumSuppressed;
+    public volatile long objectUpdatesSeen;
+    public volatile long objectNoOpSuppressed;
+    public volatile long rebuildsForced;
+    public volatile long rebuildsFrustum;
+    public volatile long rebuildsObject;
+    public volatile long rebuildsHeartbeat;
+    public volatile long walkThrow;
+    public volatile long heartbeatRequests;
+    private volatile FrustrumInfo lastWalkedFrustrum;
+    private volatile int avatarLimitAtLastRebuild = -1;
+    private volatile boolean avatarMovedSinceRebuild;
+    /* Rebuild cause of the pending request:
+     * 0 object/terrain, 1 frustum, 2 forced,
+     * 3 heartbeat. Forced always wins; others only
+     * label an unlabelled pending request. */
+    private volatile int pendingRebuildCause;
+    private volatile int dispatchRebuildCause;
+    private void noteRebuildCause(int cause) {
+        if (cause == 2 || !this.drawListUpdateRequested
+                .get()) {
+            this.pendingRebuildCause = cause;
+        }
+    }
+    public static boolean bboxWithinEpsilon(
+            float[] snapshot, float[] current,
+            float epsilon) {
+        if (snapshot == null || current == null
+                || snapshot.length < 6
+                || current.length < 6) {
+            return false;
+        }
+        for (int i = 0; i < 6; i++) {
+            if (!(Math.abs(current[i] - snapshot[i])
+                    <= epsilon)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /* Pure no-op seam: every condition is required;
+     * any doubt takes today's path. */
+    public static boolean objectNoOp(
+            boolean snapshotValid, float[] snapshotBox,
+            float[] currentBox, int snapshotFlags,
+            int currentFlags, boolean sameNode,
+            boolean nodeBinned, boolean matrixNonNull) {
+        return snapshotValid && sameNode && nodeBinned
+                && matrixNonNull
+                && snapshotFlags == currentFlags
+                && bboxWithinEpsilon(snapshotBox,
+                        currentBox,
+                        OBJECT_BBOX_EPSILON_M);
+    }
+    public static boolean frustumBeyondEpsilon(
+            FrustrumInfo lastWalked, FrustrumInfo current) {
+        if (current == null) return false;
+        if (lastWalked == null) return true;
+        if (current.viewDistance
+                != lastWalked.viewDistance) {
+            return true;
+        }
+        float dx = current.viewX - lastWalked.viewX;
+        float dy = current.viewY - lastWalked.viewY;
+        float dz = current.viewZ - lastWalked.viewZ;
+        if (dx * dx + dy * dy + dz * dz
+                > FRUSTUM_CAMERA_EPSILON_M
+                        * FRUSTUM_CAMERA_EPSILON_M) {
+            return true;
+        }
+        for (int i = 0; i < 16; i++) {
+            if (!(Math.abs(current.mvpMatrix[i]
+                    - lastWalked.mvpMatrix[i])
+                    <= FRUSTUM_MVP_EPSILON)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    public static boolean heartbeatDue(long nowMs,
+            long lastRebuildMs, boolean frustumDiffers,
+            boolean avatarsDiffer) {
+        return lastRebuildMs > 0L
+                && nowMs - lastRebuildMs >= HEARTBEAT_MS
+                && (frustumDiffers || avatarsDiffer);
+    }
+    /* Exemption flags mirroring SpatialTreeNode
+     * .addDrawables cull exemptions + flexi LOD
+     * exemption: a flip in any of them must rebuild
+     * even at an identical bbox. Picked is tree
+     * state and forces its own rebuild. */
+    public static int exemptionFlags(SLObjectInfo obj) {
+        int flags = 0;
+        try {
+            if (obj.getIsAttachment()) flags |= 1;
+            if (obj.isAnimatedLinkset()) flags |= 2;
+            if (obj.getHoverText() != null) flags |= 4;
+            if (obj.hasMediaFace()) flags |= 8;
+            if (obj.particleData != null) flags |= 16;
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimDrawParams params =
+                    obj.getPrimDrawParams();
+            if (params != null
+                    && params.getVolumeParams() != null
+                    && params.getVolumeParams()
+                            .isFlexible()) {
+                flags |= 32;
+            }
+        } catch (Throwable ignored) {
+            return -1;
+        }
+        return flags;
+    }
     private final DrawListTerrainEntry[][] terrain;
     private final Map<Integer, TerrainData> terrainDirty;
     private final Object terrainLock;
@@ -202,6 +339,7 @@ public final class SpatialObjectIndex {
           } catch (Throwable t) { z2 = true; }
         }
         if (z2) {
+            this$0.noteRebuildCause(0);
             this$0.drawListUpdateRequested.set(true);
         }
     }
@@ -231,6 +369,10 @@ public final class SpatialObjectIndex {
                         if (fp != null && fi != null) {
                             SpatialObjectIndex.this.treeWalks++;
                             SpatialObjectIndex.this.spatialTree.walkTree(fp, fi);
+                            /* BUILD 9.118: lastWalked
+                             * moves only on a completed
+                             * walk. */
+                            SpatialObjectIndex.this.lastWalkedFrustrum = fi;
                             walked = true;
                         } else {
                             /* BUILD 9.97: no viewport yet --
@@ -241,6 +383,7 @@ public final class SpatialObjectIndex {
                         }
                     }
                 } catch (Throwable t) {
+                    SpatialObjectIndex.this.walkThrow++;
                     /* BUILD 9.97: walk throw must not latch
                      * a partial tree while camera still. */
                     walked = true;
@@ -260,9 +403,11 @@ public final class SpatialObjectIndex {
                         if (fp2 != null && fi2 != null) {
                             SpatialObjectIndex.this.treeWalks++;
                             SpatialObjectIndex.this.spatialTree.walkTree(fp2, fi2);
+                            SpatialObjectIndex.this.lastWalkedFrustrum = fi2;
                             walked = true;
                         }
                     } catch (Throwable t) {
+                        SpatialObjectIndex.this.walkThrow++;
                         SpatialObjectIndex.this.frustrumChanged.set(true);
                         SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                     }
@@ -272,6 +417,14 @@ public final class SpatialObjectIndex {
                         SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
                     SpatialObjectIndex.this.drawListRebuilds++;
                     SpatialObjectIndex.this.lastDrawListRebuildMs = System.currentTimeMillis();
+                    SpatialObjectIndex.this.avatarLimitAtLastRebuild = SpatialObjectIndex.this.avatarCountLimit;
+                    SpatialObjectIndex.this.avatarMovedSinceRebuild = false;
+                    switch (SpatialObjectIndex.this.dispatchRebuildCause) {
+                        case 1: SpatialObjectIndex.this.rebuildsFrustum++; break;
+                        case 2: SpatialObjectIndex.this.rebuildsForced++; break;
+                        case 3: SpatialObjectIndex.this.rebuildsHeartbeat++; break;
+                        default: SpatialObjectIndex.this.rebuildsObject++; break;
+                    }
                     } catch (Throwable t) {
                         SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                     }
@@ -323,6 +476,7 @@ public final class SpatialObjectIndex {
                     }
                 }
                 if (z || SpatialObjectIndex.this.spatialTree.getDrawListChanged() || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
+                    SpatialObjectIndex.this.noteRebuildCause(0);
                     SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                 }
             }
@@ -338,6 +492,10 @@ public final class SpatialObjectIndex {
 
     public final boolean handleRemoveObject(DrawListObjectEntry drawListObjectEntry) {
         Intrinsics.checkNotNullParameter(drawListObjectEntry, "drawListObjectEntry");
+        /* BUILD 9.118: removal invalidates the indexed
+         * snapshot -- a re-add is a first-add and must
+         * take today's path. */
+        drawListObjectEntry.clearIndexedSnapshot();
         this.spatialTree.removeObject(drawListObjectEntry);
         drawListObjectEntry.getObjectInfo().clearDrawListEntry();
         return false;
@@ -345,8 +503,45 @@ public final class SpatialObjectIndex {
 
     public final boolean handleUpdateObject(DrawListObjectEntry drawListObjectEntry) {
         Intrinsics.checkNotNullParameter(drawListObjectEntry, "drawListObjectEntry");
+        this.objectUpdatesSeen++;
         drawListObjectEntry.updateBoundingBox();
+        /* BUILD 9.118 no-op suppression (gate A):
+         * identical exemption flags, bbox within
+         * 0.02 m of the INDEXED snapshot (drift
+         * accumulates against it), already indexed in
+         * the same binned node (MyAvatar node counts
+         * as binned -- it is always in the list), and
+         * a non-null world matrix. Anything else --
+         * first-add, unbinned, exemption flip, null
+         * matrix, real move -- takes today's path
+         * exactly, including addEntry invalidation. */
+        SLObjectInfo obj = drawListObjectEntry.getObjectInfo();
+        int flags = exemptionFlags(obj);
+        com.lumiyaviewer.lumiya.utils.InlineList<DrawListEntry>
+                list = drawListObjectEntry.getList();
+        boolean sameNode = list != null
+                && this.spatialTree.peekNodeForObject(
+                        drawListObjectEntry) == list;
+        boolean nodeBinned = list instanceof MyAvatarTreeNode
+                || (list instanceof SpatialTreeNode
+                        && ((SpatialTreeNode) list)
+                                .getDepthBin() != -1);
+        if (objectNoOp(
+                drawListObjectEntry.indexedSnapshotValid,
+                drawListObjectEntry.indexedBoundingBox,
+                drawListObjectEntry.boundingBox,
+                drawListObjectEntry.indexedExemptionFlags,
+                flags, sameNode, nodeBinned,
+                obj.getWorldMatrix() != null)) {
+            this.objectNoOpSuppressed++;
+            if (drawListObjectEntry
+                    instanceof DrawListAvatarEntry) {
+                this.avatarMovedSinceRebuild = true;
+            }
+            return false;
+        }
         this.spatialTree.updateObject(drawListObjectEntry);
+        drawListObjectEntry.snapshotIndexed(flags);
         return false;
     }
 
@@ -383,6 +578,11 @@ public final class SpatialObjectIndex {
      * gated or a walk latched a partial tree. */
     public final void requestDrawListRebuild() {
         if (this.initialUpdateCompleted && !this.indexDisabled) {
+            /* BUILD 9.118: watchdog bypasses the
+             * frustum epsilon gate entirely (it sets
+             * frustrumChanged directly, never through
+             * setViewport). */
+            this.noteRebuildCause(2);
             this.forcedRebuildPending = true;
             this.frustrumChanged.set(true);
             this.drawListUpdateRequested.set(true);
@@ -436,9 +636,27 @@ public final class SpatialObjectIndex {
          * walk and the change is invisible. */
         if (avatarCountLimit == this.avatarCountLimit) return;
         this.avatarCountLimit = avatarCountLimit;
+        this.noteRebuildCause(2);
         this.forcedRebuildPending = true;
         this.spatialTree.setDrawListChanged();
         if (this.initialUpdateCompleted && !this.indexDisabled) {
+            this.drawListUpdateRequested.set(true);
+        }
+    }
+
+    /* BUILD 9.120 restore fix: force a draw-list
+     * rebuild with a fresh avatar tier resort at
+     * the current limit, whether or not the limit
+     * value changed (setAvatarCountLimit early-
+     * returns on an unchanged value, which is how
+     * a restored limit could leave graded tiers
+     * standing). */
+    public final void forceAvatarTierRefresh() {
+        this.spatialTree.invalidateAvatarTiers();
+        this.noteRebuildCause(2);
+        this.forcedRebuildPending = true;
+        if (this.initialUpdateCompleted
+                && !this.indexDisabled) {
             this.drawListUpdateRequested.set(true);
         }
     }
@@ -450,6 +668,7 @@ public final class SpatialObjectIndex {
     public final void setPickedObject(SLObjectInfo objectInfo) {
         if (this.spatialTree.setPickedObject(objectInfo)
                 && this.initialUpdateCompleted && !this.indexDisabled) {
+            this.noteRebuildCause(2);
             this.forcedRebuildPending = true;
             this.drawListUpdateRequested.set(true);
         }
@@ -458,25 +677,70 @@ public final class SpatialObjectIndex {
     public final void setViewport(FrustrumInfo frustrumInfo, FrustrumPlanes frustrumPlanes) {
         Intrinsics.checkNotNullParameter(frustrumInfo, "frustrumInfo");
         Intrinsics.checkNotNullParameter(frustrumPlanes, "frustrumPlanes");
-        boolean z = true;
+        this.frustumRequests++;
         synchronized (this.lock) {
-            if (this.frustrumInfo != null && Intrinsics.areEqual(this.frustrumInfo, frustrumInfo)) {
-                z = false;
-            } else {
-                this.frustrumInfo = frustrumInfo;
-            }
-            if (z) {
-                this.frustrumPlanes = frustrumPlanes;
+            /* BUILD 9.118 frustum epsilon (gate B):
+             * freshest info/planes always stored (a
+             * later forced/heartbeat walk uses the
+             * current pose, never a stale one), but the
+             * rebuild request fires only when the pose
+             * moved beyond epsilon vs the last WALKED
+             * frustum -- sub-epsilon jitter no longer
+             * rebuilds, and slow drift accumulates
+             * against lastWalked until it crosses.
+             * Exact-equality suppression is subsumed.
+             * Only setViewport is gated; watchdog and
+             * other forced paths set frustrumChanged
+             * directly and bypass this entirely. */
+            this.frustrumInfo = frustrumInfo;
+            this.frustrumPlanes = frustrumPlanes;
+            if (frustumBeyondEpsilon(
+                    this.lastWalkedFrustrum, frustrumInfo)) {
                 this.frustrumChanged.set(true);
                 if (this.initialUpdateCompleted && !this.indexDisabled) {
+                    this.noteRebuildCause(1);
                     this.drawListUpdateRequested.set(true);
                 }
+            } else {
+                this.frustumSuppressed++;
             }
             Unit unit = Unit.INSTANCE;
         }
     }
 
     public final boolean updateDrawListIfNeeded() {
+        /* BUILD 9.118 heartbeat (gate C): no rebuild
+         * for 1 s while the frustum drifted from the
+         * last walked pose (sub-epsilon accumulation
+         * that never crossed, e.g. a slow turn held
+         * under the MVP epsilon per walk) or avatars
+         * differ (limit changed without a rebuild, or
+         * avatar updates were no-op suppressed) --
+         * request an ORDINARY rebuild. It coalesces
+         * through rebuildDue like any other; forced
+         * paths are unchanged. */
+        if (!this.drawListUpdateRequested.get()
+                && this.initialUpdateCompleted
+                && !this.indexDisabled) {
+            boolean frustumDiffers = this.frustrumInfo != null
+                    && this.lastWalkedFrustrum != null
+                    && !Intrinsics.areEqual(
+                            this.frustrumInfo,
+                            this.lastWalkedFrustrum);
+            boolean avatarsDiffer =
+                    this.avatarMovedSinceRebuild
+                    || (this.avatarLimitAtLastRebuild >= 0
+                            && this.avatarCountLimit
+                                    != this.avatarLimitAtLastRebuild);
+            if (heartbeatDue(System.currentTimeMillis(),
+                    this.lastDrawListRebuildMs,
+                    frustumDiffers, avatarsDiffer)) {
+                this.heartbeatRequests++;
+                this.noteRebuildCause(3);
+                this.frustrumChanged.set(true);
+                this.drawListUpdateRequested.set(true);
+            }
+        }
         if (!this.drawListUpdateRequested.get()) {
             return false;
         }
@@ -490,6 +754,8 @@ public final class SpatialObjectIndex {
             return false;
         }
         this.forcedRebuildPending = false;
+        this.dispatchRebuildCause = this.pendingRebuildCause;
+        this.pendingRebuildCause = 0;
         this.lastRebuildDispatchMs = nowMs;
         this.spatialExecutor.execute(this.drawListUpdateTask);
         return true;
