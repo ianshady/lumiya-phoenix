@@ -1863,8 +1863,29 @@ public final class DrawablePrim {
         return -1.0f;
     }
 
+    /* BUILD 9.131 GC: per-thread UV scratch (prim
+     * builds run on update threads; a shared static
+     * would race). Contents fully rewritten by
+     * setIdentityM below before any read. */
+    private static final ThreadLocal<float[]>
+            UV_SCRATCH_9131 = new ThreadLocal<>();
     private final void initFaceUVMatrix(SLTextureEntryFace textureEntryFace, SLTextureEntryFace textureEntryFace2, float[] floats2, int i) {
-        float[] floats = new float[16];
+        float[] floats;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            floats = UV_SCRATCH_9131.get();
+            if (floats == null) {
+                floats = new float[16];
+                UV_SCRATCH_9131.set(floats);
+                com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcScratchAlloc++;
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcScratchReuse++;
+            }
+        } else {
+            floats = new float[16];
+        }
         Matrix.setIdentityM(floats, 0);
         Matrix.translateM(floats, 0, textureEntryFace2.getOffsetU(textureEntryFace) + 0.5f, textureEntryFace2.getOffsetV(textureEntryFace) + 0.5f, 0.0f);
         Matrix.scaleM(floats, 0, textureEntryFace2.getRepeatU(textureEntryFace), textureEntryFace2.getRepeatV(textureEntryFace), 1.0f);
@@ -1991,12 +2012,14 @@ public final class DrawablePrim {
             } else {
                 curPrimProgram = matrices != null ? renderContext.getFlexiPrimProgram() : renderContext.getPrimProgram();
             }
-            renderContext.setCurPrimProgram(curPrimProgram);
             Intrinsics.checkNotNull(curPrimProgram);
-            GLES20.glUseProgram(curPrimProgram.getHandle());
-            renderContext.glModelApplyMatrix(curPrimProgram.uMVPMatrix);
+            /* BUILD 9.131: cached bind/MVP/scale on
+             * passes 1/2; pass 3 / highlight (z) and
+             * toggle OFF submit exactly as 9.130
+             * (always bind). */
+            renderContext.applyPrimProgram9131(
+                    curPrimProgram, i, z, true);
             renderContext.glObjWorldApplyMatrix(curPrimProgram.uObjWorldMatrix);
-            renderContext.glObjScaleApplyVector(curPrimProgram.uObjCoordScale);
             if (matrices != null && (curPrimProgram instanceof FlexiPrimProgram)) {
                 PrimProgram flexiPrimProgram = curPrimProgram;
                 GLES20.glUniform1i(((FlexiPrimProgram) flexiPrimProgram).uNumSectionMatrices, matrices.length / 16);
@@ -2103,13 +2126,13 @@ public final class DrawablePrim {
             Intrinsics.checkNotNull(primOpaqueProgram);
         }
         PrimProgram primProgram = primOpaqueProgram;
-        if (renderContext.getCurPrimProgram() != primProgram) {
-            renderContext.setCurPrimProgram(primProgram);
-            GLES20.glUseProgram(primProgram.getHandle());
-            renderContext.glModelApplyMatrix(primProgram.uMVPMatrix);
-        }
+        /* BUILD 9.131: cached bind/MVP/scale on
+         * passes 1/2; pass 3 and toggle OFF submit
+         * exactly as 9.130 (bind+MVP on program
+         * change, scale always). */
+        renderContext.applyPrimProgram9131(
+                primProgram, i, false, false);
         renderContext.glObjWorldApplyMatrix(primProgram.uObjWorldMatrix);
-        renderContext.glObjScaleApplyVector(primProgram.uObjCoordScale);
         if (matrices != null) {
             FlexiPrimProgram flexiPrimProgram = renderContext.getFlexiPrimProgram();
             Intrinsics.checkNotNull(flexiPrimProgram);

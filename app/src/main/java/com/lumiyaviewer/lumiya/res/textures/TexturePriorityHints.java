@@ -64,6 +64,17 @@ public final class TexturePriorityHints {
         }
     }
 
+    /* BUILD 9.132 cache refetch guard switch (live,
+     * gl_cache_refetch_guard, default ON). */
+    public static boolean refetchGuardEnabled() {
+        try {
+            return GlobalOptions.INSTANCE.getInstance()
+                    .cacheRefetchGuardEnabled;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     /* BUILD 9.130: recently-seen protection registry.
      * Priority hints expire after 60 s, so a texture
      * drawn, then occluded / behind camera / on an
@@ -78,16 +89,34 @@ public final class TexturePriorityHints {
      * Priority/bucket reads are unchanged (60 s). */
     public static final long RECENT_SEEN_TTL_MS =
             5L * 60L * 1000L;
+    /* BUILD 9.132: under the refetch guard the
+     * recently-seen stamp lasts 15 min. At 5 min a
+     * texture occluded / behind camera / on an
+     * impostor-tier avatar / beyond the Adaptive-
+     * floored draw distance lost protection while
+     * still in the scene working set, and its only
+     * copy was evicted (Dacham refetch 1813).
+     * Protected stems stay deletable in pass 3
+     * above cap+256 MiB, so the cap is still
+     * enforceable; the map stays prune-bounded. */
+    public static final long RECENT_SEEN_TTL_GUARD_MS =
+            15L * 60L * 1000L;
+    public static long recentSeenTtlMs(boolean guard) {
+        return guard ? RECENT_SEEN_TTL_GUARD_MS
+                : RECENT_SEEN_TTL_MS;
+    }
     private static final ConcurrentHashMap<UUID, Long>
             recentSeen = new ConcurrentHashMap<>();
 
     private static void noteRecentSeen(UUID uuid,
             long nowMs) {
-        if (!churnGuardEnabled()) return;
+        boolean guard = refetchGuardEnabled();
+        if (!churnGuardEnabled() && !guard) return;
         if (recentSeen.size() > CAP * 2) {
             pruneExpiring(recentSeen, nowMs, CAP);
         }
-        recentSeen.put(uuid, nowMs + RECENT_SEEN_TTL_MS);
+        recentSeen.put(uuid,
+                nowMs + recentSeenTtlMs(guard));
     }
 
     /* BUILD 9.130: prune, never clear. The old
@@ -406,8 +435,12 @@ public final class TexturePriorityHints {
             }
         }
         /* BUILD 9.130: recently-seen stems (5 min)
-         * stay protected under the churn guard. */
-        if (churnGuardEnabled()) {
+         * stay protected under the churn guard.
+         * BUILD 9.132: 15 min under the refetch
+         * guard, which also keeps the registry live
+         * if the churn guard alone is off. */
+        if (churnGuardEnabled()
+                || refetchGuardEnabled()) {
             for (java.util.Map.Entry<UUID, Long> e
                     : recentSeen.entrySet()) {
                 if (e.getValue() > now) {
@@ -442,6 +475,9 @@ public final class TexturePriorityHints {
         hints.clear();
         protectedClass.clear();
         recentSeen.clear();
+    }
+    public static int recentSeenCount() {
+        return recentSeen.size();
     }
     /* BUILD 9.130 rig seams. */
     public static int hintCountForTest() {

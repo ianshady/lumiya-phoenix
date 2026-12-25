@@ -221,6 +221,382 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     public static boolean churnGuardEnabled() {
         return TexturePriorityHints.churnGuardEnabled();
     }
+    /* BUILD 9.131 cache scan backoff switch (live,
+     * gl_cache_scan_backoff, default ON). */
+    public static boolean scanBackoffEnabled() {
+        try {
+            return GlobalOptions.INSTANCE.getInstance()
+                    .cacheScanBackoffEnabled;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+    /* BUILD 9.132 cache refetch guard switch (live,
+     * gl_cache_refetch_guard, default ON). */
+    public static boolean refetchGuardEnabled() {
+        return TexturePriorityHints.refetchGuardEnabled();
+    }
+
+    /* BUILD 9.131 zero-yield cache scanning.
+     * Convicted cadence: zero-delete suppression
+     * (9.110) only applied when the last pass ended
+     * OVER CAP. A pass ending above the 0.85 target
+     * but under cap -- the common settled state,
+     * everything left protected/fresh/only-copy --
+     * deleted nothing, then the above-target
+     * trigger (9.117) re-walked the whole cache
+     * (~4-5k files) every ~30 s, deleting nothing
+     * again (7 passes, 0 deleted in the 9.130
+     * scan; noted since 9.122). Fix: a zero-yield
+     * pass above target backs the next walk off
+     * exponentially (60 s, 120 s, 240 s, cap
+     * 5 min). Wake promptly on material new writes
+     * (>=32 MiB committed since the pass), on a
+     * severe estimate (>cap+32 MiB, the existing
+     * severe escape), and always on force/retry
+     * triggers. A deleting pass or a pass ending
+     * at/below target resets the streak. Protection
+     * changes alone do not wake it; the 5 min cap
+     * bounds that delay, and eligibility wakes
+     * still apply (the later of the two owns the
+     * scheduled wake). Toggle OFF is the exact
+     * 9.130 cadence. Churn guard and cap behaviour
+     * are untouched: this only spaces walks that
+     * provably deleted nothing. */
+    public static volatile int zeroYieldStreak;
+    public static volatile long zeroYieldPassesTotal;
+    public static volatile long filesScannedTotal;
+    public static volatile int lastPassFilesScanned;
+    public static volatile long scansAvoidedTotal;
+    public static volatile long scanBackoffUntilMs;
+    public static final long SCAN_BACKOFF_WAKE_BYTES =
+            32L * 1024L * 1024L;
+    public static long cacheScanBackoffMs(int streak) {
+        if (streak <= 0) return 0L;
+        if (streak == 1) return 60_000L;
+        if (streak == 2) return 120_000L;
+        if (streak == 3) return 240_000L;
+        return 300_000L;
+    }
+    public static boolean isZeroYieldPass(int deleted,
+            long bytesAfter, long capBytes) {
+        return deleted == 0 && capBytes > 0L
+                && bytesAfter > (long) (capBytes
+                        * TextureDiskCacheEvictor
+                                .TARGET_FRACTION);
+    }
+    /* 9.131 suppression decision. Pure seam.
+     * bytesSinceEvict = committed bytes since the
+     * last pass (new writes); estimatedBytes is
+     * the live cache estimate. */
+    public static boolean shouldRunEvict9131(
+            String trigger, boolean backoffEnabled,
+            int lastDeleted, long lastBytesAfter,
+            long capBytes, long nowMs,
+            long backoffUntilMs, long bytesSinceEvict,
+            long estimatedBytes,
+            boolean lastOverCap, long nextEligibleMs,
+            long lastEvictMs, boolean latched) {
+        boolean softTrigger = "byte".equals(trigger)
+                || "pending".equals(trigger)
+                || "timer".equals(trigger);
+        if (softTrigger && backoffEnabled
+                && isZeroYieldPass(lastDeleted,
+                        lastBytesAfter, capBytes)
+                && nowMs < backoffUntilMs) {
+            if (bytesSinceEvict
+                    >= SCAN_BACKOFF_WAKE_BYTES) {
+                return true;
+            }
+            if (capBytes > 0L && estimatedBytes
+                    > capBytes + 32L * 1024L * 1024L) {
+                return true;
+            }
+            return false;
+        }
+        return shouldRunEvict(trigger, lastOverCap,
+                lastDeleted, nowMs, nextEligibleMs,
+                lastEvictMs, latched);
+    }
+    /* Wake time for a suppressed soft trigger: the
+     * later of eligibility and backoff expiry, so
+     * the scheduled pass is one that can delete. */
+    public static long evictWakeAtMs9131(
+            long nextEligibleMs, long lastEvictMs,
+            boolean latched, long backoffUntilMs) {
+        return Math.max(evictEligibleAtMs(
+                nextEligibleMs, lastEvictMs, latched),
+                backoffUntilMs);
+    }
+
+    /* BUILD 9.132 zero-yield backoff over cap.
+     * Dacham 9.131-dev (2026-12-25 02:17): estimate
+     * 1.875 GB vs 1.611 GB cap, last 8 passes
+     * back-to-back ~1/s, each scanning 4652 files
+     * deleting 0, ~425 MB blocked, zeroYieldStreak
+     * 17, backoffRemaining ~290 s -- yet passes
+     * ran, because shouldRunEvict9131 woke on ANY
+     * estimate > cap+32 MiB, which is the settled
+     * over-cap state itself. The pending re-walk
+     * in the evict thread then looped at pass
+     * duration. Fix: inside the backoff window a
+     * soft trigger (byte/pending/timer) runs only
+     * on material change --
+     *   writes: >=32 MiB committed since the pass
+     *     (teleport / new scene inflow);
+     *   eligibility: the blocked set's
+     *     nextEligibleMs has arrived (age floors /
+     *     protection expiry can now delete);
+     *   ceiling: estimate crossed the protected
+     *     ceiling (cap+256 MiB guard) since the
+     *     zero-yield pass, so protected bundles
+     *     just became pass-3 deletable;
+     *   band: estimate grew >=128 MiB past the
+     *     zero-yield pass end (materially higher
+     *     band, not merely over cap).
+     * Force/retry are never suppressed, expiry
+     * always runs, and the ladder stays bounded
+     * (60/120/240/300 s), so the cache is never
+     * trapped over cap: eligibility, writes, or
+     * at most 5 min wakes a pass, and a deleting
+     * pass resets the streak. Toggle OFF is the
+     * exact 9.131 decision (shouldRunEvict9131,
+     * severe-estimate wake included).
+     * Counters distinguish suppressed decisions
+     * from each wake reason; a soft run inside
+     * the window with no wake reason counts as
+     * bypassed, and the dev feature check must
+     * not say WORKING while bypassed > 0 (the
+     * 9.131 check said WORKING through the 1/s
+     * loop because scansAvoided had moved). */
+    public static final int EVICT_SUPPRESSED = 0;
+    public static final int EVICT_RUN_NORMAL = 1;
+    public static final int EVICT_WAKE_WRITES = 2;
+    public static final int EVICT_WAKE_ELIGIBILITY = 3;
+    public static final int EVICT_WAKE_CEILING = 4;
+    public static final int EVICT_WAKE_BAND = 5;
+    public static final int EVICT_WAKE_FORCE_RETRY = 6;
+    public static final int EVICT_RUN_OFF = 7;
+    public static final long SCAN_BACKOFF_WAKE_BAND_BYTES =
+            128L * 1024L * 1024L;
+    public static volatile long backoffSuppressedTotal;
+    public static volatile long backoffWakeWritesTotal;
+    public static volatile long
+            backoffWakeEligibilityTotal;
+    public static volatile long backoffWakeCeilingTotal;
+    public static volatile long backoffWakeBandTotal;
+    public static volatile long
+            backoffWakeForceRetryTotal;
+    public static volatile long backoffBypassedTotal;
+    public static volatile String lastBackoffWakeReason =
+            "none";
+    public static String evictDecisionName(int decision) {
+        switch (decision) {
+            case EVICT_SUPPRESSED: return "suppressed";
+            case EVICT_RUN_NORMAL: return "normal";
+            case EVICT_WAKE_WRITES: return "writes";
+            case EVICT_WAKE_ELIGIBILITY:
+                return "eligibility";
+            case EVICT_WAKE_CEILING: return "ceiling";
+            case EVICT_WAKE_BAND: return "band";
+            case EVICT_WAKE_FORCE_RETRY:
+                return "force-retry";
+            case EVICT_RUN_OFF: return "off";
+            default: return "unknown";
+        }
+    }
+    /* Pure 9.132 decision seam. */
+    public static int evictDecision9132(
+            String trigger, boolean backoffEnabled,
+            int lastDeleted, long lastBytesAfter,
+            long capBytes, long nowMs,
+            long backoffUntilMs, long bytesSinceEvict,
+            long estimatedBytes,
+            boolean lastOverCap, long nextEligibleMs,
+            long lastEvictMs, boolean latched,
+            long protectedCeilingExtraBytes) {
+        boolean softTrigger = "byte".equals(trigger)
+                || "pending".equals(trigger)
+                || "timer".equals(trigger);
+        if (!backoffEnabled) {
+            return shouldRunEvict9131(trigger, false,
+                    lastDeleted, lastBytesAfter, capBytes,
+                    nowMs, backoffUntilMs, bytesSinceEvict,
+                    estimatedBytes, lastOverCap,
+                    nextEligibleMs, lastEvictMs, latched)
+                    ? EVICT_RUN_OFF : EVICT_SUPPRESSED;
+        }
+        if (!softTrigger) {
+            return EVICT_WAKE_FORCE_RETRY;
+        }
+        boolean inWindow = isZeroYieldPass(lastDeleted,
+                lastBytesAfter, capBytes)
+                && nowMs < backoffUntilMs;
+        if (!inWindow) {
+            return shouldRunEvict(trigger, lastOverCap,
+                    lastDeleted, nowMs, nextEligibleMs,
+                    lastEvictMs, latched)
+                    ? EVICT_RUN_NORMAL : EVICT_SUPPRESSED;
+        }
+        if (bytesSinceEvict
+                >= SCAN_BACKOFF_WAKE_BYTES) {
+            return EVICT_WAKE_WRITES;
+        }
+        if (nextEligibleMs > lastEvictMs
+                && nextEligibleMs > 0L
+                && nowMs >= nextEligibleMs) {
+            return EVICT_WAKE_ELIGIBILITY;
+        }
+        long ceiling = capBytes
+                + Math.max(0L,
+                        protectedCeilingExtraBytes);
+        if (capBytes > 0L && estimatedBytes > ceiling
+                && lastBytesAfter <= ceiling) {
+            return EVICT_WAKE_CEILING;
+        }
+        if (estimatedBytes >= lastBytesAfter
+                + SCAN_BACKOFF_WAKE_BAND_BYTES) {
+            return EVICT_WAKE_BAND;
+        }
+        return EVICT_SUPPRESSED;
+    }
+    public static boolean shouldRunEvict9132(
+            String trigger, boolean backoffEnabled,
+            int lastDeleted, long lastBytesAfter,
+            long capBytes, long nowMs,
+            long backoffUntilMs, long bytesSinceEvict,
+            long estimatedBytes,
+            boolean lastOverCap, long nextEligibleMs,
+            long lastEvictMs, boolean latched,
+            long protectedCeilingExtraBytes) {
+        return evictDecision9132(trigger,
+                backoffEnabled, lastDeleted,
+                lastBytesAfter, capBytes, nowMs,
+                backoffUntilMs, bytesSinceEvict,
+                estimatedBytes, lastOverCap,
+                nextEligibleMs, lastEvictMs, latched,
+                protectedCeilingExtraBytes)
+                != EVICT_SUPPRESSED;
+    }
+    /* Counting wrapper used by production call
+     * sites: one suppressed/wake/bypass count per
+     * decision, scansAvoided keeps its 9.131
+     * meaning (suppressed soft walks). */
+    public static boolean decideEvict9132(
+            String trigger, boolean backoffEnabled,
+            int lastDeleted, long lastBytesAfter,
+            long capBytes, long nowMs,
+            long backoffUntilMs, long bytesSinceEvict,
+            long estimatedBytes,
+            boolean lastOverCap, long nextEligibleMs,
+            long lastEvictMs, boolean latched,
+            long protectedCeilingExtraBytes) {
+        int decision = evictDecision9132(trigger,
+                backoffEnabled, lastDeleted,
+                lastBytesAfter, capBytes, nowMs,
+                backoffUntilMs, bytesSinceEvict,
+                estimatedBytes, lastOverCap,
+                nextEligibleMs, lastEvictMs, latched,
+                protectedCeilingExtraBytes);
+        boolean softTrigger = "byte".equals(trigger)
+                || "pending".equals(trigger)
+                || "timer".equals(trigger);
+        boolean inWindow = backoffEnabled
+                && isZeroYieldPass(lastDeleted,
+                        lastBytesAfter, capBytes)
+                && nowMs < backoffUntilMs;
+        switch (decision) {
+            case EVICT_SUPPRESSED:
+                scansAvoidedTotal++;
+                backoffSuppressedTotal++;
+                break;
+            case EVICT_WAKE_WRITES:
+                backoffWakeWritesTotal++;
+                lastBackoffWakeReason = "writes";
+                break;
+            case EVICT_WAKE_ELIGIBILITY:
+                backoffWakeEligibilityTotal++;
+                lastBackoffWakeReason = "eligibility";
+                break;
+            case EVICT_WAKE_CEILING:
+                backoffWakeCeilingTotal++;
+                lastBackoffWakeReason = "ceiling";
+                break;
+            case EVICT_WAKE_BAND:
+                backoffWakeBandTotal++;
+                lastBackoffWakeReason = "band";
+                break;
+            case EVICT_WAKE_FORCE_RETRY:
+                if (inWindow) {
+                    backoffWakeForceRetryTotal++;
+                    lastBackoffWakeReason =
+                            "force-retry";
+                }
+                break;
+            default:
+                /* A soft run inside the window with
+                 * no wake reason is a bypass; the
+                 * decision above cannot produce one,
+                 * so this counter staying 0 is the
+                 * honesty proof, and any future
+                 * regression moves it. */
+                if (inWindow && softTrigger) {
+                    backoffBypassedTotal++;
+                    lastBackoffWakeReason = "bypassed";
+                }
+                break;
+        }
+        return decision != EVICT_SUPPRESSED;
+    }
+    /* Honest dev-check verdict: WORKING only when
+     * suppression actually happened and nothing
+     * bypassed the window. */
+    public static String cacheScanBackoffVerdict(
+            boolean enabled, long zeroYieldPasses,
+            long suppressed, long bypassed) {
+        if (!enabled) return "OFF";
+        if (bypassed > 0L) return "BYPASSED";
+        if (zeroYieldPasses <= 0L) return "NOT-ENGAGED";
+        return suppressed > 0L ? "WORKING"
+                : "NOT-ENGAGED";
+    }
+    /* Scheduled wake for a suppressed soft trigger:
+     * eligibility if it lands inside the window
+     * (material change), else backoff expiry. */
+    public static long evictWakeAtMs9132(
+            long nextEligibleMs, long lastEvictMs,
+            boolean latched, long backoffUntilMs) {
+        if (backoffUntilMs <= 0L) {
+            return evictWakeAtMs9131(nextEligibleMs,
+                    lastEvictMs, latched, backoffUntilMs);
+        }
+        if (nextEligibleMs > lastEvictMs
+                && nextEligibleMs > 0L
+                && nextEligibleMs < backoffUntilMs) {
+            return nextEligibleMs;
+        }
+        return backoffUntilMs;
+    }
+    /* Internal retry delay: eligibility owns the
+     * wake when the blocked set ages into deletion;
+     * with no eligibility (protected residue) the
+     * retry must not re-walk inside the backoff
+     * window on the fixed 61 s cadence. Explicit
+     * force/retry triggers still never suppress --
+     * this only spaces the scheduled retry. */
+    public static long evictRetryDelayMs9132(
+            long nextEligibleMs, long nowMs,
+            boolean latched, long backoffUntilMs,
+            boolean backoffEnabled) {
+        long base = evictRetryDelayMs(nextEligibleMs,
+                nowMs, latched);
+        if (!backoffEnabled
+                || backoffUntilMs <= nowMs
+                || nextEligibleMs > nowMs) {
+            return base;
+        }
+        return Math.max(base, backoffUntilMs - nowMs);
+    }
     /* BUILD 9.130: deletions of files the estimate
      * counted (committed jp2/raw/sidecar) net out of
      * bytes-since-evict under the guard, so refresh /
@@ -512,8 +888,12 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
             if (free != Long.MAX_VALUE) {
                 capFreeBytes = free;
+                /* BUILD 9.132: refetch guard raises
+                 * the cap ceiling to 2048 MiB on
+                 * roomy devices (same reserve). */
                 capCachedBytes = TextureDiskCacheEvictor
-                        .scaledCapBytes(free);
+                        .scaledCapBytes(free,
+                                refetchGuardEnabled());
             }
         } catch (Throwable ignored) {
         }
@@ -772,6 +1152,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public final int protectedDeleted;
         public final int onlyCopyDeleted;
         public final long tempBytesBefore;
+        /* BUILD 9.132 refetch-guard age holds. */
+        public final int onlyCopyAgeBlocked;
         DiskEvictSnapshot(long seq, String trigger,
                 long started, long ended, int roots,
                 TextureDiskCacheEvictor.Result r,
@@ -803,6 +1185,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             this.protectedDeleted = r.protectedDeleted;
             this.onlyCopyDeleted = r.onlyCopyDeleted;
             this.tempBytesBefore = r.tempBytesBefore;
+            this.onlyCopyAgeBlocked =
+                    r.onlyCopyAgeBlocked;
         }
         public String summary() {
             return "seq=" + sequence + " trigger=" + trigger
@@ -835,6 +1219,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                     + " failedBytes=" + failedBytes
                     + " protectedDeleted=" + protectedDeleted
                     + " onlyCopyDeleted=" + onlyCopyDeleted
+                    + " onlyCopyAgeBlocked="
+                    + onlyCopyAgeBlocked
                     + " tempBytesBefore=" + tempBytesBefore;
         }
     }
@@ -885,6 +1271,22 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
         }
         DISK_EVICT_PASSES.incrementAndGet();
+        /* BUILD 9.131: scan-cost accounting. Every
+         * pass records files actually walked; a
+         * zero-yield pass above target extends the
+         * backoff streak, any other pass resets it. */
+        filesScannedTotal += r.filesScanned;
+        lastPassFilesScanned = r.filesScanned;
+        if (isZeroYieldPass(r.filesDeleted,
+                r.bytesAfter, capBytes)) {
+            zeroYieldStreak++;
+            zeroYieldPassesTotal++;
+            scanBackoffUntilMs = endedMs
+                    + cacheScanBackoffMs(zeroYieldStreak);
+        } else {
+            zeroYieldStreak = 0;
+            scanBackoffUntilMs = 0L;
+        }
         DISK_EVICT_CUMULATIVE_DELETED.addAndGet(r.filesDeleted);
         DISK_EVICT_CUMULATIVE_BYTES.addAndGet(r.bytesDeleted);
         lastDiskEvictMs = endedMs;
@@ -914,6 +1316,15 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             String trigger, TextureDiskCacheEvictor.Result r,
             int roots, long nowMs) {
         recordDiskEvictPass(trigger, r, roots, nowMs, nowMs);
+    }
+    /* BUILD 9.131: cap-explicit form so the rig can
+     * prove zero-yield streak/backoff accounting at
+     * a fixture cap, not the device-scaled cap. */
+    public static void recordDiskEvictPassForTest(
+            String trigger, TextureDiskCacheEvictor.Result r,
+            int roots, long nowMs, long capBytes) {
+        recordDiskEvictPass(trigger, r, roots, nowMs,
+                nowMs, capBytes);
     }
 
     /* BUILD 9.112: the evict-thread body, extracted so
@@ -984,7 +1395,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                         guard ? TextureDiskCacheEvictor
                                 .GUARD_PROTECTED_CEILING_EXTRA_BYTES
                                 : TextureDiskCacheEvictor
-                                .PROTECTED_CEILING_EXTRA_BYTES);
+                                .PROTECTED_CEILING_EXTRA_BYTES,
+                        /* BUILD 9.132 refetch guard:
+                         * hold fresh only-copy bundles
+                         * 15 min; OFF exact 9.131. */
+                        refetchGuardEnabled()
+                                ? TextureDiskCacheEvictor
+                                        .ONLY_COPY_MIN_AGE_MS
+                                : 0L);
         recordDiskEvictPass(trigger, result,
                 roots == null ? 0 : roots.size(), nowMs,
                 System.currentTimeMillis(), capBytes);
@@ -1017,6 +1435,20 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         capFreeBytes = 0L;
         capCachedBytes =
                 TextureDiskCacheEvictor.DEFAULT_CAP_BYTES;
+        zeroYieldStreak = 0;
+        zeroYieldPassesTotal = 0L;
+        filesScannedTotal = 0L;
+        lastPassFilesScanned = 0;
+        scansAvoidedTotal = 0L;
+        scanBackoffUntilMs = 0L;
+        backoffSuppressedTotal = 0L;
+        backoffWakeWritesTotal = 0L;
+        backoffWakeEligibilityTotal = 0L;
+        backoffWakeCeilingTotal = 0L;
+        backoffWakeBandTotal = 0L;
+        backoffWakeForceRetryTotal = 0L;
+        backoffBypassedTotal = 0L;
+        lastBackoffWakeReason = "none";
         synchronized (EVICTED_STEMS) {
             EVICTED_STEMS.clear();
         }
@@ -1047,6 +1479,44 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
           .append(cachePressureActive())
           .append(" refetchAfterEvictTotal=")
           .append(REFETCH_AFTER_EVICT_TOTAL.get())
+          /* BUILD 9.131 scan-backoff seams. */
+          .append(" scanBackoff=")
+          .append(scanBackoffEnabled())
+          .append(" zeroYieldPasses=")
+          .append(zeroYieldPassesTotal)
+          .append(" zeroYieldStreak=")
+          .append(zeroYieldStreak)
+          .append(" filesScannedTotal=")
+          .append(filesScannedTotal)
+          .append(" lastPassFilesScanned=")
+          .append(lastPassFilesScanned)
+          .append(" scansAvoided=")
+          .append(scansAvoidedTotal)
+          .append(" backoffUntilMs=")
+          .append(scanBackoffUntilMs)
+          .append(" backoffRemainingMs=")
+          .append(scanBackoffUntilMs > 0L
+                  ? Math.max(0L, scanBackoffUntilMs
+                          - System.currentTimeMillis())
+                  : 0L)
+          /* BUILD 9.132 suppressed/wake/bypass
+           * accounting + refetch guard state. */
+          .append(" backoffSuppressed=")
+          .append(backoffSuppressedTotal)
+          .append(" backoffBypassed=")
+          .append(backoffBypassedTotal)
+          .append(" backoffWakes[writes/eligibility"
+                  + "/ceiling/band/force-retry]=")
+          .append(backoffWakeWritesTotal).append("/")
+          .append(backoffWakeEligibilityTotal)
+          .append("/")
+          .append(backoffWakeCeilingTotal).append("/")
+          .append(backoffWakeBandTotal).append("/")
+          .append(backoffWakeForceRetryTotal)
+          .append(" lastWakeReason=")
+          .append(lastBackoffWakeReason)
+          .append(" refetchGuard=")
+          .append(refetchGuardEnabled())
           /* BUILD 9.130 churn-guard scan seams. */
           .append(" churnGuard=")
           .append(churnGuardEnabled())
@@ -1416,16 +1886,36 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
          * trigger). The deferred pass is scheduled at
          * eligibility; an already-scheduled retry covers
          * it via the shared CAS. */
-        if (!shouldRunEvict(trigger, lastDiskEvictOverCap,
-                lastDiskEvictDeleted, now,
+        /* BUILD 9.132: over-cap zero-yield backoff
+         * (decideEvict9132 counts suppressed/wake/
+         * bypass; OFF is the exact 9.131 decision). */
+        if (!decideEvict9132(trigger,
+                scanBackoffEnabled(),
+                lastDiskEvictDeleted,
+                lastDiskEvictBytesAfter, diskCapBytes(),
+                now, scanBackoffUntilMs,
+                DISK_BYTES_SINCE_EVICT.get(),
+                estimatedCacheBytes(),
+                lastDiskEvictOverCap,
                 lastDiskEvictNextEligibleMs,
                 LAST_DISK_EVICT_MS.get(),
-                emergencyLatched)) {
+                emergencyLatched,
+                churnGuardEnabled()
+                        ? TextureDiskCacheEvictor
+                                .GUARD_PROTECTED_CEILING_EXTRA_BYTES
+                        : TextureDiskCacheEvictor
+                                .PROTECTED_CEILING_EXTRA_BYTES)) {
             noteDiskEvictPending();
-            long eligibleAt = evictEligibleAtMs(
-                    lastDiskEvictNextEligibleMs,
-                    LAST_DISK_EVICT_MS.get(),
-                    emergencyLatched);
+            long eligibleAt = scanBackoffEnabled()
+                    ? evictWakeAtMs9132(
+                            lastDiskEvictNextEligibleMs,
+                            LAST_DISK_EVICT_MS.get(),
+                            emergencyLatched,
+                            scanBackoffUntilMs)
+                    : evictWakeAtMs9131(
+                            lastDiskEvictNextEligibleMs,
+                            LAST_DISK_EVICT_MS.get(),
+                            emergencyLatched, 0L);
             scheduleDiskEvictDelayed(
                     Math.max(100L, eligibleAt - now + 100L));
             return;
@@ -1531,13 +2021,24 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                          * pass; the eligibility retry (or
                          * delayed pass) owns the next walk
                          * and pending stays set for it. */
-                        if (shouldRunEvict("pending",
-                                lastDiskEvictOverCap,
+                        if (decideEvict9132("pending",
+                                scanBackoffEnabled(),
                                 lastDiskEvictDeleted,
+                                lastDiskEvictBytesAfter,
+                                diskCapBytes(),
                                 System.currentTimeMillis(),
+                                scanBackoffUntilMs,
+                                DISK_BYTES_SINCE_EVICT.get(),
+                                estimatedCacheBytes(),
+                                lastDiskEvictOverCap,
                                 lastDiskEvictNextEligibleMs,
                                 LAST_DISK_EVICT_MS.get(),
-                                emergencyLatched)) {
+                                emergencyLatched,
+                                churnGuardEnabled()
+                                        ? TextureDiskCacheEvictor
+                                                .GUARD_PROTECTED_CEILING_EXTRA_BYTES
+                                        : TextureDiskCacheEvictor
+                                                .PROTECTED_CEILING_EXTRA_BYTES)) {
                             maybeEvictDiskCache(true, 0L,
                                     "pending");
                         } else {
@@ -1549,12 +2050,23 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                              * nothing running when the
                              * shared CAS was held by a
                              * delayed pass that woke to a
-                             * cleared flag. */
+                             * cleared flag. BUILD 9.132:
+                             * wake at eligibility inside
+                             * the window, else backoff
+                             * expiry -- never immediate
+                             * re-walk over cap. */
                             long eligibleAt =
-                                    evictEligibleAtMs(
-                                            lastDiskEvictNextEligibleMs,
-                                            LAST_DISK_EVICT_MS.get(),
-                                            emergencyLatched);
+                                    scanBackoffEnabled()
+                                            ? evictWakeAtMs9132(
+                                                    lastDiskEvictNextEligibleMs,
+                                                    LAST_DISK_EVICT_MS.get(),
+                                                    emergencyLatched,
+                                                    scanBackoffUntilMs)
+                                            : evictWakeAtMs9131(
+                                                    lastDiskEvictNextEligibleMs,
+                                                    LAST_DISK_EVICT_MS.get(),
+                                                    emergencyLatched,
+                                                    0L);
                             scheduleDiskEvictDelayed(
                                     Math.max(100L,
                                             eligibleAt
@@ -1605,10 +2117,14 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         }
         /* BUILD 9.110: sleep until the blocked set is
          * eligible (clamped 5 s..5 min), not fixed 61 s. */
-        final long delayMs = evictRetryDelayMs(
+        /* BUILD 9.132: with no eligibility the
+         * scheduled retry waits out the backoff
+         * instead of re-walking every 61 s. */
+        final long delayMs = evictRetryDelayMs9132(
                 lastDiskEvictNextEligibleMs,
                 System.currentTimeMillis(),
-                emergencyLatched);
+                emergencyLatched, scanBackoffUntilMs,
+                scanBackoffEnabled());
         diskEvictNextWakeMs = System.currentTimeMillis()
                 + delayMs;
         Thread retry = new Thread(new Runnable() {

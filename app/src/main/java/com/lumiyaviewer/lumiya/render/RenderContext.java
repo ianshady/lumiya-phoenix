@@ -200,6 +200,16 @@ public final class RenderContext {
      * generation; a new context starts empty). See
      * StagedMaterialCache for the key/invalidation
      * contract. */
+    /* BUILD 9.131: shader bind/MVP/scale cache +
+     * model-matrix version (bumped on every
+     * glModel* mutation so an MVP skip can never
+     * serve a stale camera/HUD matrix). */
+    public final ShaderStateCache9131 shaderStateCache9131 =
+            new ShaderStateCache9131();
+    private long modelMatrixVersion9131;
+    public final void invalidateShaderState9131() {
+        this.shaderStateCache9131.invalidate();
+    }
     public final StagedMaterialCache stagedMaterialCache =
             new StagedMaterialCache();
 
@@ -478,6 +488,11 @@ public final class RenderContext {
          * fence for direct writers). */
         if (this.curPrimProgram != primProgram) {
             this.stagedMaterialCache.invalidate();
+            /* BUILD 9.131: a program switch/null is an
+             * external-bind fence for the shader cache
+             * (terrain/avatar/sky passes reset cur to
+             * null around their own binds). */
+            this.shaderStateCache9131.invalidate();
         }
         this.curPrimProgram = primProgram;
     }
@@ -801,6 +816,7 @@ public final class RenderContext {
 
     public final void clearRiggedMeshProgram() {
         this.stagedMaterialCache.invalidate();
+        this.shaderStateCache9131.invalidate();
         this.currentRiggedMeshProgram = null;
         this.curPrimProgram = null;
         GLES30.glBindVertexArray(0);
@@ -870,6 +886,88 @@ public final class RenderContext {
         }
     }
 
+    /* BUILD 9.131 shader cost: bind primProgram +
+     * stage uMVPMatrix + uObjCoordScale for one
+     * prim draw. Cached path (toggle ON, passes
+     * 1/2, not highlight): skip whichever of the
+     * three GL calls is provably already correct
+     * (ShaderStateCache9131). Every other case is
+     * the exact 9.130 submission for the call
+     * site: oldAlwaysBind=true (DrawablePrim.Draw)
+     * binds + uploads MVP unconditionally;
+     * oldAlwaysBind=false (DrawFast20) binds +
+     * uploads MVP only on a program change; the
+     * scale vector uploads unconditionally in both
+     * old paths. HUD pass 3 / highlight also
+     * invalidate, so their writes cannot poison a
+     * later skip (9.29 fence). GL20 only; callers
+     * gate on hasGL20 exactly as before.
+     * uObjWorldMatrix stays per-prim in the caller
+     * (it genuinely changes every prim). */
+    public final void applyPrimProgram9131(
+            com.lumiyaviewer.lumiya.render.shaders
+                    .PrimProgram program,
+            int pass, boolean highlight,
+            boolean oldAlwaysBind) {
+        if (program == null) return;
+        boolean cached = Perf9131.shaderCacheEnabled()
+                && (pass == 1 || pass == 2)
+                && !highlight;
+        if (!cached) {
+            /* Any uncached submission writes bind/MVP/
+             * scale outside the cache's records; drop
+             * them so a later cached skip can never
+             * serve stale state (toggle OFF->ON,
+             * HUD/highlight). */
+            this.shaderStateCache9131.invalidate();
+            if (oldAlwaysBind
+                    || this.curPrimProgram != program) {
+                setCurPrimProgram(program);
+                GLES20.glUseProgram(program.getHandle());
+                glModelApplyMatrix(program.uMVPMatrix);
+                Perf9131.shaderBindRequests++;
+                Perf9131.shaderBindsIssued++;
+                Perf9131.shaderMvpRequests++;
+                Perf9131.shaderMvpIssued++;
+            }
+            glObjScaleApplyVector(program.uObjCoordScale);
+            Perf9131.shaderScaleRequests++;
+            Perf9131.shaderScaleIssued++;
+            return;
+        }
+        if (this.shaderStateCache9131
+                .bindNeeded(program)) {
+            setCurPrimProgram(program);
+            GLES20.glUseProgram(program.getHandle());
+            this.shaderStateCache9131
+                    .recordBind(program);
+        } else if (this.curPrimProgram != program) {
+            /* Cache says bound but cur disagrees (an
+             * external writer set cur directly):
+             * trust cur, rebind, never skip wrong. */
+            Perf9131.shaderBindsSaved--;
+            Perf9131.shaderBindsIssued++;
+            setCurPrimProgram(program);
+            GLES20.glUseProgram(program.getHandle());
+            this.shaderStateCache9131
+                    .recordBind(program);
+        }
+        if (this.shaderStateCache9131.mvpNeeded(
+                program, this.modelMatrixVersion9131)) {
+            glModelApplyMatrix(program.uMVPMatrix);
+            this.shaderStateCache9131.recordMvp(
+                    program, this.modelMatrixVersion9131);
+        }
+        if (this.shaderStateCache9131.scaleNeeded(
+                program, this.scaleX, this.scaleY,
+                this.scaleZ)) {
+            glObjScaleApplyVector(program.uObjCoordScale);
+            this.shaderStateCache9131.recordScale(
+                    program, this.scaleX, this.scaleY,
+                    this.scaleZ);
+        }
+    }
+
     public final void glModelApplyMatrix(int uniformLocation) {
         if (this.hasGL20) {
             this.modelViewMatrix.glApplyUniformMatrix(uniformLocation);
@@ -877,6 +975,7 @@ public final class RenderContext {
     }
 
     public final void glModelMultMatrixf(float[] floats, int offset) {
+        this.modelMatrixVersion9131++;
         Intrinsics.checkNotNullParameter(floats, "floats");
         if (!this.hasGL20) {
             GLES10.glMultMatrixf(floats, offset);
@@ -885,6 +984,7 @@ public final class RenderContext {
     }
 
     public final void glModelPopMatrix() {
+        this.modelMatrixVersion9131++;
         if (!this.hasGL20) {
             GLES10.glPopMatrix();
         }
@@ -892,6 +992,7 @@ public final class RenderContext {
     }
 
     public final void glModelPushAndMultMatrixf(float[] floats, int offset) {
+        this.modelMatrixVersion9131++;
         Intrinsics.checkNotNullParameter(floats, "floats");
         if (!this.hasGL20) {
             GLES10.glPushMatrix();
@@ -901,6 +1002,7 @@ public final class RenderContext {
     }
 
     public final void glModelPushMatrix() {
+        this.modelMatrixVersion9131++;
         if (!this.hasGL20) {
             GLES10.glPushMatrix();
         }
@@ -908,6 +1010,7 @@ public final class RenderContext {
     }
 
     public final void glModelResetIdentity$app_debug() {
+        this.modelMatrixVersion9131++;
         this.modelViewMatrix.reset();
         this.modelViewMatrix.glLoadIdentity();
         this.objWorldMatrix.reset();
@@ -918,6 +1021,7 @@ public final class RenderContext {
     }
 
     public final void glModelRotatef$app_debug(float angle, float x, float y, float z) {
+        this.modelMatrixVersion9131++;
         if (!this.hasGL20) {
             GLES10.glRotatef(angle, x, y, z);
         }
@@ -925,6 +1029,7 @@ public final class RenderContext {
     }
 
     public final void glModelScalef(float x, float y, float z) {
+        this.modelMatrixVersion9131++;
         if (!this.hasGL20) {
             GLES10.glScalef(x, y, z);
         }
@@ -932,6 +1037,7 @@ public final class RenderContext {
     }
 
     public final void glModelTranslatef(float x, float y, float z) {
+        this.modelMatrixVersion9131++;
         if (!this.hasGL20) {
             GLES10.glTranslatef(x, y, z);
         }
@@ -1007,6 +1113,7 @@ public final class RenderContext {
          * lighting into every prim program -- an external
          * writer the staged-state cache cannot see. */
         this.stagedMaterialCache.invalidate();
+        this.shaderStateCache9131.invalidate();
         if (this.hasGL20) {
             PrimProgram primProgram = this.primProgram;
             Intrinsics.checkNotNull(primProgram);
@@ -1085,6 +1192,7 @@ public final class RenderContext {
         /* BUILD 9.112: sets curPrimProgram directly,
          * bypassing the setter -- invalidate here too. */
         this.stagedMaterialCache.invalidate();
+        this.shaderStateCache9131.invalidate();
         this.currentRiggedMeshProgram = opaque ? this.riggedMeshProgramOpaque30 : this.riggedMeshProgram30;
         clearRiggingMeshData();
         clearFaceTexture();

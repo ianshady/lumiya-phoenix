@@ -1471,6 +1471,17 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         if (hp == null) {
             return super.voiceIndicatorAnchor(renderContext);
         }
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            com.lumiyaviewer.lumiya.render.Perf9131
+                    .gcScratchReuse++;
+            this.voiceAnchorScratch9131[0] = hp.getX();
+            this.voiceAnchorScratch9131[1] = hp.getY();
+            this.voiceAnchorScratch9131[2] = hp.getZ()
+                    + VoiceIndicatorState
+                            .HEIGHT_ABOVE_HEAD;
+            return this.voiceAnchorScratch9131;
+        }
         return new float[]{hp.getX(), hp.getY(), hp.getZ() + VoiceIndicatorState.HEIGHT_ABOVE_HEAD};
     }
 

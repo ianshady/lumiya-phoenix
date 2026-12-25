@@ -385,6 +385,8 @@ public final class DrawList {
         return true;
     }
 
+    private static final ThreadLocal<long[]>
+            OPAQUE_KEYS_SCRATCH = new ThreadLocal<>();
     public static int[] buildOpaqueOrder(
             java.util.List<DrawableObject> objects) {
         /* BUILD 9.122 GC: primitive packed-key sort
@@ -396,7 +398,29 @@ public final class DrawList {
          * index ascending (stable-sort semantics the
          * 9.106 state sort relies on). */
         int n = objects == null ? 0 : objects.size();
-        long[] keys = new long[n];
+        /* BUILD 9.131 GC: sort keys are dead after
+         * the sort (only order[] is retained), so
+         * reuse a per-thread scratch instead of a
+         * fresh long[n] on every rebuild. Indices
+         * < n are fully rewritten; the sort reads
+         * only keys[order[i]] for i < n. Toggle OFF
+         * allocates exactly as 9.130. */
+        long[] keys;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            keys = OPAQUE_KEYS_SCRATCH.get();
+            if (keys == null || keys.length < n) {
+                keys = new long[n];
+                OPAQUE_KEYS_SCRATCH.set(keys);
+                com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcScratchAlloc++;
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcScratchReuse++;
+            }
+        } else {
+            keys = new long[n];
+        }
         for (int i = 0; i < n; i++) {
             keys[i] = opaqueSortKey(objects.get(i));
         }

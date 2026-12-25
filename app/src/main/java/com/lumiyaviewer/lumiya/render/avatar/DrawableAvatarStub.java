@@ -26,6 +26,11 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
     protected final DrawableStore drawableStore;
     protected final UUID agentUUID;
     protected VoiceIndicatorState voiceIndicatorState;
+    /* BUILD 9.131 GC: voice-anchor scratch, reused
+     * per avatar (render-thread only; the caller
+     * reads xyz immediately and never retains). */
+    protected final float[] voiceAnchorScratch9131 =
+            new float[3];
     private volatile String nameTag;
 
     public DrawableAvatarStub(DrawableStore drawableStore, UUID uuid, SLObjectAvatarInfo avatarObject) {
@@ -93,6 +98,20 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         float[] worldMatrix = getWorldMatrix(renderContext);
         if (worldMatrix == null) {
             return null;
+        }
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            com.lumiyaviewer.lumiya.render.Perf9131
+                    .gcScratchReuse++;
+            this.voiceAnchorScratch9131[0] =
+                    worldMatrix[12];
+            this.voiceAnchorScratch9131[1] =
+                    worldMatrix[13];
+            this.voiceAnchorScratch9131[2] =
+                    worldMatrix[14] + 0.75f
+                    + VoiceIndicatorState
+                            .HEIGHT_ABOVE_HEAD;
+            return this.voiceAnchorScratch9131;
         }
         return new float[]{worldMatrix[12], worldMatrix[13], worldMatrix[14] + 0.75f + VoiceIndicatorState.HEIGHT_ABOVE_HEAD};
     }

@@ -125,6 +125,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private float[] occlusionRectScratch;
     private int[] occlusionOrderScratch;
     private final float[] occlusionMvp = new float[16];
+    /* BUILD 9.131 GC: particle visible-ID set scratch. */
+    private HashSet visibleIds9131;
 
     private boolean[] computeOcclusionCulled(
             RenderContext rc,
@@ -1173,9 +1175,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
                         DrawableTerrainPatch.INSTANCE.GLPrepare(renderContext);
-                        it = drawList.terrain.iterator();
-                        while (it.hasNext()) {
-                            it.next().GLDraw(renderContext);
+                        Perf9131.gcIteratorLoops++;
+                        for (int ti9131 = 0;
+                                ti9131 < drawList.terrain.size();
+                                ti9131++) {
+                            drawList.terrain.get(ti9131)
+                                    .GLDraw(renderContext);
                         }
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
@@ -1185,7 +1190,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             GLES10.glEnable(3042);
                             GLES10.glEnable(3008);
                         }
-                        for (DrawableAvatar drawableAvatar2 : drawList.avatars) {
+                        Perf9131.gcIteratorLoops++;
+                        for (int ai9131 = 0;
+                                ai9131 < drawList.avatars.size();
+                                ai9131++) {
+                            DrawableAvatar drawableAvatar2 =
+                                    drawList.avatars.get(ai9131);
                             try {
                                 if (Intrinsics.areEqual(drawableAvatar2, drawList.myAvatar) || !this.ownAvatarHidden) {
                                     z12 = false;
@@ -1397,9 +1407,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 }
                                 sLObjectInfo = this.drawPickedObject;
                                 if (sLObjectInfo != null && !sLObjectInfo.isAvatar()) {
-                                    it4 = drawList.objects.iterator();
-                                    while (it4.hasNext()) {
-                                        it4.next().DrawIfPicked(renderContext, sLObjectInfo);
+                                    Perf9131.gcIteratorLoops++;
+                                    for (int pi9131 = 0;
+                                            pi9131 < drawList.objects.size();
+                                            pi9131++) {
+                                        drawList.objects.get(pi9131)
+                                                .DrawIfPicked(renderContext, sLObjectInfo);
                                     }
                                 }
                                 if (!renderContext.getHasGL20()) {
@@ -1445,7 +1458,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 renderContext.getQuad().PrepareDrawQuads(renderContext);
                                 SLVoice voiceIndicatorVoice1 = this.voiceModule;
                                 boolean voiceIndicatorOn1 = voiceIndicatorVoice1 != null && GlobalOptions.INSTANCE.getInstance().voiceIndicatorEnabled;
-                                for (DrawableAvatar drawableAvatar3 : drawList.avatars) {
+                                Perf9131.gcIteratorLoops++;
+                                for (int ni9131 = 0;
+                                        ni9131 < drawList.avatars.size();
+                                        ni9131++) {
+                                    DrawableAvatar drawableAvatar3 =
+                                            drawList.avatars.get(ni9131);
                                     if (Intrinsics.areEqual(drawableAvatar3, drawList.myAvatar) || !this.ownAvatarHidden) {
                                         z11 = false;
                                     } else {
@@ -1458,18 +1476,24 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                         }
                                     }
                                 }
-                                it2 = drawList.avatarStubs.iterator();
-                                while (it2.hasNext()) {
-                                    DrawableAvatarStub voiceIndicatorStub1 = it2.next();
+                                Perf9131.gcIteratorLoops++;
+                                for (int si9131 = 0;
+                                        si9131 < drawList.avatarStubs.size();
+                                        si9131++) {
+                                    DrawableAvatarStub voiceIndicatorStub1 =
+                                            drawList.avatarStubs.get(si9131);
                                     voiceIndicatorStub1.DrawNameTag(renderContext);
                                     if (voiceIndicatorOn1) {
                                         voiceIndicatorStub1.DrawVoiceIndicator(renderContext, voiceIndicatorVoice1, this.voiceIndicatorDtSeconds);
                                     }
                                 }
                                 if (this.hoverTextEnableObjects) {
-                                    it3 = drawList.objects.iterator();
-                                    while (it3.hasNext()) {
-                                        it3.next().DrawHoverText(renderContext, false);
+                                    Perf9131.gcIteratorLoops++;
+                                    for (int hi9131 = 0;
+                                            hi9131 < drawList.objects.size();
+                                            hi9131++) {
+                                        drawList.objects.get(hi9131)
+                                                .DrawHoverText(renderContext, false);
                                     }
                                 }
                                 renderContext.getQuad().EndDrawQuads(renderContext);
@@ -1760,9 +1784,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
                         DrawableTerrainPatch.INSTANCE.GLPrepare(renderContext);
-                        it = drawList.terrain.iterator();
-                        while (it.hasNext()) {
-                            it.next().GLDraw(renderContext);
+                        Perf9131.gcIteratorLoops++;
+                        for (int ti9131 = 0;
+                                ti9131 < drawList.terrain.size();
+                                ti9131++) {
+                            drawList.terrain.get(ti9131)
+                                    .GLDraw(renderContext);
                         }
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
@@ -1772,7 +1799,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             GLES10.glEnable(3042);
                             GLES10.glEnable(3008);
                         }
-                        for (DrawableAvatar drawableAvatar2 : drawList.avatars) {
+                        Perf9131.gcIteratorLoops++;
+                        for (int ai9131 = 0;
+                                ai9131 < drawList.avatars.size();
+                                ai9131++) {
+                            DrawableAvatar drawableAvatar2 =
+                                    drawList.avatars.get(ai9131);
                             if (Intrinsics.areEqual(drawableAvatar2, drawList.myAvatar)) {
                                 z12 = false;
                             } else {
@@ -1814,9 +1846,12 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                         }
                         sLObjectInfo = this.drawPickedObject;
                         if (sLObjectInfo != null) {
-                            it4 = drawList.objects.iterator();
-                            while (it4.hasNext()) {
-                                it4.next().DrawIfPicked(renderContext, sLObjectInfo);
+                            Perf9131.gcIteratorLoops++;
+                            for (int pi9131 = 0;
+                                    pi9131 < drawList.objects.size();
+                                    pi9131++) {
+                                drawList.objects.get(pi9131)
+                                        .DrawIfPicked(renderContext, sLObjectInfo);
                             }
                         }
                         if (!renderContext.getHasGL20()) {
@@ -1831,7 +1866,12 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                         renderContext.getQuad().PrepareDrawQuads(renderContext);
                         SLVoice voiceIndicatorVoice2 = this.voiceModule;
                         boolean voiceIndicatorOn2 = voiceIndicatorVoice2 != null && GlobalOptions.INSTANCE.getInstance().voiceIndicatorEnabled;
-                        for (DrawableAvatar drawableAvatar3 : drawList.avatars) {
+                        Perf9131.gcIteratorLoops++;
+                        for (int ni9131 = 0;
+                                ni9131 < drawList.avatars.size();
+                                ni9131++) {
+                            DrawableAvatar drawableAvatar3 =
+                                    drawList.avatars.get(ni9131);
                             if (Intrinsics.areEqual(drawableAvatar3, drawList.myAvatar)) {
                                 z11 = false;
                             } else {
@@ -1844,18 +1884,24 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                                 }
                             }
                         }
-                        it2 = drawList.avatarStubs.iterator();
-                        while (it2.hasNext()) {
-                            DrawableAvatarStub voiceIndicatorStub2 = it2.next();
+                        Perf9131.gcIteratorLoops++;
+                        for (int si9131 = 0;
+                                si9131 < drawList.avatarStubs.size();
+                                si9131++) {
+                            DrawableAvatarStub voiceIndicatorStub2 =
+                                    drawList.avatarStubs.get(si9131);
                             voiceIndicatorStub2.DrawNameTag(renderContext);
                             if (voiceIndicatorOn2) {
                                 voiceIndicatorStub2.DrawVoiceIndicator(renderContext, voiceIndicatorVoice2, this.voiceIndicatorDtSeconds);
                             }
                         }
                         if (this.hoverTextEnableObjects) {
-                            it3 = drawList.objects.iterator();
-                            while (it3.hasNext()) {
-                                it3.next().DrawHoverText(renderContext, false);
+                            Perf9131.gcIteratorLoops++;
+                            for (int hi9131 = 0;
+                                    hi9131 < drawList.objects.size();
+                                    hi9131++) {
+                                drawList.objects.get(hi9131)
+                                        .DrawHoverText(renderContext, false);
                             }
                         }
                         renderContext.getQuad().EndDrawQuads(renderContext);
@@ -2429,7 +2475,12 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                     planes2 = it != null ? new FrustrumPlanes(it.mvpMatrix) : null;
                 }
                 SLObjectInfo pickedObj = this.drawPickedObject;
-                for (DrawableAvatar avatar : drawList2.avatars) {
+                Perf9131.gcIteratorLoops++;
+                for (int ani9131 = 0;
+                        ani9131 < drawList2.avatars.size();
+                        ani9131++) {
+                    DrawableAvatar avatar =
+                            drawList2.avatars.get(ani9131);
                     boolean isHidden = Intrinsics.areEqual(avatar, drawList2.myAvatar) && this.ownAvatarHidden;
                     if (isHidden) {
                         avatarCtrl = avatarCtrl;
@@ -2456,14 +2507,41 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                 }
                 long dtMs = j;
                 this.lastParticleStepMs = currentTimeMillis;
-                HashSet visible = new HashSet();
-                if (drawList != null) {
-                    for (DrawableObject obj : drawList.objects) {
-                        visible.add(Integer.valueOf(obj.getObjInfo().getLocalID()));
+                /* BUILD 9.131 GC: reuse the visible-ID
+                 * set across frames (cleared, capacity
+                 * retained; sim.step only reads it and
+                 * never retains). Toggle OFF allocates
+                 * exactly as 9.130. */
+                HashSet visible;
+                if (Perf9131.gcEnabled()) {
+                    if (this.visibleIds9131 == null) {
+                        this.visibleIds9131 = new HashSet();
+                        Perf9131.gcScratchAlloc++;
+                    } else {
+                        Perf9131.gcScratchReuse++;
                     }
-                    Iterator<DrawableAvatar> it2 = drawList.avatars.iterator();
-                    while (it2.hasNext()) {
-                        visible.add(Integer.valueOf(it2.next().avatarObject.getLocalID()));
+                    visible = this.visibleIds9131;
+                    visible.clear();
+                } else {
+                    visible = new HashSet();
+                }
+                if (drawList != null) {
+                    Perf9131.gcIteratorLoops += 2;
+                    for (int vi9131 = 0;
+                            vi9131 < drawList.objects.size();
+                            vi9131++) {
+                        visible.add(Integer.valueOf(
+                                drawList.objects.get(vi9131)
+                                        .getObjInfo()
+                                        .getLocalID()));
+                    }
+                    for (int vi9131 = 0;
+                            vi9131 < drawList.avatars.size();
+                            vi9131++) {
+                        visible.add(Integer.valueOf(
+                                drawList.avatars.get(vi9131)
+                                        .avatarObject
+                                        .getLocalID()));
                     }
                 }
                 float pixelMeterRatio = rc.viewportRect[3] / (((float) Math.tan(Math.toRadians(((double) rc.FOVAngle) / 2.0d))) * 2.0f);

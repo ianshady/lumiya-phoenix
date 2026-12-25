@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.130** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.132** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.130** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.132** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -479,7 +479,19 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.130** is the current release. Since 9.124: a frame-rate
+**Build 9.132** is the current release. Since 9.130: allocation
+reduction in hot rendering paths (less garbage-collection work),
+a shader state cache that skips redundant program binds and uniform
+uploads, and texture-cache fixes — repeated zero-yield eviction
+scanning now backs off even while the cache is over its cap, a
+refetch guard protects recently seen textures and the only cached
+copy of a texture from premature deletion, and the texture-cache
+cap ceiling rises to 2048 MiB on devices with plenty of free
+storage (the free-space reserve is unchanged, so small or nearly
+full volumes are unaffected; the cache may use up to about 2 GB
+where there is room). Each has a live toggle in the 3D performance
+settings; turning one off restores the previous behaviour.
+Build 9.130 before it, since 9.124: a frame-rate
 round — draw-call batching (identical faces of a prim submit as one
 draw; developer verdict: works very well, overall frame rate
 improved), occlusion culling for objects wholly hidden behind a

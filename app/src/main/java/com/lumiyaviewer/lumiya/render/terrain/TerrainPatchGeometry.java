@@ -165,6 +165,10 @@ public final class TerrainPatchGeometry {
          * shared prim program -- invalidate the staged
          * material cache so no later face skips a restage. */
         context.stagedMaterialCache.invalidate();
+        /* BUILD 9.131: terrain binds the prim
+         * program itself and writes its uniforms --
+         * external writer for the shader cache. */
+        context.invalidateShaderState9131();
         PrimProgram primProgram = context.getPrimProgram();
         Intrinsics.checkNotNull(primProgram);
         GLES20.glUseProgram(primProgram.getHandle());
@@ -303,6 +307,9 @@ public final class TerrainPatchGeometry {
                 GLES11.glMatrixMode(LegacyGlesBackend.GL_MODELVIEW);
                 return;
             }
+            /* BUILD 9.131: GLPrepare binds prim then
+             * water and writes MVP/scale directly. */
+            context.invalidateShaderState9131();
             PrimProgram primProgram = context.getPrimProgram();
             Intrinsics.checkNotNull(primProgram);
             GLES20.glUseProgram(primProgram.getHandle());

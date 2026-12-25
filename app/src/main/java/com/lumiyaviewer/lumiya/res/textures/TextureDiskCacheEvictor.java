@@ -147,16 +147,53 @@ public final class TextureDiskCacheEvictor {
      * measured free space and logs it in the scan. */
     public static final long MAX_CAP_BYTES =
             1536L * 1024L * 1024L;
+    /* BUILD 9.132 refetch guard: cap ceiling
+     * 1536 -> 2048 MiB (Firestorm's texture-cache
+     * size). Scaling is unchanged -- min(ceiling,
+     * max(768 MiB, free/8)) reserving free-2 GiB --
+     * so the larger cap only appears on devices
+     * with >12 GiB free and can never fill the
+     * volume. Dacham 9.131-dev had 170 GB free and
+     * a 1.875 GB working set thrashing against the
+     * 1.611 GB ceiling (refetch-after-evict 1813);
+     * at 2048 MiB that working set fits under cap.
+     * Tradeoff: up to +512 MiB of disk cache on
+     * roomy devices. */
+    public static final long GUARD_MAX_CAP_BYTES =
+            2048L * 1024L * 1024L;
+    /* BUILD 9.132 refetch guard: a bundle's only
+     * cached form is never deleted while younger
+     * than this (mtime = last commit/draw touch).
+     * Passes 2/3 deleted fresh only-copy jp2s
+     * (150 s / 5 min floors) down to 0.90xcap;
+     * with derived writes gated off over cap most
+     * bundles ARE only-copy, so each deletion was
+     * a guaranteed refetch on re-request. 15 min
+     * aligns with the pass-1 grace: truly stale
+     * only-copy entries still delete and the cap
+     * is eventually enforced (nextEligible wakes
+     * the retry); redundant forms are unaffected. */
+    public static final long ONLY_COPY_MIN_AGE_MS =
+            15L * 60L * 1000L;
     public static final long MIN_CAP_BYTES =
             256L * 1024L * 1024L;
     public static long scaledCapBytes(long freeBytes) {
+        return scaledCapBytes(freeBytes, false);
+    }
+    /* BUILD 9.132: guard form raises only the
+     * ceiling (see GUARD_MAX_CAP_BYTES); OFF is
+     * the exact 9.131 scaling. */
+    public static long scaledCapBytes(long freeBytes,
+            boolean refetchGuard) {
         if (freeBytes <= 0L) return DEFAULT_CAP_BYTES;
-        long cap = Math.min(MAX_CAP_BYTES,
+        long maxCap = refetchGuard
+                ? GUARD_MAX_CAP_BYTES : MAX_CAP_BYTES;
+        long cap = Math.min(maxCap,
                 Math.max(DEFAULT_CAP_BYTES, freeBytes / 8L));
         cap = Math.min(cap,
                 freeBytes - 2L * 1024L * 1024L * 1024L);
         return Math.max(MIN_CAP_BYTES,
-                Math.min(MAX_CAP_BYTES, cap));
+                Math.min(maxCap, cap));
     }
 
     /* Severity gate: materially over cap, not 1 byte. */
@@ -300,6 +337,9 @@ public final class TextureDiskCacheEvictor {
         public final int protectedDeleted;
         public final int onlyCopyDeleted;
         public final long tempBytesBefore;
+        /* BUILD 9.132: only-copy files a pass wanted
+         * but the refetch-guard age floor held. */
+        public final int onlyCopyAgeBlocked;
         public final java.util.List<String> deletedStems;
 
         Result(long bytesBefore, long bytesAfter,
@@ -331,6 +371,7 @@ public final class TextureDiskCacheEvictor {
             this.protectedDeleted = 0;
             this.onlyCopyDeleted = 0;
             this.tempBytesBefore = 0L;
+            this.onlyCopyAgeBlocked = 0;
             this.deletedStems =
                     java.util.Collections.emptyList();
         }
@@ -347,6 +388,32 @@ public final class TextureDiskCacheEvictor {
                 int protectedDeleted, int onlyCopyDeleted,
                 long tempBytesBefore,
                 java.util.List<String> deletedStems) {
+            this(bytesBefore, bytesAfter, filesDeleted,
+                    filesScanned, bytesDeleted,
+                    failedDeletes, deletedByClass,
+                    bytesDeletedByClass, pass1Deleted,
+                    pass1BytesDeleted, pass2Deleted,
+                    pass2BytesDeleted, pass3Deleted,
+                    pass3BytesDeleted, blockedBytes,
+                    nextEligibleMs, goneDeletes,
+                    failedBytes, protectedDeleted,
+                    onlyCopyDeleted, tempBytesBefore,
+                    deletedStems, 0);
+        }
+        Result(long bytesBefore, long bytesAfter,
+                int filesDeleted, int filesScanned,
+                long bytesDeleted, int failedDeletes,
+                int[] deletedByClass,
+                long[] bytesDeletedByClass,
+                int pass1Deleted, long pass1BytesDeleted,
+                int pass2Deleted, long pass2BytesDeleted,
+                int pass3Deleted, long pass3BytesDeleted,
+                long blockedBytes, long nextEligibleMs,
+                int goneDeletes, long failedBytes,
+                int protectedDeleted, int onlyCopyDeleted,
+                long tempBytesBefore,
+                java.util.List<String> deletedStems,
+                int onlyCopyAgeBlocked) {
             this.bytesBefore = bytesBefore;
             this.bytesAfter = bytesAfter;
             this.filesDeleted = filesDeleted;
@@ -369,6 +436,7 @@ public final class TextureDiskCacheEvictor {
             this.onlyCopyDeleted = onlyCopyDeleted;
             this.tempBytesBefore = tempBytesBefore;
             this.deletedStems = deletedStems;
+            this.onlyCopyAgeBlocked = onlyCopyAgeBlocked;
         }
     }
 
@@ -494,6 +562,22 @@ public final class TextureDiskCacheEvictor {
             java.util.Set<String> selectedStems,
             java.util.Set<String> exemptStems,
             long protectedCeilingExtraBytes) {
+        return evictIfNeeded(roots, capBytes, nowMs,
+                graceMs, latched, protectedStems,
+                selectedStems, exemptStems,
+                protectedCeilingExtraBytes, 0L);
+    }
+    /* BUILD 9.132: onlyCopyMinAgeMs > 0 holds a
+     * bundle's only cached form until that age
+     * (refetch guard); 0 is the exact 9.131 path. */
+    public static Result evictIfNeeded(List<File> roots,
+            long capBytes, long nowMs, long graceMs,
+            boolean latched,
+            java.util.Set<String> protectedStems,
+            java.util.Set<String> selectedStems,
+            java.util.Set<String> exemptStems,
+            long protectedCeilingExtraBytes,
+            long onlyCopyMinAgeMs) {
         List<File> files = new ArrayList<>();
         if (roots != null) {
             java.util.Set<String> seenRoots =
@@ -634,7 +718,8 @@ public final class TextureDiskCacheEvictor {
              * protected/selected exempt. */
             st.runPass(graceEligible, snapshot, formCounts,
                     protectedSet, selectedSet, exemptSet, 1,
-                    target, onlyCopyFloor, Long.MAX_VALUE);
+                    target, onlyCopyFloor, Long.MAX_VALUE,
+                    nowMs, onlyCopyMinAgeMs);
             /* Pass 2: fresh pool past the 5 min hard
              * floor. Redundant to cap (latched: to the
              * emergency target so >5 min files alone can
@@ -651,7 +736,8 @@ public final class TextureDiskCacheEvictor {
             st.runPass(pass2, snapshot, formCounts,
                     protectedSet, selectedSet, exemptSet, 2,
                     latched ? emergencyTarget : capBytes,
-                    onlyCopyFloor, Long.MAX_VALUE);
+                    onlyCopyFloor, Long.MAX_VALUE,
+                    nowMs, onlyCopyMinAgeMs);
             /* Pass 3: emergency pool past the 150 s
              * floor, materially over cap at pass start
              * (or latched above the emergency target).
@@ -674,7 +760,8 @@ public final class TextureDiskCacheEvictor {
                 st.runPass(pass3, snapshot, formCounts,
                         protectedSet, selectedSet, exemptSet, 3,
                         emergencyTarget, onlyCopyFloor,
-                        protectedCeiling);
+                        protectedCeiling,
+                        nowMs, onlyCopyMinAgeMs);
             }
         }
         total = st.total;
@@ -719,6 +806,14 @@ public final class TextureDiskCacheEvictor {
                 }
                 long floorMs = severe ? EMERGENCY_FLOOR_MS
                         : HARD_FLOOR_MS;
+                /* BUILD 9.132: an age-held only copy
+                 * becomes eligible at its guard age,
+                 * so the retry wakes when a pass can
+                 * actually delete it. */
+                if (formCountOf(formCounts, file) <= 1
+                        && onlyCopyMinAgeMs > floorMs) {
+                    floorMs = onlyCopyMinAgeMs;
+                }
                 long eligibleAt = snapshot.get(file)[0]
                         + floorMs;
                 if (eligibleAt > nowMs) {
@@ -739,7 +834,8 @@ public final class TextureDiskCacheEvictor {
                 nextEligibleMs, st.goneDeletes,
                 st.failedBytes, st.protectedDeleted,
                 st.onlyCopyDeleted, tempBytesBefore,
-                st.deletedStems);
+                st.deletedStems,
+                st.onlyCopyAgeBlocked.size());
     }
 
     /* BUILD 9.118: mutable pass accounting shared by
@@ -764,6 +860,9 @@ public final class TextureDiskCacheEvictor {
         long failedBytes;
         int protectedDeleted;
         int onlyCopyDeleted;
+        final java.util.Set<File> onlyCopyAgeBlocked =
+                java.util.Collections.newSetFromMap(
+                        new java.util.IdentityHashMap<>());
         final java.util.List<String> deletedStems =
                 new ArrayList<>();
         final java.util.Set<File> deletedFiles =
@@ -842,7 +941,8 @@ public final class TextureDiskCacheEvictor {
                 java.util.Set<String> selectedSet,
                 java.util.Set<String> exemptSet,
                 int pass, long redundantFloor,
-                long onlyCopyFloor, long protectedFloor) {
+                long onlyCopyFloor, long protectedFloor,
+                long nowMs, long onlyCopyMinAgeMs) {
             for (int rank = 0; rank <= 4; rank++) {
                 for (File file : candidates) {
                     if (deletedFiles.contains(file)) {
@@ -865,6 +965,21 @@ public final class TextureDiskCacheEvictor {
                             : (formCount <= 1 ? onlyCopyFloor
                                     : redundantFloor);
                     if (total <= floor) {
+                        continue;
+                    }
+                    /* BUILD 9.132 refetch guard: never
+                     * delete a bundle's only cached
+                     * form while it is younger than
+                     * the guard age, protected or not
+                     * (selected/exempt already skip
+                     * above). It ages into eligibility;
+                     * blocked accounting wakes the
+                     * retry then. */
+                    if (formCount <= 1
+                            && onlyCopyMinAgeMs > 0L
+                            && nowMs - snapshot.get(file)[0]
+                                    <= onlyCopyMinAgeMs) {
+                        onlyCopyAgeBlocked.add(file);
                         continue;
                     }
                     delete(file, snapshot, formCounts,

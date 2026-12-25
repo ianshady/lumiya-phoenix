@@ -199,6 +199,56 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * out of the cache estimate. OFF is the exact
      * 9.129 cache path. Read live. */
     public boolean cacheChurnGuardEnabled = true;
+    /* BUILD 9.131: GC reduction kill switch (3D
+     * performance options > Scene detail, key
+     * gl_gc_reduction, default ON). ON reuses
+     * scratch at the gated allocation sites
+     * (opaque-order sort keys per rebuild, face UV
+     * matrix per prim build, voice-indicator anchor
+     * per avatar frame). OFF is the exact 9.130
+     * allocation path at those sites. The renderer
+     * iterator-to-indexed loop conversion is
+     * order-identical and applies either way.
+     * Read live. */
+    public boolean gcReductionEnabled = true;
+    /* BUILD 9.131: shader state-cache kill switch
+     * (key gl_shader_state_cache, default ON). ON:
+     * consecutive prims on the same program skip
+     * the redundant glUseProgram + uMVPMatrix +
+     * uObjCoordScale uploads (ShaderStateCache9131,
+     * model-version keyed; HUD/highlight never
+     * consult it). OFF is the exact 9.130
+     * bind/uniform path. Read live. */
+    public boolean shaderStateCacheEnabled = true;
+    /* BUILD 9.131: cache scan backoff kill switch
+     * (3D performance options > Textures, key
+     * gl_cache_scan_backoff, default ON). ON: a
+     * zero-yield eviction pass above target backs
+     * the next full cache walk off exponentially
+     * (60 s to 5 min) instead of rescanning
+     * ~4-5k files every ~30 s deleting nothing;
+     * material new writes / crossing cap / force /
+     * retry wake it promptly. OFF is the exact
+     * 9.130 scan cadence. Read live. */
+    public boolean cacheScanBackoffEnabled = true;
+    /* BUILD 9.132: cache refetch guard kill switch
+     * (3D performance options > Textures, key
+     * gl_cache_refetch_guard, default ON). ON: the
+     * scaled disk-cache cap may rise to 2048 MiB
+     * (Firestorm parity; same free/8 scaling and
+     * free-2 GiB reserve, so only devices with
+     * >12 GiB free see a larger cap), recently-seen
+     * eviction protection lasts 15 min (was 5), and
+     * a bundle's only cached form is never deleted
+     * while younger than 15 min. Dacham 9.131-dev:
+     * 1024 working set 1.875 GB vs 1.611 GB cap,
+     * refetch-after-evict 1813 -- not-drawn textures
+     * lost protection after 5 min and their only
+     * copy was deleted down to 0.90xcap. OFF is the
+     * exact 9.131 cache path (already-stamped
+     * 15 min protection decays on its own clock).
+     * Read live. */
+    public boolean cacheRefetchGuardEnabled = true;
     /* BUILD 9.108: Firestorm avatar distance method
      * (3D performance options). Simplified distant
      * avatars (key gl_avatar_simplified, default ON):
@@ -869,6 +919,10 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.spatialIncrementalEnabled = safePrefBoolean(sharedPreferences, "gl_spatial_incremental", true);
         this.crossObjectInstancingEnabled = safePrefBoolean(sharedPreferences, "gl_cross_object_instancing", true);
         this.cacheChurnGuardEnabled = safePrefBoolean(sharedPreferences, "gl_cache_churn_guard", true);
+        this.gcReductionEnabled = safePrefBoolean(sharedPreferences, "gl_gc_reduction", true);
+        this.shaderStateCacheEnabled = safePrefBoolean(sharedPreferences, "gl_shader_state_cache", true);
+        this.cacheScanBackoffEnabled = safePrefBoolean(sharedPreferences, "gl_cache_scan_backoff", true);
+        this.cacheRefetchGuardEnabled = safePrefBoolean(sharedPreferences, "gl_cache_refetch_guard", true);
         // BUILD 9.108: avatar distance tiers (see fields).
         this.avatarSimplifiedEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_simplified", true);
         this.avatarComplexityEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_complexity", true);
