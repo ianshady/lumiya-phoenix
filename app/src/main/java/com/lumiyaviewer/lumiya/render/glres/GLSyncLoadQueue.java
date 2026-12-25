@@ -31,7 +31,7 @@ public final class GLSyncLoadQueue extends GLLoadQueue implements GLLoadQueue.GL
         }
         int loadedSize = 0;
         int loadedCount = 0;
-        while (TextureMemoryTracker.canAllocateMemory(0) && (removed = this.loadQueue.poll()) != null) {
+        while (TextureMemoryTracker.canAllocateMemory(0) && (removed = pickStreamingFirst(this.loadQueue.poll())) != null) {
             if (!TextureMemoryTracker.canAllocateMemory(removed.GLGetLoadSize())) {
                 TextureMemoryTracker.stall();
                 this.loadQueue.add(removed);
@@ -41,6 +41,10 @@ public final class GLSyncLoadQueue extends GLLoadQueue implements GLLoadQueue.GL
             try {
                 newLoadedSize = removed.GLLoad(renderContext, this)
                         + loadedSize;
+                /* BUILD 9.128: uploaded counts an actual
+                 * load, not a speculative pick. */
+                com.lumiyaviewer.lumiya.res.textures
+                        .TextureStreaming.noteUploaded();
             } catch (Throwable t) {
                 /* BUILD 9.105: a load throw stranded the item
                  * and propagated into the render frame. */

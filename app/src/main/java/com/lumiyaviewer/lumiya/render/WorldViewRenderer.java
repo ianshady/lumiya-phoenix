@@ -109,6 +109,105 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     static boolean shouldRestoreFramebuffer(boolean hasGL20) {
         return hasGL20;
     }
+    /* BUILD 9.126 occlusion culling scratch (render
+     * thread only, grown to the largest draw list).
+     * Recomputed from scratch every frame -- no culled
+     * state survives into the next frame, so anything
+     * that becomes visible draws on the next frame
+     * check (OcclusionCull). Null return = toggle OFF
+     * or any doubt: exact 9.125 submission. */
+    private boolean[] occlusionCulledScratch;
+    private boolean[] occlusionExemptScratch;
+    private boolean[] occlusionSolidScratch;
+    private boolean[] occlusionRectOkScratch;
+    private float[][] occlusionBoxScratch;
+    private float[] occlusionDistScratch;
+    private float[] occlusionRectScratch;
+    private int[] occlusionOrderScratch;
+    private final float[] occlusionMvp = new float[16];
+
+    private boolean[] computeOcclusionCulled(
+            RenderContext rc,
+            ArrayList<DrawableObject> objects,
+            FrustrumInfo frustrumInfo) {
+        try {
+            if (!GlobalOptions.INSTANCE.getInstance()
+                    .occlusionCullingEnabled
+                    || objects == null
+                    || frustrumInfo == null) {
+                return null;
+            }
+            int n = objects.size();
+            if (n == 0) {
+                return null;
+            }
+            if (this.occlusionCulledScratch == null
+                    || this.occlusionCulledScratch.length < n) {
+                this.occlusionCulledScratch = new boolean[n];
+                this.occlusionExemptScratch = new boolean[n];
+                this.occlusionSolidScratch = new boolean[n];
+                this.occlusionRectOkScratch = new boolean[n];
+                this.occlusionBoxScratch = new float[n][];
+                for (int i = 0; i < n; i++) {
+                    this.occlusionBoxScratch[i] =
+                            new float[6];
+                }
+                this.occlusionDistScratch = new float[n];
+                this.occlusionRectScratch =
+                        new float[n * 6];
+                this.occlusionOrderScratch = new int[n];
+            }
+            android.opengl.Matrix.multiplyMM(
+                    this.occlusionMvp, 0,
+                    rc.projectionMatrix.getMMatrix(),
+                    rc.projectionMatrix.getMTop(),
+                    rc.modelViewMatrix.getMMatrix(),
+                    rc.modelViewMatrix.getMTop());
+            float camX = frustrumInfo.viewX;
+            float camY = frustrumInfo.viewY;
+            float camZ = frustrumInfo.viewZ;
+            for (int i = 0; i < n; i++) {
+                DrawableObject obj = objects.get(i);
+                boolean exempt = obj == null
+                        || obj.occlusionExempt(
+                                this.drawPickedObject);
+                this.occlusionExemptScratch[i] = exempt;
+                if (exempt) {
+                    this.occlusionSolidScratch[i] = false;
+                    continue;
+                }
+                float[] box = this.occlusionBoxScratch[i];
+                if (!obj.occlusionBox(box)) {
+                    this.occlusionExemptScratch[i] = true;
+                    this.occlusionSolidScratch[i] = false;
+                    continue;
+                }
+                float dx = (box[0] + box[3]) * 0.5f - camX;
+                float dy = (box[1] + box[4]) * 0.5f - camY;
+                float dz = (box[2] + box[5]) * 0.5f - camZ;
+                this.occlusionDistScratch[i] =
+                        dx * dx + dy * dy + dz * dz;
+                this.occlusionSolidScratch[i] =
+                        obj.occlusionSolid();
+            }
+            com.lumiyaviewer.lumiya.render.spatial
+                    .OcclusionCull.compute(n,
+                    this.occlusionBoxScratch,
+                    this.occlusionExemptScratch,
+                    this.occlusionSolidScratch,
+                    this.occlusionDistScratch,
+                    this.occlusionMvp,
+                    this.occlusionCulledScratch,
+                    this.occlusionRectScratch,
+                    this.occlusionRectOkScratch,
+                    this.occlusionOrderScratch);
+            return this.occlusionCulledScratch;
+        } catch (Throwable t) {
+            /* Fail open: any doubt draws everything,
+             * exactly as 9.125. */
+            return null;
+        }
+    }
     private final CameraParams cameraParams;
     private int[] colorbuffers;
     private boolean createdGL30;
@@ -946,11 +1045,61 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                      * opaque order (program+texture);
                      * pass 2 below keeps reverse depth. */
                     int[] opaqueOrder = drawList.opaqueOrder;
+                    /* BUILD 9.126: occlusion culling,
+                     * recomputed this frame (no retained
+                     * hidden state; visible-again draws
+                     * next frame). Normal view only --
+                     * VR eye views keep the exact 9.125
+                     * path. Culled objects get
+                     * renderPasses 0, so blended pass 2
+                     * skips them this frame too; hover
+                     * text, picked outline, glow and
+                     * particles are separate loops and
+                     * untouched (glow/hover/particle
+                     * prims are exempt anyway). */
+                    boolean[] occlusionCulled9126 =
+                            eyeView == null
+                            ? computeOcclusionCulled(
+                                    renderContext, arrayList,
+                                    frustrumInfo)
+                            : null;
+                    /* BUILD 9.129 cross-object instancing:
+                     * repeat groups submit instanced
+                     * first (pass 1 is depth-tested
+                     * opaque/masked; order state-safe,
+                     * the 9.106 opaque-sort argument).
+                     * Normal view only, like occlusion;
+                     * VR eye, glow, shadow, blended and
+                     * HUD/highlight keep the exact prior
+                     * path. Null = nothing instanced. */
+                    boolean[] instancedDrawn9129 =
+                            eyeView == null
+                            ? com.lumiyaviewer.lumiya.render
+                                    .drawable
+                                    .CrossObjectInstancing
+                                    .drawPass1(renderContext,
+                                            arrayList,
+                                            opaqueOrder,
+                                            occlusionCulled9126,
+                                            iArr2,
+                                            this.drawPickedObject)
+                            : null;
                     for (int k = 0; k < size; k++) {
                         i = opaqueOrder != null
                                 && k < opaqueOrder.length
                                 ? opaqueOrder[k] : k;
                         try {
+                            if (occlusionCulled9126 != null
+                                    && i < occlusionCulled9126.length
+                                    && occlusionCulled9126[i]) {
+                                iArr2[i] = 0;
+                                continue;
+                            }
+                            if (instancedDrawn9129 != null
+                                    && i < instancedDrawn9129.length
+                                    && instancedDrawn9129[i]) {
+                                continue;
+                            }
                             iArr2[i] = arrayList.get(i).Draw(renderContext, 1);
                         } catch (IndexOutOfBoundsException e) {
                             indexOutOfBoundsException = e;
@@ -1587,8 +1736,25 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         }
                         iArr2 = iArr;
                         renderContext.clearFaceTexture();
+                        /* BUILD 9.126: occlusion culling
+                         * for the offset eye too -- the
+                         * modelView already carries the
+                         * eye translation, so the MVP is
+                         * this eye's. Recomputed per
+                         * frame; no retained state. */
+                        boolean[] occlusionCulled9126b =
+                                computeOcclusionCulled(
+                                        renderContext,
+                                        arrayList,
+                                        frustrumInfo);
                         while (i < size) {
-                            iArr2[i] = arrayList.get(i).Draw(renderContext, 1);
+                            if (occlusionCulled9126b != null
+                                    && i < occlusionCulled9126b.length
+                                    && occlusionCulled9126b[i]) {
+                                iArr2[i] = 0;
+                            } else {
+                                iArr2[i] = arrayList.get(i).Draw(renderContext, 1);
+                            }
                             i++;
                         }
                         renderContext.setCurPrimProgram(null);
@@ -2011,6 +2177,15 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
             rc.refreshLiveGlowSettings();
             rc.getGlResourceManager().Cleanup();
             rc.frameCount++;
+            /* BUILD 9.125: rotate draw-call counters. */
+            com.lumiyaviewer.lumiya.render.drawable
+                    .DrawBatching.beginFrame();
+            /* BUILD 9.126: rotate occlusion counters. */
+            com.lumiyaviewer.lumiya.render.spatial
+                    .OcclusionCull.beginFrame();
+            /* BUILD 9.129: rotate instancing counters. */
+            com.lumiyaviewer.lumiya.render.drawable
+                    .CrossObjectInstancing.beginFrame();
             /* BUILD 9.22: occlusion queries removed (see the
              * note at the former query sites) -- nothing to
              * process here any more. */

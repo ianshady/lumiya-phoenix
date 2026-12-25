@@ -28,6 +28,7 @@ import com.lumiyaviewer.lumiya.render.shaders.AvatarProgram;
 import com.lumiyaviewer.lumiya.render.shaders.BoundingBoxProgram;
 import com.lumiyaviewer.lumiya.render.shaders.FXAAProgram;
 import com.lumiyaviewer.lumiya.render.shaders.FlexiPrimProgram;
+import com.lumiyaviewer.lumiya.render.shaders.InstancedPrimProgram;
 import com.lumiyaviewer.lumiya.render.shaders.PrimProgram;
 import com.lumiyaviewer.lumiya.render.shaders.QuadProgram;
 import com.lumiyaviewer.lumiya.render.shaders.RawShaderProgram;
@@ -112,6 +113,10 @@ public final class RenderContext {
     public final MatrixStack objWorldMatrix;
     private final PrimProgram primOpaqueProgram;
     private final PrimProgram primProgram;
+    /* BUILD 9.129: cross-object instancing program,
+     * GL30 tier only; null when unavailable or its
+     * compile failed (exact 9.128 submission). */
+    private InstancedPrimProgram instancedPrimProgram;
     public final MatrixStack projectionHUDMatrix;
     public final MatrixStack projectionMatrix;
     private final Quad quad;
@@ -356,6 +361,32 @@ public final class RenderContext {
                 this.riggedMeshProgramOpaque30 = null;
                 this.boundingBoxProgram = null;
             }
+            /* BUILD 9.129: instancing program, isolated
+             * compile like Shaders30 -- a failure must
+             * never take the scene programs down. */
+            if (gl30 && !compileErrors) {
+                try {
+                    InstancedPrimProgram instanced =
+                            new InstancedPrimProgram();
+                    instanced.Compile(shaderPreprocessor);
+                    if (instanced.instanceAttribsValid()) {
+                        this.instancedPrimProgram = instanced;
+                        Debug.AlwaysPrintf(
+                                "Renderer: instancing program compiled.",
+                                new Object[0]);
+                    } else {
+                        Debug.AlwaysPrintf(
+                                "Renderer: instancing attribs unresolved; instancing off.",
+                                new Object[0]);
+                    }
+                } catch (Throwable t) {
+                    Debug.Printf(
+                            "Renderer: instancing program failed: "
+                                    + t.getMessage(),
+                            new Object[0]);
+                    this.instancedPrimProgram = null;
+                }
+            }
             gl31 = gl30;
         } else {
             this.primProgram = null;
@@ -489,6 +520,11 @@ public final class RenderContext {
 
     public final PrimProgram getPrimProgram() {
         return this.primProgram;
+    }
+
+    public final InstancedPrimProgram
+            getInstancedPrimProgram() {
+        return this.instancedPrimProgram;
     }
 
     public final Quad getQuad() {
@@ -713,11 +749,23 @@ public final class RenderContext {
      * smaller budget while responsive (was: skipped
      * entirely until finger-up, then metered out). */
     public final void runLoadQueue$app_debug(boolean responsive) {
-        if (responsive) {
-            this.loadQueue.RunLoadQueue(this, 16, 2000000L);
-        } else {
-            this.loadQueue.RunLoadQueue(this, 48, 4000000L);
-        }
+        /* BUILD 9.127: streaming tightens the per-frame
+         * completion budget only under Adaptive/thermal
+         * pressure; otherwise (and toggle OFF) the exact
+         * 9.126 budget. At least one completion always
+         * runs, so this paces, never stalls. */
+        long[] budget = com.lumiyaviewer.lumiya.res
+                .textures.TextureStreaming.completionBudget(
+                        com.lumiyaviewer.lumiya.res.textures
+                                .TextureStreaming.enabled(),
+                        responsive,
+                        GlobalOptions.INSTANCE.getInstance()
+                                .adaptiveLevel,
+                        com.lumiyaviewer.lumiya.res.textures
+                                .TextureCache
+                                .thermalShedLevel());
+        this.loadQueue.RunLoadQueue(this,
+                (int) budget[0], budget[1]);
     }
 
     public final void stopLoadQueue$app_debug() {
@@ -978,6 +1026,13 @@ public final class RenderContext {
             RiggedMeshProgram riggedMeshOpaqueProgram = this.riggedMeshOpaqueProgram;
             Intrinsics.checkNotNull(riggedMeshOpaqueProgram);
             initPrimProgram(riggedMeshOpaqueProgram, useWindlight);
+            /* BUILD 9.129: lighting/sTexture staging
+             * for the instancing program, same as
+             * every prim program. */
+            if (this.instancedPrimProgram != null) {
+                initPrimProgram(this.instancedPrimProgram,
+                        useWindlight);
+            }
             if (this.hasGL30) {
                 RiggedMeshProgram30 riggedMeshProgram30 = this.riggedMeshProgram30;
                 Intrinsics.checkNotNull(riggedMeshProgram30);

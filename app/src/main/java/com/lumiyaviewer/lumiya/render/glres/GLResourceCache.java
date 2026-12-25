@@ -120,6 +120,38 @@ public abstract class GLResourceCache<ResourceParams, RawType, ResourceType exte
             completeRequest(null);
         }
 
+        /* BUILD 9.127: upload order by screen need.
+         * Texture params ride the live hint priority
+         * (picked/near/HUD first, far/unseen last);
+         * sculpt/baked keep their decode standing;
+         * every other resource stays medium. */
+        @Override
+        public int loadPriority() {
+            Object params = getParams$app_debug();
+            if (params instanceof com.lumiyaviewer.lumiya
+                    .render.tex.DrawableTextureParams) {
+                com.lumiyaviewer.lumiya.render.tex
+                        .DrawableTextureParams tex =
+                        (com.lumiyaviewer.lumiya.render.tex
+                                .DrawableTextureParams) params;
+                switch (tex.getTextureClass()) {
+                    case Sculpt:
+                        return 1;
+                    case Baked:
+                        return 2;
+                    case Prim:
+                        return com.lumiyaviewer.lumiya.res
+                                .textures
+                                .TexturePriorityHints
+                                .decodePriority(
+                                        tex.getUuid());
+                    default:
+                        return 5;
+                }
+            }
+            return 5;
+        }
+
         @Override // com.lumiyaviewer.lumiya.render.glres.GLLoadQueue.GLLoadable
         public int GLGetLoadSize() {
             Raw raw;

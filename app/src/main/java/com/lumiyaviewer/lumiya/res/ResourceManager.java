@@ -133,6 +133,27 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
     public final int pendingRequestCount() {
         return (int) this.requestMap.size();
     }
+    /* BUILD 9.130: params of pending requests younger
+     * than maxAgeMs (cache churn guard: the evictor
+     * must not delete the on-disk form of a texture
+     * whose fetch/decode is still queued -- it was
+     * deleted before first decode and refetched).
+     * Age-bounded so a stuck request cannot exempt a
+     * file forever; the holder watchdog recovers
+     * stuck entries well inside the bound. */
+    public final java.util.List<ResourceParams>
+            pendingParams(long maxAgeMs, long nowMs) {
+        java.util.List<ResourceParams> out =
+                new java.util.ArrayList<>();
+        for (ResourceRequest<ResourceParams, ResourceType> r
+                : this.requestMap.asMap().values()) {
+            if (r != null && r.startedAtMs > 0L
+                    && nowMs - r.startedAtMs <= maxAgeMs) {
+                out.add(r.getParams$app_debug());
+            }
+        }
+        return out;
+    }
     public final long oldestPendingAgeMs(long nowMs) {
         long oldest = 0L;
         for (ResourceRequest<ResourceParams, ResourceType> r

@@ -138,6 +138,67 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * detail, the exact pre-9.45 geometry path, so a bad
      * threshold verdict is a setting flip, not a rebuild. */
     public boolean dynamicLodEnabled = true;
+    /* BUILD 9.125: draw-call batching kill switch (3D
+     * performance options, key gl_draw_batching,
+     * default ON). ON groups a prim's same-state
+     * classic opaque faces into one draw per group
+     * (DrawBatching); OFF is the exact 9.124
+     * submission path. Read per prim draw, live. */
+    public boolean drawBatchingEnabled = true;
+    /* BUILD 9.126: occlusion culling kill switch (3D
+     * performance options, key gl_occlusion_culling,
+     * default ON). ON skips objects wholly hidden
+     * behind nearer opaque prims, recomputed every
+     * frame with no retained hidden state -- anything
+     * that becomes visible draws on the next frame
+     * (OcclusionCull). OFF is the exact 9.125 path.
+     * Read per frame, live. */
+    public boolean occlusionCullingEnabled = true;
+    /* BUILD 9.127: texture streaming kill switch (3D
+     * performance options > Textures, key
+     * gl_texture_streaming, default ON). ON caps
+     * concurrent far/unseen texture decode, reserving
+     * slots for picked/near/HUD/baked/sculpt, and
+     * uploads highest screen need first
+     * (TextureStreaming). Decode size unchanged, so
+     * nothing stays blurry. OFF is the exact 9.126
+     * texture path. Read live at gate/upload time. */
+    public boolean textureStreamingEnabled = true;
+    /* BUILD 9.129: incremental spatial rebuild kill
+     * switch (3D performance options > Scene detail,
+     * key gl_spatial_incremental, default ON). ON:
+     * object-cause draw-list rebuilds re-walk only
+     * dirty spatial nodes and reuse clean nodes'
+     * captured draw segments (full walk + full list
+     * at most 1/s and on every frustum/forced
+     * rebuild), and object/terrain update tasks
+     * coalesce bursts into one drain. OFF is the
+     * exact 9.128 spatial path. Read live. */
+    public boolean spatialIncrementalEnabled = true;
+    /* BUILD 9.129: cross-object instancing kill
+     * switch (3D performance options > Scene detail,
+     * key gl_cross_object_instancing, default ON).
+     * ON: repeated identical prims (same cached
+     * DrawablePrim: identical geometry + material
+     * state) submit pass 1 as instanced draws on
+     * the GL30 tier. OFF isolates instancing for
+     * A/B (spatial fix stays); exact 9.128
+     * submission. Read live per frame. */
+    public boolean crossObjectInstancingEnabled = true;
+    /* BUILD 9.130: cache churn guard kill switch (3D
+     * performance options > Textures, key
+     * gl_cache_churn_guard, default ON). ON: pending
+     * fetch/decode stems are eviction-exempt, recently
+     * seen textures stay eviction-protected for 5 min
+     * (not the 60 s priority-hint TTL), the hint maps
+     * prune instead of clear-on-overflow, protected
+     * pass-3 deletions need cap+256 MiB (was +128),
+     * download inflow brakes to 4/2 while the cache
+     * estimate is materially over cap with a deep
+     * decode backlog, and non-evictor deletions net
+     * out of the cache estimate. OFF is the exact
+     * 9.129 cache path. Read live. */
+    public boolean cacheChurnGuardEnabled = true;
     /* BUILD 9.108: Firestorm avatar distance method
      * (3D performance options). Simplified distant
      * avatars (key gl_avatar_simplified, default ON):
@@ -802,6 +863,12 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         // BUILD 9.45: dynamic LOD kill switch (see the
         // field). Default ON.
         this.dynamicLodEnabled = safePrefBoolean(sharedPreferences, "gl_dynamic_lod", true);
+        this.drawBatchingEnabled = safePrefBoolean(sharedPreferences, "gl_draw_batching", true);
+        this.occlusionCullingEnabled = safePrefBoolean(sharedPreferences, "gl_occlusion_culling", true);
+        this.textureStreamingEnabled = safePrefBoolean(sharedPreferences, "gl_texture_streaming", true);
+        this.spatialIncrementalEnabled = safePrefBoolean(sharedPreferences, "gl_spatial_incremental", true);
+        this.crossObjectInstancingEnabled = safePrefBoolean(sharedPreferences, "gl_cross_object_instancing", true);
+        this.cacheChurnGuardEnabled = safePrefBoolean(sharedPreferences, "gl_cache_churn_guard", true);
         // BUILD 9.108: avatar distance tiers (see fields).
         this.avatarSimplifiedEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_simplified", true);
         this.avatarComplexityEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_complexity", true);

@@ -131,9 +131,19 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
                     GLLoadQueue.GLLoadable take = null;
                     try {
                         take = this.this$0.loadQueue.take();
+                        /* BUILD 9.127: upload highest screen
+                         * need first (streaming ON); OFF
+                         * returns the queue head unchanged. */
+                        take = this.this$0
+                                .pickStreamingFirst(take);
                         if (TextureMemoryTracker.canAllocateMemory(take.GLGetLoadSize())) {
                             Intrinsics.checkNotNull(rc);
                             take.GLLoad(rc, this.this$0);
+                            /* BUILD 9.128: uploaded counts
+                             * an actual load, not a pick. */
+                            com.lumiyaviewer.lumiya.res
+                                    .textures.TextureStreaming
+                                    .noteUploaded();
                             /* BUILD 9.81: glFinish drained the
                              * whole shared GPU pipeline after
                              * every texture (movement bursts =

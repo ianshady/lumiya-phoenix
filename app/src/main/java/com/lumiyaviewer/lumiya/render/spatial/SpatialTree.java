@@ -49,6 +49,98 @@ public final class SpatialTree {
     public int lastAddGen;
     public final float[] cullScratch = new float[6];
     private int lastAvatarLimit = -1;
+    /* BUILD 9.129 incremental rebuild: dirty-node
+     * set (entry add/remove/move, bbox enlarge/
+     * shrink, bin change) + cull-context stamp.
+     * A clean node's captured segment is reused
+     * only under the identical stamp (cull planes
+     * identity, cull camera, picked object, LOD
+     * toggle); a frustum walk changes the planes
+     * and therefore the stamp, so camera moves
+     * always recapture every binned segment.
+     * Spatial-thread confined (markDirty is called
+     * from tree mutation, which is spatial-thread
+     * work; the set is identity-keyed). */
+    private final java.util.Set<SpatialTreeNode>
+            dirtyNodes = java.util.Collections
+                    .newSetFromMap(
+                            new java.util.IdentityHashMap<>());
+    private int segStampId;
+    private FrustrumPlanes segStampPlanes;
+    private float segStampCamX;
+    private float segStampCamY;
+    private float segStampCamZ;
+    private SLObjectInfo segStampPicked;
+    private boolean segStampLod;
+    private boolean segStampInit;
+
+    public final void markDirty(SpatialTreeNode node) {
+        if (node != null) {
+            this.dirtyNodes.add(node);
+        }
+    }
+
+    public final int dirtyNodeCount() {
+        return this.dirtyNodes.size();
+    }
+
+    /* Pure segment-reuse seam (rig-tested): reuse
+     * only an incremental rebuild, a clean node, a
+     * captured segment, and the identical cull
+     * stamp. Any doubt rebuilds the segment. */
+    public static boolean canReuseSegment(
+            boolean incremental, boolean dirty,
+            boolean segValid, int segStamp,
+            int currentStamp) {
+        return incremental && !dirty && segValid
+                && segStamp == currentStamp;
+    }
+
+    private int currentSegStamp(boolean lodEnabled) {
+        if (!this.segStampInit
+                || this.segStampPlanes != this.cullPlanes
+                || this.segStampCamX != this.cullCamX
+                || this.segStampCamY != this.cullCamY
+                || this.segStampCamZ != this.cullCamZ
+                || this.segStampPicked != this.pickedObject
+                || this.segStampLod != lodEnabled) {
+            this.segStampId++;
+            this.segStampPlanes = this.cullPlanes;
+            this.segStampCamX = this.cullCamX;
+            this.segStampCamY = this.cullCamY;
+            this.segStampCamZ = this.cullCamZ;
+            this.segStampPicked = this.pickedObject;
+            this.segStampLod = lodEnabled;
+            this.segStampInit = true;
+        }
+        return this.segStampId;
+    }
+
+    /* BUILD 9.129: re-bin only dirty nodes (and
+     * their subtrees) against the current cull
+     * planes. A dirty unbinned node whose bbox now
+     * intersects the frustum re-enters its bin
+     * here, so invisible->visible stays immediate
+     * without a whole-tree walk; ancestors are in
+     * the dirty set via enlarge/shrink marking.
+     * Returns nodes walked. Caller guarantees
+     * cullPlanes/cull camera are the last walked
+     * frustum (no frustum change pending). */
+    public final int walkDirtyNodes() {
+        if (this.cullPlanes == null
+                || this.dirtyNodes.isEmpty()) {
+            this.treeWalkNeeded = false;
+            return 0;
+        }
+        java.util.ArrayList<SpatialTreeNode> snapshot =
+                new java.util.ArrayList<>(this.dirtyNodes);
+        for (SpatialTreeNode node : snapshot) {
+            node.walkTree(this.cullPlanes, 1,
+                    this.depthBuf);
+        }
+        this.treeWalkNeeded = false;
+        return snapshot.size();
+    }
     private SLObjectInfo lastPickedForAvatars;
     private int lastAvatarBudgetDemotedCount;
 
@@ -124,6 +216,9 @@ public final class SpatialTree {
                 this.bins[newBin] = spatialTreeNode;
             }
             spatialTreeNode.setDepthBin(newBin);
+            /* BUILD 9.129: bin membership/order change
+             * dirties the node segment. */
+            markDirty(spatialTreeNode);
             if (spatialTreeNode.getFirst() != null) {
                 setDrawListChanged();
             }
@@ -131,17 +226,77 @@ public final class SpatialTree {
     }
 
     public final void addDrawables(DrawList drawList) {
+        addDrawables(drawList, false);
+    }
+
+    /* BUILD 9.129: incremental form. Clean nodes
+     * under the identical cull stamp append their
+     * captured segment (objects / avatar
+     * candidates / terrain in the same bin order
+     * the full path would produce) and refresh
+     * inListGen; dirty or stamp-mismatched nodes
+     * rebuild through the exact 9.128 node path
+     * and recapture. Avatar finalize, opaque
+     * ordering (DrawList.initRenderPasses) and
+     * every draw-time decision run unchanged on
+     * the resulting list. Counters land on the
+     * index for the dev scan. */
+    public final void addDrawables(DrawList drawList,
+            boolean incremental) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
         this.addGen++;
         if (this.addGen == Integer.MAX_VALUE) {
             this.addGen = 1;
         }
+        boolean lodEnabled = com.lumiyaviewer.lumiya
+                .GlobalOptions.INSTANCE.getInstance()
+                .dynamicLodEnabled;
+        int stamp = currentSegStamp(lodEnabled);
         this.myAvatarTreeNode.addDrawables(drawList);
         for (SpatialTreeNode bin : this.bins) {
             for (SpatialTreeNode node = bin; node != null; node = node.getNextDepth()) {
+                if (canReuseSegment(incremental,
+                        this.dirtyNodes.contains(node),
+                        node.segValid, node.segStamp,
+                        stamp)) {
+                    drawList.objects.addAll(node.segObjects);
+                    for (DrawListAvatarEntry e
+                            : node.segAvatars) {
+                        drawList.enqueueAvatar(e);
+                    }
+                    drawList.terrain.addAll(node.segTerrain);
+                    for (DrawListEntry e : node.segEntries) {
+                        e.inListGen = this.addGen;
+                    }
+                    this.spatialObjectIndex.nodesReused++;
+                    this.spatialObjectIndex.entriesReused
+                            += node.segEntries.size();
+                    continue;
+                }
+                int objFrom = drawList.objects.size();
+                int avFrom = drawList.avatarCandidates
+                        .size();
+                int terFrom = drawList.terrain.size();
+                java.util.ArrayList<DrawListEntry>
+                        included = new java.util.ArrayList<>();
                 node.addDrawables(drawList, this.cullPlanes,
                         this.cullCamX, this.cullCamY, this.cullCamZ,
-                        this.pickedObject);
+                        this.pickedObject, included);
+                node.segObjects = new java.util.ArrayList<>(
+                        drawList.objects.subList(objFrom,
+                                drawList.objects.size()));
+                node.segAvatars = new java.util.ArrayList<>(
+                        drawList.avatarCandidates.subList(
+                                avFrom, drawList
+                                        .avatarCandidates
+                                        .size()));
+                node.segTerrain = new java.util.ArrayList<>(
+                        drawList.terrain.subList(terFrom,
+                                drawList.terrain.size()));
+                node.segEntries = included;
+                node.segStamp = stamp;
+                node.segValid = true;
+                this.spatialObjectIndex.nodesRebuilt++;
             }
         }
         /* BUILD 9.108: rank avatar candidates by pixel
@@ -169,6 +324,15 @@ public final class SpatialTree {
         }
         this.lastAddGen = this.addGen;
         this.drawListChanged = false;
+        /* BUILD 9.129: every binned dirty node was
+         * rebuilt above; unbinned dirty nodes keep
+         * a stale segment that can never be reused
+         * (re-binning dirties them again, and the
+         * stamp guards context). Clearing here is
+         * what makes the next object-cause rebuild
+         * incremental. On a throw above, dirty
+         * survives and the next rebuild redoes it. */
+        this.dirtyNodes.clear();
     }
 
     /* JADX INFO: renamed from: isDrawListChanged, reason: from getter */

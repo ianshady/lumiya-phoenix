@@ -38,6 +38,14 @@ public class StartingExecutor {
         final Startable startable;
         final long sequence;
         final long enqueuedAtMs;
+        /* BUILD 9.128: per-entry streaming state, so
+         * counters fire once on real transitions with
+         * no synchronized weak set consulted per scan. */
+        boolean seenLow;
+        boolean deferredCounted;
+        boolean pressureCounted;
+        int scanPrio = 5;
+        int scanEff = 5;
         Waiting(Startable s, long seq, long now) {
             startable = s; sequence = seq; enqueuedAtMs = now;
         }
@@ -65,6 +73,82 @@ public class StartingExecutor {
         return effectivePriority(priority, waitMs) <= 3;
     }
 
+    /* BUILD 9.127: optional admission hook (texture
+     * streaming). BUILD 9.128 redesign: the 9.127 hook
+     * was consulted for EVERY waiting candidate on
+     * EVERY queue scan under this lock, each call
+     * rescanning the active set and a synchronized
+     * weak set, and its counters fired on speculative
+     * evaluations (ElvenMyst scan: deferred 544,787 /
+     * starved 14,659 against queued 2,996, gateActive
+     * 2 of 4 with 215 waiting -- reserved slots idle
+     * while far work held). Now the hook is consulted
+     * ONCE per runQueue pass for an immutable policy
+     * snapshot; selection below is cheap arithmetic
+     * over cached per-entry priorities, and callbacks
+     * fire only on real transitions (a distinct
+     * request actually deferred / pressure-held /
+     * admitted borrowed, aged or upgraded).
+     *
+     * Work-conserving: low-priority work beyond its
+     * cap may borrow idle slots when no near/high-need
+     * work is waiting at the decision; near work
+     * always wins a contested slot and gets the next
+     * freed slot, never queues behind a far burst.
+     * Under Adaptive/thermal pressure the policy caps
+     * TOTAL concurrency explicitly (totalCap) instead
+     * of idling reserved slots. Aged low work admits
+     * over the cap paced to one concurrent aged
+     * admission, so the aging floor cannot thunder.
+     * Null hook or disabled policy = exact prior
+     * (9.126) selection. */
+    public static final int ADMIT_NORMAL = 0;
+    public static final int ADMIT_BORROWED = 1;
+    public static final int ADMIT_AGED = 2;
+    public static final int ADMIT_UPGRADED = 3;
+    public static final class AdmissionPolicy {
+        public final boolean enabled;
+        public final int lowPriorityThreshold;
+        public final int lowPriorityCap;
+        public final int totalCap;
+        public final long agedAdmitMs;
+        public AdmissionPolicy(boolean enabled,
+                int lowPriorityThreshold,
+                int lowPriorityCap, int totalCap,
+                long agedAdmitMs) {
+            this.enabled = enabled;
+            this.lowPriorityThreshold =
+                    lowPriorityThreshold;
+            this.lowPriorityCap = lowPriorityCap;
+            this.totalCap = totalCap;
+            this.agedAdmitMs = agedAdmitMs;
+        }
+    }
+    public interface AdmissionHook {
+        AdmissionPolicy beginAdmission(
+                int maxConcurrentRequests,
+                int activeCount);
+        void onDeferred(Startable startable);
+        void onPressureHeld(Startable startable);
+        void onAdmitted(Startable startable,
+                int admissionKind);
+    }
+    private volatile AdmissionHook admissionHook;
+    public final void setAdmissionHook(AdmissionHook hook) {
+        this.admissionHook = hook;
+    }
+    /* Admission kind per active request (aged pacing
+     * count must fall when that request completes). */
+    private final java.util.Map<Startable, Integer>
+            activeKinds = new IdentityHashMap<>();
+    private int agedActive;
+    /* Waiting candidates last known bypass-eligible
+     * (priority <=3); -1 = unknown, scan. Lets a full
+     * gate skip rescanning 200+ waiting entries on
+     * every arrival when nothing can start anyway. */
+    private int bypassWaitingKnown = -1;
+    private boolean deferredMarkingCurrent;
+
     public StartingExecutor() {
         this(0, 1, null);
     }
@@ -82,34 +166,69 @@ public class StartingExecutor {
     }
 
     private final void runQueue() {
+        AdmissionHook hook = this.admissionHook;
+        AdmissionPolicy policy = null;
+        if (hook != null) {
+            try {
+                policy = hook.beginAdmission(
+                        this.maxConcurrentRequests,
+                        this.activeRequests.size());
+            } catch (Throwable ignored) {
+                policy = null;
+            }
+        }
+        boolean streaming = policy != null
+                && policy.enabled;
         while (!this.paused) {
             Startable startablePoll;
+            int admittedKind = ADMIT_NORMAL;
             List<Startable> stale = null;
+            List<Startable> deferredNow = null;
+            List<Startable> pressureNow = null;
             synchronized (this.lock) {
-                /* BUILD 9.108: bounded priority bypass.
-                 * When the gate is full (decode slots, or
-                 * download cap squeezed by backpressure),
-                 * selected/sculpt/baked work (priority
-                 * <=3) may still start, up to +4 over the
-                 * cap, instead of waiting behind far/unseen
-                 * bulk. Ordinary work keeps the hard cap. */
-                boolean full = this.activeRequests.size()
-                        >= this.maxConcurrentRequests;
-                boolean bypassFull = this.activeRequests.size()
+                boolean bypassFull = this.activeRequests
+                        .size()
                         >= this.maxConcurrentRequests + 4;
-                if (bypassFull) {
+                if (bypassFull
+                        || this.waitingRequests.isEmpty()) {
                     return;
                 }
                 long now = System.currentTimeMillis();
-                Waiting best = null;
-                int bestEff = Integer.MAX_VALUE;
+                int active = this.activeRequests.size();
+                int totalCap = streaming
+                        ? Math.max(1, policy.totalCap)
+                        : this.maxConcurrentRequests;
+                /* BUILD 9.128 fast path: gate at its
+                 * (explicit) total cap, no known bypass
+                 * candidate, nobody old enough for aging
+                 * promotion to bypass rank, and deferred
+                 * marking already current -- nothing can
+                 * start, do not rescan the waiting list
+                 * under the lock on every arrival. Any
+                 * arrival/completion re-arms the scan. */
+                if (streaming && active >= totalCap
+                        && this.bypassWaitingKnown == 0
+                        && now - this.waitingRequests
+                                .get(0).enqueuedAtMs
+                                < 45_000L
+                        && (totalCap
+                                >= this.maxConcurrentRequests
+                            || this.deferredMarkingCurrent)) {
+                    return;
+                }
+                /* Pass 1: stale expiry + cache live
+                 * priorities (one getPriority per entry
+                 * per slot decision, no hook calls). */
+                int nearWaiting = 0;
+                int bypassKnown = 0;
                 java.util.Iterator<Waiting> it =
                         this.waitingRequests.iterator();
                 while (it.hasNext()) {
                     Waiting w = it.next();
                     boolean isStale = false;
                     try {
-                        isStale = w.startable.isStaleDemand();
+                        isStale = w.startable
+                                .isStaleDemand();
                     } catch (Throwable ignored) {
                     }
                     if (isStale) {
@@ -121,30 +240,141 @@ public class StartingExecutor {
                         this.staleExpired++;
                         continue;
                     }
-                    int prio = w.startable instanceof HasPriority
+                    int prio = w.startable
+                            instanceof HasPriority
                             ? ((HasPriority) w.startable)
                                     .getPriority()
                             : 5;
-                    int eff = effectivePriority(prio,
+                    w.scanPrio = prio;
+                    w.scanEff = effectivePriority(prio,
                             now - w.enqueuedAtMs);
-                    if (full && !bypassEligible(prio,
+                    if (prio <= 3) bypassKnown++;
+                    if (streaming) {
+                        if (prio >= policy
+                                .lowPriorityThreshold) {
+                            w.seenLow = true;
+                        } else {
+                            nearWaiting++;
+                        }
+                    }
+                }
+                this.bypassWaitingKnown = bypassKnown;
+                int lowActive = 0;
+                if (streaming) {
+                    for (Startable a
+                            : this.activeRequests) {
+                        int prio = a instanceof HasPriority
+                                ? ((HasPriority) a)
+                                        .getPriority()
+                                : 5;
+                        if (prio >= policy
+                                .lowPriorityThreshold) {
+                            lowActive++;
+                        }
+                    }
+                }
+                boolean slotFree = active < totalCap;
+                /* Pass 2: pick best eligible by effective
+                 * priority / FIFO, applying the streaming
+                 * cap only as commissioned: far beyond
+                 * cap borrows an idle slot iff no near
+                 * work waits, else one paced aged
+                 * admission may pass. Near always wins a
+                 * contested slot by effective priority. */
+                Waiting best = null;
+                int bestKind = ADMIT_NORMAL;
+                List<Waiting> heldLow = null;
+                for (Waiting w : this.waitingRequests) {
+                    boolean low = streaming && w.scanPrio
+                            >= policy.lowPriorityThreshold;
+                    int kind = ADMIT_NORMAL;
+                    if (low && (!slotFree || lowActive
+                            >= Math.max(1,
+                                    policy.lowPriorityCap))) {
+                        if (slotFree && nearWaiting == 0) {
+                            kind = ADMIT_BORROWED;
+                        } else if (slotFree
+                                && this.agedActive < 1
+                                && now - w.enqueuedAtMs
+                                        >= policy
+                                                .agedAdmitMs) {
+                            kind = ADMIT_AGED;
+                        } else {
+                            if (active
+                                    < this.maxConcurrentRequests) {
+                                if (heldLow == null) {
+                                    heldLow =
+                                            new ArrayList<>();
+                                }
+                                heldLow.add(w);
+                            }
+                            continue;
+                        }
+                    }
+                    if (!slotFree && !bypassEligible(
+                            w.scanPrio,
                             now - w.enqueuedAtMs)) {
                         continue;
                     }
-                    if (best == null || eff < bestEff
-                            || (eff == bestEff
+                    if (streaming && w.seenLow && !low) {
+                        kind = ADMIT_UPGRADED;
+                    }
+                    if (best == null
+                            || w.scanEff < best.scanEff
+                            || (w.scanEff == best.scanEff
                                 && w.sequence
                                         < best.sequence)) {
                         best = w;
-                        bestEff = eff;
+                        bestKind = kind;
                     }
                 }
                 if (best == null) {
                     startablePoll = null;
+                    /* A slot sits idle only because the
+                     * policy holds low work (pressure
+                     * total cap): mark each distinct held
+                     * request once. Ordinary full-gate
+                     * queueing is not "deferred". */
+                    if (streaming && heldLow != null
+                            && active
+                                    < this.maxConcurrentRequests) {
+                        boolean pressure = totalCap
+                                < this.maxConcurrentRequests;
+                        for (Waiting w : heldLow) {
+                            if (!w.deferredCounted) {
+                                w.deferredCounted = true;
+                                if (deferredNow == null) {
+                                    deferredNow =
+                                            new ArrayList<>();
+                                }
+                                deferredNow.add(w.startable);
+                            }
+                            if (pressure
+                                    && !w.pressureCounted) {
+                                w.pressureCounted = true;
+                                if (pressureNow == null) {
+                                    pressureNow =
+                                            new ArrayList<>();
+                                }
+                                pressureNow.add(w.startable);
+                            }
+                        }
+                        this.deferredMarkingCurrent = true;
+                    }
                 } else {
                     this.waitingRequests.remove(best);
                     startablePoll = best.startable;
+                    admittedKind = bestKind;
                     this.activeRequests.add(startablePoll);
+                    this.activeKinds.put(startablePoll,
+                            bestKind);
+                    if (bestKind == ADMIT_AGED) {
+                        this.agedActive++;
+                    }
+                    if (best.scanPrio <= 3
+                            && this.bypassWaitingKnown > 0) {
+                        this.bypassWaitingKnown--;
+                    }
                 }
             }
             if (stale != null) {
@@ -153,6 +383,27 @@ public class StartingExecutor {
                         st.onStaleDemand();
                     } catch (Throwable ignored) {
                     }
+                }
+            }
+            if (hook != null && streaming) {
+                try {
+                    if (deferredNow != null) {
+                        for (Startable d : deferredNow) {
+                            hook.onDeferred(d);
+                        }
+                    }
+                    if (pressureNow != null) {
+                        for (Startable d : pressureNow) {
+                            hook.onPressureHeld(d);
+                        }
+                    }
+                    if (startablePoll != null
+                            && admittedKind
+                                    != ADMIT_NORMAL) {
+                        hook.onAdmitted(startablePoll,
+                                admittedKind);
+                    }
+                } catch (Throwable ignored) {
                 }
             }
             if (startablePoll == null) {
@@ -168,6 +419,13 @@ public class StartingExecutor {
                  * it as the ordinary failure too. */
                 synchronized (this.lock) {
                     this.activeRequests.remove(startablePoll);
+                    Integer kind = this.activeKinds
+                            .remove(startablePoll);
+                    if (kind != null
+                            && kind == ADMIT_AGED
+                            && this.agedActive > 0) {
+                        this.agedActive--;
+                    }
                 }
                 try {
                     startablePoll.onStartFailed(t);
@@ -218,6 +476,13 @@ public class StartingExecutor {
                 }
             }
             this.activeRequests.remove(startable);
+            Integer kind = this.activeKinds.remove(startable);
+            if (kind != null && kind == ADMIT_AGED
+                    && this.agedActive > 0) {
+                this.agedActive--;
+            }
+            this.bypassWaitingKnown = -1;
+            this.deferredMarkingCurrent = false;
         }
         runQueue();
     }
@@ -226,6 +491,12 @@ public class StartingExecutor {
         Intrinsics.checkNotNullParameter(startable, "startable");
         synchronized (this.lock) {
             this.activeRequests.remove(startable);
+            Integer kind = this.activeKinds.remove(startable);
+            if (kind != null && kind == ADMIT_AGED
+                    && this.agedActive > 0) {
+                this.agedActive--;
+            }
+            this.deferredMarkingCurrent = false;
         }
         runQueue();
     }
@@ -242,15 +513,37 @@ public class StartingExecutor {
                     return;
                 }
             }
-            this.waitingRequests.add(new Waiting(startable,
+            Waiting waiting = new Waiting(startable,
                     this.nextSequence++,
-                    System.currentTimeMillis()));
+                    System.currentTimeMillis());
+            /* BUILD 9.128: mark far-at-enqueue now;
+             * the full-gate fast path may skip scans,
+             * and walk-up upgrade counting needs the
+             * seen-far transition recorded. Threshold
+             * 6 = TextureStreaming.FAR_PRIORITY; scans
+             * re-mark against the live policy. */
+            if (startable instanceof HasPriority
+                    && ((HasPriority) startable)
+                            .getPriority() >= 6) {
+                waiting.seenLow = true;
+            }
+            this.waitingRequests.add(waiting);
+            if (this.bypassWaitingKnown >= 0
+                    && startable instanceof HasPriority
+                    && ((HasPriority) startable)
+                            .getPriority() <= 3) {
+                this.bypassWaitingKnown++;
+            }
+            this.deferredMarkingCurrent = false;
         }
         runQueue();
     }
 
     public final void setMaxConcurrentTasks(int max) {
         this.maxConcurrentRequests = max;
+        synchronized (this.lock) {
+            this.deferredMarkingCurrent = false;
+        }
         /* BUILD 9.108: raising the cap (backpressure
          * release) must admit waiting work now, not on
          * the next completion. */

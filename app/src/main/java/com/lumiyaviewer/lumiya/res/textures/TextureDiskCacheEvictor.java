@@ -106,6 +106,18 @@ public final class TextureDiskCacheEvictor {
      * form to buy hysteresis is refetch churn. */
     public static final long PROTECTED_CEILING_EXTRA_BYTES =
             128L * 1024L * 1024L;
+    /* BUILD 9.130 churn guard: protected pass-3
+     * deletions need cap + 256 MiB. At +128 MiB the
+     * ElvenMyst estimate (~1.79 GB vs 1.61 GB cap)
+     * sat past the ceiling for whole sessions, so
+     * every pass deleted oldest live/queued bundles
+     * and inflow refetched them -- the ceiling was
+     * the churn engine, not a safety valve. The
+     * scaled cap already reserves free-2 GiB, so the
+     * extra 128 MiB cannot fill the volume. */
+    public static final long
+            GUARD_PROTECTED_CEILING_EXTRA_BYTES =
+            256L * 1024L * 1024L;
     /* BUILD 9.118 eviction rank, all passes (Firestorm
      * keeps one form per texture; Phoenix keeps up to
      * three, so redundant derived forms go first and
@@ -466,6 +478,22 @@ public final class TextureDiskCacheEvictor {
             boolean latched,
             java.util.Set<String> protectedStems,
             java.util.Set<String> selectedStems) {
+        return evictIfNeeded(roots, capBytes, nowMs,
+                graceMs, latched, protectedStems,
+                selectedStems, null,
+                PROTECTED_CEILING_EXTRA_BYTES);
+    }
+    /* BUILD 9.130: exemptStems (pending fetch/decode)
+     * are never deleted in any pass, like selected;
+     * protectedCeilingExtraBytes is the pass-3
+     * protected-deletion ceiling above cap. */
+    public static Result evictIfNeeded(List<File> roots,
+            long capBytes, long nowMs, long graceMs,
+            boolean latched,
+            java.util.Set<String> protectedStems,
+            java.util.Set<String> selectedStems,
+            java.util.Set<String> exemptStems,
+            long protectedCeilingExtraBytes) {
         List<File> files = new ArrayList<>();
         if (roots != null) {
             java.util.Set<String> seenRoots =
@@ -535,6 +563,12 @@ public final class TextureDiskCacheEvictor {
                 selectedStems == null
                         ? java.util.Collections.<String>emptySet()
                         : selectedStems;
+        final java.util.Set<String> exemptSet =
+                exemptStems == null
+                        ? java.util.Collections.<String>emptySet()
+                        : exemptStems;
+        final long protectedCeiling = capBytes
+                + Math.max(0L, protectedCeilingExtraBytes);
         long bytesBefore = total;
         PassState st = new PassState();
         st.total = total;
@@ -599,7 +633,7 @@ public final class TextureDiskCacheEvictor {
              * the 0.85 target, only-copy to its floor,
              * protected/selected exempt. */
             st.runPass(graceEligible, snapshot, formCounts,
-                    protectedSet, selectedSet, 1,
+                    protectedSet, selectedSet, exemptSet, 1,
                     target, onlyCopyFloor, Long.MAX_VALUE);
             /* Pass 2: fresh pool past the 5 min hard
              * floor. Redundant to cap (latched: to the
@@ -615,7 +649,7 @@ public final class TextureDiskCacheEvictor {
                 }
             }
             st.runPass(pass2, snapshot, formCounts,
-                    protectedSet, selectedSet, 2,
+                    protectedSet, selectedSet, exemptSet, 2,
                     latched ? emergencyTarget : capBytes,
                     onlyCopyFloor, Long.MAX_VALUE);
             /* Pass 3: emergency pool past the 150 s
@@ -638,9 +672,9 @@ public final class TextureDiskCacheEvictor {
                     }
                 }
                 st.runPass(pass3, snapshot, formCounts,
-                        protectedSet, selectedSet, 3,
+                        protectedSet, selectedSet, exemptSet, 3,
                         emergencyTarget, onlyCopyFloor,
-                        capBytes + PROTECTED_CEILING_EXTRA_BYTES);
+                        protectedCeiling);
             }
         }
         total = st.total;
@@ -668,11 +702,13 @@ public final class TextureDiskCacheEvictor {
                     continue;
                 }
                 String stem = bundleStem(file.getName());
-                if (selectedSet.contains(stem)) continue;
+                if (selectedSet.contains(stem)
+                        || exemptSet.contains(stem)) {
+                    continue;
+                }
                 boolean prot = protectedSet.contains(stem)
                         || isProtectedClassRaw(file);
-                if (prot && total <= capBytes
-                        + PROTECTED_CEILING_EXTRA_BYTES) {
+                if (prot && total <= protectedCeiling) {
                     continue;
                 }
                 if (formCountOf(formCounts, file) <= 1
@@ -804,6 +840,7 @@ public final class TextureDiskCacheEvictor {
                 java.util.Map<String, Integer> formCounts,
                 java.util.Set<String> protectedSet,
                 java.util.Set<String> selectedSet,
+                java.util.Set<String> exemptSet,
                 int pass, long redundantFloor,
                 long onlyCopyFloor, long protectedFloor) {
             for (int rank = 0; rank <= 4; rank++) {
@@ -812,7 +849,8 @@ public final class TextureDiskCacheEvictor {
                         continue;
                     }
                     String stem = bundleStem(file.getName());
-                    if (selectedSet.contains(stem)) {
+                    if (selectedSet.contains(stem)
+                            || exemptSet.contains(stem)) {
                         continue;
                     }
                     int formCount = formCountOf(

@@ -217,6 +217,26 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     private static final java.util.concurrent.ConcurrentHashMap<
             String, long[]> CACHE_DELETE_REASONS =
             new java.util.concurrent.ConcurrentHashMap<>();
+    /* BUILD 9.130 cache churn guard switch (live). */
+    public static boolean churnGuardEnabled() {
+        return TexturePriorityHints.churnGuardEnabled();
+    }
+    /* BUILD 9.130: deletions of files the estimate
+     * counted (committed jp2/raw/sidecar) net out of
+     * bytes-since-evict under the guard, so refresh /
+     * decode-fail / unusable deletions stop leaving
+     * the estimate (and latch/pressure brakes) stuck
+     * high after the bytes are gone. Temp/part
+     * rejects were never counted as inflow and must
+     * not subtract. */
+    public static boolean deleteNetsEstimate(
+            String reason) {
+        return "refresh".equals(reason)
+                || "raw-invalid".equals(reason)
+                || "sidecar".equals(reason)
+                || "decode-fail-evict".equals(reason)
+                || "unusable-compressed".equals(reason);
+    }
     public static void noteCacheDelete(String reason,
             long bytes) {
         long[] cell = CACHE_DELETE_REASONS.computeIfAbsent(
@@ -225,6 +245,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         synchronized (cell) {
             cell[0]++;
             cell[1] += Math.max(0L, bytes);
+        }
+        if (churnGuardEnabled()
+                && deleteNetsEstimate(reason)) {
+            DISK_BYTES_SINCE_EVICT.addAndGet(
+                    -Math.max(0L, bytes));
         }
     }
     static void deleteQuietly(File file, String reason) {
@@ -639,8 +664,13 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 && estimatedBytes >= capBytes);
     }
     public static long estimatedCacheBytes() {
-        return lastDiskEvictBytesAfter
+        long est = lastDiskEvictBytesAfter
                 + DISK_BYTES_SINCE_EVICT.get();
+        /* BUILD 9.130: delete-netting can take the
+         * estimate below zero after a big refresh;
+         * floor it (guard only, OFF exact 9.129). */
+        return churnGuardEnabled()
+                ? Math.max(0L, est) : est;
     }
 
     /* BUILD 9.122: derived (raw/sidecar) writes also
@@ -684,6 +714,20 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      * only bytes actually committed by rename -- a
      * gated/failed/pre-existing raw file must not
      * inflate bytesSinceEvict (and the estimate). */
+    /* BUILD 9.130: raw rename-over counts net new
+     * bytes under the guard (sidecars already did,
+     * 9.112; raw counted the full file on every
+     * re-decode, inflating the estimate). */
+    public static long derivedNetBytes(boolean committed,
+            long fileLength, long priorLength,
+            boolean guard) {
+        if (!committed) return 0L;
+        if (!guard) {
+            return derivedCommittedBytes(true, fileLength);
+        }
+        return Math.max(0L, fileLength
+                - Math.max(0L, priorLength));
+    }
     public static long derivedCommittedBytes(
             boolean committed, long fileLength) {
         return committed ? Math.max(0L, fileLength) : 0L;
@@ -877,15 +921,70 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      * evictor), not just the seam -- 9.111's rig called
      * the 5-arg evictor directly while production used
      * the 4-arg latched=false overload. */
+    /* BUILD 9.130: stems with a fetch or decode
+     * request still pending (age-bounded). Their
+     * on-disk jp2/raw is the input to queued work:
+     * deleting it before first decode (backlog
+     * oldest ~95 s in the ElvenMyst scan, past the
+     * 150 s emergency floor once fetch wait is
+     * included) forces a refetch of the same texture
+     * -- the churn loop. Exempt in every pass. */
+    public static final long PENDING_EXEMPT_MAX_AGE_MS =
+            10L * 60L * 1000L;
+    public static volatile int lastPendingProtectedCount;
+    public final java.util.Set<String> pendingStems(
+            long nowMs) {
+        java.util.Set<String> out =
+                new java.util.HashSet<>();
+        try {
+            for (DrawableTextureParams params
+                    : pendingParams(
+                            PENDING_EXEMPT_MAX_AGE_MS,
+                            nowMs)) {
+                if (params != null
+                        && params.getUuid() != null) {
+                    out.add(params.getUuid().toString()
+                            .toLowerCase(
+                                    java.util.Locale.US));
+                }
+            }
+            for (DrawableTextureParams params
+                    : this.textureCompressedCache
+                            .pendingParams(
+                                    PENDING_EXEMPT_MAX_AGE_MS,
+                                    nowMs)) {
+                if (params != null
+                        && params.getUuid() != null) {
+                    out.add(params.getUuid().toString()
+                            .toLowerCase(
+                                    java.util.Locale.US));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
     public static TextureDiskCacheEvictor.Result runEvictPass(
             java.util.List<File> roots, String trigger,
             long capBytes, long graceMs, long nowMs) {
+        boolean guard = churnGuardEnabled();
+        java.util.Set<String> exempt = guard
+                ? INSTANCE.getInstance()
+                        .pendingStems(nowMs)
+                : null;
+        lastPendingProtectedCount = exempt == null
+                ? 0 : exempt.size();
         TextureDiskCacheEvictor.Result result =
                 TextureDiskCacheEvictor.evictIfNeeded(
                         roots, capBytes, nowMs, graceMs,
                         emergencyLatched,
                         TexturePriorityHints.protectedStems(),
-                        TexturePriorityHints.selectedStems());
+                        TexturePriorityHints.selectedStems(),
+                        exempt,
+                        guard ? TextureDiskCacheEvictor
+                                .GUARD_PROTECTED_CEILING_EXTRA_BYTES
+                                : TextureDiskCacheEvictor
+                                .PROTECTED_CEILING_EXTRA_BYTES);
         recordDiskEvictPass(trigger, result,
                 roots == null ? 0 : roots.size(), nowMs,
                 System.currentTimeMillis(), capBytes);
@@ -948,6 +1047,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
           .append(cachePressureActive())
           .append(" refetchAfterEvictTotal=")
           .append(REFETCH_AFTER_EVICT_TOTAL.get())
+          /* BUILD 9.130 churn-guard scan seams. */
+          .append(" churnGuard=")
+          .append(churnGuardEnabled())
+          .append(" pendingProtected=")
+          .append(lastPendingProtectedCount)
           .append(" estimatedCacheBytes=")
           .append(estimatedCacheBytes())
           .append(" bytesSinceEvict=")
@@ -1604,6 +1708,15 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 new StartingExecutor(decodeThreads);
         this.rawLoadExecutor =
                 new StartingExecutor(decodeThreads);
+        /* BUILD 9.127/9.128: texture streaming policy
+         * on both Prim gates (decode + raw read):
+         * work-conserving far cap, explicit pressure
+         * total cap. Fetch gate untouched; toggle OFF
+         * is the exact 9.126 path. */
+        this.memoryAwareExecutor.setAdmissionHook(
+                TextureStreaming.GATE_HOOK);
+        this.rawLoadExecutor.setAdmissionHook(
+                TextureStreaming.GATE_HOOK);
     }
 
 
@@ -1779,6 +1892,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 this.compressedFile = (File) resource;
                 try {
                     if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
+                        TextureStreaming.noteQueued();
                         this.this$0.getMemoryAwareExecutor().queueRequest(this);
                     } else {
                         this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
@@ -1885,6 +1999,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 if (result == null && maybeRetryAfterEvict()) {
                     return;
                 }
+                /* BUILD 9.127: progressive upgrade landed
+                 * (low intermediate was on screen). */
+                if (result != null && this.lowQualityDone) {
+                    TextureStreaming.noteUpgraded();
+                }
                 completeRequest(result);
             }
             } catch (Throwable t) {
@@ -1949,6 +2068,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
         public void execute() {
             try {
                 if (getParams$app_debug().getTextureClass() == TextureClass.Prim) {
+                    TextureStreaming.noteQueued();
                     /* BUILD 9.116: raw read queues on the
                      * raw gate, not behind J2K decodes. */
                     this.admittedGate =
@@ -1975,6 +2095,7 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 try {
                     if (getParams$app_debug().getTextureClass()
                             == TextureClass.Prim) {
+                        TextureStreaming.noteQueued();
                         this.admittedGate = this.this$0
                                 .getMemoryAwareExecutor();
                         this.admittedGate.queueRequest(this);
@@ -2265,6 +2386,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                     derivedGatePressure(),
                     params.getTextureClass())) jpeg.SaveRaw(tmpFile);
             boolean rawCommitted = false;
+            long rawPriorLength = rawFile.isFile()
+                    ? rawFile.length() : 0L;
             if (tmpFile.isFile() && tmpFile.length() > 0
                     && refreshEpoch(params.getUuid()) == epoch) {
                 rawCommitted = tmpFile.renameTo(rawFile);
@@ -2274,15 +2397,20 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             } else {
                 deleteQuietly(tmpFile);
             }
+            /* BUILD 9.127: streaming decoded counter
+             * (the one J2K decode funnel). */
+            TextureStreaming.noteDecoded();
             Debug.Log("Decompressed texture "
                     + rawFile.getAbsolutePath());
             /* BUILD 9.112: count only a committed rename;
              * gated/failed/pre-existing raw inflated the
              * byte accounting (and the latch estimate). */
             maybeEvictDiskCache(false,
-                    derivedCommittedBytes(rawCommitted,
+                    derivedNetBytes(rawCommitted,
                             rawFile.isFile()
-                                    ? rawFile.length() : 0L));
+                                    ? rawFile.length() : 0L,
+                            rawPriorLength,
+                            churnGuardEnabled()));
         } catch (Exception e) {
             Debug.Warning(e);
         }

@@ -1308,7 +1308,7 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
      * bypass in StartingExecutor. Recomputed on every
      * fetch completion and cap change. */
     public static int effectiveDownloadCap(int userCap,
-            int decodeDepth) { return effectiveDownloadCap(userCap, decodeDepth, TextureCache.emergencyLatched(), TextureCache.cachePressureActive(), TextureCache.thermalShedLevel(), TextureCache.estimatedCacheBytes(), TextureCache.diskCapBytes()); }
+            int decodeDepth) { return effectiveDownloadCap(userCap, decodeDepth, TextureCache.emergencyLatched(), TextureCache.cachePressureActive(), TextureCache.thermalShedLevel(), TextureCache.estimatedCacheBytes(), TextureCache.diskCapBytes(), TextureCache.churnGuardEnabled()); }
     public static int effectiveDownloadCap(int userCap,
             int decodeDepth, boolean latched) {
         return effectiveDownloadCap(userCap, decodeDepth,
@@ -1348,6 +1348,29 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
             int decodeDepth, boolean latched,
             boolean pressure, int thermalShedLevel,
             long estimatedBytes, long capBytes) {
+        return effectiveDownloadCap(userCap, decodeDepth,
+                latched, pressure, thermalShedLevel,
+                estimatedBytes, capBytes, false);
+    }
+    /* BUILD 9.130 churn-guard inflow brake. ElvenMyst
+     * 9.129-dev: estimate ~1.79 GB vs 1.61 GB cap,
+     * download still squeezed only to 8 while decode
+     * pending sat at 1142 (oldest ~95 s) -- inflow
+     * outran decode+eviction, pushed the estimate
+     * past the protected ceiling, and the evictor
+     * deleted live/queued bundles that then
+     * refetched (708). Guard ON: materially over cap
+     * with a deep decode backlog brakes inflow to 4,
+     * past cap+128 MiB to 2. Never zero: the 9.120
+     * stall floor still fills the (smaller) pool in
+     * live priority order, so selected/close work
+     * keeps moving; commits/cache hits unblocked.
+     * Guard OFF: exact 9.129 arithmetic. */
+    public static int effectiveDownloadCap(int userCap,
+            int decodeDepth, boolean latched,
+            boolean pressure, int thermalShedLevel,
+            long estimatedBytes, long capBytes,
+            boolean churnGuard) {
         /* BUILD 9.119: hard concurrency ceiling.
          * User cap 128 constructed a 128-thread pool;
          * Firestorm non-pipelined high water is 40 on
@@ -1390,6 +1413,19 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         else if (decodeDepth > 64) cap = Math.min(cap, 8);
         else if (decodeDepth > 32) cap = Math.min(cap, 16);
         else if (decodeDepth > 16) cap = Math.min(cap, 32);
+        if (churnGuard && capBytes > 0L) {
+            if (estimatedBytes > capBytes
+                    + 128L * 1024L * 1024L) {
+                cap = Math.min(cap, 2);
+            } else if (decodeDepth > 64
+                    && estimatedBytes > capBytes
+                            + 64L * 1024L * 1024L) {
+                cap = Math.min(cap, 4);
+            } else if (decodeDepth > 256
+                    && estimatedBytes > capBytes) {
+                cap = Math.min(cap, 4);
+            }
+        }
         return Math.max(1, cap);
     }
 

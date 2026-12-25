@@ -549,6 +549,13 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     /* A live media surface substituting for this face's
      * texture: the placeholder texture's verdicts say
      * nothing about the media frame. */
+    /* BUILD 9.125: batching exclusion -- a live-media
+     * face always submits per-face (its frame, not the
+     * placeholder texture, is what binds). */
+    public final boolean isLiveMediaFace() {
+        return hasLiveMediaSurface();
+    }
+
     private boolean hasLiveMediaSurface() {
         return this.drawableTextureParams.getTextureClass() == TextureClass.Prim
                 && this.drawableTextureParams.getAvatarUUID() == null

@@ -153,6 +153,104 @@ public final class SpatialObjectIndex {
     public volatile long rebuildsObject;
     public volatile long rebuildsHeartbeat;
     public volatile long walkThrow;
+    /* BUILD 9.129 incremental spatial rebuild
+     * (ElvenMyst 9.128-dev: ~5.7 rebuilds/s,
+     * 1,020/178 s, object-cause dominant, ~120k
+     * object updates; every rebuild walked the
+     * whole tree and recreated the whole visible
+     * list). Object-cause rebuilds now re-walk
+     * only dirty nodes and reuse clean node
+     * segments; a full walk + full list still
+     * runs on every frustum/forced/heartbeat
+     * rebuild and at least once per
+     * FULL_REBUILD_MAX_INTERVAL_MS (bounds LOD
+     * downgrade dwell and any segment staleness:
+     * self-healing). Toggle OFF
+     * (gl_spatial_incremental) is the exact 9.128
+     * path, task scheduling included. */
+    public static final long FULL_REBUILD_MAX_INTERVAL_MS
+            = 1_000L;
+    public volatile long incrementalRebuilds;
+    public volatile long fullRebuilds;
+    public volatile long dirtyNodesWalked;
+    public volatile long nodesReused;
+    public volatile long nodesRebuilt;
+    public volatile long entriesReused;
+    public volatile long opaqueOrderReused;
+    public volatile long objectsTasksCoalesced;
+    public volatile long terrainTasksCoalesced;
+    private volatile long lastFullRebuildMs;
+    private final AtomicBoolean objectsTaskQueued
+            = new AtomicBoolean(false);
+    private final AtomicBoolean terrainTaskQueued
+            = new AtomicBoolean(false);
+
+    public static boolean spatialIncrementalEnabled() {
+        try {
+            return com.lumiyaviewer.lumiya.GlobalOptions
+                    .INSTANCE.getInstance()
+                    .spatialIncrementalEnabled;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /* Pure incremental decision (rig-tested):
+     * object/forced cause only, no frustum walk
+     * this task, a full rebuild inside the last
+     * interval. Forced without a frustum change
+     * is avatar-limit / picked / tier-refresh:
+     * finalize reruns and the picked stamp
+     * guards segments, so incremental is exact
+     * there too (Adaptive grading must not force
+     * full rebuilds). Watchdog/heartbeat set
+     * frustumChanged and stay full, as do
+     * frustum cause and the first rebuild. */
+    public static boolean incrementalDue(
+            boolean enabled, int cause,
+            boolean frustumWalked, long lastFullMs,
+            long nowMs) {
+        return enabled && (cause == 0 || cause == 2)
+                && !frustumWalked
+                && lastFullMs > 0L
+                && nowMs - lastFullMs
+                        < FULL_REBUILD_MAX_INTERVAL_MS;
+    }
+
+    /* BUILD 9.129 task coalescing: one queued/
+     * running drain task per kind; producers that
+     * find it queued count coalesced and rely on
+     * the drain loop's recheck (no lost wakeup:
+     * the flag clears at each drain iteration,
+     * before the empty check). Toggle OFF keeps
+     * the exact 9.128 execute-per-add scheduling. */
+    private void scheduleObjectsUpdate() {
+        if (!spatialIncrementalEnabled()) {
+            this.spatialExecutor.execute(
+                    this.objectsUpdateTask);
+            return;
+        }
+        if (this.objectsTaskQueued.getAndSet(true)) {
+            this.objectsTasksCoalesced++;
+            return;
+        }
+        this.spatialExecutor.execute(
+                this.objectsUpdateTask);
+    }
+
+    private void scheduleTerrainUpdate() {
+        if (!spatialIncrementalEnabled()) {
+            this.spatialExecutor.execute(
+                    this.terrainUpdate);
+            return;
+        }
+        if (this.terrainTaskQueued.getAndSet(true)) {
+            this.terrainTasksCoalesced++;
+            return;
+        }
+        this.spatialExecutor.execute(this.terrainUpdate);
+    }
+
     public volatile long heartbeatRequests;
     private volatile FrustrumInfo lastWalkedFrustrum;
     private volatile int avatarLimitAtLastRebuild = -1;
@@ -348,6 +446,13 @@ public final class SpatialObjectIndex {
     /* JADX INFO: Access modifiers changed from: private */
     /* JADX WARN: Multi-variable type inference failed */
     public static final void terrainUpdate$lambda$4(SpatialObjectIndex this$0) {
+        /* BUILD 9.129: drain-loop flag (see
+         * scheduleTerrainUpdate). The while loop
+         * below already drains until empty; clearing
+         * first means a producer racing the tail
+         * either lands in this drain or enqueues
+         * the next one. */
+        this$0.terrainTaskQueued.set(false);
         Object value;
         int iIntValue;
         boolean z;
@@ -435,10 +540,30 @@ public final class SpatialObjectIndex {
                  * drifted empty in stores). Throttle in
                  * onFinishFrame bounds rebuild rate.
                  * Exception-isolated: one throw must not
-                 * freeze the list at the old frustum. */
+                 * freeze the list at the old frustum.
+                 * BUILD 9.129: a frustum change still
+                 * walks the whole tree and rebuilds the
+                 * whole list (exact 9.128). An
+                 * object-cause rebuild with no frustum
+                 * change and a full rebuild inside the
+                 * last second instead re-walks only
+                 * dirty nodes against the last walked
+                 * planes and reuses clean segments --
+                 * membership for changed entries is
+                 * recomputed immediately (dirty walk
+                 * re-bins, dirty segments re-cull), so
+                 * invisible->visible, teleport/relogin
+                 * repopulation (initial/forced/frustum
+                 * full) and picked/HUD/avatar entries
+                 * (stamp + finalize) are preserved. */
                 boolean walked = false;
+                boolean frustumWalked = false;
+                boolean incremental = false;
+                boolean frustumChanged = SpatialObjectIndex
+                        .this.frustrumChanged
+                        .getAndSet(false);
                 try {
-                    if (SpatialObjectIndex.this.frustrumChanged.getAndSet(false) || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {
+                    if (frustumChanged) {
                         FrustrumPlanes fp = SpatialObjectIndex.this.frustrumPlanes;
                         FrustrumInfo fi = SpatialObjectIndex.this.frustrumInfo;
                         if (fp != null && fi != null) {
@@ -449,6 +574,7 @@ public final class SpatialObjectIndex {
                              * walk. */
                             SpatialObjectIndex.this.lastWalkedFrustrum = fi;
                             walked = true;
+                            frustumWalked = true;
                         } else {
                             /* BUILD 9.97: no viewport yet --
                              * re-request instead of consuming
@@ -462,36 +588,79 @@ public final class SpatialObjectIndex {
                     /* BUILD 9.97: walk throw must not latch
                      * a partial tree while camera still. */
                     walked = true;
+                    frustumWalked = true;
                     SpatialObjectIndex.this.frustrumChanged.set(true);
                     SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                 }
                 if (!walked
-                        && SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
-                    /* BUILD 9.106: update-triggered rebuild
-                     * re-walks with current planes instead
-                     * of per-object culling against the
-                     * previous camera pose's cullPlanes
-                     * (vanishing suspect class). */
-                    try {
-                        FrustrumPlanes fp2 = SpatialObjectIndex.this.frustrumPlanes;
-                        FrustrumInfo fi2 = SpatialObjectIndex.this.frustrumInfo;
-                        if (fp2 != null && fi2 != null) {
-                            SpatialObjectIndex.this.treeWalks++;
-                            SpatialObjectIndex.this.spatialTree.walkTree(fp2, fi2);
-                            SpatialObjectIndex.this.lastWalkedFrustrum = fi2;
-                            walked = true;
+                        && (SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()
+                                || SpatialObjectIndex.this.spatialTree.getDrawListChanged())) {
+                    long nowMs = System.currentTimeMillis();
+                    incremental = incrementalDue(
+                            spatialIncrementalEnabled(),
+                            SpatialObjectIndex.this
+                                    .dispatchRebuildCause,
+                            frustumWalked || frustumChanged,
+                            SpatialObjectIndex.this
+                                    .lastFullRebuildMs,
+                            nowMs);
+                    if (incremental) {
+                        try {
+                            SpatialObjectIndex.this
+                                    .dirtyNodesWalked +=
+                                    SpatialObjectIndex.this
+                                            .spatialTree
+                                            .walkDirtyNodes();
+                        } catch (Throwable t) {
+                            /* Dirty-walk throw: fall
+                             * back to the full 9.128
+                             * walk below, never latch
+                             * a partial tree. */
+                            SpatialObjectIndex.this.walkThrow++;
+                            incremental = false;
                         }
-                    } catch (Throwable t) {
-                        SpatialObjectIndex.this.walkThrow++;
-                        SpatialObjectIndex.this.frustrumChanged.set(true);
-                        SpatialObjectIndex.this.drawListUpdateRequested.set(true);
+                    }
+                    if (!incremental) {
+                        /* BUILD 9.106: update-triggered
+                         * rebuild re-walks with current
+                         * planes instead of per-object
+                         * culling against the previous
+                         * camera pose's cullPlanes
+                         * (vanishing suspect class). This
+                         * remains the toggle-OFF, forced,
+                         * heartbeat and 1 s-refresh path. */
+                        try {
+                            FrustrumPlanes fp2 = SpatialObjectIndex.this.frustrumPlanes;
+                            FrustrumInfo fi2 = SpatialObjectIndex.this.frustrumInfo;
+                            if (fp2 != null && fi2 != null) {
+                                SpatialObjectIndex.this.treeWalks++;
+                                SpatialObjectIndex.this.spatialTree.walkTree(fp2, fi2);
+                                SpatialObjectIndex.this.lastWalkedFrustrum = fi2;
+                                walked = true;
+                            }
+                        } catch (Throwable t) {
+                            SpatialObjectIndex.this.walkThrow++;
+                            SpatialObjectIndex.this.frustrumChanged.set(true);
+                            SpatialObjectIndex.this.drawListUpdateRequested.set(true);
+                        }
                     }
                 }
-                if (walked || SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
+                if (walked || incremental
+                        || SpatialObjectIndex.this.spatialTree.getDrawListChanged()) {
                     try {
-                        SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit);
+                        SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit, incremental);
                     SpatialObjectIndex.this.drawListRebuilds++;
-                    SpatialObjectIndex.this.lastDrawListRebuildMs = System.currentTimeMillis();
+                    long rebuildMs = System.currentTimeMillis();
+                    SpatialObjectIndex.this.lastDrawListRebuildMs = rebuildMs;
+                    if (incremental) {
+                        SpatialObjectIndex.this
+                                .incrementalRebuilds++;
+                    } else {
+                        SpatialObjectIndex.this
+                                .fullRebuilds++;
+                        SpatialObjectIndex.this
+                                .lastFullRebuildMs = rebuildMs;
+                    }
                     SpatialObjectIndex.this.avatarLimitAtLastRebuild = SpatialObjectIndex.this.avatarCountLimit;
                     SpatialObjectIndex.this.avatarMovedSinceRebuild = false;
                     switch (SpatialObjectIndex.this.dispatchRebuildCause) {
@@ -516,6 +685,17 @@ public final class SpatialObjectIndex {
 
         @Override // java.lang.Runnable
         public void run() {
+            /* BUILD 9.129 drain loop: clear the queued
+             * flag, drain, and repeat while producers
+             * added more during processing. With the
+             * toggle OFF each run still drains exactly
+             * once per execute as 9.128 (the loop only
+             * repeats when work arrived mid-drain,
+             * which 9.128 handled by the next queued
+             * run -- same entries, same order). */
+            while (true) {
+            SpatialObjectIndex.this.objectsTaskQueued
+                    .set(false);
             SpatialObjectIndex.this.objectsUpdateRuns++;
             int i;
             Object drawListObjectEntryArr;
@@ -555,13 +735,32 @@ public final class SpatialObjectIndex {
                     SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                 }
             }
+            synchronized (SpatialObjectIndex.this
+                    .objectUpdateRemoveLock) {
+                if (SpatialObjectIndex.this.objectsToUpdate
+                                .isEmpty()
+                        && SpatialObjectIndex.this
+                                .objectsToRemove.isEmpty()) {
+                    break;
+                }
+            }
+            }
         }
     }
 
     public final DrawList getObjectsInCells(int i) {
-        DrawList create = DrawList.INSTANCE.create(this.drawableStore, this.objectsInFrustrum, i);
-        this.spatialTree.addDrawables(create);
-        create.initRenderPasses();
+        return getObjectsInCells(i, false);
+    }
+
+    public final DrawList getObjectsInCells(int i,
+            boolean incremental) {
+        DrawList previous = this.objectsInFrustrum;
+        DrawList create = DrawList.INSTANCE.create(this.drawableStore, previous, i);
+        this.spatialTree.addDrawables(create,
+                incremental);
+        if (create.initRenderPasses(previous)) {
+            this.opaqueOrderReused++;
+        }
         return create;
     }
 
@@ -646,7 +845,7 @@ public final class SpatialObjectIndex {
             Unit unit = Unit.INSTANCE;
         }
         if (remove && this.initialUpdateCompleted && !this.indexDisabled) {
-            this.spatialExecutor.execute(this.objectsUpdateTask);
+            this.scheduleObjectsUpdate();
         }
     }
 
@@ -688,8 +887,8 @@ public final class SpatialObjectIndex {
         if (this.indexDisabled) {
             return;
         }
-        this.spatialExecutor.execute(this.objectsUpdateTask);
-        this.spatialExecutor.execute(this.terrainUpdate);
+        this.scheduleObjectsUpdate();
+        this.scheduleTerrainUpdate();
         this.drawListUpdateRequested.set(true);
     }
 
@@ -864,7 +1063,7 @@ public final class SpatialObjectIndex {
             Unit unit = Unit.INSTANCE;
         }
         if (add && this.initialUpdateCompleted && !this.indexDisabled) {
-            this.spatialExecutor.execute(this.objectsUpdateTask);
+            this.scheduleObjectsUpdate();
         }
     }
 
@@ -875,7 +1074,7 @@ public final class SpatialObjectIndex {
             Unit unit = Unit.INSTANCE;
         }
         if (this.initialUpdateCompleted && !this.indexDisabled) {
-            this.spatialExecutor.execute(this.terrainUpdate);
+            this.scheduleTerrainUpdate();
         }
     }
 }

@@ -26,6 +26,7 @@ public enum Shader {
     PrimOpaqueFragmentShader(35632, "prim_opaque.fsh"),
     PrimOpaqueFragmentShader30(35632, "prim_opaque_30.fsh"),
     PrimVertexShader(35633, "prim.vsh"),
+    PrimInstancedVertexShader(35633, "prim_instanced.vsh"),
     AvatarVertexShader(35633, "avatar.vsh"),
     FlexiVertexShader(35633, "prim_flexible.vsh"),
     RiggedMeshVertexShader(35633, "rigged_mesh.vsh"),

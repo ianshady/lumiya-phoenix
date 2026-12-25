@@ -11,6 +11,7 @@ import com.lumiyaviewer.lumiya.render.glres.buffers.GLLoadableBuffer;
 import com.lumiyaviewer.lumiya.render.glres.buffers.GLVertexArrayObject;
 import com.lumiyaviewer.lumiya.render.picking.GLRayTrace;
 import com.lumiyaviewer.lumiya.render.picking.IntersectInfo;
+import com.lumiyaviewer.lumiya.render.shaders.InstancedPrimProgram;
 import com.lumiyaviewer.lumiya.render.shaders.PrimProgram;
 import com.lumiyaviewer.lumiya.render.spatial.LodTier;
 import com.lumiyaviewer.lumiya.render.shaders.RiggedMeshProgram;
@@ -67,6 +68,11 @@ public final class DrawableGeometry implements GLCleanable {
     // bind under a different layout drops and recaptures it instead of
     // consuming foreign attribute state.
     private final VaoLayoutGuard vaoLayoutGuard = new VaoLayoutGuard();
+    /* BUILD 9.125: the extra combined-attribute VAO slot
+     * (index facesCombined ? 1 : FaceCount) used by
+     * draw-call batching, captured lazily under the scene
+     * layout. Reset whenever the VAO set is dropped. */
+    private boolean combinedVaoCaptured;
 
     public final GLLoadableBuffer getVertexBuffer() {
         return this.VertexBuffer;
@@ -448,11 +454,12 @@ public final class DrawableGeometry implements GLCleanable {
             // a fresh VAO starts with every attribute array disabled, so
             // no stale enables or pointers survive into the new layout.
             this.vertexArrayObject = null;
+            this.combinedVaoCaptured = false;
             this.vaoLayoutGuard.invalidate();
         }
         if (this.vertexArrayObject == null) {
             if (this.facesCombined) {
-                this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), 1);
+                this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), 2);
                 renderContext.getGlResourceManager().addCleanable(this);
                 GLVertexArrayObject gLVertexArrayObject = this.vertexArrayObject;
                 Intrinsics.checkNotNull(gLVertexArrayObject);
@@ -474,7 +481,7 @@ public final class DrawableGeometry implements GLCleanable {
                 Intrinsics.checkNotNull(gLVertexArrayObject2);
                 gLVertexArrayObject2.Unbind();
             } else {
-                this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), this.FaceCount);
+                this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), this.FaceCount + 1);
                 renderContext.getGlResourceManager().addCleanable(this);
                 for (int i2 = 0; i2 < this.FaceCount; i2++) {
                     GLVertexArrayObject gLVertexArrayObject3 = this.vertexArrayObject;
@@ -521,6 +528,7 @@ public final class DrawableGeometry implements GLCleanable {
             // than the INTEGER pointer at this program's. Never consume it
             // here: drop the set and recapture fresh below.
             this.vertexArrayObject = null;
+            this.combinedVaoCaptured = false;
             this.vaoLayoutGuard.invalidate();
         }
         if (this.vertexArrayObject != null) {
@@ -556,6 +564,7 @@ public final class DrawableGeometry implements GLCleanable {
     @Override // com.lumiyaviewer.lumiya.render.glres.GLCleanable
     public void GLCleanup() {
         this.vertexArrayObject = null;
+        this.combinedVaoCaptured = false;
         this.vaoLayoutGuard.invalidate();
     }
 
@@ -672,6 +681,163 @@ public final class DrawableGeometry implements GLCleanable {
             return;
         }
         this.IndexBuffer.DrawElements20(4, end - start, 5123, start * 2);
+    }
+
+    /* BUILD 9.125 draw-call batching: auxiliary index
+     * data for a group of faces submitted as one draw.
+     * facesCombined geometry indices already address the
+     * shared vertex buffer and copy verbatim; mesh
+     * geometry indices are face-relative and rebase by
+     * the face's first vertex (the offset the per-face
+     * VAO used to bake). Caller guarantees the total
+     * vertex count fits 16 bits (DrawBatching.eligible),
+     * so rebased indices cannot overflow. Pure over the
+     * retained buffers; rig-tested. */
+    public final short[] groupedIndexData(int[] faces) {
+        int total = 0;
+        for (int f : faces) {
+            total += this.FaceIndexStartsCounts[f * 3 + 2];
+        }
+        short[] out = new short[total];
+        int w = 0;
+        for (int f : faces) {
+            int start = this.FaceIndexStartsCounts[f * 3 + 1];
+            int count = this.FaceIndexStartsCounts[f * 3 + 2];
+            int base = this.facesCombined ? 0
+                    : this.FaceVertexStartsCounts[f * 2];
+            for (int k = 0; k < count; k++) {
+                out[w++] = (short) ((this.IndexBuffer
+                        .getShort(start + k) & 0xFFFF) + base);
+            }
+        }
+        return out;
+    }
+
+    /* BUILD 9.125: submit one batched face group.
+     * Attributes bind at offset 0 over the whole shared
+     * vertex buffer (groupedIndexData rebased mesh
+     * indices to match); the auxiliary buffer is the
+     * element buffer. GL30 uses the extra VAO slot so
+     * the per-face / combined slots keep their captured
+     * element buffer untouched -- binding the auxiliary
+     * buffer while the batch slot is bound only rewrites
+     * that slot, and the next group rebinds its own.
+     * GL20 (no VAO) binds attributes directly; the
+     * element buffer is left bound, exactly as the
+     * per-face path leaves the geometry index buffer
+     * bound -- every prim's first drawn face rebinds
+     * its geometry before drawing (fastGeometryBound),
+     * so no later draw can consume the auxiliary one. */
+    public final void GLDrawGrouped20(RenderContext renderContext,
+            GLLoadableBuffer auxIndexBuffer, int indexCount) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (indexCount <= 0) {
+            return;
+        }
+        if (!renderContext.getHasGL30()) {
+            PrimProgram prog = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(prog);
+            this.VertexBuffer.Bind20(renderContext, prog.vPosition, 3, 5126, 24, 0);
+            this.VertexBuffer.Bind20(renderContext, prog.vNormal, 3, 5126, 24, 12);
+            this.TexCoordsBuffer.Bind20(renderContext, prog.vTexCoord, 2, 5126, 8, 0);
+            auxIndexBuffer.BindElements20(renderContext);
+            auxIndexBuffer.DrawElements20(4, indexCount, 5123, 0);
+            return;
+        }
+        /* Ensure the VAO set exists under the scene
+         * layout (captures per-face/combined slots as
+         * GLBindBuffers20 always did), then capture the
+         * batch slot lazily under the same layout. */
+        GLBindBuffers20(renderContext);
+        if (this.vertexArrayObject == null) {
+            return;
+        }
+        int slot = this.facesCombined ? 1 : this.FaceCount;
+        if (!this.combinedVaoCaptured) {
+            PrimProgram prog = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(prog);
+            this.vertexArrayObject.Bind(slot);
+            this.VertexBuffer.Bind20(renderContext, prog.vPosition, 3, 5126, 24, 0);
+            this.VertexBuffer.Bind20(renderContext, prog.vNormal, 3, 5126, 24, 12);
+            this.TexCoordsBuffer.Bind20(renderContext, prog.vTexCoord, 2, 5126, 8, 0);
+            this.IndexBuffer.BindElements20(renderContext);
+            this.vertexArrayObject.Unbind();
+            this.combinedVaoCaptured = true;
+        }
+        this.vertexArrayObject.Bind(slot);
+        auxIndexBuffer.BindElements20(renderContext);
+        auxIndexBuffer.DrawElements20(4, indexCount, 5123, 0);
+        this.vertexArrayObject.Unbind();
+    }
+
+    public final int getIndexCount() {
+        return this.IndexCount;
+    }
+
+    /* BUILD 9.129 cross-object instancing submit
+     * (GL30 tier only; caller guarantees the
+     * instanced program is current and instance
+     * data uploaded to instanceBufferId: 20 floats
+     * per instance -- world matrix columns +
+     * scale vec4). Attributes bind directly under
+     * the default VAO, never the geometry VAO set
+     * (captured under the scene program's layout;
+     * the instanced program's locations may
+     * differ, and VAO state must not be rewritten
+     * behind the layout guard). Per-instance
+     * attributes are disabled and their divisors
+     * reset before returning, so no later draw --
+     * VAO or direct -- can inherit instancing
+     * state. auxIndexBuffer null draws the whole
+     * geometry index buffer (single-face prims);
+     * otherwise the auxiliary rebased buffer of
+     * one face group (9.125 groupedIndexData). */
+    public final void GLDrawInstanced30(
+            RenderContext renderContext,
+            InstancedPrimProgram prog,
+            GLLoadableBuffer auxIndexBuffer,
+            int indexCount, int instanceBufferId,
+            int instanceCount) {
+        if (indexCount <= 0 || instanceCount <= 0
+                || instanceBufferId == 0) {
+            return;
+        }
+        GLES30.glBindVertexArray(0);
+        this.VertexBuffer.Bind20(renderContext,
+                prog.vPosition, 3, 5126, 24, 0);
+        this.VertexBuffer.Bind20(renderContext,
+                prog.vNormal, 3, 5126, 24, 12);
+        this.TexCoordsBuffer.Bind20(renderContext,
+                prog.vTexCoord, 2, 5126, 8, 0);
+        int[] attribs = {prog.iObjWorld0,
+                prog.iObjWorld1, prog.iObjWorld2,
+                prog.iObjWorld3, prog.iObjCoordScale};
+        GLES30.glBindBuffer(34962, instanceBufferId);
+        try {
+            for (int k = 0; k < attribs.length; k++) {
+                GLES30.glEnableVertexAttribArray(
+                        attribs[k]);
+                GLES30.glVertexAttribPointer(attribs[k],
+                        4, 5126, false, 80, k * 16);
+                GLES30.glVertexAttribDivisor(
+                        attribs[k], 1);
+            }
+            if (auxIndexBuffer != null) {
+                auxIndexBuffer.BindElements20(
+                        renderContext);
+            } else {
+                this.IndexBuffer.BindElements20(
+                        renderContext);
+            }
+            GLES30.glDrawElementsInstanced(4,
+                    indexCount, 5123, 0, instanceCount);
+        } finally {
+            for (int attrib : attribs) {
+                GLES30.glVertexAttribDivisor(attrib, 0);
+                GLES30.glDisableVertexAttribArray(attrib);
+            }
+            GLES30.glBindBuffer(34962, 0);
+        }
     }
 
     public final void GLDrawRiggedFace30(RenderContext renderContext, int i) {

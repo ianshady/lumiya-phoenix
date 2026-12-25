@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.124** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.130** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.124** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.130** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -479,7 +479,20 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.124** is the current release. Since 9.122: a screenshot
+**Build 9.130** is the current release. Since 9.124: a frame-rate
+round — draw-call batching (identical faces of a prim submit as one
+draw; developer verdict: works very well, overall frame rate
+improved), occlusion culling for objects wholly hidden behind a
+large solid prim (anything doubtful still draws, and a newly
+visible object draws immediately), texture streaming that reserves
+decode capacity for near textures without leaving slots idle,
+incremental scene rebuilds that re-walk only changed parts of the
+world, cross-object instancing for repeated identical objects on
+the GL30 tier, and a cache churn guard that stops the texture
+cache deleting textures still queued or recently seen and then
+refetching them. Each has a live toggle in the 3D performance
+settings; turning one off restores the previous behaviour.
+Build 9.124 before it, since 9.122: a screenshot
 HUD — with the camera on, a photo button on the left side of the
 screen, centred vertically, removes all other icons and opens
 photo tools at the top (close, framing grid, and a Names toggle

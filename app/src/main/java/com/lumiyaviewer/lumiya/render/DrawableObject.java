@@ -130,6 +130,210 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         return prim != null && !this.isInvisible && prim.hasGlowFace();
     }
 
+    /* BUILD 9.126 occlusion culling (OcclusionCull).
+     * Exempt = never culled and never an occluder:
+     * picked/selected, worn/HUD attachment, animated
+     * linkset / true animesh, rigged mesh, flexible,
+     * media face, TextureAnim running, glow face,
+     * hover text, particle emitter. Avatars/impostors,
+     * terrain, sky and water are not DrawableObjects
+     * in the world list and are untouched by
+     * construction. Read live every frame, so a prim
+     * that becomes exempt (picked, media arrives,
+     * alpha/glow changes) draws on the next frame. */
+    public final boolean occlusionExempt(
+            SLObjectInfo pickedObject) {
+        try {
+            if (this.objInfo == pickedObject
+                    || this.attachedTo != null
+                    || this.objInfo.getIsAttachment()
+                    || this.objInfo.isAnimatedLinkset()
+                    || this.objInfo.hasMediaFace()
+                    || this.objInfo.getHoverText() != null
+                    || this.objInfo.particleData != null) {
+                return true;
+            }
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .TextureAnimState anim =
+                    this.objInfo.getTextureAnim();
+            if (anim != null && (anim.mode
+                    & com.lumiyaviewer.lumiya.slproto.prims
+                            .TextureAnimState.MODE_ON) != 0) {
+                return true;
+            }
+            if (this.flexibleInfo != null
+                    || hasGlowFace()) {
+                return true;
+            }
+            DrawablePrim prim = this.drawablePrim;
+            return prim == null || prim.getIsRiggedMesh();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /* BUILD 9.129 cross-object instancing candidate:
+     * every occlusion exemption is an instancing
+     * exclusion (picked, worn/HUD attachment,
+     * animated linkset / true animesh, rigged,
+     * flexi, media, TextureAnim, glow, hover,
+     * particles), plus visible, a classic prim
+     * (DrawablePrim.instanceStaticCandidate: no
+     * material/PBR, no glow), a world matrix and
+     * positive finite scale. Anything else takes
+     * the exact per-object path. */
+    public final boolean instanceCandidate(
+            SLObjectInfo pickedObject) {
+        try {
+            if (this.isInvisible
+                    || occlusionExempt(pickedObject)) {
+                return false;
+            }
+            DrawablePrim prim = this.drawablePrim;
+            float[] wm = this.objInfo.getWorldMatrix();
+            if (prim == null || wm == null
+                    || wm.length < 16
+                    || !prim.instanceStaticCandidate()) {
+                return false;
+            }
+            float sx = this.objCoordsData[this.objCoordsScale];
+            float sy = this.objCoordsData[this.objCoordsScale + 1];
+            float sz = this.objCoordsData[this.objCoordsScale + 2];
+            return sx > 0.0f && sy > 0.0f && sz > 0.0f
+                    && Float.isFinite(sx)
+                    && Float.isFinite(sy)
+                    && Float.isFinite(sz);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public final DrawablePrim getDrawablePrim() {
+        return this.drawablePrim;
+    }
+
+    /* BUILD 9.129: pack this object's instance data
+     * (world matrix 16 + scale vec4) at out[off..].
+     * World pass base objWorldMatrix is identity,
+     * so the object world matrix is the instance
+     * matrix exactly as Draw stages it. */
+    public final void packInstanceData(float[] out,
+            int off) {
+        float[] wm = this.objInfo.getWorldMatrix();
+        System.arraycopy(wm, 0, out, off, 16);
+        out[off + 16] =
+                this.objCoordsData[this.objCoordsScale];
+        out[off + 17] =
+                this.objCoordsData[this.objCoordsScale + 1];
+        out[off + 18] =
+                this.objCoordsData[this.objCoordsScale + 2];
+        out[off + 19] = 1.0f;
+    }
+
+    /* BUILD 9.126: may this prim occlude others?
+     * Classic prim only (never mesh/sculpt/flexible),
+     * no hollow/cut/taper/twist/shear/skew/revolve
+     * shaping that would make its AABB lie about its
+     * silhouette, and every face provably opaque
+     * (DrawablePrim.solidOpaqueFaces). Anything else
+     * still draws normally; it just never hides
+     * anything behind it. */
+    public final boolean occlusionSolid() {
+        try {
+            DrawablePrim prim = this.drawablePrim;
+            if (prim == null || !prim.solidOpaqueFaces()) {
+                return false;
+            }
+            PrimDrawParams params =
+                    this.objInfo.getPrimDrawParams();
+            if (params == null
+                    || params.getVolumeParams() == null) {
+                return false;
+            }
+            PrimVolumeParams volume =
+                    params.getVolumeParams();
+            if (volume.isMesh() || volume.isSculpt()
+                    || volume.isFlexible()) {
+                return false;
+            }
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimProfileParams profile =
+                    volume.ProfileParams;
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimPathParams path =
+                    volume.PathParams;
+            if (profile == null || path == null) {
+                return false;
+            }
+            /* Unshaped profile/path only: full begin/end,
+             * no hollow. Defaults are Begin 0 / End 1;
+             * a small epsilon absorbs quantisation. */
+            if (profile.Hollow > 0.001f
+                    || profile.Begin > 0.001f
+                    || profile.End < 0.999f
+                    || path.Begin > 0.001f
+                    || path.End < 0.999f) {
+                return false;
+            }
+            if (Math.abs(path.TaperX) > 0.001f
+                    || Math.abs(path.TaperY) > 0.001f
+                    || Math.abs(path.TwistBegin) > 0.001f
+                    || Math.abs(path.TwistEnd) > 0.001f
+                    || Math.abs(path.ShearX) > 0.001f
+                    || Math.abs(path.ShearY) > 0.001f
+                    || Math.abs(path.Skew) > 0.001f
+                    || Math.abs(path.RadiusOffset) > 0.001f
+                    || Math.abs(path.Revolutions - 1.0f)
+                            > 0.001f
+                    || Math.abs(path.ScaleX - 1.0f) > 0.001f
+                    || Math.abs(path.ScaleY - 1.0f) > 0.001f) {
+                return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /* BUILD 9.126: world AABB (min xyz, max xyz) into
+     * out[0..5], same rotation/scale arithmetic as
+     * DrawListObjectEntry.updateBoundingBox but
+     * unclamped (the entry box clamps to the region;
+     * an occluder at a region edge must not gain a
+     * false wall). Returns false when no world matrix
+     * or scale is unavailable -- caller draws. */
+    public final boolean occlusionBox(float[] out) {
+        try {
+            float[] wm = this.objInfo.getWorldMatrix();
+            if (wm == null || wm.length < 16
+                    || out == null || out.length < 6) {
+                return false;
+            }
+            float sx = this.objCoordsData[this.objCoordsScale];
+            float sy = this.objCoordsData[this.objCoordsScale + 1];
+            float sz = this.objCoordsData[this.objCoordsScale + 2];
+            if (!(sx > 0.0f) || !(sy > 0.0f)
+                    || !(sz > 0.0f)) {
+                return false;
+            }
+            float[] half = {sx * 0.5f, sy * 0.5f,
+                    sz * 0.5f};
+            for (int j = 0; j < 3; j++) {
+                float centre = wm[j + 12];
+                float extent = 0.0f;
+                for (int k = 0; k < 3; k++) {
+                    extent += Math.abs(wm[j * 4 + k])
+                            * half[k];
+                }
+                out[j] = centre - extent;
+                out[j + 3] = centre + extent;
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public final int Draw(RenderContext renderContext, int i) {
         int DrawFast20;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");

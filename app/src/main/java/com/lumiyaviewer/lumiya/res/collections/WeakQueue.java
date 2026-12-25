@@ -397,6 +397,33 @@ public final class WeakQueue<T> implements BlockingQueue<T> {
         }
     }
 
+    /* BUILD 9.128: bounded snapshot without removing,
+     * under one lock acquisition. Upload ordering used
+     * to drain up to 64 entries and re-offer all but
+     * one (128 lock/set operations per upload, for
+     * uploadReordered=11/2756 on device). */
+    public final java.util.List<T> peekBatch(int max) {
+        java.util.List<T> out = new java.util.ArrayList<>();
+        if (max <= 0) return out;
+        this.lock.lock();
+        try {
+            for (Set<T> set : new Set[]{this.highPriorityQueue,
+                    this.queue, this.lowPriorityQueue}) {
+                for (Object item : set) {
+                    if (item != null) {
+                        @SuppressWarnings("unchecked")
+                        T t = (T) item;
+                        out.add(t);
+                        if (out.size() >= max) return out;
+                    }
+                }
+            }
+            return out;
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
     @Override // java.util.concurrent.BlockingQueue
     public T take() throws InterruptedException {
         this.lock.lock();

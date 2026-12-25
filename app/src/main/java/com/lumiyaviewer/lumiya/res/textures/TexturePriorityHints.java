@@ -1,5 +1,6 @@
 package com.lumiyaviewer.lumiya.res.textures;
 
+import com.lumiyaviewer.lumiya.GlobalOptions;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
 import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
@@ -52,6 +53,105 @@ public final class TexturePriorityHints {
         return (v >>> 5) > nowMs;
     }
 
+    /* BUILD 9.130 cache churn guard (see
+     * GlobalOptions.cacheChurnGuardEnabled). */
+    public static boolean churnGuardEnabled() {
+        try {
+            return GlobalOptions.INSTANCE.getInstance()
+                    .cacheChurnGuardEnabled;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /* BUILD 9.130: recently-seen protection registry.
+     * Priority hints expire after 60 s, so a texture
+     * drawn, then occluded / behind camera / on an
+     * impostor-tier avatar for a minute, lost all
+     * eviction protection while still in the scene's
+     * working set -- pass 3 deleted it and the next
+     * camera turn or avatar promotion refetched it
+     * (ElvenMyst 9.129-dev: refetch-after-evict 708).
+     * Guard ON: every visible/HUD/selected note also
+     * stamps protection for RECENT_SEEN_TTL_MS;
+     * protectedStems() includes unexpired stamps.
+     * Priority/bucket reads are unchanged (60 s). */
+    public static final long RECENT_SEEN_TTL_MS =
+            5L * 60L * 1000L;
+    private static final ConcurrentHashMap<UUID, Long>
+            recentSeen = new ConcurrentHashMap<>();
+
+    private static void noteRecentSeen(UUID uuid,
+            long nowMs) {
+        if (!churnGuardEnabled()) return;
+        if (recentSeen.size() > CAP * 2) {
+            pruneExpiring(recentSeen, nowMs, CAP);
+        }
+        recentSeen.put(uuid, nowMs + RECENT_SEEN_TTL_MS);
+    }
+
+    /* BUILD 9.130: prune, never clear. The old
+     * clear-on-overflow wiped EVERY live hint --
+     * selected and HUD included -- the moment a busy
+     * scene noted its 8193rd texture, leaving the
+     * whole on-screen working set eviction-eligible
+     * in one pass. Guard ON: drop expired entries
+     * first, then earliest-expiry entries down to
+     * the target; selected/HUD hints (packed flag
+     * bits) are dropped last. Values are expiry ms
+     * (protectedClass/recentSeen) or packed hints
+     * (expiry above bit 5); packed=true decodes. */
+    static void pruneExpiring(
+            ConcurrentHashMap<UUID, Long> map,
+            long nowMs, int target) {
+        pruneExpiring(map, nowMs, target, false);
+    }
+    static void pruneExpiring(
+            ConcurrentHashMap<UUID, Long> map,
+            long nowMs, int target, boolean packed) {
+        java.util.List<java.util.Map.Entry<UUID, Long>>
+                entries = new java.util.ArrayList<>(
+                        map.entrySet());
+        java.util.Collections.sort(entries,
+                new java.util.Comparator<
+                        java.util.Map.Entry<UUID, Long>>() {
+            @Override public int compare(
+                    java.util.Map.Entry<UUID, Long> a,
+                    java.util.Map.Entry<UUID, Long> b) {
+                long ea = packed ? (a.getValue() >>> 5)
+                        : a.getValue();
+                long eb = packed ? (b.getValue() >>> 5)
+                        : b.getValue();
+                boolean pa = packed
+                        && (a.getValue() & 24L) != 0;
+                boolean pb = packed
+                        && (b.getValue() & 24L) != 0;
+                if (pa != pb) return pa ? 1 : -1;
+                return ea < eb ? -1 : (ea == eb ? 0 : 1);
+            }
+        });
+        int excess = map.size() - target;
+        for (java.util.Map.Entry<UUID, Long> e : entries) {
+            long expiry = packed ? (e.getValue() >>> 5)
+                    : e.getValue();
+            if (expiry <= nowMs || excess > 0) {
+                if (map.remove(e.getKey(),
+                        e.getValue())) {
+                    excess--;
+                }
+            }
+        }
+    }
+    private static void boundHints(long nowMs) {
+        if (hints.size() <= CAP) return;
+        if (churnGuardEnabled()) {
+            pruneExpiring(hints, nowMs, CAP * 3 / 4,
+                    true);
+        } else {
+            hints.clear();
+        }
+    }
+
     public static int bucketForDistance(float distMeters) {
         if (distMeters < 16.0f) return 0;
         if (distMeters < 48.0f) return 1;
@@ -78,8 +178,9 @@ public final class TexturePriorityHints {
         if (live) {
             bucket = Math.min(bucket, (int) (old & 7L));
         }
-        if (hints.size() > CAP) hints.clear();
+        boundHints(now);
         hints.put(uuid, pack(bucket, selected, hud, now));
+        noteRecentSeen(uuid, now);
     }
 
     /* BUILD 9.118: HUD textures are on screen by
@@ -93,8 +194,9 @@ public final class TexturePriorityHints {
         Long old = hints.get(uuid);
         boolean selected = old != null && live(old, now)
                 && (old & 8L) != 0;
-        if (hints.size() > CAP) hints.clear();
+        boundHints(now);
         hints.put(uuid, pack(0, selected, true, now));
+        noteRecentSeen(uuid, now);
     }
     public static boolean isHud(UUID uuid) {
         if (uuid == null) return false;
@@ -113,8 +215,9 @@ public final class TexturePriorityHints {
         Long old = hints.get(uuid);
         boolean hud = old != null && live(old, now)
                 && (old & 16L) != 0;
-        if (hints.size() > CAP) hints.clear();
+        boundHints(now);
         hints.put(uuid, pack(0, true, hud, now));
+        noteRecentSeen(uuid, now);
     }
 
     /** -1 = no live hint (invisible/unknown), else 0/1/2. */
@@ -265,7 +368,13 @@ public final class TexturePriorityHints {
     public static void noteProtectedClass(UUID uuid) {
         if (uuid == null) return;
         if (protectedClass.size() > CAP) {
-            protectedClass.clear();
+            if (churnGuardEnabled()) {
+                pruneExpiring(protectedClass,
+                        System.currentTimeMillis(),
+                        CAP * 3 / 4);
+            } else {
+                protectedClass.clear();
+            }
         }
         protectedClass.put(uuid,
                 System.currentTimeMillis() + HINT_TTL_MS);
@@ -296,6 +405,18 @@ public final class TexturePriorityHints {
                         .toLowerCase(java.util.Locale.US));
             }
         }
+        /* BUILD 9.130: recently-seen stems (5 min)
+         * stay protected under the churn guard. */
+        if (churnGuardEnabled()) {
+            for (java.util.Map.Entry<UUID, Long> e
+                    : recentSeen.entrySet()) {
+                if (e.getValue() > now) {
+                    out.add(e.getKey().toString()
+                            .toLowerCase(
+                                    java.util.Locale.US));
+                }
+            }
+        }
         return out;
     }
 
@@ -320,5 +441,13 @@ public final class TexturePriorityHints {
     public static void clearForTest() {
         hints.clear();
         protectedClass.clear();
+        recentSeen.clear();
+    }
+    /* BUILD 9.130 rig seams. */
+    public static int hintCountForTest() {
+        return hints.size();
+    }
+    public static int recentSeenCountForTest() {
+        return recentSeen.size();
     }
 }

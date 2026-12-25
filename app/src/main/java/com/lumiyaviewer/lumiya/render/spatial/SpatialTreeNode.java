@@ -23,6 +23,26 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
     private SpatialTreeNode singleChild;
     private final SpatialTree spatialTree;
     private final int splitAxis;
+    /* BUILD 9.129 incremental segment cache: this
+     * node's contribution to the last draw list
+     * (objects / avatar candidates / terrain, plus
+     * the entries actually included, for inListGen
+     * refresh on reuse), captured under
+     * segStamp (SpatialTree cull-context stamp).
+     * Reused only when the node is not dirty and
+     * the stamp still matches; any doubt rebuilds
+     * the segment through addDrawables exactly as
+     * 9.128. Spatial-thread confined. */
+    public java.util.ArrayList<com.lumiyaviewer.lumiya
+            .render.DrawableObject> segObjects;
+    public java.util.ArrayList<DrawListAvatarEntry>
+            segAvatars;
+    public java.util.ArrayList<com.lumiyaviewer.lumiya
+            .render.terrain.DrawableTerrainPatch>
+            segTerrain;
+    public java.util.ArrayList<DrawListEntry> segEntries;
+    public boolean segValid;
+    public int segStamp = -1;
 
     public final int getDepthBin() {
         return this.depthBin;
@@ -105,6 +125,10 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
             }
             if (z2) {
                 this.spatialTree.setTreeWalkNeeded();
+                /* BUILD 9.129: bbox growth dirties this
+                 * node (and, by recursion, ancestors)
+                 * for the dirty-node walk. */
+                this.spatialTree.markDirty(this);
                 this.parent.enlargeForBoundingBox(false, this.position);
             }
         }
@@ -219,6 +243,7 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                 }
                 if (z2) {
                     System.arraycopy(floats, 0, this.position, 0, 6);
+                    this.spatialTree.markDirty(this);
                     this.parent.shrinkBoundingBox();
                     this.spatialTree.setTreeWalkNeeded();
                 }
@@ -260,6 +285,20 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                                    FrustrumPlanes cullPlanes,
                                    float camX, float camY, float camZ,
                                    SLObjectInfo pickedObject) {
+        addDrawables(drawList, cullPlanes, camX, camY,
+                camZ, pickedObject, null);
+    }
+
+    /* BUILD 9.129: includedOut (when non-null)
+     * collects every entry actually added to the
+     * list, for the node's segment cache. The
+     * submission/cull logic is unchanged. */
+    public final void addDrawables(DrawList drawList,
+                                   FrustrumPlanes cullPlanes,
+                                   float camX, float camY, float camZ,
+                                   SLObjectInfo pickedObject,
+                                   java.util.List<DrawListEntry>
+                                           includedOut) {
         Intrinsics.checkNotNullParameter(drawList, "drawList");
         /* BUILD 9.122 GC: shared scratch + generation
          * cycle guard; was float[6] + IdentityHashMap
@@ -304,11 +343,17 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
                 float tan = LodTier.tanForBox(first.boundingBox,
                         camX, camY, camZ);
                 first.inListGen = gen;
+                if (includedOut != null) {
+                    includedOut.add(first);
+                }
                 ((DrawListPrimEntry) first).addToDrawList(drawList,
                         rawTier, tan, nowMs);
                 continue;
             }
             first.inListGen = gen;
+            if (includedOut != null) {
+                includedOut.add(first);
+            }
             first.addToDrawList(drawList);
         }
     }
@@ -316,6 +361,9 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
     @Override // com.lumiyaviewer.lumiya.utils.InlineList
     public void addEntry(DrawListEntry drawListEntry) {
         Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        /* BUILD 9.129: any entry add/move dirties
+         * this node for segment rebuild. */
+        this.spatialTree.markDirty(this);
         boolean z = getFirst() == null && this.children == null;
         boolean z2 = this.singleChild != null;
         if (drawListEntry.getList() == this) {
@@ -423,6 +471,7 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
     @Override // com.lumiyaviewer.lumiya.utils.InlineList
     public void removeEntry(DrawListEntry drawListEntry) {
         Intrinsics.checkNotNullParameter(drawListEntry, "drawListEntry");
+        this.spatialTree.markDirty(this);
         super.removeEntry(drawListEntry);
         if (this.depthBin != -1) {
             this.spatialTree.setDrawListChanged();

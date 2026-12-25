@@ -341,8 +341,48 @@ public final class DrawList {
     }
 
     public final void initRenderPasses() {
+        initRenderPasses(null);
+    }
+
+    /* BUILD 9.129: when the object sequence is
+     * identity-identical to the previous list (the
+     * common incremental rebuild: a moved prim
+     * stays included, membership unchanged), the
+     * opaque state-sort result is identical by
+     * construction -- reuse the previous order
+     * array (read-only after build; renderPasses
+     * is always fresh, the renderer writes it).
+     * Any sequence difference re-sorts exactly as
+     * 9.128. Returns true when reused. */
+    public final boolean initRenderPasses(
+            DrawList previous) {
         this.renderPasses = new int[this.objects.size()];
+        if (previous != null
+                && previous.opaqueOrder != null
+                && previous.objects.size()
+                        == this.objects.size()
+                && sameObjectSequence(previous.objects,
+                        this.objects)) {
+            this.opaqueOrder = previous.opaqueOrder;
+            return true;
+        }
         this.opaqueOrder = buildOpaqueOrder(this.objects);
+        return false;
+    }
+
+    public static boolean sameObjectSequence(
+            java.util.List<DrawableObject> a,
+            java.util.List<DrawableObject> b) {
+        if (a == null || b == null
+                || a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            if (a.get(i) != b.get(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static int[] buildOpaqueOrder(

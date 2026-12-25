@@ -54,6 +54,16 @@ public abstract class GLLoadQueue {
 
         int GLGetLoadSize();
 
+        /* BUILD 9.127: screen-need priority for upload
+         * ordering (lower = sooner; same scale as decode
+         * priority). Default medium: non-texture loads
+         * keep their standing. Only consulted while
+         * texture streaming is ON; OFF keeps the
+         * exact 9.126 queue order. */
+        default int loadPriority() {
+            return 5;
+        }
+
         int GLLoad(RenderContext renderContext, GLLoadHandler glLoadHandler);
     }
 
@@ -90,6 +100,56 @@ public abstract class GLLoadQueue {
                 glLoadable.GLFailLoad();
             } catch (Throwable ignored) {
             }
+        }
+    }
+
+    /* BUILD 9.127: pick the highest-need queued load
+     * instead of the queue head. BUILD 9.128: bounded
+     * snapshot (one lock, no drain/re-offer churn --
+     * that cost 128 queue operations per upload for
+     * uploadReordered=11/2756); only a strictly
+     * higher-need queued load is removed and swapped
+     * ahead, the head otherwise uploads as-is and the
+     * rest stay queued untouched. Caller has already
+     * taken/polled `first`. Returns first unchanged
+     * when streaming is OFF (exact 9.126 order).
+     * uploaded is counted by callers after GLLoad;
+     * here only the reorder transition counts. */
+    public GLLoadable pickStreamingFirst(GLLoadable first) {
+        if (first == null
+                || !com.lumiyaviewer.lumiya.res.textures
+                        .TextureStreaming.enabled()) {
+            return first;
+        }
+        int bestPriority = loadPriorityOf(first);
+        if (bestPriority <= 1
+                || this.loadQueue.getSize() == 0) {
+            return first;
+        }
+        GLLoadable best = first;
+        for (GLLoadable candidate
+                : this.loadQueue.peekBatch(31)) {
+            int p = loadPriorityOf(candidate);
+            if (p < bestPriority) {
+                best = candidate;
+                bestPriority = p;
+                if (p <= 1) break;
+            }
+        }
+        if (best != first && this.loadQueue.remove(best)) {
+            this.loadQueue.offer(first);
+            com.lumiyaviewer.lumiya.res.textures
+                    .TextureStreaming
+                    .noteUploadReordered();
+            return best;
+        }
+        return first;
+    }
+    private static int loadPriorityOf(GLLoadable item) {
+        try {
+            return item.loadPriority();
+        } catch (Throwable ignored) {
+            return 5;
         }
     }
 
