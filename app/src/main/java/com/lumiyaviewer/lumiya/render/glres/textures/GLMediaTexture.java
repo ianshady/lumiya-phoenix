@@ -4,6 +4,8 @@ import android.graphics.Bitmap;
 import android.opengl.GLES10;
 import android.opengl.GLES20;
 import android.opengl.GLUtils;
+import com.lumiyaviewer.lumiya.render.Perf9131;
+import com.lumiyaviewer.lumiya.render.Perf9135;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.backend.LegacyGlesBackend;
 
@@ -30,6 +32,36 @@ public final class GLMediaTexture extends GLResourceTexture {
      *  holds; the manager uploads only when the surface's
      *  sequence has advanced past it. */
     public int uploadedSeq = -1;
+    /* BUILD 9.135: sampled hash of the last uploaded
+     * frame (16x16 grid, no allocation). A capture
+     * whose sample is identical skips the whole-
+     * canvas texSubImage2D upload -- static pages
+     * were re-uploading the padded canvas at
+     * 10-15 fps per surface. Gated by
+     * gl_gc_reduction; OFF uploads every frame
+     * exactly as 9.134. A change confined between
+     * sample points waits for the next sampled
+     * change; video/cursor-scale changes cross the
+     * grid in practice, and the toggle restores
+     * unconditional upload if a page ever looks
+     * stale. */
+    private long lastSampleHash9135;
+    private boolean hasSampleHash9135;
+
+    private static long sampleHash9135(Bitmap bitmap) {
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        long hash = 1469598103934665603L;
+        for (int gy = 0; gy < 16; gy++) {
+            int y = (gy * h) / 16;
+            for (int gx = 0; gx < 16; gx++) {
+                int x = (gx * w) / 16;
+                hash ^= bitmap.getPixel(x, y) & 0xffffffffL;
+                hash *= 1099511628211L;
+            }
+        }
+        return hash;
+    }
 
     public GLMediaTexture(RenderContext renderContext, Bitmap bitmap) {
         super(renderContext.getGlResourceManager(), bitmap.getHeight() * bitmap.getRowBytes());
@@ -39,6 +71,10 @@ public final class GLMediaTexture extends GLResourceTexture {
         GLUtils.texImage2D(LegacyGlesBackend.GL_TEXTURE_2D, 0, bitmap, 0);
         setParams(renderContext);
         unbind(renderContext);
+        if (Perf9131.gcEnabled()) {
+            this.lastSampleHash9135 = sampleHash9135(bitmap);
+            this.hasSampleHash9135 = true;
+        }
     }
 
     /** Upload a newer frame. Returns false if the bitmap was
@@ -47,6 +83,15 @@ public final class GLMediaTexture extends GLResourceTexture {
     public boolean updateFrame(RenderContext renderContext, Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled()) {
             return false;
+        }
+        if (Perf9131.gcEnabled()
+                && bitmap.getWidth() == this.width
+                && bitmap.getHeight() == this.height
+                && this.hasSampleHash9135
+                && sampleHash9135(bitmap)
+                        == this.lastSampleHash9135) {
+            Perf9135.mediaUploadSkippedUnchanged++;
+            return true;
         }
         bind(renderContext);
         if (bitmap.getWidth() == this.width && bitmap.getHeight() == this.height) {
@@ -58,6 +103,10 @@ public final class GLMediaTexture extends GLResourceTexture {
             setParams(renderContext);
         }
         unbind(renderContext);
+        if (Perf9131.gcEnabled()) {
+            this.lastSampleHash9135 = sampleHash9135(bitmap);
+            this.hasSampleHash9135 = true;
+        }
         return true;
     }
 

@@ -502,45 +502,105 @@ public final class DrawablePrim {
      * Read live per frame from the same storage the
      * draw stages from, so a script alpha change
      * un-occludes on the next frame. */
+    /* BUILD 9.134 occlusion rejection reasons
+     * (DrawableObject/OcclusionCull counters). */
+    public static final int SOLID_OK_9134 = 0;
+    public static final int SOLID_RIGGED_9134 = 1;
+    public static final int SOLID_NO_FACES_9134 = 2;
+    public static final int SOLID_TINT_GLOW_9134 = 3;
+    public static final int SOLID_MATERIAL_9134 = 4;
+    public static final int SOLID_TEX_UNKNOWN_9134 = 5;
+    public static final int SOLID_TEX_ALPHA_9134 = 6;
+
+    /* BUILD 9.134: may a material record still
+     * occlude? Only provably-opaque alpha modes:
+     * legacy diffuse-alpha NONE (0; blend/mask/
+     * emissive reject -- emissive alpha is the Holly
+     * class) and resolved PBR alphaMode OPAQUE with
+     * base-colour factor alpha ~1. The diffuse
+     * texture + tint checks still apply on top.
+     * Unresolved PBR placeholder rejects (its real
+     * alphaMode is unknown). */
+    public static boolean materialOpaque9134(
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .FaceMaterial m) {
+        if (m == null) {
+            return true;
+        }
+        if (m.pbr) {
+            return m.pbrResolved && m.alphaMode == 0
+                    && (m.baseColorFactor == null
+                    || m.baseColorFactor.length < 4
+                    || m.baseColorFactor[3] >= 0.999f);
+        }
+        return m.alphaMode == 0;
+    }
+
     public final boolean solidOpaqueFaces() {
+        return solidRejectReason9134() == SOLID_OK_9134;
+    }
+
+    /* BUILD 9.134: solidOpaqueFaces with the reason.
+     * Two widenings over 9.126, both fail-open:
+     * (1) texture proof is isProvablyOpaque9134
+     * (no-alpha textures count; unknown verdicts do
+     * not) -- the convicted occluders=0 carrier;
+     * (2) provably-opaque material records no longer
+     * disqualify the whole prim. */
+    public final int solidRejectReason9134() {
         if (this.isRiggedMesh) {
-            return false;
+            return SOLID_RIGGED_9134;
         }
         if (this.isSingleFace) {
-            return this.singleFaceMaterialDraw == null
-                    && (this.singleFaceColor
-                            & 0xff000000) == 0
-                    && !(this.singleFaceGlow > 0.0f)
-                    && this.singleFaceTexture != null
-                    && this.singleFaceTexture
-                            .isAlphaOpaque()
-                    && !this.singleFaceTexture
-                            .isAlphaMask();
+            if ((this.singleFaceColor & 0xff000000) != 0
+                    || this.singleFaceGlow > 0.0f) {
+                return SOLID_TINT_GLOW_9134;
+            }
+            if (this.singleFaceMaterialDraw != null
+                    && !materialOpaque9134(
+                            this.singleFaceMaterialDraw
+                                    .material)) {
+                return SOLID_MATERIAL_9134;
+            }
+            if (this.singleFaceTexture == null
+                    || !this.singleFaceTexture
+                            .alphaVerdictKnown9134()) {
+                return SOLID_TEX_UNKNOWN_9134;
+            }
+            return this.singleFaceTexture
+                    .isProvablyOpaque9134()
+                    ? SOLID_OK_9134 : SOLID_TEX_ALPHA_9134;
         }
         int[] colors = this.FaceColorsIDs;
         DrawableFaceTexture[] textures = this.FaceTextures;
         if (colors == null || textures == null
                 || this.FaceCount <= 0) {
-            return false;
+            return SOLID_NO_FACES_9134;
         }
         for (int f = 0; f < this.FaceCount; f++) {
             if ((colors[f * 2] & 0xff000000) != 0
                     || Float.intBitsToFloat(
                             colors[f * 2 + 1]) > 0.0f) {
-                return false;
+                return SOLID_TINT_GLOW_9134;
             }
             if (this.faceMaterialDraws != null
                     && f < this.faceMaterialDraws.length
-                    && this.faceMaterialDraws[f] != null) {
-                return false;
+                    && this.faceMaterialDraws[f] != null
+                    && !materialOpaque9134(
+                            this.faceMaterialDraws[f]
+                                    .material)) {
+                return SOLID_MATERIAL_9134;
             }
             DrawableFaceTexture tex = textures[f];
-            if (tex == null || !tex.isAlphaOpaque()
-                    || tex.isAlphaMask()) {
-                return false;
+            if (tex == null
+                    || !tex.alphaVerdictKnown9134()) {
+                return SOLID_TEX_UNKNOWN_9134;
+            }
+            if (!tex.isProvablyOpaque9134()) {
+                return SOLID_TEX_ALPHA_9134;
             }
         }
-        return true;
+        return SOLID_OK_9134;
     }
 
     private final void applyFaceMaterial(RenderContext renderContext, FaceMaterialDraw draw, boolean highlight, boolean autoMask, int passMask, boolean legacyEmissive, boolean fullbright, float glow) {

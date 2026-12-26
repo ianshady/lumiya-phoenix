@@ -209,7 +209,20 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * allocation path at those sites. The renderer
      * iterator-to-indexed loop conversion is
      * order-identical and applies either way.
-     * Read live. */
+     * Read live. BUILD 9.133 allocation hunt extends
+     * the same toggle (no new setting, one A/B):
+     * primitive particle visible/seen ID sets,
+     * particle grouping probe-key + pooled lists/
+     * ranges, sim order-list reuse, attachment
+     * partition-list reuse, instancing list pooling
+     * + drawn scratch, world-matrix scratch with
+     * copy-on-change, direct coords parsing, and
+     * environment lerp/key scratch. OFF is the
+     * exact 9.132 allocation path at those gated
+     * sites; two order-identical conversions apply
+     * either way (instancing primitive index lists,
+     * child-tree traversal without iterators, plus
+     * inlined occlusion half-extents). */
     public boolean gcReductionEnabled = true;
     /* BUILD 9.131: shader state-cache kill switch
      * (key gl_shader_state_cache, default ON). ON:

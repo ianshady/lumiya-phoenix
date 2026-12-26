@@ -1,5 +1,8 @@
 package com.lumiyaviewer.lumiya.render.glres.textures;
 
+import com.lumiyaviewer.lumiya.render.Perf9131;
+import com.lumiyaviewer.lumiya.render.Perf9135;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -70,7 +73,8 @@ public final class AstcEncoder {
             }
             if (l + 1 < levels) {
                 int nw = Math.max(1, w / 2), nh = Math.max(1, h / 2);
-                level = Etc2AlphaEncoder.downsample(level, w, h, nw, nh);
+                level = Etc2AlphaEncoder.downsample9136(
+                        level, w, h, nw, nh, l);
                 w = nw;
                 h = nh;
             }
@@ -395,12 +399,294 @@ public final class AstcEncoder {
 
     // ---- block encode ----
 
+    /* BUILD 9.135: ThreadLocal encode workspace. The
+     * 9.134 encoder allocated ~20 scratch arrays per
+     * 6x6 block (decoded/mean/cov/proj/weights/
+     * endpoints/ISE streams) plus a synchronised
+     * HashMap lookup with boxing per quantised
+     * weight -- tens of MB of short-lived allocation
+     * per 512x512 mip chain on the encode worker, a
+     * convicted MB/s-class carrier in the 9.134-dev
+     * allocation scans. Gated by gl_gc_reduction:
+     * ON reuses this workspace, OFF passes null and
+     * every site allocates exactly as 9.134. Output
+     * bytes are identical either way (rig-proven:
+     * Build9135SeamsTest + allocated-bytes harness).
+     * Encode runs on one worker thread; ThreadLocal
+     * keeps any other caller safe too. */
+    private static final class Workspace {
+        final int[] decoded = new int[BLOCK * BLOCK * 4];
+        final double[] mean = new double[4];
+        final double[][] cov = new double[4][4];
+        final double[] d = new double[4];
+        final double[] axis = new double[4];
+        final double[] next = new double[4];
+        final double[] proj = new double[BLOCK * BLOCK];
+        final double[] e0 = new double[4];
+        final double[] e1 = new double[4];
+        final double[] le0 = new double[4];
+        final double[] le1 = new double[4];
+        final double[] solved0 = new double[4];
+        final double[] solved1 = new double[4];
+        final double[] b0 = new double[4];
+        final double[] b1 = new double[4];
+        final int[] qe0 = new int[4];
+        final int[] qe1 = new int[4];
+        final int[] de0 = new int[4];
+        final int[] de1 = new int[4];
+        final int[] rawWeights = new int[BLOCK * BLOCK];
+        final int[] grid = new int[BLOCK * BLOCK];
+        final int[] weights = new int[BLOCK * BLOCK];
+        final int[] decodedBlock = new int[BLOCK * BLOCK * 4];
+        final int[] bestDecoded = new int[BLOCK * BLOCK * 4];
+        final int[] bestQe0 = new int[4];
+        final int[] bestQe1 = new int[4];
+        final int[] bestRaw = new int[BLOCK * BLOCK];
+        int bestRawLen;
+        int bestCmax;
+        int bestWmax;
+        int bestMode;
+        final int[] colors = new int[8];
+        final int[] group = new int[5];
+        final long[] cStream = new long[2];
+        final long[] wStream = new long[2];
+        final long[] putResult = new long[2];
+        final int[][] colorQuant = new int[256][];
+        final int[][] weightQuant = new int[256][];
+        final Object[][] colorTq = new Object[256][];
+        final Object[][] weightTq = new Object[256][];
+    }
+
+    private static final ThreadLocal<Workspace> WORKSPACE =
+            new ThreadLocal<Workspace>() {
+                @Override protected Workspace initialValue() {
+                    return new Workspace();
+                }
+            };
+
+    private static Workspace workspace9135() {
+        return Perf9131.gcEnabled() ? WORKSPACE.get() : null;
+    }
+
+    private static int quantizeColor9135(int target, int max,
+                                         Workspace ws) {
+        if (ws == null) return quantizeColor(target, max);
+        int[] table = ws.colorQuant[max];
+        if (table == null) {
+            table = new int[256];
+            for (int t = 0; t < 256; t++) {
+                int best = 0, bestErr = Integer.MAX_VALUE;
+                for (int v = 0; v <= max; v++) {
+                    int e = Math.abs(unquantColor(v, max) - t);
+                    if (e < bestErr) {
+                        bestErr = e;
+                        best = v;
+                    }
+                }
+                table[t] = best;
+            }
+            ws.colorQuant[max] = table;
+        }
+        return table[Math.max(0, Math.min(255, target))];
+    }
+
+    private static int quantizeWeight9135(double target01, int max,
+                                          Workspace ws) {
+        if (ws == null) return quantizeWeight(target01, max);
+        int[] table = ws.weightQuant[max];
+        if (table == null) {
+            table = new int[65];
+            for (int t = 0; t <= 64; t++) {
+                int best = 0, bestErr = Integer.MAX_VALUE;
+                for (int v = 0; v <= max; v++) {
+                    int e = Math.abs(unquantWeight(v, max) - t);
+                    if (e < bestErr) {
+                        bestErr = e;
+                        best = v;
+                    }
+                }
+                table[t] = best;
+            }
+            ws.weightQuant[max] = table;
+        }
+        int t = (int) Math.round(target01 * 64.0);
+        return table[Math.max(0, Math.min(64, t))];
+    }
+
+    /* iseParams without the int[2]: kind in high
+     * byte, n in low byte; same scan order. */
+    private static int iseParams9135(int max) {
+        int x = max + 1;
+        for (int n = 0; n < 9; n++) {
+            if (x == (1 << n)) return n;
+            if (x == (3 << n)) return 256 + n;
+            if (x == (5 << n)) return 512 + n;
+        }
+        throw new IllegalArgumentException("bad range " + max);
+    }
+
+    private static int unquantColor9135(int value, int max,
+                                        Workspace ws) {
+        if (ws == null) return unquantColor(value, max);
+        int params = iseParams9135(max);
+        int kind = params >> 8, n = params & 255;
+        if (kind == 0) return replicate(value, n, 8);
+        int d = value >> n;
+        int low = value & ((1 << n) - 1);
+        int a = (low & 1) != 0 ? 0x1FF : 0;
+        Object[] tq = ws.colorTq[max];
+        if (tq == null) {
+            tq = COLOR_TQ.get(max);
+            ws.colorTq[max] = tq;
+        }
+        int t = (d * (Integer) tq[1]
+                + patternValue((String) tq[0], low)) ^ a;
+        return (a & 0x80) | (t >> 2);
+    }
+
+    private static int unquantWeight9135(int value, int max,
+                                         Workspace ws) {
+        if (ws == null) return unquantWeight(value, max);
+        int params = iseParams9135(max);
+        int kind = params >> 8, n = params & 255;
+        int t;
+        if (kind == 0) {
+            t = replicate(value, n, 6);
+        } else if (max == 2) {
+            t = value == 0 ? 0 : value == 1 ? 32 : 63;
+        } else if (max == 4) {
+            t = value == 0 ? 0 : value == 1 ? 16
+                    : value == 2 ? 32 : value == 3 ? 47 : 63;
+        } else {
+            int d = value >> n;
+            int low = value & ((1 << n) - 1);
+            int a = (low & 1) != 0 ? 0x7F : 0;
+            Object[] tq = ws.weightTq[max];
+            if (tq == null) {
+                tq = WEIGHT_TQ.get(max);
+                ws.weightTq[max] = tq;
+            }
+            t = (d * (Integer) tq[1]
+                    + patternValue((String) tq[0], low)) ^ a;
+            t = (a & 0x20) | (t >> 2);
+        }
+        return t > 32 ? t + 1 : t;
+    }
+
+    /* iseEncode into caller streams; identical bit
+     * placement, no group/stream/putBits arrays. */
+    private static void iseEncode9135(int[] values, int len,
+                                      int max, Workspace ws,
+                                      long[] streamOut) {
+        int params = iseParams9135(max);
+        int kind = params >> 8, n = params & 255;
+        int size = kind == 0 ? 1 : kind == 1 ? 5 : 3;
+        int[] split = GROUP_SPLIT[kind];
+        long lo = 0, hi = 0;
+        int pos = 0;
+        int[] group = ws.group;
+        for (int g = 0; g < len; g += size) {
+            for (int j = 0; j < size; j++) {
+                group[j] = g + j < len ? values[g + j] : 0;
+            }
+            int code = 0;
+            if (kind == 1) {
+                int key = 0;
+                for (int j = 0; j < 5; j++) {
+                    key |= (group[j] >> n) << (2 * j);
+                }
+                code = TRIT_ENCODE.get(key);
+            } else if (kind == 2) {
+                int key = 0;
+                for (int j = 0; j < 3; j++) {
+                    key |= (group[j] >> n) << (3 * j);
+                }
+                code = QUINT_ENCODE.get(key);
+            }
+            int used = 0;
+            for (int j = 0; j < size; j++) {
+                int low = n == 0 ? 0 : group[j] & ((1 << n) - 1);
+                long[] r = putBits9135(lo, hi, pos, low, n, ws);
+                lo = r[0];
+                hi = r[1];
+                pos += n;
+                int s = split[j];
+                int chunk = s == 0 ? 0
+                        : (code >> used) & ((1 << s) - 1);
+                r = putBits9135(lo, hi, pos, chunk, s, ws);
+                lo = r[0];
+                hi = r[1];
+                pos += s;
+                used += s;
+            }
+        }
+        streamOut[0] = lo;
+        streamOut[1] = hi;
+    }
+
+    private static long[] putBits9135(long lo, long hi, int pos,
+                                      int v, int bits,
+                                      Workspace ws) {
+        if (bits != 0) {
+            if (pos < 64) {
+                lo |= ((long) v) << pos;
+                if (pos + bits > 64) {
+                    hi |= ((long) v) >>> (64 - pos);
+                }
+            } else {
+                hi |= ((long) v) << (pos - 64);
+            }
+        }
+        ws.putResult[0] = lo;
+        ws.putResult[1] = hi;
+        return ws.putResult;
+    }
+
+    private static void packBlock9135(int blockMode, int[] qe0,
+                                      int[] qe1, int cmax,
+                                      int[] rawWeights, int rawLen,
+                                      int wmax, Workspace ws,
+                                      byte[] out, int off) {
+        int[] colors = ws.colors;
+        colors[0] = qe0[0];
+        colors[1] = qe1[0];
+        colors[2] = qe0[1];
+        colors[3] = qe1[1];
+        colors[4] = qe0[2];
+        colors[5] = qe1[2];
+        colors[6] = qe0[3];
+        colors[7] = qe1[3];
+        iseEncode9135(colors, 8, cmax, ws, ws.cStream);
+        iseEncode9135(rawWeights, rawLen, wmax, ws, ws.wStream);
+        int wbits = iseBits(rawLen, wmax);
+        long lo = blockMode | (12L << 13);
+        long hi = 0;
+        lo |= ws.cStream[0] << 17;
+        hi |= (ws.cStream[0] >>> 47) | (ws.cStream[1] << 17);
+        for (int k = 0; k < wbits; k++) {
+            long bit = k < 64
+                    ? (ws.wStream[0] >>> k) & 1
+                    : (ws.wStream[1] >>> (k - 64)) & 1;
+            if (bit != 0) {
+                int pos = 127 - k;
+                if (pos < 64) lo |= 1L << pos;
+                else hi |= 1L << (pos - 64);
+            }
+        }
+        for (int i = 0; i < 8; i++) {
+            out[off + i] = (byte) (lo >>> (8 * i));
+            out[off + 8 + i] = (byte) (hi >>> (8 * i));
+        }
+    }
+
+
     private static byte[] encodeLevel(byte[] rgba, int w, int h,
                                       double[] errOut) {
         byte[] out = new byte[encodedSize(w, h)];
         int blocksX = (w + BLOCK - 1) / BLOCK;
         int blocksY = (h + BLOCK - 1) / BLOCK;
         int[] px = new int[BLOCK * BLOCK * 4];
+        Workspace ws = workspace9135();
         double errSum = 0;
         int bad = 0;
         for (int by = 0; by < blocksY; by++) {
@@ -417,8 +703,13 @@ public final class AstcEncoder {
                         px[i + 3] = rgba[so + 3] & 255;
                     }
                 }
-                int[] decoded = new int[BLOCK * BLOCK * 4];
-                encodeBlock(px, out, (by * blocksX + bx) * 16, decoded);
+                int[] decoded = ws != null ? ws.decoded
+                        : new int[BLOCK * BLOCK * 4];
+                encodeBlock(px, out, (by * blocksX + bx) * 16,
+                        decoded, ws);
+                if (ws != null) {
+                    Perf9135.astcBlocksReused++;
+                }
                 if (errOut != null) {
                     for (int y = 0; y < BLOCK; y++) {
                         int sy = by * BLOCK + y;
@@ -470,25 +761,38 @@ public final class AstcEncoder {
     }
 
     private static void encodeBlock(int[] px, byte[] out, int off,
-                                    int[] decodedOut) {
+                                    int[] decodedOut,
+                                    Workspace ws) {
         // Principal axis of the RGBA cloud (alpha included so
         // alpha edges get endpoint range too).
-        double[] mean = new double[4];
+        double[] mean = ws != null ? ws.mean : new double[4];
+        if (ws != null) Arrays.fill(mean, 0);
         for (int i = 0; i < BLOCK * BLOCK; i++) {
             for (int c = 0; c < 4; c++) mean[c] += px[i * 4 + c];
         }
         for (int c = 0; c < 4; c++) mean[c] /= (BLOCK * BLOCK);
-        double[][] cov = new double[4][4];
+        double[][] cov = ws != null ? ws.cov : new double[4][4];
+        if (ws != null) {
+            for (double[] row : cov) Arrays.fill(row, 0);
+        }
         for (int i = 0; i < BLOCK * BLOCK; i++) {
-            double[] d = new double[4];
+            double[] d = ws != null ? ws.d : new double[4];
             for (int c = 0; c < 4; c++) d[c] = px[i * 4 + c] - mean[c];
             for (int a = 0; a < 4; a++) {
                 for (int b = 0; b < 4; b++) cov[a][b] += d[a] * d[b];
             }
         }
-        double[] axis = {1, 1, 1, 0};
+        double[] axis = ws != null ? ws.axis
+                : new double[]{1, 1, 1, 0};
+        if (ws != null) {
+            axis[0] = 1;
+            axis[1] = 1;
+            axis[2] = 1;
+            axis[3] = 0;
+        }
         for (int iter = 0; iter < 24; iter++) {
-            double[] next = new double[4];
+            double[] next = ws != null ? ws.next : new double[4];
+            if (ws != null) Arrays.fill(next, 0);
             for (int a = 0; a < 4; a++) {
                 for (int b = 0; b < 4; b++) next[a] += cov[a][b] * axis[b];
             }
@@ -496,13 +800,21 @@ public final class AstcEncoder {
             for (int c = 0; c < 4; c++) len += next[c] * next[c];
             len = Math.sqrt(len);
             if (len < 1e-9) {
-                axis = new double[]{1, 0, 0, 0};
+                if (ws != null) {
+                    axis[0] = 1;
+                    axis[1] = 0;
+                    axis[2] = 0;
+                    axis[3] = 0;
+                } else {
+                    axis = new double[]{1, 0, 0, 0};
+                }
                 break;
             }
             for (int c = 0; c < 4; c++) axis[c] = next[c] / len;
         }
         double tMin = Double.MAX_VALUE, tMax = -Double.MAX_VALUE;
-        double[] proj = new double[BLOCK * BLOCK];
+        double[] proj = ws != null ? ws.proj
+                : new double[BLOCK * BLOCK];
         for (int i = 0; i < BLOCK * BLOCK; i++) {
             double t = 0;
             for (int c = 0; c < 4; c++) {
@@ -512,7 +824,8 @@ public final class AstcEncoder {
             tMin = Math.min(tMin, t);
             tMax = Math.max(tMax, t);
         }
-        double[] e0 = new double[4], e1 = new double[4];
+        double[] e0 = ws != null ? ws.e0 : new double[4];
+        double[] e1 = ws != null ? ws.e1 : new double[4];
         for (int c = 0; c < 4; c++) {
             e0[c] = mean[c] + axis[c] * tMin;
             e1[c] = mean[c] + axis[c] * tMax;
@@ -537,50 +850,123 @@ public final class AstcEncoder {
             int n = layout[0], m = layout[1], wmax = layout[2];
             int cmax = colorRange(iseBits(n * m, wmax));
             if (cmax < 0) continue;
-            double[] le0 = e0.clone(), le1 = e1.clone();
+            double[] le0;
+            double[] le1;
+            if (ws != null) {
+                le0 = ws.le0;
+                le1 = ws.le1;
+                System.arraycopy(e0, 0, le0, 0, 4);
+                System.arraycopy(e1, 0, le1, 0, 4);
+            } else {
+                le0 = e0.clone();
+                le1 = e1.clone();
+            }
             int[] rawWeights = null;
             int[] qe0 = null, qe1 = null;
             int[] decoded = null;
             double err = Double.MAX_VALUE;
             for (int refine = 0; refine < 2; refine++) {
-                qe0 = quantizeEndpoint(le0, cmax);
-                qe1 = quantizeEndpoint(le1, cmax);
-                int[] de0 = unquantEndpoint(qe0, cmax);
-                int[] de1 = unquantEndpoint(qe1, cmax);
-                rawWeights = new int[n * m];
+                if (ws != null) {
+                    qe0 = ws.qe0;
+                    qe1 = ws.qe1;
+                    quantizeEndpoint9135(le0, cmax, qe0, ws);
+                    quantizeEndpoint9135(le1, cmax, qe1, ws);
+                } else {
+                    qe0 = quantizeEndpoint(le0, cmax);
+                    qe1 = quantizeEndpoint(le1, cmax);
+                }
+                int[] de0;
+                int[] de1;
+                if (ws != null) {
+                    de0 = ws.de0;
+                    de1 = ws.de1;
+                    unquantEndpoint9135(qe0, cmax, de0, ws);
+                    unquantEndpoint9135(qe1, cmax, de1, ws);
+                } else {
+                    de0 = unquantEndpoint(qe0, cmax);
+                    de1 = unquantEndpoint(qe1, cmax);
+                }
+                rawWeights = ws != null ? ws.rawWeights
+                        : new int[n * m];
                 for (int gy = 0; gy < m; gy++) {
                     for (int gx = 0; gx < n; gx++) {
                         double fx = n == 1 ? 0 : gx * (BLOCK - 1.0) / (n - 1);
                         double fy = m == 1 ? 0 : gy * (BLOCK - 1.0) / (m - 1);
                         double t = sampleProj(proj, fx, fy);
                         rawWeights[gy * n + gx] =
-                                quantizeWeight((t - tMin) / range, wmax);
+                                quantizeWeight9135(
+                                        (t - tMin) / range, wmax, ws);
                     }
                 }
-                decoded = decodeBlock(de0, de1, rawWeights, n, m, wmax);
+                if (ws != null) {
+                    decoded = ws.decodedBlock;
+                    decodeBlock9135(de0, de1, rawWeights, n, m,
+                            wmax, ws, decoded);
+                } else {
+                    decoded = decodeBlock(de0, de1, rawWeights,
+                            n, m, wmax);
+                }
                 err = blockError(px, decoded);
                 if (refine == 1) break;
                 // Least-squares endpoint refinement against the
                 // decoded per-texel weights.
-                double[][] solved = solveEndpoints(px, decodedWeights(
-                        rawWeights, n, m, wmax));
-                if (solved == null) break;
-                if (solved[1][0] + solved[1][1] + solved[1][2]
-                        < solved[0][0] + solved[0][1] + solved[0][2]) {
-                    break;
+                if (ws != null) {
+                    decodedWeights9135(rawWeights, n, m, wmax, ws);
+                    if (!solveEndpoints9135(px, ws.weights, ws)) {
+                        break;
+                    }
+                    if (ws.solved1[0] + ws.solved1[1]
+                            + ws.solved1[2]
+                            < ws.solved0[0] + ws.solved0[1]
+                            + ws.solved0[2]) {
+                        break;
+                    }
+                    System.arraycopy(ws.solved0, 0, le0, 0, 4);
+                    System.arraycopy(ws.solved1, 0, le1, 0, 4);
+                } else {
+                    double[][] solved = solveEndpoints(px,
+                            decodedWeights(rawWeights, n, m, wmax));
+                    if (solved == null) break;
+                    if (solved[1][0] + solved[1][1] + solved[1][2]
+                            < solved[0][0] + solved[0][1]
+                            + solved[0][2]) {
+                        break;
+                    }
+                    le0 = solved[0];
+                    le1 = solved[1];
                 }
-                le0 = solved[0];
-                le1 = solved[1];
             }
             if (err < bestErr) {
                 bestErr = err;
-                bestDecoded = decoded;
-                bestBlock = packBlock(layout[3], qe0, qe1, cmax,
-                        rawWeights, wmax);
+                if (ws != null) {
+                    System.arraycopy(decoded, 0, ws.bestDecoded,
+                            0, decoded.length);
+                    System.arraycopy(qe0, 0, ws.bestQe0, 0, 4);
+                    System.arraycopy(qe1, 0, ws.bestQe1, 0, 4);
+                    System.arraycopy(rawWeights, 0, ws.bestRaw,
+                            0, n * m);
+                    ws.bestRawLen = n * m;
+                    ws.bestCmax = cmax;
+                    ws.bestWmax = wmax;
+                    ws.bestMode = layout[3];
+                } else {
+                    bestDecoded = decoded;
+                    bestBlock = packBlock(layout[3], qe0, qe1, cmax,
+                            rawWeights, wmax);
+                }
             }
         }
-        System.arraycopy(bestBlock, 0, out, off, 16);
-        System.arraycopy(bestDecoded, 0, decodedOut, 0, decodedOut.length);
+        if (ws != null) {
+            packBlock9135(ws.bestMode, ws.bestQe0, ws.bestQe1,
+                    ws.bestCmax, ws.bestRaw, ws.bestRawLen,
+                    ws.bestWmax, ws, out, off);
+            System.arraycopy(ws.bestDecoded, 0, decodedOut, 0,
+                    decodedOut.length);
+        } else {
+            System.arraycopy(bestBlock, 0, out, off, 16);
+            System.arraycopy(bestDecoded, 0, decodedOut, 0,
+                    decodedOut.length);
+        }
     }
 
     private static double sampleProj(double[] proj, double fx, double fy) {
@@ -675,6 +1061,93 @@ public final class AstcEncoder {
             out[1][c] = clamp((b1[c] * s00 - b0[c] * s01) / det);
         }
         return out;
+    }
+
+
+    /* BUILD 9.135 workspace twins of the helpers
+     * above: identical arithmetic, caller scratch. */
+    private static void quantizeEndpoint9135(double[] e, int cmax,
+                                             int[] q,
+                                             Workspace ws) {
+        for (int c = 0; c < 4; c++) {
+            q[c] = quantizeColor9135(
+                    (int) Math.round(e[c]), cmax, ws);
+        }
+    }
+
+    private static void unquantEndpoint9135(int[] q, int cmax,
+                                            int[] e,
+                                            Workspace ws) {
+        for (int c = 0; c < 4; c++) {
+            e[c] = unquantColor9135(q[c], cmax, ws);
+        }
+    }
+
+    private static void decodedWeights9135(int[] rawWeights,
+                                           int n, int m,
+                                           int wmax,
+                                           Workspace ws) {
+        int[] grid = ws.grid;
+        for (int i = 0; i < n * m; i++) {
+            grid[i] = unquantWeight9135(rawWeights[i], wmax, ws);
+        }
+        /* infill reads grid[k] for k up to the grid
+         * length and treats out-of-range as 0 (at());
+         * the workspace grid is full-size, so zero the
+         * tail the old exact-size array left absent. */
+        Arrays.fill(grid, n * m, grid.length, 0);
+        int[] w = ws.weights;
+        for (int y = 0; y < BLOCK; y++) {
+            for (int x = 0; x < BLOCK; x++) {
+                w[y * BLOCK + x] = infill(grid, n, m, x, y);
+            }
+        }
+    }
+
+    private static void decodeBlock9135(int[] e0, int[] e1,
+                                        int[] rawWeights,
+                                        int n, int m, int wmax,
+                                        Workspace ws,
+                                        int[] out) {
+        decodedWeights9135(rawWeights, n, m, wmax, ws);
+        int[] w = ws.weights;
+        for (int i = 0; i < BLOCK * BLOCK; i++) {
+            int iw = w[i];
+            for (int c = 0; c < 4; c++) {
+                int c0 = (e0[c] << 8) | e0[c];
+                int c1 = (e1[c] << 8) | e1[c];
+                int v = (c0 * (64 - iw) + c1 * iw + 32) >> 6;
+                out[i * 4 + c] = Math.max(0,
+                        Math.min(255, (v + 128) >> 8));
+            }
+        }
+    }
+
+    private static boolean solveEndpoints9135(int[] px,
+                                              int[] weights,
+                                              Workspace ws) {
+        double s00 = 0, s01 = 0, s11 = 0;
+        double[] b0 = ws.b0, b1 = ws.b1;
+        Arrays.fill(b0, 0);
+        Arrays.fill(b1, 0);
+        for (int i = 0; i < BLOCK * BLOCK; i++) {
+            double w = weights[i] / 64.0;
+            double u = 1.0 - w;
+            s00 += u * u;
+            s01 += u * w;
+            s11 += w * w;
+            for (int c = 0; c < 4; c++) {
+                b0[c] += u * px[i * 4 + c];
+                b1[c] += w * px[i * 4 + c];
+            }
+        }
+        double det = s00 * s11 - s01 * s01;
+        if (Math.abs(det) < 1e-9) return false;
+        for (int c = 0; c < 4; c++) {
+            ws.solved0[c] = clamp((b0[c] * s11 - b1[c] * s01) / det);
+            ws.solved1[c] = clamp((b1[c] * s00 - b0[c] * s01) / det);
+        }
+        return true;
     }
 
     private static double clamp(double v) {
@@ -806,6 +1279,136 @@ public final class AstcEncoder {
         }
         if (off != data.length) return null;
         return new Etc2AlphaEncoder.Result(out, widths, heights, 0, 0);
+    }
+
+
+    /* BUILD 9.136 allocation: streaming sidecar IO.
+     * The 9.135 read allocated byte[fileLength] and
+     * deserialize then copied every level out of it
+     * (2x file size per sidecar hit, ~682KB for a
+     * 512 ETC2 chain, on the GL load thread per
+     * upload); the write allocated byte[total] in
+     * serialize and copied every level into it.
+     * These stream header+levels directly: read
+     * allocates only the retained Result levels,
+     * write allocates only the 16-byte header.
+     * Validation is deserialize's exact contract
+     * (magic/version/dims/level count/exact length/
+     * CRC/marker shape) and the written bytes are
+     * serialize's exact bytes (rig-proven). Gated
+     * by gl_gc_reduction at the caller; OFF is the
+     * exact 9.135 copy path. */
+    public static Etc2AlphaEncoder.Result deserializeStream9136(
+            java.io.InputStream in, int width, int height,
+            long fileLength) {
+        try {
+            if (in == null || fileLength < SIDECAR_HEADER
+                    || fileLength > 64L * 1024L * 1024L) {
+                return null;
+            }
+            byte[] header = new byte[SIDECAR_HEADER];
+            if (!readFully9136(in, header)) return null;
+            if (getInt(header, 0) != SIDECAR_MAGIC) {
+                return null;
+            }
+            if (header[4] != SIDECAR_VERSION) return null;
+            if (getShort(header, 6) != width
+                    || getShort(header, 8) != height) {
+                return null;
+            }
+            java.util.zip.CRC32 crc =
+                    new java.util.zip.CRC32();
+            crc.update(header, 0, SIDECAR_CRC);
+            if (header[5] == 0) {
+                if (fileLength != SIDECAR_HEADER
+                        || header[10] != 0) {
+                    return null;
+                }
+                if (getInt(header, SIDECAR_CRC)
+                        != (int) crc.getValue()) {
+                    return null;
+                }
+                return new Etc2AlphaEncoder.Result(new byte[0][], new int[0],
+                        new int[0], Double.MAX_VALUE, 1.0);
+            }
+            if (header[5] != 1) return null;
+            int levels = MipmapPolicy.mipLevels(width, height);
+            if (header[10] != levels) return null;
+            long expected = SIDECAR_HEADER;
+            int ew = width, eh = height;
+            for (int l = 0; l < levels; l++) {
+                expected += encodedSize(ew, eh);
+                ew = Math.max(1, ew / 2);
+                eh = Math.max(1, eh / 2);
+            }
+            if (fileLength != expected) return null;
+            byte[][] out = new byte[levels][];
+            int[] widths = new int[levels];
+            int[] heights = new int[levels];
+            int w = width, h = height;
+            for (int l = 0; l < levels; l++) {
+                widths[l] = w;
+                heights[l] = h;
+                out[l] = new byte[encodedSize(w, h)];
+                if (!readFully9136(in, out[l])) return null;
+                crc.update(out[l]);
+                w = Math.max(1, w / 2);
+                h = Math.max(1, h / 2);
+            }
+            if (getInt(header, SIDECAR_CRC)
+                    != (int) crc.getValue()) {
+                return null;
+            }
+            return new Etc2AlphaEncoder.Result(out, widths, heights, 0, 0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean readFully9136(
+            java.io.InputStream in, byte[] dst)
+            throws java.io.IOException {
+        int read = 0;
+        while (read < dst.length) {
+            int n = in.read(dst, read, dst.length - read);
+            if (n < 0) return false;
+            read += n;
+        }
+        return true;
+    }
+
+    /* Writes serialize()'s exact bytes; returns the
+     * total byte count (the copy array avoided). */
+    public static int writeSerialized9136(
+            java.io.OutputStream out,
+            Etc2AlphaEncoder.Result result,
+            int width, int height)
+            throws java.io.IOException {
+        byte[] header = new byte[SIDECAR_HEADER];
+        putInt(header, 0, SIDECAR_MAGIC);
+        header[4] = SIDECAR_VERSION;
+        header[5] = (byte) (result.accepted ? 1 : 0);
+        putShort(header, 6, width);
+        putShort(header, 8, height);
+        header[10] = (byte) (result.accepted
+                ? result.levels.length : 0);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(header, 0, SIDECAR_CRC);
+        int total = SIDECAR_HEADER;
+        if (result.accepted) {
+            for (byte[] level : result.levels) {
+                crc.update(level);
+                total += level.length;
+            }
+        }
+        putInt(header, SIDECAR_CRC, (int) crc.getValue());
+        out.write(header);
+        if (result.accepted) {
+            for (byte[] level : result.levels) {
+                out.write(level);
+            }
+        }
+        return total;
     }
 
     private static void putInt(byte[] out, int off, int v) {

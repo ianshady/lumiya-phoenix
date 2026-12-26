@@ -209,42 +209,142 @@ public final class OcclusionCull {
             float[] centreDistSq, float[] mvp,
             boolean[] culledOut, float[] rectScratch,
             boolean[] rectOkScratch, int[] orderScratch) {
+        return compute9134(n, boxes, exempt, solid, null,
+                centreDistSq, mvp, culledOut, rectScratch,
+                rectOkScratch, orderScratch);
+    }
+
+    /* BUILD 9.134: compute with per-object solid
+     * rejection reasons (DrawableObject.OCC_*_9134,
+     * face reasons offset +100) so the dev scan can
+     * say WHY occluders are zero instead of only
+     * that they are. Reason histogram + candidate
+     * funnel counters below; culling logic identical
+     * to 9.126. Scratch rects reused under
+     * gl_gc_reduction (was 3x float[6] per compute). */
+    private static final ThreadLocal<float[][]>
+            SCRATCH_9134 = new ThreadLocal<>();
+    private static final ThreadLocal<int[]>
+            REASONS_9134 = new ThreadLocal<>();
+
+    public static int compute9134(int n, float[][] boxes,
+            boolean[] exempt, boolean[] solid,
+            int[] solidReason, float[] centreDistSq,
+            float[] mvp, boolean[] culledOut,
+            float[] rectScratch, boolean[] rectOkScratch,
+            int[] orderScratch) {
         int culled = 0;
         int tested = 0;
         int fallbacks = 0;
+        int candExempt = 0;
+        int candNoBox = 0;
+        int candNear = 0;
+        int candUnprojectable = 0;
+        int candSolid = 0;
+        int candSolidTooSmall = 0;
+        /* BUILD 9.137 funnel: projectable boxes and
+         * solid-proof passes counted independently
+         * of each other, so a scan separates "MVP/
+         * projection broken" (projOk=0, solidOk>0 --
+         * the 9.126-9.136 signature) from "nothing
+         * solid in scene" (solidOk=0). */
+        int candProjOk = 0;
+        int candSolidOk = 0;
+        int[] reasons = REASONS_9134.get();
+        if (reasons == null) {
+            reasons = new int[REASON_SLOTS_9134];
+            REASONS_9134.set(reasons);
+        } else {
+            java.util.Arrays.fill(reasons, 0);
+        }
         for (int i = 0; i < n; i++) {
             culledOut[i] = false;
             rectOkScratch[i] = false;
         }
         if (n <= 0 || mvp == null) {
-            noteFrame(0, 0, 0, n);
+            noteFrame9134(0, 0, 0, n, n, 0, 0, 0, 0, 0, 0,
+                    reasons);
             return 0;
         }
         /* Project everything once; collect occluder
          * candidates (solid, large, not near camera). */
         int occluderCount = 0;
         float nearSq = NEAR_KEEP * NEAR_KEEP;
-        float[] one = new float[6];
+        float[] one;
+        float[] rect;
+        float[] occ;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            float[][] scratch = SCRATCH_9134.get();
+            if (scratch == null) {
+                scratch = new float[][]{new float[6],
+                        new float[6], new float[6]};
+                SCRATCH_9134.set(scratch);
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .occlusionScratchReuse++;
+            }
+            one = scratch[0];
+            rect = scratch[1];
+            occ = scratch[2];
+        } else {
+            one = new float[6];
+            rect = new float[6];
+            occ = new float[6];
+        }
         for (int i = 0; i < n; i++) {
-            if (exempt[i] || boxes[i] == null
-                    || centreDistSq[i] < nearSq) {
+            if (exempt[i]) {
+                candExempt++;
+                continue;
+            }
+            if (solidReason != null && i < solidReason.length
+                    && !solid[i]) {
+                int r = solidReason[i];
+                if (r >= 100) {
+                    reasons[Math.min(REASON_SLOTS_9134 - 1,
+                            10 + (r - 100))]++;
+                } else if (r > 0) {
+                    reasons[Math.min(REASON_SLOTS_9134 - 1,
+                            r)]++;
+                }
+            }
+            if (solid[i]) {
+                candSolidOk++;
+            }
+            if (boxes[i] == null) {
+                candNoBox++;
+                continue;
+            }
+            if (centreDistSq[i] < nearSq) {
+                candNear++;
                 continue;
             }
             if (!projectBox(boxes[i], mvp, one)) {
+                candUnprojectable++;
                 continue;
             }
             System.arraycopy(one, 0, rectScratch, i * 6, 6);
             rectOkScratch[i] = true;
+            candProjOk++;
             if (solid[i]) {
+                candSolid++;
                 float area = (one[2] - one[0])
                         * (one[3] - one[1]);
                 if (area >= MIN_OCCLUDER_NDC_AREA) {
                     orderScratch[occluderCount++] = i;
+                } else {
+                    candSolidTooSmall++;
                 }
             }
         }
+        frameProjOk9137 = Math.max(frameProjOk9137,
+                candProjOk);
+        frameSolidOk9137 = Math.max(frameSolidOk9137,
+                candSolidOk);
         if (occluderCount == 0) {
-            noteFrame(0, 0, 0, 0);
+            noteFrame9134(0, 0, 0, 0, n, candExempt,
+                    candNoBox, candNear, candUnprojectable,
+                    candSolid, candSolidTooSmall, reasons);
             return 0;
         }
         /* Nearest occluders first (nearZ ascending),
@@ -266,8 +366,6 @@ public final class OcclusionCull {
         if (occluderCount > MAX_OCCLUDERS) {
             occluderCount = MAX_OCCLUDERS;
         }
-        float[] rect = new float[6];
-        float[] occ = new float[6];
         for (int i = 0; i < n; i++) {
             if (exempt[i]) {
                 continue;
@@ -299,8 +397,10 @@ public final class OcclusionCull {
                 }
             }
         }
-        noteFrame(tested, culled, occluderCount,
-                fallbacks);
+        noteFrame9134(tested, culled, occluderCount,
+                fallbacks, n, candExempt, candNoBox,
+                candNear, candUnprojectable, candSolid,
+                candSolidTooSmall, reasons);
         return culled;
     }
 
@@ -317,12 +417,105 @@ public final class OcclusionCull {
     public static volatile long totalCulled;
     public static volatile long totalFallbacks;
 
-    private static void noteFrame(int tested, int culled,
-            int occluders, int fallbacks) {
+    /* BUILD 9.134 candidate funnel + rejection
+     * histogram. Slots: 1..6 object reasons
+     * (DrawableObject.OCC_*), 11..16 face reasons
+     * (DrawablePrim.SOLID_* 1..6). Last-frame values
+     * are the max over the frame's computes (the
+     * stereo second eye must not overwrite the
+     * first eye's funnel with zeros). */
+    public static final int REASON_SLOTS_9134 = 20;
+    private static long frameCandidates;
+    private static long frameExempt;
+    private static long frameNoBox;
+    private static long frameNear;
+    private static long frameUnprojectable;
+    private static long frameSolid;
+    private static long frameSolidTooSmall;
+    private static final long[] frameReasons =
+            new long[REASON_SLOTS_9134];
+    public static volatile long lastFrameCandidates;
+    public static volatile long lastFrameExempt;
+    public static volatile long lastFrameNoBox;
+    public static volatile long lastFrameNear;
+    public static volatile long lastFrameUnprojectable;
+    public static volatile long lastFrameSolid;
+    public static volatile long lastFrameSolidTooSmall;
+    /* BUILD 9.137 funnel additions. */
+    public static volatile long lastFrameProjOk9137;
+    public static volatile long lastFrameSolidOk9137;
+    private static long frameProjOk9137;
+    private static long frameSolidOk9137;
+    public static final long[] lastFrameReasons =
+            new long[REASON_SLOTS_9134];
+
+    private static void noteFrame9134(int tested,
+            int culled, int occluders, int fallbacks,
+            int candidates, int exempt, int noBox,
+            int near, int unprojectable, int solid,
+            int solidTooSmall, int[] reasons) {
         frameTested += tested;
         frameCulled += culled;
-        frameOccluders = occluders;
+        frameOccluders = Math.max(frameOccluders,
+                occluders);
         frameFallbacks += fallbacks;
+        frameCandidates = Math.max(frameCandidates,
+                candidates);
+        frameExempt = Math.max(frameExempt, exempt);
+        frameNoBox = Math.max(frameNoBox, noBox);
+        frameNear = Math.max(frameNear, near);
+        frameUnprojectable = Math.max(
+                frameUnprojectable, unprojectable);
+        frameSolid = Math.max(frameSolid, solid);
+        frameSolidTooSmall = Math.max(
+                frameSolidTooSmall, solidTooSmall);
+        if (reasons != null) {
+            for (int i = 0; i < REASON_SLOTS_9134
+                    && i < reasons.length; i++) {
+                frameReasons[i] = Math.max(
+                        frameReasons[i], reasons[i]);
+            }
+        }
+    }
+
+    /* BUILD 9.134: one-line funnel for the dev scan. */
+    public static String funnelSummary9134() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("occlusionFunnel9134 candidates=")
+          .append(lastFrameCandidates)
+          .append(" exempt=").append(lastFrameExempt)
+          .append(" noBox=").append(lastFrameNoBox)
+          .append(" near=").append(lastFrameNear)
+          .append(" unprojectable=")
+          .append(lastFrameUnprojectable)
+          .append(" solid=").append(lastFrameSolid)
+          .append(" solidTooSmall=")
+          .append(lastFrameSolidTooSmall)
+          .append(" projOk9137=")
+          .append(lastFrameProjOk9137)
+          .append(" solidOk9137=")
+          .append(lastFrameSolidOk9137)
+          .append(" occluders=").append(lastFrameOccluders)
+          .append(" tested=").append(lastFrameTested)
+          .append(" culled=").append(lastFrameCulled)
+          .append(" reject[noPrim=")
+          .append(lastFrameReasons[1])
+          .append(" noParams=").append(lastFrameReasons[2])
+          .append(" meshSculptFlexi=")
+          .append(lastFrameReasons[3])
+          .append(" shape=").append(lastFrameReasons[4])
+          .append(" shaping=").append(lastFrameReasons[5])
+          .append(" exception=").append(lastFrameReasons[6])
+          .append(" rigged=").append(lastFrameReasons[11])
+          .append(" noFaces=").append(lastFrameReasons[12])
+          .append(" tintGlow=").append(lastFrameReasons[13])
+          .append(" material=").append(lastFrameReasons[14])
+          .append(" texUnknown=")
+          .append(lastFrameReasons[15])
+          .append(" texAlpha=")
+          .append(lastFrameReasons[16])
+          .append(']');
+        return sb.toString();
     }
 
     public static void beginFrame() {
@@ -337,5 +530,26 @@ public final class OcclusionCull {
         frameCulled = 0;
         frameOccluders = 0;
         frameFallbacks = 0;
+        lastFrameCandidates = frameCandidates;
+        lastFrameExempt = frameExempt;
+        lastFrameNoBox = frameNoBox;
+        lastFrameNear = frameNear;
+        lastFrameUnprojectable = frameUnprojectable;
+        lastFrameSolid = frameSolid;
+        lastFrameSolidTooSmall = frameSolidTooSmall;
+        lastFrameProjOk9137 = frameProjOk9137;
+        lastFrameSolidOk9137 = frameSolidOk9137;
+        frameProjOk9137 = 0;
+        frameSolidOk9137 = 0;
+        System.arraycopy(frameReasons, 0,
+                lastFrameReasons, 0, REASON_SLOTS_9134);
+        frameCandidates = 0;
+        frameExempt = 0;
+        frameNoBox = 0;
+        frameNear = 0;
+        frameUnprojectable = 0;
+        frameSolid = 0;
+        frameSolidTooSmall = 0;
+        java.util.Arrays.fill(frameReasons, 0L);
     }
 }

@@ -845,6 +845,19 @@ public final class TextureCompressedCache extends ResourceManager<DrawableTextur
         }
 
         private void runFetch() {
+            int sampleToken9136 = com.lumiyaviewer.lumiya
+                    .render.Perf9136.begin(
+                    com.lumiyaviewer.lumiya.render.Perf9136
+                            .CAT_TEXTURE_FETCH);
+            try {
+                runFetchBody9136();
+            } finally {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .end(sampleToken9136);
+            }
+        }
+
+        private void runFetchBody9136() {
             SLTextureFetcher currentFetcher = this.fetcher;
             if (currentFetcher == null) {
                 completeRequest((File) null);

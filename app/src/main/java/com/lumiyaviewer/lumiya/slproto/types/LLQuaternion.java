@@ -380,6 +380,21 @@ public final class LLQuaternion {
         this.w = w;
     }
 
+    /* BUILD 9.134 allocation: setRaw + cached-matrix
+     * invalidation, for in-place rotation updates
+     * (compressed object updates) without allocating
+     * a new LLQuaternion per update. setRaw alone
+     * leaves stale matrix/inverseMatrix caches. */
+    public final void setComponents9134(float x, float y,
+            float z, float w) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.w = w;
+        this.matrix = null;
+        this.inverseMatrix = null;
+    }
+
     public final void setZero() {
         this.x = 0.0f;
         this.y = 0.0f;

@@ -119,7 +119,19 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
     public static final void HandleMessage$lambda$1(SLMessage message, SLThreadingCircuit this$0) {
         Intrinsics.checkNotNullParameter(message, "$message");
         Intrinsics.checkNotNullParameter(this$0, "this$0");
-        message.Handle(this$0);
+        /* BUILD 9.137 sampling: dispatch + handlers
+         * (objectUpdate/chat/avatarAnim nest inside;
+         * outermost sampled unit wins). */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_MESSAGE_HANDLE);
+        try {
+            message.Handle(this$0);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit

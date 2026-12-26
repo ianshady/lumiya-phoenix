@@ -2791,6 +2791,21 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
      *    heals that on next use instead of sticking. */
     private OpenJPEG decompressTexture(DrawableTextureParams params,
             File source, File rawFile, boolean highQuality) {
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_TEXTURE_DECODE);
+        try {
+            return decompressTextureBody9136(params,
+                    source, rawFile, highQuality);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private OpenJPEG decompressTextureBody9136(DrawableTextureParams params,
+            File source, File rawFile, boolean highQuality) {
         /* BUILD 9.113 (desk D): baked/sculpt jp2 stems
          * are class-free by filename; register for
          * eviction-tier protection (60 s TTL, refreshed

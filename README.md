@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.132** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.138** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.132** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.138** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -479,7 +479,23 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.132** is the current release. Since 9.130: allocation
+**Build 9.138** is the current release. Since 9.132: several
+allocation/GC reduction rounds in hot paths (particles, instancing,
+object updates, texture sidecar encoding, circuit receive, spatial
+object updates and spatial-tree bounding-box shrinking — the last
+removing a per-update identity-map allocation that grew with node
+size), webpage media show/sync so a page changed by a script or
+another viewer is refetched and shown on its in-world surface, a
+media-on-a-prim padded-canvas crop fix so non-power-of-two pages are
+no longer cropped and stretched, and an occlusion projection fix
+(the test now uses the correct model-view-projection matrix and
+engages in data; a prim-wall test with objects actually culled is
+still owed, so culling is not claimed proven). Allocation work is
+gated by the existing GC-reduction toggle (default on, live;
+turning it off restores the previous behaviour at the gated sites).
+Remaining allocation carriers are still being ranked; no frame-rate
+or heat improvement is claimed beyond what is measured on device.
+Build 9.132 before it, since 9.130: allocation
 reduction in hot rendering paths (less garbage-collection work),
 a shader state cache that skips redundant program binds and uniform
 uploads, and texture-cache fixes — repeated zero-yield eviction

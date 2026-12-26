@@ -124,9 +124,18 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     private float[] occlusionDistScratch;
     private float[] occlusionRectScratch;
     private int[] occlusionOrderScratch;
+    /* BUILD 9.134: per-object solid rejection
+     * reasons for the occlusion funnel scan. */
+    private int[] occlusionReasonScratch;
     private final float[] occlusionMvp = new float[16];
     /* BUILD 9.131 GC: particle visible-ID set scratch. */
     private HashSet visibleIds9131;
+    /* BUILD 9.133: primitive visible-ID set. The
+     * 9.131 reuse kept the HashSet object but every
+     * frame still allocated a node + boxed Integer
+     * per draw-list object/avatar on re-add. */
+    private com.lumiyaviewer.lumiya.utils.IntSet9133
+            visibleIds9133;
 
     private boolean[] computeOcclusionCulled(
             RenderContext rc,
@@ -158,13 +167,44 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 this.occlusionRectScratch =
                         new float[n * 6];
                 this.occlusionOrderScratch = new int[n];
+                this.occlusionReasonScratch = new int[n];
             }
-            android.opengl.Matrix.multiplyMM(
-                    this.occlusionMvp, 0,
-                    rc.projectionMatrix.getMMatrix(),
-                    rc.projectionMatrix.getMTop(),
-                    rc.modelViewMatrix.getMMatrix(),
-                    rc.modelViewMatrix.getMTop());
+            if (this.occlusionReasonScratch == null
+                    || this.occlusionReasonScratch.length < n) {
+                this.occlusionReasonScratch = new int[n];
+            }
+            /* BUILD 9.137 occlusion carrier: on GL20
+             * modelViewMatrix ALREADY holds P*V --
+             * RenderContext.setActiveProjectionMatrix
+             * loads the projection into the modelView
+             * stack and the camera rotations multiply
+             * on top (that is why FrustrumInfo's GL20
+             * mvpMatrix is the modelView alone).
+             * 9.126-9.136 multiplied projection again
+             * (P*P*V), so every real box failed
+             * projectBox: her scans show exempt +
+             * unprojectable == candidates, solid=0,
+             * while ~12 objects passed the solid proof.
+             * GL20: copy the stack top verbatim.
+             * ES1: modelView is camera-only and the
+             * projection is separate, so P*V there.
+             * Eye-offset path: the eye translation was
+             * multiplied onto the same stack, so the
+             * copy is that eye's MVP. VR eyeView path
+             * never calls this (exact prior path). */
+            if (rc.getHasGL20()) {
+                System.arraycopy(
+                        rc.modelViewMatrix.getMMatrix(),
+                        rc.modelViewMatrix.getMTop(),
+                        this.occlusionMvp, 0, 16);
+            } else {
+                android.opengl.Matrix.multiplyMM(
+                        this.occlusionMvp, 0,
+                        rc.projectionMatrix.getMMatrix(),
+                        rc.projectionMatrix.getMTop(),
+                        rc.modelViewMatrix.getMMatrix(),
+                        rc.modelViewMatrix.getMTop());
+            }
             float camX = frustrumInfo.viewX;
             float camY = frustrumInfo.viewY;
             float camZ = frustrumInfo.viewZ;
@@ -189,14 +229,19 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 float dz = (box[2] + box[5]) * 0.5f - camZ;
                 this.occlusionDistScratch[i] =
                         dx * dx + dy * dy + dz * dz;
+                int reason9134 =
+                        obj.occlusionSolidReason9134();
+                this.occlusionReasonScratch[i] = reason9134;
                 this.occlusionSolidScratch[i] =
-                        obj.occlusionSolid();
+                        reason9134 == DrawableObject
+                                .OCC_OK_9134;
             }
             com.lumiyaviewer.lumiya.render.spatial
-                    .OcclusionCull.compute(n,
+                    .OcclusionCull.compute9134(n,
                     this.occlusionBoxScratch,
                     this.occlusionExemptScratch,
                     this.occlusionSolidScratch,
+                    this.occlusionReasonScratch,
                     this.occlusionDistScratch,
                     this.occlusionMvp,
                     this.occlusionCulledScratch,
@@ -890,6 +935,23 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
     /* JADX WARN: Type inference failed for: r24v5 */
     /* JADX WARN: Type inference failed for: r24v7 */
     public final synchronized void onDrawFrame(GL10 gl10, HeadTransformCompat headTransform, float[] eyeOffset, int[] viewport, float[] eyeView, float[] eyeProjection, int eyeProjectionOffset) {
+        /* BUILD 9.136 allocation sampling unit:
+         * one render frame (dev-enabled only). */
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_RENDER_FRAME);
+        try {
+            onDrawFrameBody9136(gl10, headTransform,
+                    eyeOffset, viewport, eyeView,
+                    eyeProjection, eyeProjectionOffset);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private final synchronized void onDrawFrameBody9136(GL10 gl10, HeadTransformCompat headTransform, float[] eyeOffset, int[] viewport, float[] eyeView, float[] eyeProjection, int eyeProjectionOffset) {
         Exception eShared = null;
         boolean z;
         char c = 2;
@@ -2507,47 +2569,88 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                 }
                 long dtMs = j;
                 this.lastParticleStepMs = currentTimeMillis;
-                /* BUILD 9.131 GC: reuse the visible-ID
-                 * set across frames (cleared, capacity
-                 * retained; sim.step only reads it and
-                 * never retains). Toggle OFF allocates
-                 * exactly as 9.130. */
-                HashSet visible;
+                float pixelMeterRatio = rc.viewportRect[3] / (((float) Math.tan(Math.toRadians(((double) rc.FOVAngle) / 2.0d))) * 2.0f);
+                // BUILD 9.41: own-avatar position so worn
+                // emitters follow the drawn attachment.
                 if (Perf9131.gcEnabled()) {
-                    if (this.visibleIds9131 == null) {
-                        this.visibleIds9131 = new HashSet();
+                    /* BUILD 9.133: primitive visible-ID
+                     * set -- no HashSet node or boxed
+                     * Integer per object/avatar per
+                     * frame. Contents identical to the
+                     * 9.132 set (same ids, duplicates
+                     * collapse); sim only reads it. */
+                    if (this.visibleIds9133 == null) {
+                        this.visibleIds9133 =
+                            new com.lumiyaviewer.lumiya
+                                .utils.IntSet9133(1024);
                         Perf9131.gcScratchAlloc++;
                     } else {
                         Perf9131.gcScratchReuse++;
                     }
-                    visible = this.visibleIds9131;
+                    com.lumiyaviewer.lumiya.utils
+                            .IntSet9133 visible =
+                            this.visibleIds9133;
                     visible.clear();
+                    if (drawList != null) {
+                        Perf9131.gcIteratorLoops += 2;
+                        for (int vi9133 = 0;
+                                vi9133 < drawList.objects
+                                        .size();
+                                vi9133++) {
+                            visible.add(drawList.objects
+                                    .get(vi9133)
+                                    .getObjInfo()
+                                    .getLocalID());
+                        }
+                        for (int vi9133 = 0;
+                                vi9133 < drawList.avatars
+                                        .size();
+                                vi9133++) {
+                            visible.add(drawList.avatars
+                                    .get(vi9133)
+                                    .avatarObject
+                                    .getLocalID());
+                        }
+                    }
+                    Perf9133.visibleIdFrames++;
+                    Perf9133.visibleIdEntries +=
+                            visible.size();
+                    sim.step(dtMs / 1000.0f, visible,
+                            rc.frameCamera,
+                            pixelMeterRatio,
+                            rc.myAviPosition);
                 } else {
-                    visible = new HashSet();
-                }
-                if (drawList != null) {
-                    Perf9131.gcIteratorLoops += 2;
-                    for (int vi9131 = 0;
-                            vi9131 < drawList.objects.size();
-                            vi9131++) {
-                        visible.add(Integer.valueOf(
-                                drawList.objects.get(vi9131)
-                                        .getObjInfo()
-                                        .getLocalID()));
+                    /* Toggle OFF: exact 9.132 path
+                     * (fresh HashSet, boxed adds). */
+                    HashSet visible = new HashSet();
+                    if (drawList != null) {
+                        Perf9131.gcIteratorLoops += 2;
+                        for (int vi9131 = 0;
+                                vi9131 < drawList.objects
+                                        .size();
+                                vi9131++) {
+                            visible.add(Integer.valueOf(
+                                    drawList.objects
+                                            .get(vi9131)
+                                            .getObjInfo()
+                                            .getLocalID()));
+                        }
+                        for (int vi9131 = 0;
+                                vi9131 < drawList.avatars
+                                        .size();
+                                vi9131++) {
+                            visible.add(Integer.valueOf(
+                                    drawList.avatars
+                                            .get(vi9131)
+                                            .avatarObject
+                                            .getLocalID()));
+                        }
                     }
-                    for (int vi9131 = 0;
-                            vi9131 < drawList.avatars.size();
-                            vi9131++) {
-                        visible.add(Integer.valueOf(
-                                drawList.avatars.get(vi9131)
-                                        .avatarObject
-                                        .getLocalID()));
-                    }
+                    sim.step(dtMs / 1000.0f, visible,
+                            rc.frameCamera,
+                            pixelMeterRatio,
+                            rc.myAviPosition);
                 }
-                float pixelMeterRatio = rc.viewportRect[3] / (((float) Math.tan(Math.toRadians(((double) rc.FOVAngle) / 2.0d))) * 2.0f);
-                // BUILD 9.41: own-avatar position so worn
-                // emitters follow the drawn attachment.
-                sim.step(dtMs / 1000.0f, visible, rc.frameCamera, pixelMeterRatio, rc.myAviPosition);
             }
             processObjectPick();
         }

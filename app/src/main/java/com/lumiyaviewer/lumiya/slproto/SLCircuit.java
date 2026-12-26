@@ -70,6 +70,9 @@ public class SLCircuit extends SLMessageHandler {
     private int pingSentCount;
     private List<Integer> receivedAcks;
     private ByteBuffer rxBuffer;
+    /* BUILD 9.137: native receive scratch. */
+    private int[] rxMeta9137;
+    private int[] rxAcks9137;
     private SelectionKey selectionKey;
     private Selector selector;
     private ByteBuffer tempBuffer;
@@ -315,8 +318,30 @@ public class SLCircuit extends SLMessageHandler {
         this.rxBuffer.flip();
         this.receivedAcks.clear();
         if (isNativeLoaded) {
-            int[] outMeta = new int[7];
-            int[] outAcks = new int[256];
+            /* BUILD 9.137 allocation: reuse per-circuit
+             * native scratch (was int[7]+int[256] per
+             * packet). Zero-filled before the native
+             * call so ack termination is identical to
+             * a fresh array whatever the native side
+             * writes. OFF = exact 9.136 allocation. */
+            int[] outMeta;
+            int[] outAcks;
+            if (com.lumiyaviewer.lumiya.render.Perf9131
+                    .gcEnabled()) {
+                if (this.rxMeta9137 == null) {
+                    this.rxMeta9137 = new int[7];
+                    this.rxAcks9137 = new int[256];
+                }
+                outMeta = this.rxMeta9137;
+                outAcks = this.rxAcks9137;
+                java.util.Arrays.fill(outMeta, 0);
+                java.util.Arrays.fill(outAcks, 0);
+                com.lumiyaviewer.lumiya.render.Perf9137
+                        .rxScratchReuse9137++;
+            } else {
+                outMeta = new int[7];
+                outAcks = new int[256];
+            }
             int result = nativeProcessReceive(this.rxBuffer, bytesRead, outMeta, outAcks);
             switch (result) {
                 case 0:

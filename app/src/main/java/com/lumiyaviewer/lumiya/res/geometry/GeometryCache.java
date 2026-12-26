@@ -155,12 +155,19 @@ public final class GeometryCache extends ResourceMemoryCache<GeometryCache.Key, 
 
         @Override // java.lang.Runnable
         public void run() {
+            int sampleToken9136 = com.lumiyaviewer.lumiya
+                    .render.Perf9136.begin(
+                    com.lumiyaviewer.lumiya.render.Perf9136
+                            .CAT_GEOMETRY_BUILD);
             try {
                 MeshData meshData = this.meshData;
                 Intrinsics.checkNotNull(meshData);
                 completeRequest(new DrawableGeometry(meshData));
             } catch (Exception e) {
                 completeRequest(null);
+            } finally {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .end(sampleToken9136);
             }
         }
     }

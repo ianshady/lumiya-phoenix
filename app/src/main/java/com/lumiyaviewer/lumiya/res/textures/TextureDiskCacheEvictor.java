@@ -578,6 +578,31 @@ public final class TextureDiskCacheEvictor {
             java.util.Set<String> exemptStems,
             long protectedCeilingExtraBytes,
             long onlyCopyMinAgeMs) {
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_CACHE_SCAN);
+        try {
+            return evictIfNeededBody9136(roots, capBytes,
+                    nowMs, graceMs, latched,
+                    protectedStems, selectedStems,
+                    exemptStems,
+                    protectedCeilingExtraBytes,
+                    onlyCopyMinAgeMs);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private static Result evictIfNeededBody9136(List<File> roots,
+            long capBytes, long nowMs, long graceMs,
+            boolean latched,
+            java.util.Set<String> protectedStems,
+            java.util.Set<String> selectedStems,
+            java.util.Set<String> exemptStems,
+            long protectedCeilingExtraBytes,
+            long onlyCopyMinAgeMs) {
         List<File> files = new ArrayList<>();
         if (roots != null) {
             java.util.Set<String> seenRoots =

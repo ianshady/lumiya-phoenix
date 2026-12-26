@@ -559,6 +559,25 @@ public abstract class SLMessage implements Parcelable {
 
         @JvmStatic
         public final SLMessage Unpack(ByteBuffer byteBuffer, ByteBuffer byteBuffer2In, List<Integer> list) {
+            /* BUILD 9.137 sampling: packet decode +
+             * payload unpack, outside the 9.136
+             * object-update apply wrapper. */
+            int sampleToken9137 =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9136.begin(
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9136
+                                    .CAT_PACKET_DECODE);
+            try {
+                return unpack9137(byteBuffer,
+                        byteBuffer2In, list);
+            } finally {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9136.end(sampleToken9137);
+            }
+        }
+
+        private final SLMessage unpack9137(ByteBuffer byteBuffer, ByteBuffer byteBuffer2In, List<Integer> list) {
             Intrinsics.checkNotNullParameter(byteBuffer, "byteBuffer");
             Intrinsics.checkNotNullParameter(byteBuffer2In, "byteBuffer2In");
             Intrinsics.checkNotNullParameter(list, "list");

@@ -44,6 +44,11 @@ public final class SpatialObjectIndex {
     private volatile DrawList objectsInFrustrum;
     private final Set<DrawListObjectEntry> objectsToRemove;
     private final Set<DrawListObjectEntry> objectsToUpdate;
+    /* BUILD 9.137: reusable snapshot lists. */
+    private java.util.List<DrawListObjectEntry>
+            snapUpdate9137;
+    private java.util.List<DrawListObjectEntry>
+            snapRemove9137;
     private final ObjectsUpdateTask objectsUpdateTask;
     private final SpatialTree spatialTree;
     /* BUILD 9.81: dedicated spatial thread. Draw-list /
@@ -532,6 +537,19 @@ public final class SpatialObjectIndex {
 
         @Override // java.lang.Runnable
         public void run() {
+            int sampleToken9136 = com.lumiyaviewer.lumiya
+                    .render.Perf9136.begin(
+                    com.lumiyaviewer.lumiya.render.Perf9136
+                            .CAT_SPATIAL_REBUILD);
+            try {
+                runBody9136();
+            } finally {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .end(sampleToken9136);
+            }
+        }
+
+        private void runBody9136() {
             if (SpatialObjectIndex.this.initialUpdateCompleted && !SpatialObjectIndex.this.indexDisabled) {
                 /* BUILD 9.91: rebuild whenever the frustum
                  * walked, not only on depth-bin change --
@@ -685,6 +703,24 @@ public final class SpatialObjectIndex {
 
         @Override // java.lang.Runnable
         public void run() {
+            /* BUILD 9.137 sampling: spatial objects-
+             * update runs (outside the 9.136 rebuild
+             * wrapper). */
+            int sampleToken9137 =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9136.begin(
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9136
+                                    .CAT_SPATIAL_OBJECTS);
+            try {
+                run9137();
+            } finally {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9136.end(sampleToken9137);
+            }
+        }
+
+        private void run9137() {
             /* BUILD 9.129 drain loop: clear the queued
              * flag, drain, and repeat while producers
              * added more during processing. With the
@@ -697,37 +733,106 @@ public final class SpatialObjectIndex {
             SpatialObjectIndex.this.objectsTaskQueued
                     .set(false);
             SpatialObjectIndex.this.objectsUpdateRuns++;
-            int i;
-            Object drawListObjectEntryArr;
-            Object drawListObjectEntries;
             if (SpatialObjectIndex.this.initialUpdateCompleted && !SpatialObjectIndex.this.indexDisabled) {
-                Object obj = SpatialObjectIndex.this.objectUpdateRemoveLock;
-                SpatialObjectIndex spatialObjectIndex = SpatialObjectIndex.this;
-                synchronized (obj) {
-                    Collection $this$toTypedArray$iv = spatialObjectIndex.objectsToUpdate;
-                    drawListObjectEntryArr = $this$toTypedArray$iv.toArray(new DrawListObjectEntry[0]);
-                    Collection $this$toTypedArray$iv2 = spatialObjectIndex.objectsToRemove;
-                    drawListObjectEntries = $this$toTypedArray$iv2.toArray(new DrawListObjectEntry[0]);
-                    spatialObjectIndex.objectsToUpdate.clear();
-                    spatialObjectIndex.objectsToRemove.clear();
-                    Unit unit = Unit.INSTANCE;
+                /* BUILD 9.137 allocation: reusable
+                 * snapshot lists (was toArray(new [0])
+                 * twice per run). Same snapshot-under-
+                 * lock, same order, cleared after use;
+                 * OFF = exact 9.136 arrays. This task
+                 * runs on the single spatial executor,
+                 * so the lists cannot be re-entered. */
+                boolean reuse9137 =
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9131.gcEnabled();
+                java.util.List<DrawListObjectEntry>
+                        upd9137 = null;
+                java.util.List<DrawListObjectEntry>
+                        rem9137 = null;
+                DrawListObjectEntry[] updArr9137 = null;
+                DrawListObjectEntry[] remArr9137 = null;
+                synchronized (SpatialObjectIndex.this
+                        .objectUpdateRemoveLock) {
+                    if (reuse9137) {
+                        if (SpatialObjectIndex.this
+                                .snapUpdate9137 == null) {
+                            SpatialObjectIndex.this
+                                    .snapUpdate9137 =
+                                    new java.util
+                                            .ArrayList<
+                                            DrawListObjectEntry>();
+                            SpatialObjectIndex.this
+                                    .snapRemove9137 =
+                                    new java.util
+                                            .ArrayList<
+                                            DrawListObjectEntry>();
+                        }
+                        upd9137 = SpatialObjectIndex.this
+                                .snapUpdate9137;
+                        rem9137 = SpatialObjectIndex.this
+                                .snapRemove9137;
+                        upd9137.clear();
+                        rem9137.clear();
+                        upd9137.addAll(SpatialObjectIndex
+                                .this.objectsToUpdate);
+                        rem9137.addAll(SpatialObjectIndex
+                                .this.objectsToRemove);
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9137
+                                .spatialSnapshotReuse9137++;
+                    } else {
+                        updArr9137 = SpatialObjectIndex
+                                .this.objectsToUpdate
+                                .toArray(new
+                                        DrawListObjectEntry[0]);
+                        remArr9137 = SpatialObjectIndex
+                                .this.objectsToRemove
+                                .toArray(new
+                                        DrawListObjectEntry[0]);
+                    }
+                    SpatialObjectIndex.this.objectsToUpdate.clear();
+                    SpatialObjectIndex.this.objectsToRemove.clear();
                 }
                 boolean z = false;
                 /* BUILD 9.91: per-entry isolation -- one
                  * throwing entry must not drop the batch
                  * tail (sim will not resend). */
-                for (DrawListObjectEntry drawListObjectEntry : (DrawListObjectEntry[]) drawListObjectEntryArr) {
-                    try {
-                        z |= !drawListObjectEntry.getObjectInfo().getIsDead() ? SpatialObjectIndex.this.handleUpdateObject(drawListObjectEntry) : SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry);
-                    } catch (Throwable t) {
-                        z = true;
+                if (reuse9137) {
+                    for (int ui = 0; ui < upd9137.size();
+                            ui++) {
+                        DrawListObjectEntry e =
+                                upd9137.get(ui);
+                        try {
+                            z |= !e.getObjectInfo().getIsDead() ? SpatialObjectIndex.this.handleUpdateObject(e) : SpatialObjectIndex.this.handleRemoveObject(e);
+                        } catch (Throwable t) {
+                            z = true;
+                        }
                     }
-                }
-                for (DrawListObjectEntry drawListObjectEntry2 : (DrawListObjectEntry[]) drawListObjectEntries) {
-                    try {
-                        z |= SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry2);
-                    } catch (Throwable t) {
-                        z = true;
+                    for (int ri = 0; ri < rem9137.size();
+                            ri++) {
+                        DrawListObjectEntry e =
+                                rem9137.get(ri);
+                        try {
+                            z |= SpatialObjectIndex.this.handleRemoveObject(e);
+                        } catch (Throwable t) {
+                            z = true;
+                        }
+                    }
+                    upd9137.clear();
+                    rem9137.clear();
+                } else {
+                    for (DrawListObjectEntry drawListObjectEntry : updArr9137) {
+                        try {
+                            z |= !drawListObjectEntry.getObjectInfo().getIsDead() ? SpatialObjectIndex.this.handleUpdateObject(drawListObjectEntry) : SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry);
+                        } catch (Throwable t) {
+                            z = true;
+                        }
+                    }
+                    for (DrawListObjectEntry drawListObjectEntry2 : remArr9137) {
+                        try {
+                            z |= SpatialObjectIndex.this.handleRemoveObject(drawListObjectEntry2);
+                        } catch (Throwable t) {
+                            z = true;
+                        }
                     }
                 }
                 if (z || SpatialObjectIndex.this.spatialTree.getDrawListChanged() || SpatialObjectIndex.this.spatialTree.getTreeWalkNeeded()) {

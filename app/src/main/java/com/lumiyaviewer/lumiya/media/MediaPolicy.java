@@ -133,6 +133,84 @@ public final class MediaPolicy {
         return entry == null || entry.checkCandidateUrl(url);
     }
 
+    /* BUILD 9.133 (webpage sync): Firestorm's
+     * LLViewerObject::checkMediaURL marks MEDIA_URL_ADDED /
+     * UPDATED / REMOVED on any change of the object update's
+     * MediaURL version string, and LLVOVolume then refetches
+     * ObjectMedia. Phoenix discarded that field (full update
+     * unread, compressed 0x200 skipped), so a script or
+     * another viewer navigating/changing the page never
+     * refetched and the face kept the old page. */
+    public static boolean mediaUrlVersionChanged9133(String prev, String next) {
+        String p = prev == null ? "" : prev;
+        String n = next == null ? "" : next;
+        return !p.equals(n);
+    }
+
+    /* BUILD 9.133: Firestorm LLViewerMedia::updateMediaImpl
+     * navigates a live impl when the entry current URL
+     * changed and (was loaded or autoplay) and the update
+     * was not from self. Self-echo is excluded here by
+     * construction: onSurfaceNavigated already wrote the
+     * navigated URL into the binding entry, so the echo
+     * fetch compares equal and does not reload. */
+    public static boolean shouldSyncNavigate9133(String prevUrl, String newUrl,
+            boolean hasSurface, boolean surfaceStarted, boolean autoPlay,
+            boolean masterOn) {
+        return masterOn && hasSurface && newUrl != null && !newUrl.isEmpty()
+                && !newUrl.equals(prevUrl == null ? "" : prevUrl)
+                && (surfaceStarted || autoPlay);
+    }
+
+    /* BUILD 9.133: entry current URL cleared -> unload
+     * (Firestorm updateMediaImpl), placeholder returns. */
+    public static boolean shouldUnloadOnSync9133(String prevUrl, String newUrl,
+            boolean hasSurface) {
+        return hasSurface && (newUrl == null || newUrl.isEmpty())
+                && prevUrl != null && !prevUrl.isEmpty();
+    }
+
+    /* BUILD 9.134 (MOAP texture-padding crop, convicted
+     * Joseki Soosboard 1200x800): Firestorm renders the
+     * page into a power-of-two texture (2048x1024), page
+     * in the corner sub-rectangle, and the creator's
+     * AutoFix face repeat/offset (1200/2048=0.5859375,
+     * 800/1024=0.78125, offset=-(1-repeat)/2) crops the
+     * face to that sub-rectangle. Phoenix uploaded the
+     * page filling the whole texture, so the same face
+     * transform cropped into the left ~58.6% / bottom
+     * ~78.1% of an already-full page and stretched it.
+     * Fix: pad the capture canvas so page/canvas keeps
+     * the entry/nextPow2(entry) ratio at ANY tier cap:
+     * canvas = round(page * nextPow2(entry)/entry).
+     * Padding to nextPow2(page) instead would change
+     * the ratio under a tier cap (512x341 -> 1024x512
+     * is 0.50/0.67, not 0.586/0.781) and still crop.
+     * Entry 0 (wire default) means 512, as surfaceSize.
+     * POT entry: canvas == page, exact prior path.
+     * Applies to MOAP, parcel and HUD media alike --
+     * all share this surface/texture seam, and
+     * Firestorm pads every media texture the same way;
+     * autoScale does not change texture geometry. */
+    public static int nextPow2_9134(int v) {
+        int p = 16;
+        while (p < v && p < 8192) p <<= 1;
+        return p;
+    }
+
+    public static int[] paddedCanvasSize9134(int entryW,
+            int entryH, int pageW, int pageH) {
+        int ew = entryW > 0 ? entryW : 512;
+        int eh = entryH > 0 ? entryH : 512;
+        int pw = Math.max(16, pageW);
+        int ph = Math.max(16, pageH);
+        int cw = Math.max(pw, Math.round(
+                pw * (float) nextPow2_9134(ew) / ew));
+        int ch = Math.max(ph, Math.round(
+                ph * (float) nextPow2_9134(eh) / eh));
+        return new int[]{cw, ch};
+    }
+
     /** Effective surface pixel size for an entry under the
      *  texture tier (GlobalOptions.textureSizeCap, the
      *  build-62 tiers 256/512/1024): the long edge is capped

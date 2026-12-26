@@ -171,12 +171,27 @@ public final class MediaSurfaceManager {
             Binding raced = this.bindings.putIfAbsent(textureID, fresh);
             binding = raced != null ? raced : fresh;
         }
+        SLMediaEntry prevEntry9133 = binding.entry;
         binding.objectID = object.getId();
         binding.face = face;
         binding.entry = entry;
         binding.objectRef = new WeakReference<>(object);
         binding.lastDistance = SLMediaDataClient.INSTANCE.distanceToAgent(object.getId());
-        this.faceKeys.put(faceKey(object.getId(), face), textureID);
+        // BUILD 9.133: a face re-registered under a new
+        // texture ID supersedes the old binding; drop it
+        // (and its surface) when nothing else uses it --
+        // Firestorm cleanUpMediaImpls. Previously the stale
+        // surface stayed live and held a cap slot.
+        UUID superseded9133 = this.faceKeys.put(faceKey(object.getId(), face), textureID);
+        if (superseded9133 != null && !superseded9133.equals(textureID)
+                && !this.faceKeys.containsValue(superseded9133)
+                && !superseded9133.equals(this.parcelTextureID)) {
+            this.bindings.remove(superseded9133);
+            destroySurface(superseded9133);
+        }
+        if (prevEntry9133 != entry) {
+            syncLiveSurface9133(binding, prevEntry9133, entry);
+        }
         if (MediaPolicy.shouldAutoStartMoap(MediaPolicy.masterEnabled(), entry)) {
             binding.startRequested = true;
             maybeStartSurface(binding);
@@ -230,12 +245,81 @@ public final class MediaSurfaceManager {
             binding = raced != null ? raced : fresh;
         }
         binding.parcel = true;
-        binding.entry = snapshot.toEntry();
+        // BUILD 9.133: same MediaID, new URL -- previously
+        // the entry was replaced but a live parcel surface
+        // was never navigated (parcel autoplay is ASK, so
+        // maybeStartSurface was not even reached).
+        SLMediaEntry prevParcelEntry9133 = binding.entry;
+        SLMediaEntry parcelEntry9133 = snapshot.toEntry();
+        binding.entry = parcelEntry9133;
         this.parcelTextureID = nextID;
+        if (prevParcelEntry9133 != null) {
+            syncLiveSurface9133(binding, prevParcelEntry9133, parcelEntry9133);
+        }
         if (MediaPolicy.shouldAutoStartParcel(true, MediaPolicy.PARCEL_AUTOPLAY, true)) {
             binding.startRequested = true;
             maybeStartSurface(binding);
         }
+    }
+
+    /* BUILD 9.133 (webpage sync): a binding's entry was
+     * replaced by a fresh one (ObjectMedia refetch or
+     * parcel change). Previously maybeStartSurface returned
+     * at once when a surface existed, so the live WebView
+     * kept showing the old page indefinitely. Now, per
+     * Firestorm updateMediaImpl: cleared URL unloads;
+     * changed URL navigates a started/autoplay surface
+     * (echo suppressed in the surface); a size change
+     * restarts the surface at the new size; otherwise the
+     * surface silently adopts the entry so a later start /
+     * home / whitelist decision uses fresh data. Master
+     * toggle off: no navigation, no start (surfaces are
+     * already destroyed by the toggle-off path). */
+    private void syncLiveSurface9133(Binding binding, SLMediaEntry prevEntry,
+            SLMediaEntry newEntry) {
+        if (binding == null || newEntry == null) {
+            return;
+        }
+        MediaSurface surface = this.surfaces.get(binding.textureID);
+        if (surface == null) {
+            return;
+        }
+        String prevUrl = prevEntry != null ? prevEntry.currentURL : "";
+        String newUrl = newEntry.currentURL;
+        if (MediaPolicy.shouldUnloadOnSync9133(prevUrl, newUrl, true)) {
+            binding.startRequested = false;
+            destroySurface(binding.textureID);
+            return;
+        }
+        int tier = GlobalOptions.INSTANCE.getInstance().textureSizeCap;
+        int[] size = MediaPolicy.surfaceSize(newEntry.widthPixels,
+                newEntry.heightPixels, tier);
+        /* BUILD 9.134: an entry-size change that keeps
+         * the tier-capped page size can still change
+         * the padded canvas ratio (1200x800 -> 1100x800
+         * at tier 512); restart then too, or the face
+         * crops to the stale sub-rectangle. */
+        int[] canvas9134 = MediaPolicy.paddedCanvasSize9134(
+                newEntry.widthPixels, newEntry.heightPixels,
+                size[0], size[1]);
+        boolean sizeChanged = surface.getWidth() != size[0]
+                || surface.getHeight() != size[1]
+                || surface.getCanvasWidth9134() != canvas9134[0]
+                || surface.getCanvasHeight9134() != canvas9134[1];
+        boolean navigate = MediaPolicy.shouldSyncNavigate9133(prevUrl, newUrl,
+                true, surface.isStarted(), newEntry.autoPlay,
+                MediaPolicy.masterEnabled());
+        if (sizeChanged && surface.isStarted()
+                && MediaPolicy.masterEnabled()) {
+            boolean wasRequested = binding.startRequested;
+            destroySurface(binding.textureID);
+            binding.startRequested = wasRequested || navigate;
+            if (binding.startRequested) {
+                maybeStartSurface(binding);
+            }
+            return;
+        }
+        surface.syncEntry9133(newEntry, navigate);
     }
 
     // ---------------------------------------------------------------
@@ -604,8 +688,12 @@ public final class MediaSurfaceManager {
         if (!surface.isPlaying() && surface.isStarted()) {
             surface.play(); // a tap on a paused surface resumes it
         } else {
-            int[] px = MediaTouch.toSurfacePixel(u, v,
-                    surface.getWidth(), surface.getHeight());
+            /* BUILD 9.134: padded-canvas tap mapping
+             * (AutoFix u/v span the entry sub-rect). */
+            int[] px = MediaTouch.toSurfacePixelPadded9134(u, v,
+                    surface.getWidth(), surface.getHeight(),
+                    surface.getCanvasWidth9134(),
+                    surface.getCanvasHeight9134());
             binding.lastTapX = px[0];
             binding.lastTapY = px[1];
             surface.dispatchTap(px[0], px[1]);
@@ -958,6 +1046,75 @@ public final class MediaSurfaceManager {
             return faceEntry.getTextureID(textures.getDefaultTexture());
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /* BUILD 9.134: one-line media diagnostics for the
+     * dev Feature-checks scan, so media evidence no
+     * longer needs a selection: master gate, binding /
+     * surface counts, and per live surface the entry
+     * size, autoScale/autoPlay, page size, padded
+     * canvas, layout, density, capture mode and the
+     * current URL HOST only (never the full URL).
+     * Read-only; safe from the scan thread. */
+    public int liveSurfaceCount9134() {
+        return this.surfaces.size();
+    }
+
+    public String mediaDiagnostics9134() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("media9134 masterEnabled=")
+          .append(MediaPolicy.masterEnabled())
+          .append(" bindings=").append(this.bindings.size())
+          .append(" surfaces=").append(this.surfaces.size())
+          .append(" parcel=")
+          .append(this.parcelTextureID != null);
+        for (Map.Entry<UUID, MediaSurface> e
+                : this.surfaces.entrySet()) {
+            Binding b = this.bindings.get(e.getKey());
+            MediaSurface s = e.getValue();
+            SLMediaEntry entry = b != null ? b.entry : null;
+            sb.append(" [parcel=")
+              .append(b != null && b.parcel)
+              .append(" face=").append(b != null ? b.face : -1)
+              .append(" entry=")
+              .append(entry != null ? entry.widthPixels : -1)
+              .append('x')
+              .append(entry != null ? entry.heightPixels : -1)
+              .append(" autoScale=")
+              .append(entry != null && entry.autoScale)
+              .append(" autoPlay=")
+              .append(entry != null && entry.autoPlay)
+              .append(" page=").append(s.getWidth())
+              .append('x').append(s.getHeight())
+              .append(" canvas=")
+              .append(s.getCanvasWidth9134()).append('x')
+              .append(s.getCanvasHeight9134())
+              .append(" layout=")
+              .append(s.getLayoutWidth9134()).append('x')
+              .append(s.getLayoutHeight9134())
+              .append(" density=").append(s.getDensity9134())
+              .append(" capture=")
+              .append(s.getCaptureMode9134())
+              .append(" started=").append(s.isStarted())
+              .append(" playing=").append(s.isPlaying())
+              .append(" blocked=").append(s.isBlocked())
+              .append(" host=")
+              .append(urlHost9134(s.getCurrentUrl()))
+              .append(']');
+        }
+        return sb.toString();
+    }
+
+    static String urlHost9134(String url) {
+        if (url == null || url.isEmpty()) {
+            return "<none>";
+        }
+        try {
+            String host = new java.net.URI(url).getHost();
+            return host != null ? host : "<unparsed>";
+        } catch (Exception e) {
+            return "<unparsed>";
         }
     }
 

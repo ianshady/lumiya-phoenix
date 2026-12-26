@@ -1,5 +1,9 @@
 package com.lumiyaviewer.lumiya.render.glres.textures;
 
+import com.lumiyaviewer.lumiya.render.Perf9131;
+import com.lumiyaviewer.lumiya.render.Perf9135;
+import java.util.Arrays;
+
 /**
  * BUILD 9.47 (FPS audit #10): ETC2 RGBA encoder for alpha
  * Prim textures -- GL_COMPRESSED_RGBA8_ETC2_EAC, 8 bits per
@@ -341,7 +345,7 @@ public final class Etc2AlphaEncoder {
             }
             if (l + 1 < levels) {
                 int nw = Math.max(1, w / 2), nh = Math.max(1, h / 2);
-                level = downsample(level, w, h, nw, nh);
+                level = downsample9136(level, w, h, nw, nh, l);
                 w = nw;
                 h = nh;
             }
@@ -358,8 +362,52 @@ public final class Etc2AlphaEncoder {
      * the visible color instead of darkening -- at least as
      * faithful as the glGenerateMipmap average it replaces.
      */
+    /* BUILD 9.136 allocation: downsample ping-pong
+     * buffers. encodeMipChain allocated a fresh
+     * nw*nh*4 array per mip level (a 512 chain:
+     * 256K+64K+16K+... ~349KB per encode, on top of
+     * the pixel copy and the encoded output). The
+     * two ThreadLocal buffers alternate per level;
+     * encodeLevel/downsample read only the first
+     * w*h*4 bytes, so an oversized retained buffer
+     * is exact. Gated by gl_gc_reduction: OFF
+     * allocates exactly as 9.135. Output bytes
+     * identical either way (rig-proven). */
+    private static final ThreadLocal<byte[][]>
+            DOWNSAMPLE_BUFFERS_9136 =
+            new ThreadLocal<byte[][]>();
+
+    static byte[] downsample9136(byte[] src, int w, int h,
+            int nw, int nh, int levelIndex) {
+        if (!com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            return downsample(src, w, h, nw, nh);
+        }
+        byte[][] bufs = DOWNSAMPLE_BUFFERS_9136.get();
+        if (bufs == null) {
+            bufs = new byte[2][];
+            DOWNSAMPLE_BUFFERS_9136.set(bufs);
+        }
+        int slot = levelIndex & 1;
+        int need = nw * nh * 4;
+        if (bufs[slot] == null
+                || bufs[slot].length < need) {
+            bufs[slot] = new byte[need];
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .downsampleBytesAvoided += need;
+        }
+        return downsampleInto9136(src, w, h, nw, nh,
+                bufs[slot]);
+    }
+
     static byte[] downsample(byte[] src, int w, int h, int nw, int nh) {
-        byte[] out = new byte[nw * nh * 4];
+        return downsampleInto9136(src, w, h, nw, nh,
+                new byte[nw * nh * 4]);
+    }
+
+    private static byte[] downsampleInto9136(byte[] src,
+            int w, int h, int nw, int nh, byte[] out) {
         for (int y = 0; y < nh; y++) {
             int y0 = y * 2, y1 = Math.min(y0 + 1, h - 1);
             for (int x = 0; x < nw; x++) {
@@ -397,11 +445,63 @@ public final class Etc2AlphaEncoder {
         return out;
     }
 
+
+    /* BUILD 9.135: ThreadLocal encode workspace,
+     * twin of AstcEncoder's. The 9.134 encoder
+     * allocated ~15 scratch arrays per 4x4 block
+     * (alpha sorted/vals/counts/idx, RGB means/q0/
+     * qs/idxs/clones per flip/table/iteration) --
+     * a 512x512 mip chain is ~21,800 blocks, tens
+     * of MB of short-lived allocation per texture
+     * on the encode worker. Gated by
+     * gl_gc_reduction: ON reuses this workspace,
+     * OFF passes null and every site allocates
+     * exactly as 9.134. Output bytes identical
+     * either way (rig-proven). */
+    private static final class Workspace {
+        final int[] alphaPaint = new int[16];
+        final int[] rgbPaint = new int[16 * 3];
+        final int[] sorted = new int[16];
+        final int[] bestIdxA = new int[16];
+        final int[] vals = new int[16];
+        final int[] counts = new int[16];
+        final int[] idxA = new int[16];
+        final int[] paints = new int[8];
+        final int[] bestQ1 = new int[3];
+        final int[] bestQ2 = new int[3];
+        final int[] bestIdxR = new int[16];
+        final double[][] means = new double[2][3];
+        final int[][] q0 = new int[2][3];
+        final int[] tables = new int[2];
+        final int[][] idxs = new int[2][8];
+        final int[][] qs = new int[2][3];
+        final double[] mean = new double[3];
+        final int[] qq = new int[3];
+        final int[] idx = new int[8];
+        final int[] base = new int[3];
+        final int[] next = new int[3];
+        final int[] bases1 = new int[3];
+        final int[] bases2 = new int[3];
+        final long[] sum = new long[3];
+    }
+
+    private static final ThreadLocal<Workspace> WORKSPACE =
+            new ThreadLocal<Workspace>() {
+                @Override protected Workspace initialValue() {
+                    return new Workspace();
+                }
+            };
+
+    private static Workspace workspace9135() {
+        return Perf9131.gcEnabled() ? WORKSPACE.get() : null;
+    }
+
     private static byte[] encodeLevel(byte[] rgba, int w, int h,
                                       double[] errOut, AlphaGate gate) {
         byte[] out = new byte[encodedSize(w, h)];
         int blocksX = (w + 3) / 4, blocksY = (h + 3) / 4;
         int[] px = new int[16 * 4];
+        Workspace ws = workspace9135();
         double errSum = 0;
         int bad = 0;
         for (int by = 0; by < blocksY; by++) {
@@ -419,10 +519,15 @@ public final class Etc2AlphaEncoder {
                     }
                 }
                 int off = (by * blocksX + bx) * 16;
-                int[] alphaPaint = new int[16];
-                encodeAlphaBlock(px, out, off, alphaPaint);
-                int[] rgbPaint = new int[16 * 3];
-                encodeRgbBlock(px, out, off + 8, rgbPaint);
+                int[] alphaPaint = ws != null ? ws.alphaPaint
+                        : new int[16];
+                encodeAlphaBlock(px, out, off, alphaPaint, ws);
+                int[] rgbPaint = ws != null ? ws.rgbPaint
+                        : new int[16 * 3];
+                encodeRgbBlock(px, out, off + 8, rgbPaint, ws);
+                if (ws != null) {
+                    Perf9135.etc2BlocksReused++;
+                }
                 if (errOut != null || gate != null) {
                     for (int y = 0; y < 4; y++) {
                         for (int x = 0; x < 4; x++) {
@@ -460,9 +565,10 @@ public final class Etc2AlphaEncoder {
     // ---- EAC alpha ----
 
     private static void encodeAlphaBlock(int[] px, byte[] out, int off,
-                                         int[] paintOut) {
+                                         int[] paintOut,
+                                         Workspace ws) {
         int min = 255, max = 0, sum = 0;
-        int[] sorted = new int[16];
+        int[] sorted = ws != null ? ws.sorted : new int[16];
         for (int i = 0; i < 16; i++) {
             int a = px[i * 4 + 3];
             sorted[i] = a;
@@ -471,15 +577,16 @@ public final class Etc2AlphaEncoder {
             sum += a;
         }
         int bestBase = min, bestMult = 0, bestTable = 0;
-        int[] bestIdx = new int[16];
+        int[] bestIdx = ws != null ? ws.bestIdxA : new int[16];
+        if (ws != null) Arrays.fill(bestIdx, 0);
         if (min == max) {
             for (int i = 0; i < 16; i++) paintOut[i] = min;
         } else {
             // Distinct alpha values with counts: assignment
             // runs over these, not all 16 texels.
             java.util.Arrays.sort(sorted);
-            int[] vals = new int[16];
-            int[] counts = new int[16];
+            int[] vals = ws != null ? ws.vals : new int[16];
+            int[] counts = ws != null ? ws.counts : new int[16];
             int distinct = 0;
             for (int i = 0; i < 16; i++) {
                 if (distinct > 0 && vals[distinct - 1] == sorted[i]) {
@@ -493,8 +600,8 @@ public final class Etc2AlphaEncoder {
             int range = max - min;
             int mean = sum / 16;
             long bestErr = Long.MAX_VALUE;
-            int[] idx = new int[16];
-            int[] paints = new int[8];
+            int[] idx = ws != null ? ws.idxA : new int[16];
+            int[] paints = ws != null ? ws.paints : new int[8];
             // 9 of 16 tables: the modifier shapes are
             // near-duplicates in pairs; the subset keeps
             // the distinct shapes (incl. table 13's exact
@@ -627,8 +734,10 @@ public final class Etc2AlphaEncoder {
 
     /** Alpha-weighted mean color of a subblock (modifier 0). */
     private static void subblockMean(int[] px, int[] members, int table,
-                                     int[] idx, double[] meanOut) {
-        long[] sum = new long[3];
+                                     int[] idx, double[] meanOut,
+                                     Workspace ws) {
+        long[] sum = ws != null ? ws.sum : new long[3];
+        if (ws != null) Arrays.fill(sum, 0);
         long wSum = 0;
         for (int m = 0; m < 8; m++) {
             int i = members[m];
@@ -649,18 +758,26 @@ public final class Etc2AlphaEncoder {
     }
 
     private static void encodeRgbBlock(int[] px, byte[] out, int off,
-                                       int[] paintOut) {
+                                       int[] paintOut,
+                                       Workspace ws) {
         double bestErr = Double.MAX_VALUE;
         boolean bestFlip = false, bestDiff = false;
-        int[] bestQ1 = new int[3], bestQ2 = new int[3];
+        int[] bestQ1 = ws != null ? ws.bestQ1 : new int[3];
+        int[] bestQ2 = ws != null ? ws.bestQ2 : new int[3];
         int bestT1 = 0, bestT2 = 0;
-        int[] bestIdx = new int[16];
-        double[][] means = new double[2][3];
+        int[] bestIdx = ws != null ? ws.bestIdxR : new int[16];
+        if (ws != null) {
+            Arrays.fill(bestQ1, 0);
+            Arrays.fill(bestQ2, 0);
+            Arrays.fill(bestIdx, 0);
+        }
+        double[][] means = ws != null ? ws.means
+                : new double[2][3];
 
         for (int flipI = 0; flipI < 2; flipI++) {
             int[][] subs = MEMBERS[flipI];
             for (int s = 0; s < 2; s++) {
-                subblockMean(px, subs[s], 0, null, means[s]);
+                subblockMean(px, subs[s], 0, null, means[s], ws);
             }
             // Differential (5-bit bases) whenever the subblock
             // means are close enough to represent; individual
@@ -668,7 +785,7 @@ public final class Etc2AlphaEncoder {
             // candidates that would leave [0..31] are never
             // emitted -- a decoder reads those as T/H/planar.
             boolean diff = true;
-            int[][] q0 = new int[2][3];
+            int[][] q0 = ws != null ? ws.q0 : new int[2][3];
             for (int s = 0; s < 2; s++) {
                 for (int k = 0; k < 3; k++) q0[s][k] = quantize(means[s][k], true);
             }
@@ -684,9 +801,16 @@ public final class Etc2AlphaEncoder {
                 }
             }
             long totalErr = 0;
-            int[] tables = new int[2];
-            int[][] idxs = new int[2][8];
-            int[][] qs = {q0[0].clone(), q0[1].clone()};
+            int[] tables = ws != null ? ws.tables : new int[2];
+            int[][] idxs = ws != null ? ws.idxs : new int[2][8];
+            int[][] qs;
+            if (ws != null) {
+                qs = ws.qs;
+                System.arraycopy(q0[0], 0, qs[0], 0, 3);
+                System.arraycopy(q0[1], 0, qs[1], 0, 3);
+            } else {
+                qs = new int[][]{q0[0].clone(), q0[1].clone()};
+            }
             for (int s = 0; s < 2; s++) {
                 // Modifier-table candidates around the table
                 // whose large modifier covers the subblock's
@@ -702,13 +826,21 @@ public final class Etc2AlphaEncoder {
                 int tCenter = 0;
                 while (tCenter < 7 && MODIFIERS[tCenter][1] < need) tCenter++;
                 long subBest = Long.MAX_VALUE;
-                double[] mean = new double[3];
+                double[] mean = ws != null ? ws.mean
+                        : new double[3];
                 for (int tc = Math.max(0, tCenter - 1);
                      tc <= Math.min(7, tCenter + 1); tc++) {
-                    int[] qq = q0[s].clone();
-                    int[] idx = new int[8];
+                    int[] qq;
+                    if (ws != null) {
+                        qq = ws.qq;
+                        System.arraycopy(q0[s], 0, qq, 0, 3);
+                    } else {
+                        qq = q0[s].clone();
+                    }
+                    int[] idx = ws != null ? ws.idx : new int[8];
                     for (int iter = 0; iter < 3; iter++) {
-                        int[] base = new int[3];
+                        int[] base = ws != null ? ws.base
+                                : new int[3];
                         for (int k = 0; k < 3; k++) {
                             base[k] = diff ? ext5(qq[k]) : ext4(qq[k]);
                         }
@@ -725,15 +857,26 @@ public final class Etc2AlphaEncoder {
                         if (ok && err < subBest) {
                             subBest = err;
                             tables[s] = tc;
-                            qs[s] = qq.clone();
-                            idxs[s] = idx.clone();
+                            if (ws != null) {
+                                System.arraycopy(qq, 0, qs[s], 0, 3);
+                                System.arraycopy(idx, 0, idxs[s],
+                                        0, 8);
+                            } else {
+                                qs[s] = qq.clone();
+                                idxs[s] = idx.clone();
+                            }
                         }
-                        subblockMean(px, subs[s], tc, idx, mean);
-                        int[] next = new int[3];
+                        subblockMean(px, subs[s], tc, idx, mean, ws);
+                        int[] next = ws != null ? ws.next
+                                : new int[3];
                         for (int k = 0; k < 3; k++) next[k] = quantize(mean[k], diff);
                         if (next[0] == qq[0] && next[1] == qq[1]
                                 && next[2] == qq[2]) break;
-                        qq = next;
+                        if (ws != null) {
+                            System.arraycopy(next, 0, qq, 0, 3);
+                        } else {
+                            qq = next;
+                        }
                     }
                 }
                 totalErr += subBest;
@@ -750,8 +893,13 @@ public final class Etc2AlphaEncoder {
                 bestErr = totalErr;
                 bestFlip = flipI == 1;
                 bestDiff = diff;
-                bestQ1 = qs[0].clone();
-                bestQ2 = qs[1].clone();
+                if (ws != null) {
+                    System.arraycopy(qs[0], 0, bestQ1, 0, 3);
+                    System.arraycopy(qs[1], 0, bestQ2, 0, 3);
+                } else {
+                    bestQ1 = qs[0].clone();
+                    bestQ2 = qs[1].clone();
+                }
                 bestT1 = tables[0];
                 bestT2 = tables[1];
                 for (int s = 0; s < 2; s++) {
@@ -775,7 +923,8 @@ public final class Etc2AlphaEncoder {
         out[off + 3] = (byte) ((bestT1 << 5) | (bestT2 << 2)
                 | (bestDiff ? 2 : 0) | (bestFlip ? 1 : 0));
         int msb = 0, lsb = 0;
-        int[] bases1 = new int[3], bases2 = new int[3];
+        int[] bases1 = ws != null ? ws.bases1 : new int[3];
+        int[] bases2 = ws != null ? ws.bases2 : new int[3];
         for (int k = 0; k < 3; k++) {
             bases1[k] = bestDiff ? ext5(bestQ1[k]) : ext4(bestQ1[k]);
             bases2[k] = bestDiff ? ext5(bestQ2[k]) : ext4(bestQ2[k]);
@@ -901,6 +1050,136 @@ public final class Etc2AlphaEncoder {
         }
         if (off != data.length) return null;
         return new Result(out, widths, heights, 0, 0);
+    }
+
+
+    /* BUILD 9.136 allocation: streaming sidecar IO.
+     * The 9.135 read allocated byte[fileLength] and
+     * deserialize then copied every level out of it
+     * (2x file size per sidecar hit, ~682KB for a
+     * 512 ETC2 chain, on the GL load thread per
+     * upload); the write allocated byte[total] in
+     * serialize and copied every level into it.
+     * These stream header+levels directly: read
+     * allocates only the retained Result levels,
+     * write allocates only the 16-byte header.
+     * Validation is deserialize's exact contract
+     * (magic/version/dims/level count/exact length/
+     * CRC/marker shape) and the written bytes are
+     * serialize's exact bytes (rig-proven). Gated
+     * by gl_gc_reduction at the caller; OFF is the
+     * exact 9.135 copy path. */
+    public static Result deserializeStream9136(
+            java.io.InputStream in, int width, int height,
+            long fileLength) {
+        try {
+            if (in == null || fileLength < SIDECAR_HEADER
+                    || fileLength > 64L * 1024L * 1024L) {
+                return null;
+            }
+            byte[] header = new byte[SIDECAR_HEADER];
+            if (!readFully9136(in, header)) return null;
+            if (getInt(header, 0) != SIDECAR_MAGIC) {
+                return null;
+            }
+            if (header[4] != SIDECAR_VERSION) return null;
+            if (getShort(header, 6) != width
+                    || getShort(header, 8) != height) {
+                return null;
+            }
+            java.util.zip.CRC32 crc =
+                    new java.util.zip.CRC32();
+            crc.update(header, 0, SIDECAR_CRC);
+            if (header[5] == 0) {
+                if (fileLength != SIDECAR_HEADER
+                        || header[10] != 0) {
+                    return null;
+                }
+                if (getInt(header, SIDECAR_CRC)
+                        != (int) crc.getValue()) {
+                    return null;
+                }
+                return new Result(new byte[0][], new int[0], new int[0],
+                        Double.MAX_VALUE, 1.0);
+            }
+            if (header[5] != 1) return null;
+            int levels = MipmapPolicy.mipLevels(width, height);
+            if (header[10] != levels) return null;
+            long expected = SIDECAR_HEADER;
+            int ew = width, eh = height;
+            for (int l = 0; l < levels; l++) {
+                expected += encodedSize(ew, eh);
+                ew = Math.max(1, ew / 2);
+                eh = Math.max(1, eh / 2);
+            }
+            if (fileLength != expected) return null;
+            byte[][] out = new byte[levels][];
+            int[] widths = new int[levels];
+            int[] heights = new int[levels];
+            int w = width, h = height;
+            for (int l = 0; l < levels; l++) {
+                widths[l] = w;
+                heights[l] = h;
+                out[l] = new byte[encodedSize(w, h)];
+                if (!readFully9136(in, out[l])) return null;
+                crc.update(out[l]);
+                w = Math.max(1, w / 2);
+                h = Math.max(1, h / 2);
+            }
+            if (getInt(header, SIDECAR_CRC)
+                    != (int) crc.getValue()) {
+                return null;
+            }
+            return new Result(out, widths, heights, 0, 0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean readFully9136(
+            java.io.InputStream in, byte[] dst)
+            throws java.io.IOException {
+        int read = 0;
+        while (read < dst.length) {
+            int n = in.read(dst, read, dst.length - read);
+            if (n < 0) return false;
+            read += n;
+        }
+        return true;
+    }
+
+    /* Writes serialize()'s exact bytes; returns the
+     * total byte count (the copy array avoided). */
+    public static int writeSerialized9136(
+            java.io.OutputStream out,
+            Etc2AlphaEncoder.Result result,
+            int width, int height)
+            throws java.io.IOException {
+        byte[] header = new byte[SIDECAR_HEADER];
+        putInt(header, 0, SIDECAR_MAGIC);
+        header[4] = SIDECAR_VERSION;
+        header[5] = (byte) (result.accepted ? 1 : 0);
+        putShort(header, 6, width);
+        putShort(header, 8, height);
+        header[10] = (byte) (result.accepted
+                ? result.levels.length : 0);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(header, 0, SIDECAR_CRC);
+        int total = SIDECAR_HEADER;
+        if (result.accepted) {
+            for (byte[] level : result.levels) {
+                crc.update(level);
+                total += level.length;
+            }
+        }
+        putInt(header, SIDECAR_CRC, (int) crc.getValue());
+        out.write(header);
+        if (result.accepted) {
+            for (byte[] level : result.levels) {
+                out.write(level);
+            }
+        }
+        return total;
     }
 
     private static void putInt(byte[] out, int off, int v) {

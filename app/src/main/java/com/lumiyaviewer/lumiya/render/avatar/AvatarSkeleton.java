@@ -262,11 +262,32 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
     // Matrix.scaleM post-multiplies (m = m * S: basis
     // columns scaled, translation column untouched), so
     // the translation above survives the basis scale.
+    private static final ThreadLocal<float[]>
+            PALETTE_SCRATCH_9134 = new ThreadLocal<>();
+
     public static void buildAttachmentPaletteMatrix(
             float[] boneGlobalMatrix, float scaleX, float scaleY,
             float scaleZ, float[] rotationInverseMatrix,
             float[] override, float[] out) {
-        float[] translated = new float[16];
+        /* BUILD 9.134 allocation: translated-matrix
+         * scratch reused under gl_gc_reduction (was
+         * float[16] per rigged attachment draw);
+         * ThreadLocal because the method is static.
+         * Never retained: multiplyMM copies out. */
+        float[] translated;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            translated = PALETTE_SCRATCH_9134.get();
+            if (translated == null) {
+                translated = new float[16];
+                PALETTE_SCRATCH_9134.set(translated);
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .paletteMatrixReuse++;
+            }
+        } else {
+            translated = new float[16];
+        }
         Matrix.translateM(translated, 0, boneGlobalMatrix, 0,
                 override[0] * scaleX, override[1] * scaleY,
                 override[2] * scaleZ);
@@ -284,9 +305,30 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
         }
     }
 
+    /* BUILD 9.134 allocation scratch (render thread;
+     * updateAttachmentMatrix runs per avatar per
+     * frame and allocated 2x float[16] each time). */
+    private float[] attachFloats9134;
+    private float[] attachPalette9134;
+
     private final void updateAttachmentMatrix() {
-        float[] floats = new float[16];
-        float[] palette = new float[16];
+        float[] floats;
+        float[] palette;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.attachFloats9134 == null) {
+                this.attachFloats9134 = new float[16];
+                this.attachPalette9134 = new float[16];
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .attachMatrixReuse++;
+            }
+            floats = this.attachFloats9134;
+            palette = this.attachPalette9134;
+        } else {
+            floats = new float[16];
+            palette = new float[16];
+        }
         for (int i = 0; i < 56; i++) {
             AttachmentPoint attachmentPoint = this.attachmentPoints[i];
             if (attachmentPoint != null) {

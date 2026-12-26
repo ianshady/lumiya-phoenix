@@ -32,6 +32,7 @@ import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterialStore;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMaterialStore;
 import com.lumiyaviewer.lumiya.media.MediaSurfaceManager;
+import com.lumiyaviewer.lumiya.media.MediaPolicy;
 import com.lumiyaviewer.lumiya.slproto.prims.FaceMedia;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMediaDataClient;
 import com.lumiyaviewer.lumiya.slproto.prims.SLMediaEntry;
@@ -45,6 +46,7 @@ import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntry;
 import com.lumiyaviewer.lumiya.slproto.textures.SLTextureEntryFace;
 import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import com.lumiyaviewer.lumiya.slproto.types.LLTersePacking;
 import com.lumiyaviewer.lumiya.slproto.types.Vector3Array;
 import com.lumiyaviewer.lumiya.utils.Identifiable;
 import com.lumiyaviewer.lumiya.utils.IdentityMatrix;
@@ -114,6 +116,21 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     private PayInfo payInfo;
     private PrimDrawParams primDrawParams;
     private PrimDrawParams rawDrawParams;
+    /* BUILD 9.135 allocation round 3: last TE bytes
+     * + parsed entry for byte-identical redelivery
+     * reuse, and the last withMaterials pass key/
+     * result for the unchanged-delivery short-
+     * circuit. Both gated by gl_gc_reduction; OFF
+     * never reads or writes them. */
+    private byte[] lastTeBytes9135;
+    private SLTextureEntry lastTeEntry9135;
+    private PrimDrawParams lastRaw9135;
+    private PrimDrawParams lastEffective9135;
+    private boolean lastMaterialsOn9135;
+    private boolean lastTerse9135;
+    private boolean lastTeCarried9135;
+    private SLMediaEntry[] lastMediaEntries9135;
+    private int lastMediaSignature9135;
     // BUILD 45: the ANIMATED flag as parsed from THIS object's own
     // update data, recorded at parse time by both ApplyObjectUpdate
     // paths (see recordAnimatedObjectFlag). isAnimatedObject()
@@ -641,6 +658,15 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     private String mediaVersion;
     private int mediaSignature;
     private boolean mediaFetchInFlight;
+    // BUILD 9.133 (webpage sync): the object update's
+    // MediaURL version string, last seen. Firestorm
+    // checkMediaURL refetches ObjectMedia on any change;
+    // Phoenix discarded the field, so script/other-viewer
+    // navigation never synced. mediaRefetchPending9133
+    // covers a version change landing while a fetch is
+    // already in flight (the client dedups asks).
+    private String mediaUrl9133;
+    private boolean mediaRefetchPending9133;
     // BUILD 9.0-diag (churn round 3, web-media-parity-
     // study.md): the teardown-suspect latch. 0 = clear
     // (armed); 1 = a media-less carried reading against
@@ -1554,12 +1580,71 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         this.treeNode = linkedTreeNode;
     }
 
+    /* BUILD 9.133 allocation hunt: parse a vector
+     * straight into objectCoords. The LLVector3
+     * parse helpers allocated a vector per call
+     * whose components were copied into the coords
+     * array and the object discarded -- two per
+     * object/terse update. ON: identical float
+     * conversion (same LLTersePacking calls, same
+     * buffer order/positions), no vector object.
+     * OFF: exact 9.132. Quaternion allocation is
+     * deliberately left alone: holders may retain
+     * the rotation reference, and LLQuaternion
+     * component setters do not invalidate its
+     * cached matrices. */
+    private final void parseCoords9133(int slot,
+            ByteBuffer buf, int kind, float lo,
+            float hi, float loZ, float hiZ) {
+        if (!com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (kind == 0) {
+                this.objectCoords.set(slot, LLVector3
+                        .INSTANCE.parseU8Vec(buf, lo, hi,
+                                loZ, hiZ));
+            } else if (kind == 1) {
+                this.objectCoords.set(slot, LLVector3
+                        .INSTANCE.parseU16Vec(buf, lo, hi,
+                                loZ, hiZ));
+            } else {
+                this.objectCoords.set(slot, LLVector3
+                        .INSTANCE.parseFloatVec(buf));
+            }
+            return;
+        }
+        float x;
+        float y;
+        float z;
+        if (kind == 0) {
+            x = LLTersePacking.U8_to_float(
+                    buf.get() & 255, lo, hi);
+            y = LLTersePacking.U8_to_float(
+                    buf.get() & 255, lo, hi);
+            z = LLTersePacking.U8_to_float(
+                    buf.get() & 255, loZ, hiZ);
+        } else if (kind == 1) {
+            x = LLTersePacking.U16_to_float(
+                    buf.getShort() & 0xFFFF, lo, hi);
+            y = LLTersePacking.U16_to_float(
+                    buf.getShort() & 0xFFFF, lo, hi);
+            z = LLTersePacking.U16_to_float(
+                    65535 & buf.getShort(), loZ, hiZ);
+        } else {
+            x = buf.getFloat();
+            y = buf.getFloat();
+            z = buf.getFloat();
+        }
+        this.objectCoords.set(slot, x, y, z);
+        com.lumiyaviewer.lumiya.render.Perf9133
+                .parseVectorsAvoided++;
+    }
+
     private final void ParseObjectData(ByteBuffer byteBuffer) {
         byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
         switch (byteBuffer.limit()) {
             case 16:
-                this.objectCoords.set(0, LLVector3.INSTANCE.parseU8Vec(byteBuffer, 384.0f, 384.0f, -256.0f, 4096.0f));
-                this.objectCoords.set(2, LLVector3.INSTANCE.parseU8Vec(byteBuffer, -256.0f, 256.0f, -256.0f, 256.0f));
+                parseCoords9133(0, byteBuffer, 0, 384.0f, 384.0f, -256.0f, 4096.0f);
+                parseCoords9133(2, byteBuffer, 0, -256.0f, 256.0f, -256.0f, 256.0f);
                 byteBuffer.position(byteBuffer.position() + 3);
                 this.rotation = LLQuaternion.INSTANCE.parseU8Vec3(byteBuffer, -1.0f, 1.0f);
                 break;
@@ -1568,8 +1653,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 if (byteBuffer.limit() == 48) {
                     byteBuffer.position(byteBuffer.position() + 16);
                 }
-                this.objectCoords.set(0, LLVector3.INSTANCE.parseU16Vec(byteBuffer, -128.0f, 384.0f, -256.0f, 4096.0f));
-                this.objectCoords.set(2, LLVector3.INSTANCE.parseU16Vec(byteBuffer, -256.0f, 256.0f, -256.0f, 256.0f));
+                parseCoords9133(0, byteBuffer, 1, -128.0f, 384.0f, -256.0f, 4096.0f);
+                parseCoords9133(2, byteBuffer, 1, -256.0f, 256.0f, -256.0f, 256.0f);
                 byteBuffer.position(byteBuffer.position() + 6);
                 this.rotation = LLQuaternion.INSTANCE.parseU16Vec3(byteBuffer, -1.0f, 1.0f);
                 break;
@@ -1578,8 +1663,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 if (byteBuffer.limit() == 76) {
                     byteBuffer.position(byteBuffer.position() + 16);
                 }
-                this.objectCoords.set(0, LLVector3.INSTANCE.parseFloatVec(byteBuffer));
-                this.objectCoords.set(2, LLVector3.INSTANCE.parseFloatVec(byteBuffer));
+                parseCoords9133(0, byteBuffer, 2, 0.0f, 0.0f, 0.0f, 0.0f);
+                parseCoords9133(2, byteBuffer, 2, 0.0f, 0.0f, 0.0f, 0.0f);
                 byteBuffer.position(byteBuffer.position() + 12);
                 this.rotation = LLQuaternion.INSTANCE.parseFloatVec3(byteBuffer);
                 break;
@@ -1601,16 +1686,82 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return (((i & 255) & AGENT_ATTACH_MASK) >> 4) | (((i & 255) & (-241)) << 4);
     }
 
-    private final float[] calculateWorldMatrix(float[] floats3) {
+    /* BUILD 9.133 allocation hunt: per-thread
+     * world-matrix scratch. calculateWorldMatrix
+     * allocated two float[16] per object update;
+     * when the result equalled the current matrix
+     * (static objects re-sent by terse updates)
+     * both were garbage, and when it changed one
+     * was. ON: compute into scratch; the caller
+     * copies only on change (one allocation) and
+     * allocates nothing when unchanged. Recursion
+     * into children happens after the copy/compare,
+     * so scratch reuse cannot alias a retained
+     * matrix. OFF: exact 9.132. */
+    private static final ThreadLocal<float[][]>
+            WORLD_SCRATCH9133 =
+            new ThreadLocal<float[][]>() {
+                @Override
+                protected float[][] initialValue() {
+                    return new float[][]{new float[16],
+                            new float[16]};
+                }
+            };
+
+    /* gc is read once by the caller: the retain
+     * decision must match the allocation decision
+     * even if the toggle flips mid-update. */
+    private final float[] calculateWorldMatrix(
+            float[] floats3, boolean gc9133) {
         LLQuaternion rot = this.rotation;
         if (rot == null) {
             return null;
+        }
+        if (gc9133) {
+            float[][] scratch = WORLD_SCRATCH9133.get();
+            this.objectCoords.MatrixTranslate(scratch[1],
+                    0, floats3, 0, 0);
+            Matrix.multiplyMM(scratch[0], 0, scratch[1],
+                    0, rot.getInverseMatrix(), 0);
+            return scratch[0];
         }
         float[] floats = new float[16];
         float[] floats2 = new float[16];
         this.objectCoords.MatrixTranslate(floats2, 0, floats3, 0, 0);
         Matrix.multiplyMM(floats, 0, floats2, 0, rot.getInverseMatrix(), 0);
         return floats;
+    }
+
+    /* BUILD 9.133: child traversal without a
+     * LinkedTreeIterator allocation per node per
+     * update. Order is the iterator's order
+     * (first child, then nextChild chain); the
+     * next sibling is captured before the body
+     * runs, so a body that unlinks its own node
+     * cannot derail the walk. Ungated order-
+     * identical conversion (counted). */
+    /* Mode dispatch instead of a visitor object:
+     * an anonymous visitor would allocate exactly
+     * what the iterator did. 0 = child
+     * updateWorldMatrix(true); 1 = child
+     * updateSpatialIndex(z). */
+    private final void forEachChild9133(int mode,
+            boolean z) {
+        LinkedTreeNode<SLObjectInfo> node =
+                this.treeNode.getFirstChild();
+        while (node != null) {
+            LinkedTreeNode<SLObjectInfo> next =
+                    node.getNextChild();
+            com.lumiyaviewer.lumiya.render.Perf9133
+                    .treeIteratorsAvoided++;
+            SLObjectInfo child = node.getDataObject();
+            if (mode == 0) {
+                child.updateWorldMatrix(true);
+            } else {
+                child.updateSpatialIndex(z);
+            }
+            node = next;
+        }
     }
 
     private final DrawableObject getDrawableObject() {
@@ -1718,15 +1869,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             spatialObjectIndex.updateObject(drawListEntry);
         }
         if (isAvatar()) {
-            Iterator<SLObjectInfo> it = this.treeNode.iterator();
-            while (it.hasNext()) {
-                it.next().updateWorldMatrix(true);
-            }
+            forEachChild9133(0, z);
         } else {
-            Iterator<SLObjectInfo> it2 = this.treeNode.iterator();
-            while (it2.hasNext()) {
-                it2.next().updateSpatialIndex(z);
-            }
+            forEachChild9133(1, z);
         }
     }
 
@@ -1771,6 +1916,19 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     }
 
     public final void ApplyObjectUpdate(ObjectUpdate.ObjectData objectData) {
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_OBJECT_UPDATE);
+        try {
+            applyObjectUpdateFull9136(objectData);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private final void applyObjectUpdateFull9136(ObjectUpdate.ObjectData objectData) {
         int i;
         HoverText hover;
         Intrinsics.checkNotNullParameter(objectData, "objectData");
@@ -1844,12 +2002,14 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         boolean teCarried = teLength > 0;
         SLTextureEntry passTextures;
         if (teCarried) {
-            passTextures = companion4.create(byteBufferWrap2, teLength);
+            passTextures = parseTextureEntry9135(byteBufferWrap2, teLength);
         } else {
             PrimDrawParams stored = this.rawDrawParams;
             passTextures = stored != null ? stored.getTextures() : null;
         }
         PrimDrawParams rawDrawParams = companion3.get(new PrimDrawParams(primVolumeParams, passTextures));
+        // BUILD 9.133: full update carries MediaURL.
+        noteMediaUrl9133(SLMessage.INSTANCE.stringFromVariableUTF(objectData.MediaURL));
         onTexturesUpdate(rawDrawParams.getTextures());
         noteDelivery("full", createFromObjectUpdate != null
                 && createFromObjectUpdate.extraParamsCensus != null
@@ -1867,12 +2027,42 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     }
 
     public final void ApplyObjectUpdate(ObjectUpdateCompressed.ObjectData objectData) throws UnsupportedObjectTypeException {
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_OBJECT_UPDATE);
+        try {
+            applyObjectUpdateCompressed9136(objectData);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private final void applyObjectUpdateCompressed9136(ObjectUpdateCompressed.ObjectData objectData) throws UnsupportedObjectTypeException {
         SLTextureEntry textureEntry;
         String str;
         HoverText hoverTextCreate;
         Intrinsics.checkNotNullParameter(objectData, "objectData");
         byte[] compressedData = objectData.Data;
-        if (isNativeLoaded && compressedData != null) {
+        /* BUILD 9.135 allocation: the native apply is
+         * dead work -- every field it writes (localID,
+         * attachmentID, parentID, UpdateFlags, coords,
+         * rotation) is unconditionally overwritten by
+         * the JVM parse below, which always runs. It
+         * cost allocateDirect + int[5] + float[10] +
+         * JNI per compressed update for nothing.
+         * Gated: ON skips it, OFF is the exact 9.134
+         * path. */
+        if (isNativeLoaded && compressedData != null
+                && com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcEnabled()) {
+            com.lumiyaviewer.lumiya.render.Perf9135
+                    .nativeCompressedSkipped++;
+        }
+        if (isNativeLoaded && compressedData != null
+                && !com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcEnabled()) {
             try {
                 ByteBuffer buf = ByteBuffer.allocateDirect(compressedData.length);
                 buf.put(compressedData);
@@ -1885,9 +2075,33 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                     this.attachmentID = outInts[2];
                     this.parentID = outInts[3];
                     this.UpdateFlags = outInts[4];
-                    this.objectCoords.set(0, new LLVector3(outFloats[0], outFloats[1], outFloats[2]));
-                    this.objectCoords.set(1, new LLVector3(outFloats[3], outFloats[4], outFloats[5]));
-                    this.rotation = new LLQuaternion(outFloats[6], outFloats[7], outFloats[8], outFloats[9]);
+                    /* BUILD 9.134 allocation: coords
+                     * straight into objectCoords and
+                     * rotation mutated in place under
+                     * gl_gc_reduction (was 2x LLVector3
+                     * + 1x LLQuaternion per compressed
+                     * update, both paths). Rotation
+                     * holders read live fields; matrix
+                     * caches invalidated by
+                     * setComponents9134. */
+                    if (com.lumiyaviewer.lumiya.render
+                            .Perf9131.gcEnabled()
+                            && this.rotation != null) {
+                        this.objectCoords.set(0, outFloats[0],
+                                outFloats[1], outFloats[2]);
+                        this.objectCoords.set(1, outFloats[3],
+                                outFloats[4], outFloats[5]);
+                        this.rotation.setComponents9134(
+                                outFloats[6], outFloats[7],
+                                outFloats[8], outFloats[9]);
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9134
+                                .compressedCoordsDirect++;
+                    } else {
+                        this.objectCoords.set(0, new LLVector3(outFloats[0], outFloats[1], outFloats[2]));
+                        this.objectCoords.set(1, new LLVector3(outFloats[3], outFloats[4], outFloats[5]));
+                        this.rotation = new LLQuaternion(outFloats[6], outFloats[7], outFloats[8], outFloats[9]);
+                    }
                 }
             } catch (Throwable e) {
                 Debug.Log("SLObjectInfo: nativeApplyObjectUpdate failed, using JVM fallback: " + e.getMessage());
@@ -1905,13 +2119,41 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
         this.attachmentID = attachmentIDFromState(byteBuffer.get());
         byteBuffer.position(byteBuffer.position() + 4 + 1 + 1);
-        LLVector3.Companion companion = LLVector3.INSTANCE;
         Intrinsics.checkNotNull(byteBuffer);
-        LLVector3 floatVec = companion.parseFloatVec(byteBuffer);
-        LLVector3 floatVec2 = LLVector3.INSTANCE.parseFloatVec(byteBuffer);
-        this.objectCoords.set(1, floatVec);
-        this.objectCoords.set(0, floatVec2);
-        this.rotation = LLQuaternion.INSTANCE.parseFloatVec3(byteBuffer);
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled() && this.rotation != null) {
+            /* BUILD 9.134 allocation: same values,
+             * read straight into storage (parseFloatVec
+             * order preserved: first vec is scale
+             * slot 1, second is position slot 0;
+             * rotation w derived exactly as
+             * parseFloatVec3). */
+            float sx = byteBuffer.getFloat();
+            float sy = byteBuffer.getFloat();
+            float sz = byteBuffer.getFloat();
+            this.objectCoords.set(1, sx, sy, sz);
+            float px = byteBuffer.getFloat();
+            float py = byteBuffer.getFloat();
+            float pz = byteBuffer.getFloat();
+            this.objectCoords.set(0, px, py, pz);
+            float qx = byteBuffer.getFloat();
+            float qy = byteBuffer.getFloat();
+            float qz = byteBuffer.getFloat();
+            float qw2 = 1.0f - ((qx * qx) + (qy * qy)
+                    + (qz * qz));
+            this.rotation.setComponents9134(qx, qy, qz,
+                    qw2 > 0.0f ? (float) Math.sqrt(qw2)
+                            : 0.0f);
+            com.lumiyaviewer.lumiya.render.Perf9134
+                    .compressedCoordsDirect++;
+        } else {
+            LLVector3.Companion companion = LLVector3.INSTANCE;
+            LLVector3 floatVec = companion.parseFloatVec(byteBuffer);
+            LLVector3 floatVec2 = LLVector3.INSTANCE.parseFloatVec(byteBuffer);
+            this.objectCoords.set(1, floatVec);
+            this.objectCoords.set(0, floatVec2);
+            this.rotation = LLQuaternion.INSTANCE.parseFloatVec3(byteBuffer);
+        }
         int i = byteBuffer.getInt();
         byteBuffer.order(ByteOrder.BIG_ENDIAN);
         long j = byteBuffer.getLong();
@@ -1989,8 +2231,29 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             applyHoverText(hoverTextCreate);
         }
         if ((i & 512) != 0) {
+            // BUILD 9.133 (webpage sync): flag 0x200 is the
+            // MediaURL version string (Firestorm
+            // llviewerobject.cpp compressed unpack). It was
+            // skipped unread, so the steady-state compressed
+            // stream's media version bumps -- script or
+            // another viewer navigating the page -- never
+            // refetched ObjectMedia and the face kept the
+            // old page. Capture it; absence means empty,
+            // exactly as Firestorm's checkMediaURL("").
+            int mediaUrlStart9133 = byteBuffer.position();
             while (byteBuffer.get() != 0) {
             }
+            int mediaUrlLen9133 = byteBuffer.position() - mediaUrlStart9133 - 1;
+            byte[] mediaUrlBytes9133 = new byte[Math.max(0, mediaUrlLen9133)];
+            if (mediaUrlLen9133 > 0) {
+                byteBuffer.position(mediaUrlStart9133);
+                byteBuffer.get(mediaUrlBytes9133);
+                byteBuffer.position(mediaUrlStart9133 + mediaUrlLen9133 + 1);
+            }
+            noteMediaUrl9133(new String(mediaUrlBytes9133,
+                    java.nio.charset.StandardCharsets.UTF_8));
+        } else {
+            noteMediaUrl9133("");
         }
         if ((i & 8) != 0) {
             // BUILD 9.20: flag 0x8 is the legacy particle
@@ -2045,7 +2308,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             teLength = byteBuffer.getInt();
             teEnd = byteBuffer.position() + Math.max(teLength, 0);
             textureEntry = teLength > 0
-                    ? SLTextureEntry.INSTANCE.create(byteBuffer, teLength) : null;
+                    ? parseTextureEntry9135(byteBuffer, teLength) : null;
         } catch (Exception e3) {
             textureEntry = null;
         }
@@ -2121,6 +2384,19 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     }
 
     public final void ApplyTerseObjectUpdate(ImprovedTerseObjectUpdate.ObjectData objectData) {
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_OBJECT_UPDATE);
+        try {
+            applyTerseObjectUpdate9136(objectData);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private final void applyTerseObjectUpdate9136(ImprovedTerseObjectUpdate.ObjectData objectData) {
         Intrinsics.checkNotNullParameter(objectData, "objectData");
         ByteBuffer wrap = ByteBuffer.wrap(objectData.Data);
         wrap.order(ByteOrder.LITTLE_ENDIAN);
@@ -2129,12 +2405,9 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         if (wrap.get() != 0) {
             wrap.position(wrap.position() + 16);
         }
-        LLVector3.Companion companion = LLVector3.INSTANCE;
         Intrinsics.checkNotNull(wrap);
-        LLVector3 parseFloatVec = companion.parseFloatVec(wrap);
-        LLVector3 parseU16Vec = LLVector3.INSTANCE.parseU16Vec(wrap, -128.0f, 128.0f, -128.0f, 128.0f);
-        this.objectCoords.set(0, parseFloatVec);
-        this.objectCoords.set(2, parseU16Vec);
+        parseCoords9133(0, wrap, 2, 0.0f, 0.0f, 0.0f, 0.0f);
+        parseCoords9133(2, wrap, 1, -128.0f, 128.0f, -128.0f, 128.0f);
         wrap.position(wrap.position() + 6);
         this.rotation = LLQuaternion.INSTANCE.parseU16Vec3(wrap, -1.0f, 1.0f);
         wrap.position(wrap.position() + 6);
@@ -2147,7 +2420,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             byteBuffer.position(4);
             SLTextureEntry.Companion companion2 = SLTextureEntry.INSTANCE;
             Intrinsics.checkNotNull(byteBuffer);
-            SLTextureEntry create = companion2.create(byteBuffer, byteBuffer.remaining());
+            SLTextureEntry create = parseTextureEntry9135(byteBuffer, byteBuffer.remaining());
             onTexturesUpdate(create);
             PrimDrawParams currentPrimDrawParams = this.primDrawParams;
             if (currentPrimDrawParams != null && (!create.equals(currentPrimDrawParams.getTextures())
@@ -2836,12 +3109,218 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     // Registration therefore runs either way; an object
     // with no resolved material still returns the raw
     // params object-for-object.
+
+    /* BUILD 9.135: texture-entry parse reuse. Every
+     * full/compressed/terse update re-parsed the TE
+     * (up to 45 faces, mutable face objects, intern
+     * probe) even when the bytes were identical to
+     * this object's previous delivery -- and the
+     * parse result was then interned to the same
+     * instance anyway. Byte-identical redelivery now
+     * returns the previous entry instance directly
+     * (which also makes the pooled raw params
+     * instance identical, feeding the withMaterials
+     * short-circuit below). Gated: OFF is the exact
+     * 9.134 create() call. Buffer position advances
+     * past the block exactly as a parse leaves the
+     * callers expecting (they rewind/compute teEnd
+     * independently, but keep the contract). */
+    private final SLTextureEntry parseTextureEntry9135(
+            ByteBuffer byteBuffer, int teLength) {
+        if (!com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()
+                || teLength <= 0
+                || teLength > byteBuffer.remaining()) {
+            return SLTextureEntry.INSTANCE.create(
+                    byteBuffer, teLength);
+        }
+        int start = byteBuffer.position();
+        byte[] last = this.lastTeBytes9135;
+        if (last != null && last.length == teLength
+                && this.lastTeEntry9135 != null) {
+            boolean same = true;
+            for (int i = 0; i < teLength; i++) {
+                if (byteBuffer.get(start + i) != last[i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) {
+                byteBuffer.position(start + teLength);
+                com.lumiyaviewer.lumiya.render.Perf9135
+                        .teParseReuse++;
+                return this.lastTeEntry9135;
+            }
+        }
+        byte[] copy = new byte[teLength];
+        for (int i = 0; i < teLength; i++) {
+            copy[i] = byteBuffer.get(start + i);
+        }
+        SLTextureEntry entry = SLTextureEntry.INSTANCE
+                .create(byteBuffer, teLength);
+        this.lastTeBytes9135 = copy;
+        this.lastTeEntry9135 = entry;
+        return entry;
+    }
+
     private final PrimDrawParams withMaterials(PrimDrawParams raw) {
-        return withMaterials(raw, false);
+        /* BUILD 9.135: the 1-arg entry is the material/
+         * media poke path -- never short-circuited, a
+         * poke means store state changed. */
+        return withMaterials9135(raw, false, true, false);
     }
 
     private final PrimDrawParams withMaterials(PrimDrawParams raw, boolean terseDelivery) {
         return withMaterials(raw, terseDelivery, true);
+    }
+
+    /* BUILD 9.135 allocation: unchanged-delivery
+     * short-circuit. An update delivery whose pooled
+     * raw params are the identical instance as the
+     * last pass, with the same Materials toggle,
+     * delivery kind and media state, deterministically
+     * reproduces the last effective params -- the
+     * full pass (45-face arrays, legacy/PBR ID sets,
+     * FaceMaterial records + UV matrices, media
+     * signature scan) was pure allocation churn per
+     * update. The side effects that are NOT pure
+     * functions of the raw params still run: the
+     * localID->UUID binding / pending-override
+     * adoption (bindObject) and the failure-TTL
+     * re-ask (requestMaterials on both stores, the
+     * 9.106/9.110 contract). Material/media pokes
+     * (updateDelivery false) always run the full
+     * pass, so a landed material or media entry is
+     * applied exactly as 9.134; a toggle flip or a
+     * media-state change misses the key and runs
+     * full. Gated by gl_gc_reduction; OFF is the
+     * exact 9.134 pass every time. */
+    private final PrimDrawParams withMaterials9135(
+            PrimDrawParams raw, boolean terseDelivery,
+            boolean teCarried, boolean updateDelivery) {
+        boolean materialsOn =
+                GlobalOptions.INSTANCE.getInstance()
+                        .materialsEnabled;
+        /* BUILD 9.136 allocation: the 9.135
+         * short-circuit read 0 in every Sunshine Bay
+         * scan while teParseReuse moved thousands, so
+         * its identity+kind key never matched on
+         * device. Two widenings, both gated (OFF is
+         * the exact 9.135 key, which is a subset):
+         *  1. raw.equals(lastRaw) instead of identity
+         *     alone -- the intern pool can hand back
+         *     an equal-but-distinct instance (weak
+         *     pool eviction, terse-merged TE), and the
+         *     full pass is a deterministic function of
+         *     the raw value + toggle + media state, so
+         *     an equal raw reproduces the last
+         *     effective params. Material/media pokes
+         *     still never short-circuit and still
+         *     refresh lastEffective, so a landed
+         *     material is never masked.
+         *  2. delivery-kind (terse/teCarried) mismatch
+         *     is ignored when there is no media state
+         *     at all (entries null, signature 0):
+         *     withMedia then only signature-scans and
+         *     returns effective unchanged either way,
+         *     with no teardown/fetch side effect to
+         *     lose. With media state present the kind
+         *     still keys exactly as 9.135 (the terse
+         *     hold vs authoritative teardown split).
+         * Miss reasons are counted so the next scan
+         * says which key field still fails. */
+        boolean gcOn9136 = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled();
+        boolean rawSame9136 = raw != null
+                && this.lastEffective9135 != null
+                && (raw == this.lastRaw9135
+                        || (gcOn9136 && this.lastRaw9135 != null
+                                && raw.equals(
+                                        this.lastRaw9135)));
+        boolean kindSame9136 =
+                terseDelivery == this.lastTerse9135
+                        && teCarried
+                                == this.lastTeCarried9135;
+        boolean noMediaState9136 =
+                this.mediaEntries == null
+                        && this.mediaSignature == 0;
+        if (updateDelivery
+                && gcOn9136
+                && rawSame9136
+                && materialsOn == this.lastMaterialsOn9135
+                && (kindSame9136 || noMediaState9136)
+                && this.mediaEntries
+                        == this.lastMediaEntries9135
+                && this.mediaSignature
+                        == this.lastMediaSignature9135) {
+            if (raw != this.lastRaw9135) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .shortCircuitEquals9136++;
+                this.lastRaw9135 = raw;
+            }
+            if (!kindSame9136) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .shortCircuitKindIgnored9136++;
+                this.lastTerse9135 = terseDelivery;
+                this.lastTeCarried9135 = teCarried;
+            }
+            this.rawDrawParams = raw;
+            GLTFMaterialStore.INSTANCE.bindObject(
+                    this.localID, getId());
+            if (this.registeredMaterialIDs != null
+                    && !this.registeredMaterialIDs
+                            .isEmpty()) {
+                materialsSweepRegistry.add(this);
+                GLTFMaterialStore.INSTANCE
+                        .requestMaterials(
+                                this.registeredMaterialIDs);
+            }
+            if (this.registeredLegacyMaterialIDs != null
+                    && !this.registeredLegacyMaterialIDs
+                            .isEmpty()) {
+                SLMaterialStore.INSTANCE.requestMaterials(
+                        this.registeredLegacyMaterialIDs);
+            }
+            com.lumiyaviewer.lumiya.render.Perf9135
+                    .withMaterialsShortCircuit++;
+            return this.lastEffective9135;
+        }
+        if (updateDelivery && gcOn9136) {
+            if (this.lastEffective9135 == null) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .missFirstDelivery++;
+            } else if (!rawSame9136) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .missRawIdentity++;
+            } else if (materialsOn
+                    != this.lastMaterialsOn9135) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .missMaterialsToggle++;
+            } else if (this.mediaEntries
+                            != this.lastMediaEntries9135
+                    || this.mediaSignature
+                            != this.lastMediaSignature9135) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .missMediaState++;
+            } else if (!kindSame9136) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .missDeliveryKind++;
+            }
+        }
+        PrimDrawParams effective = withMaterialsFull9135(
+                raw, terseDelivery, teCarried);
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            this.lastRaw9135 = raw;
+            this.lastEffective9135 = effective;
+            this.lastMaterialsOn9135 = materialsOn;
+            this.lastTerse9135 = terseDelivery;
+            this.lastTeCarried9135 = teCarried;
+            this.lastMediaEntries9135 = this.mediaEntries;
+            this.lastMediaSignature9135 =
+                    this.mediaSignature;
+        }
+        return effective;
     }
 
     // BUILD 8.6-diag: terseDelivery marks a pass entry from
@@ -2856,6 +3335,13 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
     // stored raw params) -- is authoritative and passes
     // false.
     private final PrimDrawParams withMaterials(PrimDrawParams raw, boolean terseDelivery,
+            boolean teCarried) {
+        return withMaterials9135(raw, terseDelivery,
+                teCarried, true);
+    }
+
+    private final PrimDrawParams withMaterialsFull9135(
+            PrimDrawParams raw, boolean terseDelivery,
             boolean teCarried) {
         boolean materialsOn =
                 GlobalOptions.INSTANCE.getInstance().materialsEnabled;
@@ -3238,6 +3724,34 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return effective.withFaceMedia(faceMedia);
     }
 
+    /* BUILD 9.133 (webpage sync): record the MediaURL
+     * version string from an object update and, on change
+     * against an object that already has media state,
+     * refetch ObjectMedia (Firestorm checkMediaURL ->
+     * requestMediaDataUpdate). First sighting does not
+     * fetch here: withMedia's signature path owns the
+     * initial fetch. Entries are NOT cleared -- the face
+     * keeps its page until fresh entries land and the
+     * manager navigates the live surface. */
+    private void noteMediaUrl9133(String mediaUrl) {
+        String next = mediaUrl == null ? "" : mediaUrl;
+        boolean changed = MediaPolicy.mediaUrlVersionChanged9133(
+                this.mediaUrl9133, next);
+        boolean hadState = this.mediaSignature != 0
+                || this.mediaEntries != null;
+        boolean firstSighting = this.mediaUrl9133 == null;
+        this.mediaUrl9133 = next;
+        if (!changed || firstSighting || !hadState) {
+            return;
+        }
+        if (this.mediaFetchInFlight) {
+            this.mediaRefetchPending9133 = true;
+            return;
+        }
+        this.mediaFetchInFlight = true;
+        SLMediaDataClient.INSTANCE.fetchMedia(this, getId());
+    }
+
     // BUILD 8.0-diag: the ObjectMedia response for this
     // object landed. Store the entries and re-run the
     // application pass, delivering on a media-record change
@@ -3284,6 +3798,33 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         this.mediaEntries = entries;
         this.mediaVersion = mediaVersion;
         this.mediaFetchInFlight = false;
+        // BUILD 9.133: a MediaURL version change landed
+        // while this fetch was in flight -- ask once more
+        // so the newest page wins.
+        if (this.mediaRefetchPending9133) {
+            this.mediaRefetchPending9133 = false;
+            this.mediaFetchInFlight = true;
+            SLMediaDataClient.INSTANCE.fetchMedia(this, getId());
+        }
+        // BUILD 9.133: fresh entries naming no media face
+        // (media removed / URL cleared) must not leave a
+        // stale live surface bound -- Firestorm
+        // syncMediaData removeMediaImpl per empty face.
+        // Entries stay stored (non-null) so withMedia does
+        // not refetch-loop; signature stays so a later
+        // media-carrying delivery re-registers normally.
+        boolean anyEntry9133 = false;
+        if (entries != null) {
+            for (SLMediaEntry entry9133 : entries) {
+                if (entry9133 != null) {
+                    anyEntry9133 = true;
+                    break;
+                }
+            }
+        }
+        if (!anyEntry9133) {
+            MediaSurfaceManager.INSTANCE.unregisterObject(getId());
+        }
         PrimDrawParams raw = this.rawDrawParams;
         if (raw == null) {
             return;
@@ -3784,10 +4325,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         // by the avatar path, not this matrix.
         if (parentObject == null && this.parentID != 0 && !isAvatar()) {
             this.worldMatrix = null;
-            Iterator<SLObjectInfo> orphanKids = this.treeNode.iterator();
-            while (orphanKids.hasNext()) {
-                orphanKids.next().updateWorldMatrix(true);
-            }
+            forEachChild9133(0, true);
             return;
         }
         float[] matrix = (parentObject == null || parentObject.isAvatar()) ? IdentityMatrix.INSTANCE.getMatrix() : parentObject.worldMatrix;
@@ -3796,26 +4334,44 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             // ancestor): hide subtree instead of retaining a
             // stale matrix from before the orphaning.
             this.worldMatrix = null;
-            Iterator<SLObjectInfo> hiddenKids = this.treeNode.iterator();
-            while (hiddenKids.hasNext()) {
-                hiddenKids.next().updateWorldMatrix(true);
-            }
+            forEachChild9133(0, true);
             return;
         }
         if (matrix != null) {
             this.objRadius = this.objectCoords.getMaxComponent(1) / 2.0f;
-            float[] calculateWorldMatrix = calculateWorldMatrix(matrix);
+            final boolean gc9133 = com.lumiyaviewer
+                    .lumiya.render.Perf9131.gcEnabled();
+            float[] calculateWorldMatrix = calculateWorldMatrix(matrix, gc9133);
             float[] currentWorldMatrix = this.worldMatrix;
             if (calculateWorldMatrix != null) {
                 if (currentWorldMatrix == null || !Arrays.equals(calculateWorldMatrix, currentWorldMatrix)) {
-                    this.worldMatrix = calculateWorldMatrix;
+                    /* BUILD 9.133: ON, calculateWorldMatrix
+                     * is per-thread scratch -- retain a
+                     * copy (the one allocation a changed
+                     * matrix needs; reference-swap
+                     * publication exactly as 9.132, no
+                     * in-place tearing). OFF it is the
+                     * fresh array, retained as before. */
+                    if (gc9133) {
+                        float[] retained =
+                                new float[16];
+                        System.arraycopy(
+                                calculateWorldMatrix, 0,
+                                retained, 0, 16);
+                        this.worldMatrix = retained;
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9133
+                                .worldMatrixChanged++;
+                    } else {
+                        this.worldMatrix = calculateWorldMatrix;
+                    }
                     this.objectCoords.set(3, calculateWorldMatrix[12], calculateWorldMatrix[13], calculateWorldMatrix[14]);
                     if (z) {
-                        Iterator<SLObjectInfo> it = this.treeNode.iterator();
-                        while (it.hasNext()) {
-                            it.next().updateWorldMatrix(true);
-                        }
+                        forEachChild9133(0, true);
                     }
+                } else if (gc9133) {
+                    com.lumiyaviewer.lumiya.render.Perf9133
+                            .worldMatrixUnchanged++;
                 }
             }
         }

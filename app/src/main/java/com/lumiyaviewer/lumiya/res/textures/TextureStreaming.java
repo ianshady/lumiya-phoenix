@@ -169,6 +169,26 @@ public final class TextureStreaming {
                 : new long[]{48L, 4_000_000L};
     }
 
+    /* BUILD 9.137: same budget packed into one long
+     * (count << 32 | nanos), no per-frame array.
+     * Rig seam asserts equality with the array form
+     * for every input combination. */
+    public static long completionBudgetPacked9137(
+            boolean enabled, boolean responsive,
+            int adaptiveLevel, int thermalShedLevel) {
+        boolean pressure = enabled
+                && (adaptiveLevel > 0
+                    || thermalShedLevel >= 2);
+        if (responsive) {
+            return pressure
+                    ? (12L << 32) | 1_500_000L
+                    : (16L << 32) | 2_000_000L;
+        }
+        return pressure
+                ? (24L << 32) | 3_000_000L
+                : (48L << 32) | 4_000_000L;
+    }
+
     public static void noteQueued() {
         if (enabled()) queued.incrementAndGet();
     }

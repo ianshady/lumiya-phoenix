@@ -273,7 +273,9 @@ public final class WebViewMediaSurface implements MediaSurface {
     }
 
     private final Context context;
-    private final SLMediaEntry entry;
+    // BUILD 9.133: non-final -- syncEntry9133 adopts a
+    // fresh entry (URL/whitelist/home) on a live surface.
+    private volatile SLMediaEntry entry;
     private final int width;
     private final int height;
     /** BUILD 8.6-diag: the size the WebView is measured,
@@ -282,6 +284,22 @@ public final class WebViewMediaSurface implements MediaSurface {
      *  the media size (width x height). */
     private final int layoutWidth;
     private final int layoutHeight;
+    /* BUILD 9.134: padded publish-canvas size. The
+     * page (width x height) occupies the corner
+     * sub-rectangle of the bottom-up publish bitmap
+     * that an AutoFix face transform crops to
+     * (MediaPolicy.paddedCanvasSize9134); the rest
+     * stays transparent padding, exactly Firestorm's
+     * POT texture. getWidth/getHeight stay the PAGE
+     * size (touch/scroll/manager semantics). */
+    private final int canvasWidth9134;
+    private final int canvasHeight9134;
+    /* BUILD 9.134 allocation: capture Canvas/Matrix
+     * reused across captures (main thread only) under
+     * gl_gc_reduction; OFF allocates per capture as
+     * 9.133. */
+    private Canvas captureCanvas9134;
+    private android.graphics.Matrix captureMatrix9134;
     private final long captureIntervalMs;
     private final float displayDensity;
     private int captureMode = CAPTURE_MODE_DRAW;
@@ -371,6 +389,12 @@ public final class WebViewMediaSurface implements MediaSurface {
                 this.displayDensity);
         this.layoutWidth = layout[0];
         this.layoutHeight = layout[1];
+        int[] canvas9134 = MediaPolicy.paddedCanvasSize9134(
+                entry != null ? entry.widthPixels : 0,
+                entry != null ? entry.heightPixels : 0,
+                this.width, this.height);
+        this.canvasWidth9134 = canvas9134[0];
+        this.canvasHeight9134 = canvas9134[1];
         this.captureIntervalMs = parcel
                 ? MediaPolicy.CAPTURE_INTERVAL_PARCEL_MS
                 : MediaPolicy.CAPTURE_INTERVAL_MOAP_MS;
@@ -517,9 +541,17 @@ public final class WebViewMediaSurface implements MediaSurface {
                     } else {
                         attachDrawHost(view);
                     }
+                    /* BUILD 9.134: publish buffers are
+                     * the padded canvas, not the page
+                     * size; capture draws the page into
+                     * its corner (transform below). */
                     buffers = new Bitmap[]{
-                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888),
-                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)};
+                            Bitmap.createBitmap(canvasWidth9134,
+                                    canvasHeight9134,
+                                    Bitmap.Config.ARGB_8888),
+                            Bitmap.createBitmap(canvasWidth9134,
+                                    canvasHeight9134,
+                                    Bitmap.Config.ARGB_8888)};
                     // BUILD 9.2-diag staging, extended by 9.4:
                     // the log proves the capture arrangement --
                     // draw mode, software layer, and NO window
@@ -537,6 +569,43 @@ public final class WebViewMediaSurface implements MediaSurface {
                 }
             }
         });
+    }
+
+    /* BUILD 9.133 (webpage sync): adopt the fresh entry
+     * and optionally navigate now. lastReportedUrl is set
+     * to the target so onPageFinished does not report this
+     * sim-driven navigation back as ObjectMediaNavigate.
+     * A blocked/errored surface gets a fresh chance on the
+     * new page: loadError clears here, the frame gate
+     * resets in onPageFinished as usual. If start()'s
+     * posted runnable has not run yet it reads the adopted
+     * entry, so it loads the new URL directly. */
+    @Override
+    public void syncEntry9133(SLMediaEntry newEntry, boolean loadNow) {
+        if (newEntry != null) {
+            this.entry = newEntry;
+        }
+        String url = newEntry != null ? newEntry.currentURL : "";
+        if (url == null || url.isEmpty()) {
+            url = newEntry != null ? newEntry.homeURL : "";
+        }
+        if (url == null) {
+            url = "";
+        }
+        this.currentUrl = url;
+        this.lastReportedUrl = url;
+        this.loadError = false;
+        if (loadNow && this.started && !this.destroyed && !url.isEmpty()) {
+            final String load = url;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!destroyed && webView != null) {
+                        webView.loadUrl(load);
+                    }
+                }
+            });
+        }
     }
 
     @Override
@@ -811,6 +880,49 @@ public final class WebViewMediaSurface implements MediaSurface {
         }
     }
 
+    /* BUILD 9.134: capture Canvas for target, reused
+     * under gl_gc_reduction (main thread only, setBitmap
+     * rebinds; transform reset by concat from identity
+     * via setMatrix in captureTransform9134). */
+    private Canvas captureCanvasFor9134(Bitmap target) {
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.captureCanvas9134 == null) {
+                this.captureCanvas9134 = new Canvas();
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .mediaCaptureReuse++;
+            }
+            this.captureCanvas9134.setBitmap(target);
+            return this.captureCanvas9134;
+        }
+        return new Canvas(target);
+    }
+
+    /* BUILD 9.134: upload transform into the PAGE
+     * corner of the padded canvas: page dims, not
+     * target dims, so the page lands at bitmap
+     * x[0,width], rows[0,height] (bottom-up) and the
+     * padding stays transparent. Matrix reused under
+     * the GC toggle. */
+    private android.graphics.Matrix captureTransform9134() {
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.captureMatrix9134 == null) {
+                this.captureMatrix9134 =
+                        new android.graphics.Matrix();
+            }
+            android.graphics.Matrix m =
+                    this.captureMatrix9134;
+            m.setTranslate(0f, (float) this.height);
+            m.preScale(this.width / (float) layoutWidth,
+                    -(this.height / (float) layoutHeight));
+            return m;
+        }
+        return uploadTransform(this.width, this.height,
+                layoutWidth, layoutHeight);
+    }
+
     private void captureFrameVirtual(WebView view, Bitmap[] bufs) {
         ImageReader reader = imageReader;
         if (reader == null) {
@@ -861,9 +973,8 @@ public final class WebViewMediaSurface implements MediaSurface {
             buffer.rewind();
             virtualFrameBitmap.copyPixelsFromBuffer(buffer);
             target.eraseColor(0);
-            Canvas canvas = new Canvas(target);
-            canvas.concat(uploadTransform(target.getWidth(),
-                    target.getHeight(), layoutWidth, layoutHeight));
+            Canvas canvas = captureCanvasFor9134(target);
+            canvas.setMatrix(captureTransform9134());
             canvas.drawBitmap(virtualFrameBitmap, 0.0f, 0.0f, null);
         } catch (Exception e) {
             Debug.Warning(e);
@@ -875,7 +986,8 @@ public final class WebViewMediaSurface implements MediaSurface {
             } catch (Exception ignored) {
             }
         }
-        if (isTransparentSample(target)) {
+        if (isTransparentSample9134(target, this.width,
+                this.height)) {
             virtualTransparentStreak++;
             if (shouldFallbackVirtual(virtualImageSeen, 0L,
                     virtualTransparentStreak)) {
@@ -884,15 +996,28 @@ public final class WebViewMediaSurface implements MediaSurface {
             return;
         }
         virtualTransparentStreak = 0;
-        if (!isAllBlack(target) && uniformSample(target) == null) {
+        if (!isAllBlack9134(target, this.width, this.height)
+                && uniformSample9134(target, this.width,
+                        this.height) == null) {
             virtualVariedFrameSeen = true;
         }
         publishFrame(target, back);
     }
 
     static boolean isTransparentSample(Bitmap bitmap) {
-        int w = bitmap.getWidth();
-        int h = bitmap.getHeight();
+        return isTransparentSample9134(bitmap,
+                bitmap.getWidth(), bitmap.getHeight());
+    }
+
+    /* BUILD 9.134: bounded to the page corner;
+     * padding is transparent by construction and
+     * must not read as a transparent capture. */
+    static boolean isTransparentSample9134(Bitmap bitmap,
+            int boundW, int boundH) {
+        int w = Math.min(bitmap.getWidth(),
+                Math.max(1, boundW));
+        int h = Math.min(bitmap.getHeight(),
+                Math.max(1, boundH));
         int stepX = Math.max(1, w / 32);
         int stepY = Math.max(1, h / 32);
         for (int y = stepY / 2; y < h; y += stepY) {
@@ -959,7 +1084,7 @@ public final class WebViewMediaSurface implements MediaSurface {
             // so a partial draw cannot leave stale content in
             // the reused double buffers.
             target.eraseColor(0);
-            Canvas canvas = new Canvas(target);
+            Canvas canvas = captureCanvasFor9134(target);
             // BUILD 8.4-diag (orientation fix): flip the
             // captured frame vertically into the publish
             // buffer, so the publish bitmap follows the
@@ -988,8 +1113,7 @@ public final class WebViewMediaSurface implements MediaSurface {
             // the layout->bitmap scale (uploadTransform): the
             // view draws at layout size, the publish bitmap
             // stays at media size.
-            canvas.concat(uploadTransform(target.getWidth(), target.getHeight(),
-                    layoutWidth, layoutHeight));
+            canvas.setMatrix(captureTransform9134());
             view.draw(canvas);
         } catch (Exception e) {
             Debug.Warning(e);
@@ -1002,8 +1126,14 @@ public final class WebViewMediaSurface implements MediaSurface {
      *  no-content gate over the back buffer and publish it
      *  as the front frame when the gate allows. */
     private void publishFrame(Bitmap target, int back) {
+        /* BUILD 9.134: no-content sampling is bounded
+         * to the page corner; transparent padding must
+         * not make a uniform page look varied (or a
+         * varied page uniform). */
         int verdict = this.frameGate.onFrame(
-                isAllBlack(target), uniformSample(target) != null);
+                isAllBlack9134(target, this.width, this.height),
+                uniformSample9134(target, this.width,
+                        this.height) != null);
         if (verdict != NoContentGate.PUBLISH) {
             // No-content frames never publish: the face keeps
             // whatever it last had (placeholder or a good
@@ -1060,8 +1190,19 @@ public final class WebViewMediaSurface implements MediaSurface {
      *  Transparent (never-painted) pixels count as black --
      *  an unpainted capture is not content. */
     public static boolean isAllBlack(Bitmap bitmap) {
-        int w = bitmap.getWidth();
-        int h = bitmap.getHeight();
+        return isAllBlack9134(bitmap, bitmap.getWidth(),
+                bitmap.getHeight());
+    }
+
+    /* BUILD 9.134: isAllBlack bounded to the page
+     * corner [0,boundW]x[0,boundH] of a padded
+     * publish bitmap. */
+    public static boolean isAllBlack9134(Bitmap bitmap,
+            int boundW, int boundH) {
+        int w = Math.min(bitmap.getWidth(),
+                Math.max(1, boundW));
+        int h = Math.min(bitmap.getHeight(),
+                Math.max(1, boundH));
         int stepX = Math.max(1, w / 32);
         int stepY = Math.max(1, h / 32);
         for (int y = stepY / 2; y < h; y += stepY) {
@@ -1085,8 +1226,18 @@ public final class WebViewMediaSurface implements MediaSurface {
      *  never-composited white background above all -- is not
      *  content even though the black check reads it as such. */
     public static Integer uniformSample(Bitmap bitmap) {
-        int w = bitmap.getWidth();
-        int h = bitmap.getHeight();
+        return uniformSample9134(bitmap, bitmap.getWidth(),
+                bitmap.getHeight());
+    }
+
+    /* BUILD 9.134: uniformSample bounded to the page
+     * corner (see isAllBlack9134). */
+    public static Integer uniformSample9134(Bitmap bitmap,
+            int boundW, int boundH) {
+        int w = Math.min(bitmap.getWidth(),
+                Math.max(1, boundW));
+        int h = Math.min(bitmap.getHeight(),
+                Math.max(1, boundH));
         int stepX = Math.max(1, w / 32);
         int stepY = Math.max(1, h / 32);
         int first = 0;
@@ -1257,6 +1408,37 @@ public final class WebViewMediaSurface implements MediaSurface {
     @Override
     public int getHeight() {
         return this.height;
+    }
+
+    @Override
+    public int getCanvasWidth9134() {
+        return this.canvasWidth9134;
+    }
+
+    @Override
+    public int getCanvasHeight9134() {
+        return this.canvasHeight9134;
+    }
+
+    @Override
+    public int getLayoutWidth9134() {
+        return this.layoutWidth;
+    }
+
+    @Override
+    public int getLayoutHeight9134() {
+        return this.layoutHeight;
+    }
+
+    @Override
+    public float getDensity9134() {
+        return this.displayDensity;
+    }
+
+    @Override
+    public String getCaptureMode9134() {
+        return this.captureMode == CAPTURE_MODE_VIRTUAL
+                ? "virtual" : "draw";
     }
 
     @Override

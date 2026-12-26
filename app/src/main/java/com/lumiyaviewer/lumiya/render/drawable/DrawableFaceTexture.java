@@ -546,6 +546,35 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         return !hasLiveMediaSurface();
     }
 
+    /* BUILD 9.134 (occlusion never engaged, carrier):
+     * isAlphaOpaque is true ONLY when an alpha channel
+     * is present and 255 everywhere (OpenJPEG verdict
+     * requires 2/4+ components). A texture with NO
+     * alpha channel -- the common opaque wall/floor
+     * texture -- reads alphaOpaque=false, so
+     * DrawablePrim.solidOpaqueFaces rejected nearly
+     * every classic prim and occluders stayed 0 in
+     * every scan since 9.126. Provably opaque is:
+     * a verdict was actually observed (everLoaded,
+     * incl. the verdict-cache seed) AND (no alpha
+     * layer OR alpha 255 everywhere) AND not
+     * alpha-mask AND no live media substituting.
+     * Unknown verdict (never loaded) is NOT opaque:
+     * fail-open, the prim draws and never occludes. */
+    public final boolean isProvablyOpaque9134() {
+        return this.everLoaded
+                && (!this.hasAlphaLayer || this.alphaOpaque)
+                && !this.alphaMask
+                && !hasLiveMediaSurface();
+    }
+
+    /* BUILD 9.134: whether any alpha verdict was
+     * observed for this holder (dev/rejection
+     * accounting: unknown vs known-not-opaque). */
+    public final boolean alphaVerdictKnown9134() {
+        return this.everLoaded;
+    }
+
     /* A live media surface substituting for this face's
      * texture: the placeholder texture's verdicts say
      * nothing about the media frame. */

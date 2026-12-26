@@ -196,8 +196,170 @@ public class SpatialTreeNode extends InlineList<DrawListEntry> {
         this.parent.shrinkBoundingBox();
     }
 
+    /* BUILD 9.138: distinct-entry count of an
+     * entry list with zero allocation (Floyd
+     * tortoise-hare). Returns exactly the number
+     * of entries the 9.107 IdentityHashMap cycle
+     * guard would admit: every entry of an acyclic
+     * list, or mu+lambda (tail + cycle) of a
+     * cyclic one -- the walk stops before the
+     * first repeat either way. Pure; rig-tested
+     * against the map reference. */
+    public static int distinctEntryCount9138(
+            DrawListEntry first) {
+        if (first == null) {
+            return 0;
+        }
+        DrawListEntry slow = first;
+        DrawListEntry fast = first;
+        while (fast != null && fast.getNext() != null) {
+            slow = slow.getNext();
+            fast = fast.getNext().getNext();
+            if (slow == fast) {
+                int mu = 0;
+                slow = first;
+                while (slow != fast) {
+                    slow = slow.getNext();
+                    fast = fast.getNext();
+                    mu++;
+                }
+                int lambda = 1;
+                fast = slow.getNext();
+                while (fast != slow) {
+                    fast = fast.getNext();
+                    lambda++;
+                }
+                return mu + lambda;
+            }
+        }
+        int count = 0;
+        for (DrawListEntry e = first; e != null;
+                e = e.getNext()) {
+            count++;
+        }
+        return count;
+    }
+
+    /* BUILD 9.138: allocation-free shrink union.
+     * Identical result to the 9.137 body below:
+     * entry boxes in list order (distinct entries
+     * only, cycle guard above), then child node
+     * positions in array order, Math.min/max
+     * folding (NaN propagates and counts as
+     * changed), no copy when nothing accumulated
+     * or the union already equals position.
+     * Returns packed (entriesWalked << 1) |
+     * (changed ? 1 : 0); position is updated in
+     * place exactly when changed. */
+    public static long applyShrink9138(
+            DrawListEntry first,
+            SpatialTreeNode[] children,
+            float[] position) {
+        int limit = distinctEntryCount9138(first);
+        float f0 = 0.0f;
+        float f1 = 0.0f;
+        float f2 = 0.0f;
+        float f3 = 0.0f;
+        float f4 = 0.0f;
+        float f5 = 0.0f;
+        boolean has = false;
+        int walked = 0;
+        DrawListEntry e = first;
+        while (e != null && walked < limit) {
+            float[] bb = e.boundingBox;
+            if (!has) {
+                f0 = bb[0];
+                f1 = bb[1];
+                f2 = bb[2];
+                f3 = bb[3];
+                f4 = bb[4];
+                f5 = bb[5];
+                has = true;
+            } else {
+                f0 = Math.min(f0, bb[0]);
+                f1 = Math.min(f1, bb[1]);
+                f2 = Math.min(f2, bb[2]);
+                f3 = Math.max(f3, bb[3]);
+                f4 = Math.max(f4, bb[4]);
+                f5 = Math.max(f5, bb[5]);
+            }
+            e = e.getNext();
+            walked++;
+        }
+        if (children != null) {
+            for (SpatialTreeNode child : children) {
+                if (child != null) {
+                    float[] p = child.position;
+                    if (!has) {
+                        f0 = p[0];
+                        f1 = p[1];
+                        f2 = p[2];
+                        f3 = p[3];
+                        f4 = p[4];
+                        f5 = p[5];
+                        has = true;
+                    } else {
+                        f0 = Math.min(f0, p[0]);
+                        f1 = Math.min(f1, p[1]);
+                        f2 = Math.min(f2, p[2]);
+                        f3 = Math.max(f3, p[3]);
+                        f4 = Math.max(f4, p[4]);
+                        f5 = Math.max(f5, p[5]);
+                    }
+                }
+            }
+        }
+        if (!has) {
+            return ((long) walked) << 1;
+        }
+        boolean changed = !(position[0] == f0
+                && position[1] == f1
+                && position[2] == f2
+                && position[3] == f3
+                && position[4] == f4
+                && position[5] == f5);
+        if (changed) {
+            position[0] = f0;
+            position[1] = f1;
+            position[2] = f2;
+            position[3] = f3;
+            position[4] = f4;
+            position[5] = f5;
+        }
+        return (((long) walked) << 1)
+                | (changed ? 1L : 0L);
+    }
+
     private final void shrinkBoundingBox() {
         if (this.parent != null) {
+            /* BUILD 9.138 spatialObjects allocation:
+             * gated allocation-free shrink (see
+             * Perf9138). OFF falls through to the
+             * exact 9.137 body. Copy happens inside
+             * applyShrink9138; markDirty, parent
+             * recursion and setTreeWalkNeeded keep
+             * the 9.137 order. */
+            if (com.lumiyaviewer.lumiya.render
+                    .Perf9131.gcEnabled()) {
+                long packed = applyShrink9138(
+                        getFirst(), this.children,
+                        this.position);
+                com.lumiyaviewer.lumiya.render
+                        .Perf9138
+                        .shrinkAllocAvoided9138++;
+                com.lumiyaviewer.lumiya.render
+                        .Perf9138.shrinkEntries9138
+                        += packed >> 1;
+                if ((packed & 1L) != 0L) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9138
+                            .shrinkChanged9138++;
+                    this.spatialTree.markDirty(this);
+                    this.parent.shrinkBoundingBox();
+                    this.spatialTree.setTreeWalkNeeded();
+                }
+                return;
+            }
             float[] floats = new float[6];
             DrawListEntry first = getFirst();
             boolean z3 = false;

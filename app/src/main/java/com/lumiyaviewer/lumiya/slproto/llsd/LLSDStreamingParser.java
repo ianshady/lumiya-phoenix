@@ -52,7 +52,17 @@ public class LLSDStreamingParser {
 
     @JvmStatic
     public static final void parseAny(InputStream inputStream, String str, LLSDContentHandler lLSDContentHandler) throws LLSDXMLException {
-        INSTANCE.parseAny(inputStream, str, lLSDContentHandler);
+        /* BUILD 9.137 sampling: LLSD parse. */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_LLSD_PARSE);
+        try {
+            INSTANCE.parseAny(inputStream, str, lLSDContentHandler);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
     }
 
     @JvmStatic

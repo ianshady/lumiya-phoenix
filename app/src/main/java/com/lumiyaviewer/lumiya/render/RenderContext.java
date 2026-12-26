@@ -764,23 +764,70 @@ public final class RenderContext {
      * smaller budget while responsive (was: skipped
      * entirely until finger-up, then metered out). */
     public final void runLoadQueue$app_debug(boolean responsive) {
+        /* BUILD 9.137 sampling: GL load queue
+         * (texture upload completions; nested in
+         * renderFrame, outermost sampled wins). */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_GL_LOAD_QUEUE);
+        try {
+            runLoadQueue9137(responsive);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
+    }
+
+    private final void runLoadQueue9137(boolean responsive) {
         /* BUILD 9.127: streaming tightens the per-frame
          * completion budget only under Adaptive/thermal
          * pressure; otherwise (and toggle OFF) the exact
          * 9.126 budget. At least one completion always
          * runs, so this paces, never stalls. */
-        long[] budget = com.lumiyaviewer.lumiya.res
-                .textures.TextureStreaming.completionBudget(
-                        com.lumiyaviewer.lumiya.res.textures
-                                .TextureStreaming.enabled(),
-                        responsive,
-                        GlobalOptions.INSTANCE.getInstance()
-                                .adaptiveLevel,
-                        com.lumiyaviewer.lumiya.res.textures
-                                .TextureCache
-                                .thermalShedLevel());
-        this.loadQueue.RunLoadQueue(this,
-                (int) budget[0], budget[1]);
+        /* BUILD 9.137 allocation: packed budget --
+         * was a fresh long[2] every frame. Values
+         * identical (TextureStreaming seam test);
+         * OFF keeps the exact 9.136 array form. */
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            long packed = com.lumiyaviewer.lumiya.res
+                    .textures.TextureStreaming
+                    .completionBudgetPacked9137(
+                            com.lumiyaviewer.lumiya.res
+                                    .textures
+                                    .TextureStreaming
+                                    .enabled(),
+                            responsive,
+                            GlobalOptions.INSTANCE
+                                    .getInstance()
+                                    .adaptiveLevel,
+                            com.lumiyaviewer.lumiya.res
+                                    .textures.TextureCache
+                                    .thermalShedLevel());
+            com.lumiyaviewer.lumiya.render.Perf9137
+                    .budgetPacked9137++;
+            this.loadQueue.RunLoadQueue(this,
+                    (int) (packed >>> 32),
+                    packed & 0xffffffffL);
+        } else {
+            long[] budget = com.lumiyaviewer.lumiya.res
+                    .textures.TextureStreaming
+                    .completionBudget(
+                            com.lumiyaviewer.lumiya.res
+                                    .textures
+                                    .TextureStreaming
+                                    .enabled(),
+                            responsive,
+                            GlobalOptions.INSTANCE
+                                    .getInstance()
+                                    .adaptiveLevel,
+                            com.lumiyaviewer.lumiya.res
+                                    .textures.TextureCache
+                                    .thermalShedLevel());
+            this.loadQueue.RunLoadQueue(this,
+                    (int) budget[0], budget[1]);
+        }
     }
 
     public final void stopLoadQueue$app_debug() {

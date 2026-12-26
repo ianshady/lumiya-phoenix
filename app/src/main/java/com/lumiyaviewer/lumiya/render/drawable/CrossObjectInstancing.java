@@ -72,9 +72,23 @@ public final class CrossObjectInstancing {
     public static volatile long totalSaved;
     public static volatile long totalFallbacks;
 
+    /* BUILD 9.133 allocation hunt: groups were
+     * ArrayList<Integer> -- a list + backing array
+     * per distinct candidate prim and a boxed
+     * Integer per candidate index, every frame.
+     * Primitive IntList9133 either way (insertion
+     * order identical; this part is an ungated
+     * order-identical conversion, so toggle OFF
+     * is behaviour-identical but not allocation-
+     * identical here); ON additionally pools the
+     * lists and reuses the drawn-flag scratch. */
     private static final IdentityHashMap<DrawablePrim,
-            ArrayList<Integer>> GROUPS =
-            new IdentityHashMap<>();
+            com.lumiyaviewer.lumiya.utils.IntList9133>
+            GROUPS = new IdentityHashMap<>();
+    private static final ArrayList<
+            com.lumiyaviewer.lumiya.utils.IntList9133>
+            GROUP_POOL9133 = new ArrayList<>();
+    private static boolean[] drawnScratch9133;
     private static float[] instanceData = new float[0];
     private static FloatBuffer instanceBuffer;
     private static int instanceBufferId;
@@ -154,6 +168,8 @@ public final class CrossObjectInstancing {
                 || renderPasses == null) {
             return null;
         }
+        final boolean gc9133 = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled();
         GROUPS.clear();
         for (int idx : opaqueOrder) {
             if (idx < 0 || idx >= objects.size()
@@ -169,20 +185,37 @@ public final class CrossObjectInstancing {
                 continue;
             }
             DrawablePrim prim = obj.getDrawablePrim();
-            ArrayList<Integer> group = GROUPS.get(prim);
+            com.lumiyaviewer.lumiya.utils.IntList9133
+                    group = GROUPS.get(prim);
             if (group == null) {
-                group = new ArrayList<>();
+                if (gc9133 && !GROUP_POOL9133.isEmpty()) {
+                    group = GROUP_POOL9133.remove(
+                            GROUP_POOL9133.size() - 1);
+                    group.clear();
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9133
+                            .instanceListsPooled++;
+                } else {
+                    group = new com.lumiyaviewer.lumiya
+                            .utils.IntList9133();
+                }
                 GROUPS.put(prim, group);
             }
             group.add(idx);
+            if (gc9133) {
+                com.lumiyaviewer.lumiya.render.Perf9133
+                        .instanceBoxingAvoided++;
+            }
         }
         boolean[] drawn = null;
         boolean programStaged = false;
         try {
             for (java.util.Map.Entry<DrawablePrim,
-                    ArrayList<Integer>> entry
+                    com.lumiyaviewer.lumiya.utils
+                            .IntList9133> entry
                     : GROUPS.entrySet()) {
-                ArrayList<Integer> group =
+                com.lumiyaviewer.lumiya.utils
+                        .IntList9133 group =
                         entry.getValue();
                 if (group.size() < 2) {
                     continue;
@@ -215,9 +248,32 @@ public final class CrossObjectInstancing {
                             instanceBufferId, count);
                 }
                 if (drawn == null) {
-                    drawn = new boolean[objects.size()];
+                    if (gc9133) {
+                        if (drawnScratch9133 == null
+                                || drawnScratch9133.length
+                                        < objects.size()) {
+                            drawnScratch9133 =
+                                    new boolean[Math.max(
+                                            objects.size(),
+                                            1024)];
+                        } else {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9133
+                                    .drawnScratchReused++;
+                        }
+                        java.util.Arrays.fill(
+                                drawnScratch9133, 0,
+                                objects.size(), false);
+                        drawn = drawnScratch9133;
+                    } else {
+                        drawn = new boolean[
+                                objects.size()];
+                    }
                 }
-                for (int idx : group) {
+                for (int gi9133 = 0;
+                        gi9133 < group.size();
+                        gi9133++) {
+                    int idx = group.get(gi9133);
                     drawn[idx] = true;
                     renderPasses[idx] = 1;
                 }
@@ -237,6 +293,14 @@ public final class CrossObjectInstancing {
             frameFallbacks++;
             totalFallbacks++;
         } finally {
+            if (gc9133) {
+                for (com.lumiyaviewer.lumiya.utils
+                        .IntList9133 group
+                        : GROUPS.values()) {
+                    group.clear();
+                    GROUP_POOL9133.add(group);
+                }
+            }
             GROUPS.clear();
             if (programStaged) {
                 /* Next normal prim restages program,

@@ -279,12 +279,28 @@ public class GLLoadedTexture extends GLResourceTexture {
         return w;
     }
 
-    private static void scheduleSidecarEncode(
-            final boolean astc, final byte[] pixels,
+    /* BUILD 9.136 allocation: returns whether the
+     * encode was actually scheduled. The pixel copy
+     * (w*h*4, up to 1MB at the 512 tier) is taken
+     * only after the pressure/queue-cap/dedup gates
+     * accept, instead of as a call argument before
+     * them -- a dropped or duplicate schedule no
+     * longer allocates the copy it throws away.
+     * Gated: OFF copies first and discards on drop,
+     * exact 9.135. */
+    private static boolean scheduleSidecarEncode(
+            final boolean astc, final OpenJPEG openJPEG,
             final int w, final int h, final File cacheFile,
             final java.util.function.BooleanSupplier
                     mayWriteSidecar) {
-        if (cacheFile == null || pixels == null) return;
+        if (cacheFile == null || openJPEG == null) {
+            return false;
+        }
+        boolean gcOn = com.lumiyaviewer.lumiya.render
+                .Perf9131.gcEnabled();
+        final byte[] earlyPixels = gcOn ? null
+                : openJPEG.rgbaPixelsCopy();
+        if (!gcOn && earlyPixels == null) return false;
         /* BUILD 9.112: derived-write gate. While the
          * disk cache is emergency-latched, sidecar
          * encode CPU + tex2 writes are pure churn (the
@@ -297,20 +313,45 @@ public class GLLoadedTexture extends GLResourceTexture {
                 .TextureCache.emergencyLatched()
                 || com.lumiyaviewer.lumiya.res.textures
                         .TextureCache.cachePressureActive()) {
-            return;
+            if (gcOn) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .pixelCopyAvoidedOnDrop++;
+            }
+            return false;
         }
         final String key = cacheFile.getAbsolutePath();
         if (!sidecarQueueAccept(SIDECAR_IN_FLIGHT.size())) {
             SIDECAR_QUEUE_DROPS.incrementAndGet();
-            return;
+            if (gcOn) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .pixelCopyAvoidedOnDrop++;
+            }
+            return false;
         }
         if (!SIDECAR_IN_FLIGHT.add(key)) {
             SIDECAR_DEDUP_SKIPS.incrementAndGet();
-            return;
+            if (gcOn) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .pixelCopyAvoidedOnDrop++;
+            }
+            return false;
         }
+        final byte[] pixels = gcOn
+                ? openJPEG.rgbaPixelsCopy() : earlyPixels;
+        if (pixels == null) {
+            SIDECAR_IN_FLIGHT.remove(key);
+            return false;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9136.siteBytes(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_SIDECAR, pixels.length);
         try {
             sidecarWorker().execute(new Runnable() {
                 @Override public void run() {
+                    int sampleToken = com.lumiyaviewer
+                            .lumiya.render.Perf9136.begin(
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9136.CAT_SIDECAR);
                     try {
                         Etc2AlphaEncoder.Result result = astc
                                 ? AstcEncoder.encodeMipChain(
@@ -325,12 +366,16 @@ public class GLLoadedTexture extends GLResourceTexture {
                     } catch (Throwable t) {
                         Debug.Warning(t);
                     } finally {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9136.end(sampleToken);
                         SIDECAR_IN_FLIGHT.remove(key);
                     }
                 }
             });
+            return true;
         } catch (Throwable t) {
             SIDECAR_IN_FLIGHT.remove(key);
+            return false;
         }
     }
 
@@ -345,10 +390,30 @@ public class GLLoadedTexture extends GLResourceTexture {
                     + Thread.currentThread().getId());
             FileOutputStream out = new FileOutputStream(tmp);
             try {
-                out.write(astc
-                        ? AstcEncoder.serialize(result, w, h)
-                        : Etc2AlphaEncoder.serialize(
-                                result, w, h));
+                /* BUILD 9.136: stream header+levels
+                 * instead of serialize()'s full-size
+                 * copy array (bytes identical). OFF is
+                 * the exact 9.135 serialize path. */
+                if (com.lumiyaviewer.lumiya.render
+                        .Perf9131.gcEnabled()) {
+                    int total = astc
+                            ? AstcEncoder
+                                    .writeSerialized9136(
+                                            out, result, w, h)
+                            : Etc2AlphaEncoder
+                                    .writeSerialized9136(
+                                            out, result, w, h);
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9136
+                            .sidecarWriteCopyBytesAvoided
+                            += total;
+                } else {
+                    out.write(astc
+                            ? AstcEncoder.serialize(
+                                    result, w, h)
+                            : Etc2AlphaEncoder.serialize(
+                                    result, w, h));
+                }
             } finally {
                 out.close();
             }
@@ -448,9 +513,11 @@ public class GLLoadedTexture extends GLResourceTexture {
             // to ETC2 EAC below (dedicated alpha block,
             // desk-measured small on the same synthetics,
             // now behind the alpha-specific gate).
+            boolean astcScheduled9136 = false;
             if (astcSelected && astcSupported()
                     && AlphaMaskPolicy.astcEligible(this.hasAlphaLayer, this.alphaOpaque)) {
-                etc2 = loadOrEncodeAstc(openJPEG, astcCacheFile,
+                boolean[] scheduled9136 = new boolean[1];
+                etc2 = loadOrEncodeAstc(openJPEG, astcCacheFile, scheduled9136,
                         () -> com.lumiyaviewer.lumiya.res.textures.TextureCache
                                 .mayWriteSidecar(
                                         com.lumiyaviewer.lumiya.res.textures.TextureCache
@@ -464,9 +531,35 @@ public class GLLoadedTexture extends GLResourceTexture {
                             AstcEncoder.GL_COMPRESSED_RGBA_ASTC_6X6_KHR;
                 } else {
                     etc2 = null;
+                    astcScheduled9136 = scheduled9136[0];
                 }
             }
-            if (etc2 == null) {
+            /* BUILD 9.136 allocation: an ASTC sidecar
+             * miss scheduled the ASTC encode; 9.135
+             * then ALSO ran the ETC2 load-or-encode,
+             * taking a second w*h*4 pixel copy and
+             * scheduling a second full mip-chain
+             * encode for the same texture (the ETC2
+             * chain was then never used once the ASTC
+             * sidecar landed). Now the texture uploads
+             * uncompressed this load and the next load
+             * takes the ASTC sidecar. An ASTC rejected
+             * marker (etc2 non-null, not accepted,
+             * nothing scheduled) still falls through
+             * to ETC2 exactly as 9.135, so a gate-
+             * rejected texture still gets its ETC2
+             * chain. Gated: OFF double-schedules
+             * exactly as 9.135. */
+            if (etc2 == null && astcScheduled9136
+                    && com.lumiyaviewer.lumiya.render
+                            .Perf9131.gcEnabled()) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .doubleSidecarAvoided++;
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .doubleSidecarPixelBytesAvoided
+                        += (long) this.width * this.height
+                                * 4L;
+            } else if (etc2 == null) {
                 etc2 = loadOrEncodeEtc2(openJPEG, etc2CacheFile,
                         () -> com.lumiyaviewer.lumiya.res.textures.TextureCache
                                 .mayWriteSidecar(
@@ -541,86 +634,102 @@ public class GLLoadedTexture extends GLResourceTexture {
      * as loadOrEncodeEtc2 below. */
     private static Etc2AlphaEncoder.Result loadOrEncodeAstc(
             OpenJPEG openJPEG, File cacheFile,
+            boolean[] scheduledOut,
             java.util.function.BooleanSupplier mayWriteSidecar) {
-        if (cacheFile != null) {
-            try {
-                if (cacheFile.isFile() && cacheFile.length() > 0
-                        && cacheFile.length() <= 64 * 1024 * 1024) {
-                    byte[] data = new byte[(int) cacheFile.length()];
-                    FileInputStream in = new FileInputStream(cacheFile);
-                    try {
-                        int read = 0;
-                        while (read < data.length) {
-                            int n = in.read(data, read, data.length - read);
-                            if (n < 0) break;
-                            read += n;
-                        }
-                        if (read == data.length) {
-                            Etc2AlphaEncoder.Result cached =
-                                    AstcEncoder.deserialize(
-                                            data, openJPEG.width, openJPEG.height);
-                            if (cached != null) {
-                                com.lumiyaviewer.lumiya.res.textures
-                                        .TextureCache
-                                        .touchCacheFile(cacheFile);
-                                return cached;
-                            }
-                        }
-                    } finally {
-                        in.close();
-                    }
-                }
-            } catch (Exception e) {
-                Debug.Warning(e);
-            }
-        }
-        /* BUILD 9.108: miss -> schedule encode off GL,
-         * upload uncompressed this load. */
-        /* BUILD 9.112: latched -> no encode, no pixel
-         * copy; upload uncompressed this load.
-         * BUILD 9.113: pressure dwell likewise. */
-        if (com.lumiyaviewer.lumiya.res.textures
-                .TextureCache.emergencyLatched()
-                || com.lumiyaviewer.lumiya.res.textures
-                        .TextureCache.cachePressureActive()) {
-            return null;
-        }
-        scheduleSidecarEncode(true,
-                openJPEG.rgbaPixelsCopy(),
-                openJPEG.width, openJPEG.height, cacheFile,
-                mayWriteSidecar);
-        return null;
+        return loadOrEncodeSidecar9136(true, openJPEG,
+                cacheFile, scheduledOut, mayWriteSidecar);
     }
 
     private static Etc2AlphaEncoder.Result loadOrEncodeEtc2(
             OpenJPEG openJPEG, File cacheFile,
             java.util.function.BooleanSupplier mayWriteSidecar) {
+        return loadOrEncodeSidecar9136(false, openJPEG,
+                cacheFile, null, mayWriteSidecar);
+    }
+
+    /* BUILD 9.136: one sidecar load-or-encode for
+     * both codecs (the 9.135 pair were byte-for-byte
+     * twins apart from codec calls). Read streams
+     * header+levels into the retained Result arrays
+     * only, instead of byte[fileLength] plus a
+     * deserialize copy of every level. scheduledOut
+     * (ASTC caller) reports a miss that actually
+     * scheduled, for the double-encode guard above.
+     * Gated: OFF reads byte[fileLength] and
+     * deserializes exactly as 9.135. */
+    private static Etc2AlphaEncoder.Result
+            loadOrEncodeSidecar9136(boolean astc,
+                    OpenJPEG openJPEG, File cacheFile,
+                    boolean[] scheduledOut,
+                    java.util.function.BooleanSupplier
+                            mayWriteSidecar) {
+        boolean gcOn = com.lumiyaviewer.lumiya.render
+                .Perf9131.gcEnabled();
         if (cacheFile != null) {
             try {
                 if (cacheFile.isFile() && cacheFile.length() > 0
                         && cacheFile.length() <= 64 * 1024 * 1024) {
-                    byte[] data = new byte[(int) cacheFile.length()];
-                    FileInputStream in = new FileInputStream(cacheFile);
+                    long fileLength = cacheFile.length();
+                    com.lumiyaviewer.lumiya.render.Perf9136
+                            .siteBytes(
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9136.CAT_SIDECAR,
+                            fileLength);
+                    Etc2AlphaEncoder.Result cached = null;
+                    FileInputStream in =
+                            new FileInputStream(cacheFile);
                     try {
-                        int read = 0;
-                        while (read < data.length) {
-                            int n = in.read(data, read, data.length - read);
-                            if (n < 0) break;
-                            read += n;
-                        }
-                        if (read == data.length) {
-                            Etc2AlphaEncoder.Result cached =
-                                    Etc2AlphaEncoder.deserialize(
-                                            data, openJPEG.width, openJPEG.height);
+                        if (gcOn) {
+                            cached = astc
+                                    ? AstcEncoder
+                                            .deserializeStream9136(
+                                                    in,
+                                                    openJPEG.width,
+                                                    openJPEG.height,
+                                                    fileLength)
+                                    : Etc2AlphaEncoder
+                                            .deserializeStream9136(
+                                                    in,
+                                                    openJPEG.width,
+                                                    openJPEG.height,
+                                                    fileLength);
                             if (cached != null) {
-                                com.lumiyaviewer.lumiya.res.textures
-                                        .TextureCache
-                                        .touchCacheFile(cacheFile);
-                                return cached;
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9136
+                                        .sidecarReadCopyBytesAvoided
+                                        += fileLength;
+                            }
+                        } else {
+                            byte[] data =
+                                    new byte[(int) fileLength];
+                            int read = 0;
+                            while (read < data.length) {
+                                int n = in.read(data, read,
+                                        data.length - read);
+                                if (n < 0) break;
+                                read += n;
+                            }
+                            if (read == data.length) {
+                                cached = astc
+                                        ? AstcEncoder.deserialize(
+                                                data,
+                                                openJPEG.width,
+                                                openJPEG.height)
+                                        : Etc2AlphaEncoder
+                                                .deserialize(
+                                                        data,
+                                                        openJPEG.width,
+                                                        openJPEG.height);
                             }
                         }
                     } finally {
                         in.close();
+                    }
+                    if (cached != null) {
+                        com.lumiyaviewer.lumiya.res.textures
+                                .TextureCache
+                                .touchCacheFile(cacheFile);
+                        return cached;
                     }
                 }
             } catch (Exception e) {
@@ -630,8 +739,8 @@ public class GLLoadedTexture extends GLResourceTexture {
         /* BUILD 9.108: miss -> schedule encode off GL,
          * upload uncompressed this load. Also kills the
          * double-encode: ASTC rejection no longer runs a
-         * second full ETC2 encode on the GL thread. */
-        /* BUILD 9.112: latched -> no encode, no pixel
+         * second full ETC2 encode on the GL thread.
+         * BUILD 9.112: latched -> no encode, no pixel
          * copy; upload uncompressed this load.
          * BUILD 9.113: pressure dwell likewise. */
         if (com.lumiyaviewer.lumiya.res.textures
@@ -640,10 +749,12 @@ public class GLLoadedTexture extends GLResourceTexture {
                         .TextureCache.cachePressureActive()) {
             return null;
         }
-        scheduleSidecarEncode(false,
-                openJPEG.rgbaPixelsCopy(),
-                openJPEG.width, openJPEG.height, cacheFile,
-                mayWriteSidecar);
+        boolean scheduled = scheduleSidecarEncode(astc,
+                openJPEG, openJPEG.width, openJPEG.height,
+                cacheFile, mayWriteSidecar);
+        if (scheduledOut != null) {
+            scheduledOut[0] = scheduled;
+        }
         return null;
     }
 

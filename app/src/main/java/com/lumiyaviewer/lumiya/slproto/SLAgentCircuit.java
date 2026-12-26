@@ -493,6 +493,20 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     private final void HandleCapsEvent(SLCapEventQueue.CapsEvent capsEvent) {
+        /* BUILD 9.137 sampling: caps event handling. */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_CAPS_EVENT);
+        try {
+            handleCapsEvent9137(capsEvent);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
+    }
+
+    private final void handleCapsEvent9137(SLCapEventQueue.CapsEvent capsEvent) {
         switch (WhenMappings.$EnumSwitchMapping$0[capsEvent.eventType.ordinal()]) {
             case 1:
                 HandleChatterBoxInvitation(capsEvent.eventBody);
@@ -1682,6 +1696,20 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
     public void HandleAvatarAnimation(AvatarAnimation avatarAnimation) {
+        /* BUILD 9.137 sampling: avatar animation. */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_AVATAR_ANIM);
+        try {
+            handleAvatarAnimation9137(avatarAnimation);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
+    }
+
+    private final void handleAvatarAnimation9137(AvatarAnimation avatarAnimation) {
         Intrinsics.checkNotNullParameter(avatarAnimation, "avatarAnimation");
         SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
         if (this.modules == null) {
@@ -1697,6 +1725,21 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     // SLObjectInfo and the render-side ControlAvatar picks it up.
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
     public void HandleObjectAnimation(ObjectAnimation objectAnimation) {
+        /* BUILD 9.137 sampling: object animation
+         * (same category as avatar animation). */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_AVATAR_ANIM);
+        try {
+            handleObjectAnimation9137(objectAnimation);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
+    }
+
+    private final void handleObjectAnimation9137(ObjectAnimation objectAnimation) {
         Intrinsics.checkNotNullParameter(objectAnimation, "objectAnimation");
         SLParcelInfo sLParcelInfo = getGridConn().parcelInfo;
         if (this.modules == null) {
@@ -1843,6 +1886,20 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
     public void HandleChatFromSimulator(ChatFromSimulator chatFromSimulator) {
+        /* BUILD 9.137 sampling: chat handling/UI. */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_CHAT);
+        try {
+            handleChatFromSimulator9137(chatFromSimulator);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
+    }
+
+    private final void handleChatFromSimulator9137(ChatFromSimulator chatFromSimulator) {
         Intrinsics.checkNotNullParameter(chatFromSimulator, "chatFromSimulator");
         SLModules modules = getModules();
         if (modules == null || !modules.getRlvController().onIncomingChat(chatFromSimulator)) {

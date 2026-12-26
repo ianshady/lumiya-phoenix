@@ -1069,9 +1069,33 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
      * for tails/wings/held linksets. Firestorm uses
      * spatial extents; Phoenix has no per-avatar
      * spatial extent, so this is the mobile proxy. */
+    /* BUILD 9.134 allocation scratch for impostor
+     * rect math (render thread only; was float[6] +
+     * float[8] per impostor per frame, plus centre /
+     * rect arrays in drawImpostor). */
+    private float[] impostorBox9134;
+    private float[] impostorV9134;
+    private float[] impostorCentre9134;
+    private float[] impostorRect9134;
+    private int[] impostorPrevFbo9134;
+    private float[] impostorPrevClear9134;
+
     private boolean impostorRect(RenderContext rc,
             float[] outCentre, float[] outNdcRect) {
-        float[] box = new float[6];
+        float[] box;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.impostorBox9134 == null) {
+                this.impostorBox9134 = new float[6];
+                this.impostorV9134 = new float[8];
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .impostorScratchReuse++;
+            }
+            box = this.impostorBox9134;
+        } else {
+            box = new float[6];
+        }
         getBoundingBox(rc, box);
         float cx = (box[0] + box[3]) * 0.5f;
         float cy = (box[1] + box[4]) * 0.5f;
@@ -1108,7 +1132,9 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         float maxX = -Float.MAX_VALUE;
         float maxY = -Float.MAX_VALUE;
         float centreZ = 0.0f;
-        float[] v = new float[8];
+        float[] v = com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled() && this.impostorV9134 != null
+                ? this.impostorV9134 : new float[8];
         for (int corner = 0; corner < 4; corner++) {
             float sx = (corner & 1) == 0 ? -halfW : halfW;
             float sz = (corner & 2) == 0 ? -halfH : halfH;
@@ -1252,10 +1278,25 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         float ky = texH / rectHpx;
         float x0px = (ndcRect[0] + 1.0f) * 0.5f * viewW;
         float y0px = (ndcRect[1] + 1.0f) * 0.5f * viewH;
-        int[] prevFbo = new int[1];
+        int[] prevFbo;
+        float[] prevClear;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.impostorPrevFbo9134 == null) {
+                this.impostorPrevFbo9134 = new int[1];
+                this.impostorPrevClear9134 = new float[4];
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .impostorScratchReuse++;
+            }
+            prevFbo = this.impostorPrevFbo9134;
+            prevClear = this.impostorPrevClear9134;
+        } else {
+            prevFbo = new int[1];
+            prevClear = new float[4];
+        }
         GLES20.glGetIntegerv(
                 GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0);
-        float[] prevClear = new float[4];
         GLES20.glGetFloatv(GLES20.GL_COLOR_CLEAR_VALUE,
                 prevClear, 0);
         boolean prevBlend = GLES20.glIsEnabled(
@@ -1334,8 +1375,23 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             this.impostorFailed = false;
         }
         if (this.impostorFailed) return false;
-        float[] centre = new float[3];
-        float[] rect = new float[6];
+        float[] centre;
+        float[] rect;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.impostorCentre9134 == null) {
+                this.impostorCentre9134 = new float[3];
+                this.impostorRect9134 = new float[6];
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .impostorScratchReuse++;
+            }
+            centre = this.impostorCentre9134;
+            rect = this.impostorRect9134;
+        } else {
+            centre = new float[3];
+            rect = new float[6];
+        }
         if (!impostorRect(rc, centre, rect)) {
             return false;
         }

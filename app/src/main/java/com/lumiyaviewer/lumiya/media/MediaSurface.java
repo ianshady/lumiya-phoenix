@@ -1,6 +1,7 @@
 package com.lumiyaviewer.lumiya.media;
 
 import android.graphics.Bitmap;
+import com.lumiyaviewer.lumiya.slproto.prims.SLMediaEntry;
 
 /**
  * BUILD 8.0-diag (web-media-parity-study.md, Phase 1): one
@@ -58,6 +59,37 @@ public interface MediaSurface {
 
     int getHeight();
 
+    /* BUILD 9.134: padded capture-canvas size (page
+     * occupies the [0,pageW]x[0,pageH] corner of the
+     * bottom-up publish bitmap). Default = page size
+     * (rig stubs, POT entries). */
+    default int getCanvasWidth9134() {
+        return getWidth();
+    }
+
+    default int getCanvasHeight9134() {
+        return getHeight();
+    }
+
+    /* BUILD 9.134 diagnostics for the dev scan:
+     * layout size, display density, capture mode.
+     * Defaults describe a stub surface. */
+    default int getLayoutWidth9134() {
+        return getWidth();
+    }
+
+    default int getLayoutHeight9134() {
+        return getHeight();
+    }
+
+    default float getDensity9134() {
+        return 1.0f;
+    }
+
+    default String getCaptureMode9134() {
+        return "stub";
+    }
+
     void setMuted(boolean muted);
 
     boolean isMuted();
@@ -71,6 +103,17 @@ public interface MediaSurface {
     }
 
     String getCurrentUrl();
+
+    /** BUILD 9.133 (webpage sync): a fresh media entry for
+     *  this surface landed (ObjectMedia refetch after a
+     *  MediaURL version change, or parcel media change).
+     *  Adopt it (current/home URL, whitelist, perms source)
+     *  and, when loadNow, navigate the live page to its
+     *  current URL without reporting ObjectMediaNavigate
+     *  back -- the change came from the sim, echoing it
+     *  would loop. Default no-op for rig stubs. */
+    default void syncEntry9133(SLMediaEntry entry, boolean loadNow) {
+    }
 
     // ---------------------------------------------------------------
     // Phase 2 interaction (BUILD 8.1-diag)

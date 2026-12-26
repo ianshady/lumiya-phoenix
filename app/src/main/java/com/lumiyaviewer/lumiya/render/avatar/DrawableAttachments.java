@@ -8,6 +8,8 @@ import com.google.common.collect.Multimap;
 import com.google.common.collect.UnmodifiableIterator;
 import com.lumiyaviewer.lumiya.Debug;
 import com.lumiyaviewer.lumiya.render.DrawableObject;
+import com.lumiyaviewer.lumiya.render.Perf9131;
+import com.lumiyaviewer.lumiya.render.Perf9133;
 import com.lumiyaviewer.lumiya.render.RenderContext;
 import com.lumiyaviewer.lumiya.render.animesh.ControlAvatar;
 import com.lumiyaviewer.lumiya.render.animesh.ControlAvatars;
@@ -133,6 +135,32 @@ public final class DrawableAttachments {
     private static final int PASS2_SLOT_NONRIGGED = 2;
     private final int[][] cachedPass2Roots = new int[3][];
     private final int[][] cachedPass2Order = new int[3][];
+    /* BUILD 9.133 allocation hunt: Draw partitioned
+     * the rigged list into four fresh ArrayLists
+     * (plus two cav-drawn lists) per avatar per
+     * pass per frame, backing arrays included.
+     * ON (gl_gc_reduction) the same lists are
+     * instance scratch, cleared at Draw start;
+     * contents, routing and order are identical
+     * (partition decision point untouched). A
+     * re-entrancy guard falls back to fresh lists
+     * if Draw ever nests on this instance. OFF
+     * allocates exactly as 9.132. Lists are cleared
+     * again on exit so no prim references are
+     * retained between frames. */
+    private final List<DrawableObject> wornAnimesh9133 =
+            new ArrayList<>();
+    private final List<ControlAvatar> wornCavs9133 =
+            new ArrayList<>();
+    private final List<ControlAvatar> partitionCavs9133 =
+            new ArrayList<>();
+    private final List<DrawableObject> ordinary9133 =
+            new ArrayList<>();
+    private final List<DrawableObject> cavDrawn9133 =
+            new ArrayList<>();
+    private final List<ControlAvatar> cavDrawnCavs9133 =
+            new ArrayList<>();
+    private boolean partitionScratchInUse9133;
     private int[] pass2Order(List<DrawableObject> subset,
             int slot) {
         int n = subset.size();
@@ -376,7 +404,21 @@ public final class DrawableAttachments {
             // non-null) are held out and drawn through their control
             // avatar afterwards, so the two skeletons' programs and
             // joint buffers never interleave.
-            List<DrawableObject> wornAnimesh = new ArrayList<>();
+            final boolean gc9133 = Perf9131.gcEnabled()
+                    && !this.partitionScratchInUse9133;
+            if (gc9133) {
+                this.partitionScratchInUse9133 = true;
+                this.wornAnimesh9133.clear();
+                this.wornCavs9133.clear();
+                this.partitionCavs9133.clear();
+                this.ordinary9133.clear();
+                this.cavDrawn9133.clear();
+                this.cavDrawnCavs9133.clear();
+                Perf9133.attachListsReused += 4;
+            }
+            List<DrawableObject> wornAnimesh = gc9133
+                    ? this.wornAnimesh9133
+                    : new ArrayList<>();
             // BUILD 9.46: the partition's control-avatar
             // resolution, kept aligned with wornAnimesh so the
             // GL30 passes below reuse it instead of resolving
@@ -384,9 +426,13 @@ public final class DrawableAttachments {
             // lookup each time). One routing answer per prim
             // for the whole Draw -- invariant A's single
             // decision point, now also a single lookup.
-            List<ControlAvatar> wornCavs = new ArrayList<>();
-            List<ControlAvatar> partitionCavs = new ArrayList<>();
-            List<DrawableObject> ordinary = new ArrayList<>();
+            List<ControlAvatar> wornCavs = gc9133
+                    ? this.wornCavs9133 : new ArrayList<>();
+            List<ControlAvatar> partitionCavs = gc9133
+                    ? this.partitionCavs9133
+                    : new ArrayList<>();
+            List<DrawableObject> ordinary = gc9133
+                    ? this.ordinary9133 : new ArrayList<>();
             boolean hasOrdinary = false;
             UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
             while (partition.hasNext()) {
@@ -511,8 +557,15 @@ public final class DrawableAttachments {
                 // completed and cleared, so nothing interleaves).
                 if (!wornAnimesh.isEmpty()) {
                     int cavFlags = 0;
-                    List<DrawableObject> cavDrawn = new ArrayList<>();
-                    List<ControlAvatar> cavDrawnCavs = new ArrayList<>();
+                    List<DrawableObject> cavDrawn = gc9133
+                            ? this.cavDrawn9133
+                            : new ArrayList<>();
+                    List<ControlAvatar> cavDrawnCavs =
+                            gc9133 ? this.cavDrawnCavs9133
+                            : new ArrayList<>();
+                    if (gc9133) {
+                        Perf9133.attachListsReused += 2;
+                    }
                     for (int wi = 0; wi < wornAnimesh.size(); wi++) {
                         DrawableObject obj = wornAnimesh.get(wi);
                         ControlAvatar cav = wornCavs.get(wi);
@@ -582,8 +635,15 @@ public final class DrawableAttachments {
                 }
                 if (!wornAnimesh.isEmpty()) {
                     int cavFlags20 = 0;
-                    List<DrawableObject> cavDrawn20 = new ArrayList<>();
-                    List<ControlAvatar> cavDrawnCavs20 = new ArrayList<>();
+                    List<DrawableObject> cavDrawn20 =
+                            gc9133 ? this.cavDrawn9133
+                            : new ArrayList<>();
+                    List<ControlAvatar> cavDrawnCavs20 =
+                            gc9133 ? this.cavDrawnCavs9133
+                            : new ArrayList<>();
+                    if (gc9133) {
+                        Perf9133.attachListsReused += 2;
+                    }
                     for (int wi20 = 0; wi20 < wornAnimesh.size(); wi20++) {
                         DrawableObject obj20c = wornAnimesh.get(wi20);
                         ControlAvatar cav20 = wornCavs.get(wi20);
@@ -637,6 +697,20 @@ public final class DrawableAttachments {
                         obj3.DrawRigged(renderContext, avatarSkeleton, 3);
                     }
                 }
+            }
+            if (gc9133) {
+                /* BUILD 9.133: release partition
+                 * scratch (drop prim references). If
+                 * Draw threw, the in-use guard stays
+                 * set and later draws allocate fresh
+                 * -- fail-safe, never wrong routing. */
+                this.wornAnimesh9133.clear();
+                this.wornCavs9133.clear();
+                this.partitionCavs9133.clear();
+                this.ordinary9133.clear();
+                this.cavDrawn9133.clear();
+                this.cavDrawnCavs9133.clear();
+                this.partitionScratchInUse9133 = false;
             }
         }
         /* BUILD 9.110: non-rigged worn alpha gets a

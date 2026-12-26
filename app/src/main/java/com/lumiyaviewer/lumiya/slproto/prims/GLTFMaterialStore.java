@@ -972,6 +972,19 @@ public final class GLTFMaterialStore {
 
     /* JADX INFO: Access modifiers changed from: private */
     public final void onAssetBytes(UUID assetID, byte[] bytes) {
+        int sampleToken9136 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_MATERIAL_PARSE);
+        try {
+            onAssetBytesBody9136(assetID, bytes);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9136);
+        }
+    }
+
+    private final void onAssetBytesBody9136(UUID assetID, byte[] bytes) {
         GLTFMaterial material = GLTFMaterial.INSTANCE.fromAssetJSON(extractGLTFJson(bytes));
         if (material == null) {
             Debug.Printf("GLTF: material asset %s did not parse as glTF JSON", assetID);

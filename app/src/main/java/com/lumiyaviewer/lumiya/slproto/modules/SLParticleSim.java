@@ -69,6 +69,15 @@ public final class SLParticleSim extends SLModule {
     private float[] resolveBaseScratch;
     private float[] resolveMulScratch;
     private float[] resolveQuatScratch;
+    /* BUILD 9.133 allocation hunt scratch (render
+     * thread, like the resolve scratch above):
+     * reconcile seen-ID primitive set and the
+     * shuffled source-order list, reused across
+     * frames when gl_gc_reduction is ON. OFF
+     * allocates exactly as 9.132. */
+    private com.lumiyaviewer.lumiya.utils.IntSet9133
+            seen9133;
+    private ArrayList<SourceState> order9133;
 
     /* JADX INFO: renamed from: Companion, reason: from kotlin metadata */
     public static final Companion INSTANCE = new Companion(null);
@@ -411,11 +420,34 @@ public final class SLParticleSim extends SLModule {
         step(dtRaw, visibleLocalIDs, cameraPos, pixelMeterRatio, null);
     }
 
+    /* BUILD 9.133: primitive visible-ID entry point
+     * (gl_gc_reduction ON). Same step, same gating
+     * answers; the set is only read, never retained. */
+    public final void step(float dtRaw,
+            com.lumiyaviewer.lumiya.utils.IntSet9133
+                    visibleLocalIDs,
+            LLVector3 cameraPos, float pixelMeterRatio,
+            LLVector3 myAviPosition) {
+        Intrinsics.checkNotNullParameter(visibleLocalIDs, "visibleLocalIDs");
+        stepImpl9133(dtRaw, null, visibleLocalIDs,
+                cameraPos, pixelMeterRatio, myAviPosition);
+    }
+
     /* BUILD 9.41: myAviPosition threaded to source resolution
      * so worn emitters on the own avatar follow the same
      * position the renderer draws them at. */
     public final void step(float dtRaw, Set<Integer> visibleLocalIDs, LLVector3 cameraPos, float pixelMeterRatio, LLVector3 myAviPosition) {
         Intrinsics.checkNotNullParameter(visibleLocalIDs, "visibleLocalIDs");
+        stepImpl9133(dtRaw, visibleLocalIDs, null,
+                cameraPos, pixelMeterRatio, myAviPosition);
+    }
+
+    private final void stepImpl9133(float dtRaw,
+            Set<Integer> visibleLocalIDs,
+            com.lumiyaviewer.lumiya.utils.IntSet9133
+                    visibleIds9133,
+            LLVector3 cameraPos, float pixelMeterRatio,
+            LLVector3 myAviPosition) {
         Intrinsics.checkNotNullParameter(cameraPos, "cameraPos");
         if (this.clearPending) {
             this.clearPending = false;
@@ -442,11 +474,35 @@ public final class SLParticleSim extends SLModule {
             adaptRates(cap);
         }
         if (!this.sources.isEmpty()) {
-            ArrayList<SourceState> order = new ArrayList(this.sources.values());
+            /* BUILD 9.133: reuse the order list (same
+             * contents, same shuffle algorithm and
+             * random source) instead of copying
+             * sources.values() into a fresh list +
+             * backing array every frame. */
+            ArrayList<SourceState> order;
+            if (com.lumiyaviewer.lumiya.render.Perf9131
+                    .gcEnabled()) {
+                if (this.order9133 == null) {
+                    this.order9133 = new ArrayList<>();
+                } else {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9133.simOrderReused++;
+                }
+                order = this.order9133;
+                order.clear();
+                order.addAll(this.sources.values());
+            } else {
+                order = new ArrayList(this.sources.values());
+            }
             Collections.shuffle(order, this.random);
             for (SourceState src : order) {
                 if (!src.getDead()) {
-                    if (visibleLocalIDs.contains(Integer.valueOf(src.getLocalID()))) {
+                    if (visibleIds9133 != null
+                            ? visibleIds9133.contains(
+                                    src.getLocalID())
+                            : visibleLocalIDs.contains(
+                                    Integer.valueOf(
+                                            src.getLocalID()))) {
                         src.setAccumDt(0.0f);
                         src.setFrameSkip(0);
                         Intrinsics.checkNotNull(src);
@@ -521,13 +577,39 @@ public final class SLParticleSim extends SLModule {
             return;
         }
         Map<UUID, SLObjectInfo> map = parcelInfo.allObjectsNearby;
-        HashSet seen = new HashSet();
+        /* BUILD 9.133: primitive seen set reused
+         * across frames (was a fresh HashSet with a
+         * node + boxed Integer per particle-bearing
+         * object, every frame). OFF: exact 9.132. */
+        final boolean gc9133 = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled();
+        HashSet seen = null;
+        com.lumiyaviewer.lumiya.utils.IntSet9133
+                seenIds = null;
+        if (gc9133) {
+            if (this.seen9133 == null) {
+                this.seen9133 = new com.lumiyaviewer
+                        .lumiya.utils.IntSet9133(256);
+            }
+            seenIds = this.seen9133;
+            seenIds.clear();
+        } else {
+            seen = new HashSet();
+        }
         try {
             for (SLObjectInfo obj : map.values()) {
                 PartSysData data = obj.particleData;
                 if (data != null) {
                     int localID = obj.getLocalID();
-                    seen.add(Integer.valueOf(localID));
+                    if (seenIds != null) {
+                        if (seenIds.add(localID)) {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9133
+                                    .simSeenEntries++;
+                        }
+                    } else {
+                        seen.add(Integer.valueOf(localID));
+                    }
                     SourceState existing = this.sources.get(Integer.valueOf(localID));
                     if (existing == null) {
                         // BUILD 9.23: do not resurrect a source
@@ -590,7 +672,11 @@ public final class SLParticleSim extends SLModule {
             if (!this.sources.isEmpty()) {
                 Iterator<Integer> it = this.sources.keySet().iterator();
                 while (it.hasNext()) {
-                    if (!seen.contains(it.next())) {
+                    Integer seenKey = it.next();
+                    if (!(seenIds != null
+                            ? seenIds.contains(
+                                    seenKey.intValue())
+                            : seen.contains(seenKey))) {
                         it.remove();
                     }
                 }
@@ -603,7 +689,11 @@ public final class SLParticleSim extends SLModule {
                 // later re-set plays again.
                 Iterator<Integer> it2 = this.expiredGenerations.keySet().iterator();
                 while (it2.hasNext()) {
-                    if (!seen.contains(it2.next())) {
+                    Integer seenKey2 = it2.next();
+                    if (!(seenIds != null
+                            ? seenIds.contains(
+                                    seenKey2.intValue())
+                            : seen.contains(seenKey2))) {
                         it2.remove();
                     }
                 }

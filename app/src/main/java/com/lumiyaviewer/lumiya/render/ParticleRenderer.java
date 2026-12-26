@@ -67,6 +67,79 @@ public final class ParticleRenderer {
     private final LinkedHashMap<UUID, TextureSlot> slots =
         new LinkedHashMap<>(128, 0.75f, true);
     private final HashSet<UUID> slotsUsedThisDraw = new HashSet<>();
+    /* BUILD 9.133 allocation hunt scratch (render
+     * thread): grouping used to allocate a GroupKey
+     * per particle per frame plus a fresh groups
+     * map, per-group lists, range lists/arrays and
+     * a group-key list, all discarded at frame end
+     * -- at thousands of particles the largest
+     * single per-frame garbage source found in the
+     * audit. ON (gl_gc_reduction): probe-key lookup
+     * (a stored key is created once per group),
+     * pooled group lists / range arrays, reused
+     * map/range/key lists and MVP scratch. Group
+     * insertion order, within-group order, range
+     * order and submission order are unchanged.
+     * OFF allocates exactly as 9.132. */
+    private final LinkedHashMap groups9133 =
+            new LinkedHashMap();
+    private final ArrayList<ArrayList> groupListPool9133 =
+            new ArrayList<>();
+    private final ArrayList<int[]> rangePool9133 =
+            new ArrayList<>();
+    private final ArrayList mainRanges9133 =
+            new ArrayList();
+    private final ArrayList glowRanges9133 =
+            new ArrayList();
+    private final ArrayList groupKeys9133 =
+            new ArrayList();
+    private final HashSet<UUID> frameIds9133 =
+            new HashSet<>();
+    private final float[] mvp9133 = new float[16];
+    private final GroupKey probeKey9133 =
+            new GroupKey(null, 0, 0);
+
+    /* Return pooled group lists / range arrays and
+     * clear the scratch map. No-op when OFF (fresh
+     * collections are simply dropped, as 9.132). */
+    private void releaseGroups9133(boolean gc,
+            LinkedHashMap groups, ArrayList mainRanges,
+            ArrayList glowRanges) {
+        if (!gc) {
+            return;
+        }
+        Iterator git = groups.values().iterator();
+        while (git.hasNext()) {
+            ArrayList list = (ArrayList) git.next();
+            list.clear();
+            this.groupListPool9133.add(list);
+        }
+        groups.clear();
+        for (int i = 0; i < mainRanges.size(); i++) {
+            this.rangePool9133.add(
+                    (int[]) mainRanges.get(i));
+        }
+        for (int i = 0; i < glowRanges.size(); i++) {
+            this.rangePool9133.add(
+                    (int[]) glowRanges.get(i));
+        }
+        mainRanges.clear();
+        glowRanges.clear();
+        this.groupKeys9133.clear();
+    }
+
+    private int[] range9133(boolean gc, int start,
+            int count) {
+        if (gc && !this.rangePool9133.isEmpty()) {
+            int[] range = this.rangePool9133.remove(
+                    this.rangePool9133.size() - 1);
+            range[0] = start;
+            range[1] = count;
+            Perf9133.particleRangesPooled++;
+            return range;
+        }
+        return new int[]{start, count};
+    }
 
     /** BUILD 9.80 seam: eldest-first victims needed to
      * bring slots to cap, skipping protected (frame-used)
@@ -148,9 +221,20 @@ public final class ParticleRenderer {
     /* JADX INFO: compiled from: ParticleRenderer.kt */
     @Metadata(d1 = {"\u0000&\n\u0002\u0018\u0002\n\u0002\u0010\u0000\n\u0000\n\u0002\u0018\u0002\n\u0000\n\u0002\u0010\b\n\u0002\b\f\n\u0002\u0010\u000b\n\u0002\b\u0003\n\u0002\u0010\u000e\n\u0000\b\u0082\b\u0018\u00002\u00020\u0001B\u001f\u0012\b\u0010\u0002\u001a\u0004\u0018\u00010\u0003\u0012\u0006\u0010\u0004\u001a\u00020\u0005\u0012\u0006\u0010\u0006\u001a\u00020\u0005¢\u0006\u0002\u0010\u0007J\u000b\u0010\r\u001a\u0004\u0018\u00010\u0003HÆ\u0003J\t\u0010\u000e\u001a\u00020\u0005HÆ\u0003J\t\u0010\u000f\u001a\u00020\u0005HÆ\u0003J)\u0010\u0010\u001a\u00020\u00002\n\b\u0002\u0010\u0002\u001a\u0004\u0018\u00010\u00032\b\b\u0002\u0010\u0004\u001a\u00020\u00052\b\b\u0002\u0010\u0006\u001a\u00020\u0005HÆ\u0001J\u0013\u0010\u0011\u001a\u00020\u00122\b\u0010\u0013\u001a\u0004\u0018\u00010\u0001HÖ\u0003J\t\u0010\u0014\u001a\u00020\u0005HÖ\u0001J\t\u0010\u0015\u001a\u00020\u0016HÖ\u0001R\u0011\u0010\u0006\u001a\u00020\u0005¢\u0006\b\n\u0000\u001a\u0004\b\b\u0010\tR\u0011\u0010\u0004\u001a\u00020\u0005¢\u0006\b\n\u0000\u001a\u0004\b\n\u0010\tR\u0013\u0010\u0002\u001a\u0004\u0018\u00010\u0003¢\u0006\b\n\u0000\u001a\u0004\b\u000b\u0010\f¨\u0006\u0017"}, d2 = {"Lcom/lumiyaviewer/lumiya/render/ParticleRenderer$GroupKey;", "", "textureID", "Ljava/util/UUID;", "blendSrc", "", "blendDst", "(Ljava/util/UUID;II)V", "getBlendDst", "()I", "getBlendSrc", "getTextureID", "()Ljava/util/UUID;", "component1", "component2", "component3", "copy", "equals", "", "other", "hashCode", "toString", "", "app_debug"}, k = 1, mv = {1, 9, 0}, xi = 48)
     private static final /* data */ class GroupKey {
-        private final int blendDst;
-        private final int blendSrc;
-        private final UUID textureID;
+        /* BUILD 9.133: fields non-final only so one
+         * probe instance can be re-keyed for map
+         * lookups; keys actually stored in the groups
+         * map are never mutated after insertion. */
+        private int blendDst;
+        private int blendSrc;
+        private UUID textureID;
+
+        void set9133(UUID textureID, int blendSrc,
+                int blendDst) {
+            this.textureID = textureID;
+            this.blendSrc = blendSrc;
+            this.blendDst = blendDst;
+        }
 
         public static /* synthetic */ GroupKey copy$default(GroupKey groupKey, UUID uuid, int i, int i2, int i3, Object obj) {
             if ((i3 & 1) != 0) {
@@ -377,6 +461,21 @@ public final class ParticleRenderer {
     /* JADX WARN: Code duplicated, block: B:68:0x02eb  */
     /* JADX WARN: Code duplicated, block: B:69:0x02f0  */
     public final void draw(RenderContext rc, SLParticleSim sim) {
+        /* BUILD 9.137 sampling: particle draw/sim
+         * (nested in renderFrame). */
+        int sampleToken9137 = com.lumiyaviewer.lumiya
+                .render.Perf9136.begin(
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .CAT_PARTICLE_DRAW);
+        try {
+            draw9137(rc, sim);
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9136
+                    .end(sampleToken9137);
+        }
+    }
+
+    private final void draw9137(RenderContext rc, SLParticleSim sim) {
         FloatBuffer vb;
         int i;
         GLLoadedTexture tex;
@@ -401,13 +500,58 @@ public final class ParticleRenderer {
             return;
         }
         GLLoadedTexture sprite = defaultSprite(rc);
-        LinkedHashMap groups = new LinkedHashMap();
-        for (SLParticleSim.Particle p : arrayList) {
-            GroupKey key = new GroupKey(p.textureID, p.blendSrcGL, p.blendDstGL);
+        final boolean gc9133 = Perf9131.gcEnabled();
+        LinkedHashMap groups;
+        if (gc9133) {
+            /* Leftover state only if a previous draw
+             * threw mid-frame: release before reuse. */
+            if (!this.groups9133.isEmpty()
+                    || !this.mainRanges9133.isEmpty()
+                    || !this.glowRanges9133.isEmpty()) {
+                releaseGroups9133(true, this.groups9133,
+                        this.mainRanges9133,
+                        this.glowRanges9133);
+            }
+            groups = this.groups9133;
+        } else {
+            groups = new LinkedHashMap();
+        }
+        for (int pi9133 = 0; pi9133 < arrayList.size();
+                pi9133++) {
+            SLParticleSim.Particle p =
+                    arrayList.get(pi9133);
+            GroupKey key;
+            if (gc9133) {
+                this.probeKey9133.set9133(p.textureID,
+                        p.blendSrcGL, p.blendDstGL);
+                key = this.probeKey9133;
+            } else {
+                key = new GroupKey(p.textureID,
+                        p.blendSrcGL, p.blendDstGL);
+            }
             ArrayList list = (ArrayList) groups.get(key);
             if (list == null) {
-                list = new ArrayList();
-                groups.put(key, list);
+                if (gc9133 && !this.groupListPool9133
+                        .isEmpty()) {
+                    list = this.groupListPool9133.remove(
+                            this.groupListPool9133.size()
+                                    - 1);
+                    Perf9133.particleListsPooled++;
+                } else {
+                    list = new ArrayList();
+                }
+                /* Stored key is a fresh immutable-in-
+                 * practice instance, once per group;
+                 * the probe is never stored. */
+                groups.put(gc9133
+                        ? new GroupKey(p.textureID,
+                                p.blendSrcGL,
+                                p.blendDstGL)
+                        : key, list);
+            } else if (gc9133) {
+                /* Probe hit: the GroupKey 9.132 built
+                 * for this particle never existed. */
+                Perf9133.particleKeysAvoided++;
             }
             list.add(p);
         }
@@ -415,7 +559,13 @@ public final class ParticleRenderer {
         // frame's groups, so the cap holds even when no new
         // texture arrives to trigger slotFor eviction.
         if (this.slots.size() > MAX_TEXTURE_SLOTS) {
-            HashSet<UUID> frameIds = new HashSet<>();
+            HashSet<UUID> frameIds;
+            if (gc9133) {
+                frameIds = this.frameIds9133;
+                frameIds.clear();
+            } else {
+                frameIds = new HashSet<>();
+            }
             for (Object k : groups.keySet()) {
                 UUID tid = ((GroupKey) k).getTextureID();
                 if (tid != null) frameIds.add(tid);
@@ -431,8 +581,10 @@ public final class ParticleRenderer {
         float camX = rc.frameCamera.getX();
         float camY = rc.frameCamera.getY();
         float camZ = rc.frameCamera.getZ();
-        ArrayList mainRanges = new ArrayList();
-        ArrayList glowRanges = new ArrayList();
+        ArrayList mainRanges = gc9133
+                ? this.mainRanges9133 : new ArrayList();
+        ArrayList glowRanges = gc9133
+                ? this.glowRanges9133 : new ArrayList();
         int quad = 0;
         Iterator it = groups.entrySet().iterator();
         while (true) {
@@ -464,7 +616,7 @@ public final class ParticleRenderer {
             int start2 = start;
             ArrayList<SLParticleSim.Particle> arrayList2 = arrayList;
             ArrayList live = mainRanges;
-            live.add(new int[]{start2, quad3 - start2});
+            live.add(range9133(gc9133, start2, quad3 - start2));
             m2 = m2;
             mainRanges = live;
             o = o;
@@ -497,22 +649,27 @@ public final class ParticleRenderer {
                 }
             }
             int start4 = start3;
-            glowRanges2.add(new int[]{start4, quad4 - start4});
+            glowRanges2.add(range9133(gc9133, start4, quad4 - start4));
             it2 = it2;
             quad = quad4;
         }
         ArrayList glowRanges3 = glowRanges2;
         if (quad == 0 || (vb = this.vertexBuffer) == null) {
+            releaseGroups9133(gc9133, groups, live2,
+                    glowRanges3);
             return;
         }
         vb.position(0);
         vb.put(this.vertexData, 0, quad * 4 * 9);
         vb.position(0);
         if (!rc.getHasGL20()) {
-            drawBasic(rc, groups, live2, glowRanges3, sprite2, vb);
+            drawBasic(rc, groups, live2, glowRanges3, sprite2, vb, gc9133);
+            releaseGroups9133(gc9133, groups, live2,
+                    glowRanges3);
             return;
         }
-        float[] mvp = new float[16];
+        float[] mvp = gc9133 ? this.mvp9133
+                : new float[16];
         System.arraycopy(m3, o2, mvp, 0, 16);
         GLES20.glUseProgram(this.program);
         char c = 1;
@@ -530,7 +687,14 @@ public final class ParticleRenderer {
         GLES20.glVertexAttribPointer(this.attribColor, 4, 5126, false, 36, 20);
         GLES20.glEnable(3042);
         GLES20.glDepthMask(false);
-        ArrayList groupKeys = new ArrayList(groups.keySet());
+        ArrayList groupKeys;
+        if (gc9133) {
+            groupKeys = this.groupKeys9133;
+            groupKeys.clear();
+            groupKeys.addAll(groups.keySet());
+        } else {
+            groupKeys = new ArrayList(groups.keySet());
+        }
         int gi = 0;
         Iterator it3 = groupKeys.iterator();
         while (true) {
@@ -607,6 +771,8 @@ public final class ParticleRenderer {
         GLES20.glBindBuffer(34962, 0);
         GLES20.glBindBuffer(34963, 0);
         GLES20.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
+        releaseGroups9133(gc9133, groups, live2,
+                glowRanges3);
     }
 
     /* BUILD 9.20: ES1 fixed-function particle draw.
@@ -614,7 +780,8 @@ public final class ParticleRenderer {
      * current basic projection/modelview matrices apply. */
     private final void drawBasic(RenderContext rc, LinkedHashMap groups,
             ArrayList mainRanges, ArrayList glowRanges,
-            GLLoadedTexture sprite, FloatBuffer vb) {
+            GLLoadedTexture sprite, FloatBuffer vb,
+            boolean gc9133) {
         GLES10.glEnable(3553);
         GLES10.glEnable(3042);
         GLES10.glDisable(3008);
@@ -635,7 +802,14 @@ public final class ParticleRenderer {
         FloatBuffer col = vb.duplicate();
         col.position(5);
         GLES10.glColorPointer(4, 5126, 36, col);
-        ArrayList groupKeys = new ArrayList(groups.keySet());
+        ArrayList groupKeys;
+        if (gc9133) {
+            groupKeys = this.groupKeys9133;
+            groupKeys.clear();
+            groupKeys.addAll(groups.keySet());
+        } else {
+            groupKeys = new ArrayList(groups.keySet());
+        }
         for (int pass = 0; pass < 2; pass++) {
             ArrayList ranges = pass == 0 ? mainRanges : glowRanges;
             for (int gi = 0; gi < groupKeys.size(); gi++) {

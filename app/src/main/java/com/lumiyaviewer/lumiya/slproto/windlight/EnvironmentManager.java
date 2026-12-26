@@ -133,6 +133,13 @@ public final class EnvironmentManager {
             new WindlightPreset();
     private volatile long currentLookMs;
     private volatile String lastAppliedKey = "";
+    /* BUILD 9.133: applied-key parts cache; the key
+     * string was rebuilt by concatenation every
+     * frame. Rebuilt only when a part changes. */
+    private Day lastKeyDay9133;
+    private boolean lastKeyParcel9133;
+    private int lastKeyParcelId9133;
+    private int lastKeyTrack9133;
 
     public EnvironmentManager() {
     }
@@ -864,10 +871,27 @@ public final class EnvironmentManager {
         float fraction = dayFraction(day, epochSeconds,
                 sunHour, forced);
         applyDay(day, out, fraction, track);
-        this.lastAppliedKey = (day == this.parcelDay
-                ? "parcel:" + this.currentParcelId
-                : "region") + ":" + track + ":"
-                + System.identityHashCode(day);
+        boolean parcel = day == this.parcelDay;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcEnabled()
+                && day == this.lastKeyDay9133
+                && parcel == this.lastKeyParcel9133
+                && this.currentParcelId
+                        == this.lastKeyParcelId9133
+                && track == this.lastKeyTrack9133) {
+            com.lumiyaviewer.lumiya.render.Perf9133
+                    .envKeyReused++;
+        } else {
+            this.lastAppliedKey = (parcel
+                    ? "parcel:" + this.currentParcelId
+                    : "region") + ":" + track + ":"
+                    + System.identityHashCode(day);
+            this.lastKeyDay9133 = day;
+            this.lastKeyParcel9133 = parcel;
+            this.lastKeyParcelId9133 =
+                    this.currentParcelId;
+            this.lastKeyTrack9133 = track;
+        }
         return true;
     }
 
@@ -888,8 +912,70 @@ public final class EnvironmentManager {
         applyDay(day, out, fraction, 1);
     }
 
+    /* BUILD 9.133 allocation hunt: per-thread lerp
+     * scratch for applyDay. It allocated ~15
+     * float[4]/float[2] plus two Frame[2] bracket
+     * arrays per frame; applyEnvironmentFrameFull
+     * copies every array into the preset, so none
+     * is retained. ON: scratch arrays + bracket
+     * written into a Frame[2] scratch (indexed
+     * loop, same bracket/blend arithmetic). OFF:
+     * exact 9.132 body below. */
+    private static final ThreadLocal<float[][]>
+            ENV_SCRATCH9133 =
+            new ThreadLocal<float[][]>() {
+                @Override
+                protected float[][] initialValue() {
+                    float[][] a = new float[14][];
+                    for (int i = 0; i < 13; i++) {
+                        a[i] = new float[4];
+                    }
+                    a[13] = new float[2];
+                    return a;
+                }
+            };
+    private static final ThreadLocal<Frame[]>
+            ENV_BRACKET9133 =
+            new ThreadLocal<Frame[]>() {
+                @Override
+                protected Frame[] initialValue() {
+                    return new Frame[2];
+                }
+            };
+
+    private static Frame[] bracket9133(
+            List<Frame> frames, float frac,
+            Frame[] out) {
+        Frame prev = frames.get(frames.size() - 1);
+        Frame next = frames.get(0);
+        for (int i = 0; i < frames.size(); i++) {
+            Frame f = frames.get(i);
+            if (f.keyframe <= frac) {
+                prev = f;
+            }
+            if (f.keyframe >= frac) {
+                next = f;
+                break;
+            }
+        }
+        out[0] = prev;
+        out[1] = next;
+        return out;
+    }
+
+    private static float[] lerpInto9133(float[] out,
+            float[] a, float[] b, float t) {
+        lerp(out, a, b, t);
+        return out;
+    }
+
     public static void applyDay(Day day, WindlightPreset out,
             float fraction, int track) {
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            applyDay9133(day, out, fraction, track);
+            return;
+        }
         float frac = fraction - (float) Math.floor(fraction);
         List<Frame> skyFrames = day.tracks.get(
                 Math.max(1, Math.min(4, track)));
@@ -941,6 +1027,73 @@ public final class EnvironmentManager {
                 a.glow * (1.0f - t) + b.glow * t,
                 discrete.sunTexture, discrete.moonTexture,
                 discrete.cloudTexture, discrete.bloomTexture);
+    }
+
+    private static void applyDay9133(Day day,
+            WindlightPreset out, float fraction,
+            int track) {
+        float frac = fraction
+                - (float) Math.floor(fraction);
+        List<Frame> skyFrames = day.tracks.get(
+                Math.max(1, Math.min(4, track)));
+        if (skyFrames.isEmpty()) {
+            skyFrames = day.sky;
+        }
+        Frame[] sky = bracket9133(skyFrames, frac,
+                ENV_BRACKET9133.get());
+        float t = blend(skyFrames, sky, frac);
+        Frame a = sky[0], b = sky[1];
+        float[][] sc = ENV_SCRATCH9133.get();
+        float[] waterFog = sc[12];
+        waterFog[0] = 0.0f;
+        waterFog[1] = 0.0f;
+        waterFog[2] = 0.0f;
+        waterFog[3] = 0.0f;
+        float waterDensity = 0.0f;
+        if (!day.water.isEmpty()) {
+            /* a/b already extracted; bracket scratch
+             * is free to reuse for water. */
+            Frame[] w = bracket9133(day.water, frac,
+                    ENV_BRACKET9133.get());
+            float wt = blend(day.water, w, frac);
+            lerp(waterFog, w[0].waterFogColor,
+                    w[1].waterFogColor, wt);
+            waterDensity = w[0].waterFogDensity
+                    * (1.0f - wt)
+                    + w[1].waterFogDensity * wt;
+        }
+        Frame discrete = t < 0.5f ? a : b;
+        sc[13][0] = a.cloudScrollRate[0] * (1.0f - t)
+                + b.cloudScrollRate[0] * t;
+        sc[13][1] = a.cloudScrollRate[1] * (1.0f - t)
+                + b.cloudScrollRate[1] * t;
+        out.applyEnvironmentFrameFull(
+                lerpInto9133(sc[0], a.ambient, b.ambient, t),
+                lerpInto9133(sc[1], a.sunlight, b.sunlight, t),
+                lerpInto9133(sc[2], a.lightnorm, b.lightnorm, t),
+                lerpInto9133(sc[3], a.blueDensity, b.blueDensity, t),
+                lerpInto9133(sc[4], a.blueHorizon, b.blueHorizon, t),
+                lerpInto9133(sc[5], a.hazeDensity, b.hazeDensity, t),
+                lerpInto9133(sc[6], a.hazeHorizon, b.hazeHorizon, t),
+                lerpInto9133(sc[7], a.cloudColor, b.cloudColor, t),
+                lerpInto9133(sc[8], a.cloudPos1, b.cloudPos1, t),
+                lerpInto9133(sc[9], a.cloudPos2, b.cloudPos2, t),
+                lerpInto9133(sc[10], a.cloudShadow, b.cloudShadow, t),
+                a.starBrightness * (1.0f - t)
+                        + b.starBrightness * t,
+                waterFog, waterDensity,
+                lerpInto9133(sc[11], a.moonDir, b.moonDir, t),
+                a.sunScale * (1.0f - t) + b.sunScale * t,
+                a.moonScale * (1.0f - t) + b.moonScale * t,
+                a.moonBrightness * (1.0f - t)
+                        + b.moonBrightness * t,
+                a.cloudScale * (1.0f - t) + b.cloudScale * t,
+                sc[13],
+                a.glow * (1.0f - t) + b.glow * t,
+                discrete.sunTexture, discrete.moonTexture,
+                discrete.cloudTexture, discrete.bloomTexture);
+        com.lumiyaviewer.lumiya.render.Perf9133
+                .envScratchFrames++;
     }
 
     private static Frame[] bracket(List<Frame> frames,

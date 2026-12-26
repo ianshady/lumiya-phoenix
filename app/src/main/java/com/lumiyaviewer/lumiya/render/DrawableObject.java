@@ -238,23 +238,56 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
      * (DrawablePrim.solidOpaqueFaces). Anything else
      * still draws normally; it just never hides
      * anything behind it. */
+    /* BUILD 9.134 occlusion rejection reasons at
+     * object level (face reasons live on
+     * DrawablePrim.SOLID_*_9134, offset by 100 in
+     * the OcclusionCull histogram). */
+    public static final int OCC_OK_9134 = 0;
+    public static final int OCC_NO_PRIM_9134 = 1;
+    public static final int OCC_NO_PARAMS_9134 = 2;
+    public static final int OCC_MESH_SCULPT_FLEXI_9134 = 3;
+    public static final int OCC_SHAPE_9134 = 4;
+    public static final int OCC_SHAPING_9134 = 5;
+    public static final int OCC_EXCEPTION_9134 = 6;
+
     public final boolean occlusionSolid() {
+        return occlusionSolidReason9134() == OCC_OK_9134;
+    }
+
+    /* BUILD 9.134: occlusionSolid with the reason,
+     * plus the box-shape gate 9.126 lacked: only a
+     * square profile on a linear path has an AABB
+     * silhouette that cannot lie (a sphere/cylinder/
+     * torus AABB rect has empty corners the 8% shrink
+     * does not cover). That gate was latent while
+     * occluders never engaged; with the alpha-proof
+     * carrier fixed it is load-bearing. Mesh/sculpt
+     * architecture still never occludes -- its bounds
+     * do not prove a solid silhouette. */
+    public final int occlusionSolidReason9134() {
         try {
             DrawablePrim prim = this.drawablePrim;
-            if (prim == null || !prim.solidOpaqueFaces()) {
-                return false;
+            if (prim == null) {
+                return OCC_NO_PRIM_9134;
+            }
+            int faceReason = prim.solidRejectReason9134();
+            if (faceReason
+                    != com.lumiyaviewer.lumiya.render
+                            .drawable.DrawablePrim
+                            .SOLID_OK_9134) {
+                return 100 + faceReason;
             }
             PrimDrawParams params =
                     this.objInfo.getPrimDrawParams();
             if (params == null
                     || params.getVolumeParams() == null) {
-                return false;
+                return OCC_NO_PARAMS_9134;
             }
             PrimVolumeParams volume =
                     params.getVolumeParams();
             if (volume.isMesh() || volume.isSculpt()
                     || volume.isFlexible()) {
-                return false;
+                return OCC_MESH_SCULPT_FLEXI_9134;
             }
             com.lumiyaviewer.lumiya.slproto.prims
                     .PrimProfileParams profile =
@@ -263,7 +296,13 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
                     .PrimPathParams path =
                     volume.PathParams;
             if (profile == null || path == null) {
-                return false;
+                return OCC_NO_PARAMS_9134;
+            }
+            /* BUILD 9.134 box gate: square profile
+             * (low nibble 1) + linear path (16). */
+            if ((profile.CurveType & 15) != 1
+                    || (path.CurveType & -16) != 16) {
+                return OCC_SHAPE_9134;
             }
             /* Unshaped profile/path only: full begin/end,
              * no hollow. Defaults are Begin 0 / End 1;
@@ -273,7 +312,7 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
                     || profile.End < 0.999f
                     || path.Begin > 0.001f
                     || path.End < 0.999f) {
-                return false;
+                return OCC_SHAPING_9134;
             }
             if (Math.abs(path.TaperX) > 0.001f
                     || Math.abs(path.TaperY) > 0.001f
@@ -287,11 +326,11 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
                             > 0.001f
                     || Math.abs(path.ScaleX - 1.0f) > 0.001f
                     || Math.abs(path.ScaleY - 1.0f) > 0.001f) {
-                return false;
+                return OCC_SHAPING_9134;
             }
-            return true;
+            return OCC_OK_9134;
         } catch (Throwable t) {
-            return false;
+            return OCC_EXCEPTION_9134;
         }
     }
 
@@ -316,15 +355,19 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
                     || !(sz > 0.0f)) {
                 return false;
             }
-            float[] half = {sx * 0.5f, sy * 0.5f,
-                    sz * 0.5f};
+            /* BUILD 9.133: half-extents inlined --
+             * was a float[3] per object per frame
+             * with occlusion on. Identical
+             * arithmetic (ungated conversion). */
+            float hx = sx * 0.5f;
+            float hy = sy * 0.5f;
+            float hz = sz * 0.5f;
             for (int j = 0; j < 3; j++) {
                 float centre = wm[j + 12];
-                float extent = 0.0f;
-                for (int k = 0; k < 3; k++) {
-                    extent += Math.abs(wm[j * 4 + k])
-                            * half[k];
-                }
+                float extent =
+                        Math.abs(wm[j * 4]) * hx
+                        + Math.abs(wm[j * 4 + 1]) * hy
+                        + Math.abs(wm[j * 4 + 2]) * hz;
                 out[j] = centre - extent;
                 out[j + 3] = centre + extent;
             }
@@ -413,12 +456,40 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             float f9 = this.objCoordsData[this.objCoordsScale + 1];
             float f10 = this.objCoordsData[this.objCoordsScale + 2];
             float max = (Math.max(Math.max(f8, f9), f10) + 0.01f) / 2.0f;
-            LLVector3 vector3 = new LLVector3(renderContext.frameCamera.getX() - f5, renderContext.frameCamera.getY() - f6, renderContext.frameCamera.getZ() - f7);
-            vector3.normVec();
-            vector3.mul(max);
-            float f11 = f5 + vector3.getX();
-            float f12 = f6 + vector3.getY();
-            float f13 = f7 + vector3.getZ();
+            float f11;
+            float f12;
+            float f13;
+            if (com.lumiyaviewer.lumiya.render.Perf9131
+                    .gcEnabled()) {
+                /* BUILD 9.134 allocation: hover offset
+                 * inlined (identical normVec/mul math,
+                 * incl. the <=1e-7 no-normalise arm);
+                 * was one LLVector3 per hover prim per
+                 * frame. */
+                float dx = renderContext.frameCamera.getX() - f5;
+                float dy = renderContext.frameCamera.getY() - f6;
+                float dz = renderContext.frameCamera.getZ() - f7;
+                float len = (float) Math.sqrt(
+                        dx * dx + dy * dy + dz * dz);
+                if (len > 1.0E-7f) {
+                    float inv = 1.0f / len;
+                    dx *= inv;
+                    dy *= inv;
+                    dz *= inv;
+                }
+                f11 = f5 + dx * max;
+                f12 = f6 + dy * max;
+                f13 = f7 + dz * max;
+                com.lumiyaviewer.lumiya.render.Perf9134
+                        .hoverVectorsAvoided++;
+            } else {
+                LLVector3 vector3 = new LLVector3(renderContext.frameCamera.getX() - f5, renderContext.frameCamera.getY() - f6, renderContext.frameCamera.getZ() - f7);
+                vector3.normVec();
+                vector3.mul(max);
+                f11 = f5 + vector3.getX();
+                f12 = f6 + vector3.getY();
+                f13 = f7 + vector3.getZ();
+            }
             float f14 = f10 / 2.0f;
             f2 = f11;
             f3 = f12;

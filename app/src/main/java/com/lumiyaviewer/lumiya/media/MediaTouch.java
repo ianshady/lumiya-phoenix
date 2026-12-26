@@ -52,6 +52,41 @@ public final class MediaTouch {
      * y grows DOWN from the texture's top edge, so V is
      * flipped. Results are clamped into the surface.
      */
+    /* BUILD 9.134: tap mapping for the padded media
+     * canvas. Pick u/v are texture coordinates (TE
+     * matrix applied): on an AutoFix face they span
+     * [0, entry/nextPow2(entry)] across the face, not
+     * [0,1]. Page-local fraction is u * canvasW/pageW
+     * (canvasW/pageW == nextPow2(entry)/entry up to
+     * rounding), so face-left -> page x=0 and face-
+     * right -> page x=pageW-1, matching what the
+     * padded texture draws. V likewise (v=0 is the
+     * face bottom = page bottom). Taps landing on
+     * padding (non-AutoFix repeat) clamp to the page
+     * edge, as Firestorm's plugin-coordinate clamp
+     * does. POT entry (canvas==page) is exactly
+     * toSurfacePixel. */
+    public static int[] toSurfacePixelPadded9134(float u,
+            float v, int pageW, int pageH,
+            int canvasW, int canvasH) {
+        if (pageW <= 0 || pageH <= 0) {
+            return new int[]{0, 0};
+        }
+        float ratioU = canvasW > pageW
+                ? (float) canvasW / pageW : 1.0f;
+        float ratioV = canvasH > pageH
+                ? (float) canvasH / pageH : 1.0f;
+        float fu = wrapUnit(u) * ratioU;
+        float fv = wrapUnit(v) * ratioV;
+        int x = (int) (fu * pageW);
+        int y = (int) ((1.0f - fv) * pageH);
+        if (x < 0) x = 0;
+        if (x > pageW - 1) x = pageW - 1;
+        if (y < 0) y = 0;
+        if (y > pageH - 1) y = pageH - 1;
+        return new int[]{x, y};
+    }
+
     public static int[] toSurfacePixel(float u, float v, int width, int height) {
         if (width <= 0 || height <= 0) {
             return new int[]{0, 0};
