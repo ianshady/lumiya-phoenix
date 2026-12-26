@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen android:title="Avatar impostors"
+  xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:title="Impostors">
+        <CheckBoxPreference android:title="Avatar impostors" android:key="gl_avatar_simplified" android:summary="Avatars past the draw limit show as a clothed snapshot billboard (Firestorm impostors) at any distance. Off: near overflow draws in full (slower in crowds), far overflow simplified or names only. Nobody is ever simplified within 20 m" android:defaultValue="true" />
+        <CheckBoxPreference android:title="Use distance rules" android:key="gl_impostor_distance_steps" android:summary="On: snapshot resolution and animation refresh follow the rules below - close impostors are sharper and animate near-continuously, far ones step down to save FPS. Off: one fixed resolution at every distance (refresh still grades by distance). Applies live, no relog; impostors stay clothed either way" android:defaultValue="true" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Rule 1 - Close">
+        <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Close distance" android:key="gl_impostor_close_distance" android:summary="%s m - at or inside this distance impostors use the close resolution and refresh every few frames, so close animations stay smooth (1-512 m)" android:defaultValue="20" android:inputType="number" />
+        <ListPreference android:entries="@array/zzzzzzzzzz_pref_gl_impostor_resolution" android:title="Close resolution" android:key="gl_impostor_close_resolution" android:summary="%s snapshot width cap for close impostors (actual size up to twice the on-screen width, height follows shape). Higher is sharper, uses more memory" android:defaultValue="256" android:entryValues="@array/zzzzzzzzzz_pref_gl_impostor_resolution_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Rule 2 - Middle (optional)">
+        <CheckBoxPreference android:title="Add middle rule" android:key="gl_impostor_mid_enabled" android:summary="Add a middle rule between Rule 1 (close) and Rule 3 (far) for the middle range. Off: resolution steps directly from close to far. Applies live" android:defaultValue="false" />
+        <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Middle distance" android:key="gl_impostor_mid_distance" android:summary="%s m - at or inside this distance (past the close distance) impostors step toward the middle resolution. Kept between the close and far distances automatically (1-512 m)" android:defaultValue="40" android:inputType="number" />
+        <ListPreference android:entries="@array/zzzzzzzzzz_pref_gl_impostor_resolution" android:title="Middle resolution" android:key="gl_impostor_mid_resolution" android:summary="%s snapshot width cap for middle-range impostors" android:defaultValue="128" android:entryValues="@array/zzzzzzzzzz_pref_gl_impostor_resolution_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Rule 3 - Far">
+        <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Far distance" android:key="gl_impostor_far_distance" android:summary="%s m - at or beyond this distance impostors use the far resolution and the slower far refresh rate; between close and far both step gradually. Kept at or beyond the close distance automatically (1-512 m)" android:defaultValue="80" android:inputType="number" />
+        <ListPreference android:entries="@array/zzzzzzzzzz_pref_gl_impostor_resolution" android:title="Far resolution" android:key="gl_impostor_far_resolution" android:summary="%s snapshot width cap for far impostors. Lower saves memory and heat in crowds" android:defaultValue="64" android:entryValues="@array/zzzzzzzzzz_pref_gl_impostor_resolution_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Fixed resolution">
+        <ListPreference android:entries="@array/zzzzzzzzzz_pref_gl_impostor_resolution" android:title="Fixed resolution" android:key="gl_impostor_fixed_resolution" android:summary="%s snapshot width cap at every distance when distance rules are off" android:defaultValue="128" android:entryValues="@array/zzzzzzzzzz_pref_gl_impostor_resolution_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Animation">
+        <CheckBoxPreference android:title="Distant avatar animation throttle" android:key="gl_avatar_throttle" android:summary="Distant, simplified and far impostor avatars animate at a lower rate to save FPS in crowds. Close impostors always refresh fast, graded by the rule distances above" android:defaultValue="true" />
+    </PreferenceCategory>
+</PreferenceScreen>

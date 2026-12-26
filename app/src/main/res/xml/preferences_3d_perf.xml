@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen android:title="3D performance options"
-  xmlns:android="http://schemas.android.com/apk/res/android">
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory android:title="Frame rate and resolution">
         <ListPreference android:entries="@array/zzzz_pref_gl_frame_cap" android:title="Frame rate cap" android:key="gl_frame_cap" android:summary="%s" android:defaultValue="30" android:entryValues="@array/zzzz_pref_gl_frame_cap_values" />
         <CheckBoxPreference android:title="Adaptive graphics" android:key="gl_adaptive_graphics" android:summary="When busy areas slow down, dynamically grade resolution, texture size, draw distance and full avatars (3-16, rest impostors) by FPS (draw distance capped 10-512 m; LOD not controlled)" android:defaultValue="false" />
@@ -13,8 +13,7 @@
     </PreferenceCategory>
     <PreferenceCategory android:title="Scene detail">
         <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Avatar draw limit" android:key="avatarCountLimit" android:summary="%s full avatars, largest on screen first (you count; the avatar you pick always draws in full; everyone past the limit is a clothed impostor snapshot, never naked). Adaptive graphics grades this 3-16 by FPS" android:defaultValue="12" android:inputType="number" />
-        <CheckBoxPreference android:title="Avatar impostors" android:key="gl_avatar_simplified" android:summary="Avatars past the draw limit show as a clothed snapshot billboard (Firestorm impostors) at any distance. Off: near overflow draws in full (slower in crowds), far overflow simplified or names only. Nobody is ever simplified within 20 m" android:defaultValue="true" />
-        <CheckBoxPreference android:title="Distant avatar animation throttle" android:key="gl_avatar_throttle" android:summary="Distant, simplified and impostor avatars animate at a lower rate to save FPS in crowds" android:defaultValue="true" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Avatar impostors" android:summary="Clothed snapshot billboards past the draw limit: distance rules, resolutions, optional middle rule and animation refresh" app:pageResource="@xml/preferences_3d_impostors" />
         <ListPreference android:entries="@array/pref_mesh_rendering" android:title="Mesh rendering" android:key="mesh_rendering" android:summary="%s" android:defaultValue="high" android:entryValues="@array/pref_mesh_rendering_values" />
         <CheckBoxPreference android:title="Distance detail (LOD)" android:key="gl_dynamic_lod" android:summary="Lower detail for small or distant objects" android:defaultValue="true" />
         <CheckBoxPreference android:title="Draw-call batching" android:key="gl_draw_batching" android:summary="Submit same-texture opaque faces of an object as one draw call instead of one per face, for FPS in busy areas. Turn off if anything renders wrong" android:defaultValue="true" />

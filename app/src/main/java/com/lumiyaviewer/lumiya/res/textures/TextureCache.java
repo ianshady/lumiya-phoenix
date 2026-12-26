@@ -77,6 +77,11 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             REFRESH_EPOCHS.clear();
         }
         REFRESH_EPOCHS.put(uuid, REFRESH_EPOCH_COUNTER.incrementAndGet());
+        /* BUILD 9.150: manual refresh replaces the
+         * texture on purpose -- clear the HQ-done
+         * mark so low-then-HQ progress shows. */
+        com.lumiyaviewer.lumiya.render.Perf9150
+                .clearHqDone9150(uuid);
     }
 
     /* BUILD 9.99: global generation added to every
@@ -92,6 +97,8 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
 
     public static void bumpAllRefreshEpochs() {
         GLOBAL_REFRESH_EPOCH.incrementAndGet();
+        com.lumiyaviewer.lumiya.render.Perf9150
+                .clearAllHqDone9150();
     }
 
     public static long refreshEpoch(java.util.UUID uuid) {
@@ -2497,7 +2504,24 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 completeRequest(null);
                 return;
             }
-            if (params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone && !shouldSkipLowPhase(GlobalOptions.INSTANCE.getInstance().highQualityTextures, GlobalOptions.INSTANCE.getInstance().textureSizeCap, this.this$0.getMemoryAwareExecutor().waitingCount() + (thermalShedLevel() >= 2 ? LOW_PHASE_SKIP_BACKLOG + 1 : 0))) {
+            boolean lowEligible9150 = params.getTextureClass() != TextureClass.Sculpt && params.getTextureClass() != TextureClass.Baked && this.this$0.canBeLowQuality(params) && !this.lowQualityDone && !shouldSkipLowPhase(GlobalOptions.INSTANCE.getInstance().highQualityTextures, GlobalOptions.INSTANCE.getInstance().textureSizeCap, this.this$0.getMemoryAwareExecutor().waitingCount() + (thermalShedLevel() >= 2 ? LOW_PHASE_SKIP_BACKLOG + 1 : 0));
+            /* BUILD 9.150 flicker guard 1: HQ already
+             * completed for this texture this session
+             * -> never run the low phase again. A
+             * re-request after eviction goes straight
+             * to the HQ decode instead of swapping a
+             * showing face HQ -> low -> HQ. First
+             * display (never HQ) is untouched. */
+            boolean hqDone9150 = com.lumiyaviewer
+                    .lumiya.render.Perf9150
+                    .hqAlreadyDone9150(params.getUuid());
+            if (lowEligible9150 && hqDone9150) {
+                com.lumiyaviewer.lumiya.render.Perf9150
+                        .noteRepeatHqSuppressed9150();
+            }
+            if (com.lumiyaviewer.lumiya.render.Perf9150
+                    .mayRunLowPhase9150(lowEligible9150,
+                            hqDone9150)) {
                 OpenJPEG result = decompress(file, this.this$0.getResourceFile(params, false), false);
                 if (result == null) {
                     if (!maybeRetryAfterEvict()) {
@@ -2505,6 +2529,9 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                     }
                 } else if (GlobalOptions.INSTANCE.getInstance().highQualityTextures) {
                     this.lowQualityDone = true;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9150
+                            .noteLowDelivered9150();
                     intermediateResult(result);
                     this.decompressorFuture = this.this$0.getDecompressorExecutor().submit(this);
                 } else {
@@ -2519,6 +2546,13 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                  * (low intermediate was on screen). */
                 if (result != null && this.lowQualityDone) {
                     TextureStreaming.noteUpgraded();
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9150.noteHqUpgrade9150(
+                                    params.getUuid());
+                } else if (result != null) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9150.noteHqDone9150(
+                                    params.getUuid());
                 }
                 completeRequest(result);
             }
@@ -2665,6 +2699,12 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                     if (result == null && maybeRetryAfterEvict()) {
                         return;
                     }
+                    if (result != null) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9150.noteHqDone9150(
+                                        getParams$app_debug()
+                                                .getUuid());
+                    }
                     completeRequest(result);
                     return;
                 }
@@ -2679,6 +2719,20 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                      * the oldest mtimes and disk LRU evicted
                      * them first. */
                     touchCacheFile(this.rawFile);
+                    /* BUILD 9.150: only an HQ raw serve
+                     * marks HQ done (a low raw serve
+                     * with HQ off must not suppress a
+                     * later low->HQ progression). */
+                    if (getParams$app_debug()
+                                    .getTextureClass()
+                                    != TextureClass.Prim
+                            || this.rawFile.getPath()
+                                    .contains("-hq-raw")) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9150.noteHqDone9150(
+                                        getParams$app_debug()
+                                                .getUuid());
+                    }
                     completeRequest(jpeg);
                     return;
                 }

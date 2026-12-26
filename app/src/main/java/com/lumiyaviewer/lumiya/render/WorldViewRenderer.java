@@ -248,6 +248,39 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     this.occlusionRectScratch,
                     this.occlusionRectOkScratch,
                     this.occlusionOrderScratch);
+            /* BUILD 9.150 flicker guard 2: occlusion
+             * entry hysteresis. Raw per-frame verdict
+             * still computed exactly as 9.126-9.149;
+             * an object is only skipped after 3
+             * consecutive culled verdicts, and any
+             * drawn/exempt verdict draws immediately
+             * (invisible -> visible rezes next frame,
+             * fail-open doubt paths unchanged). */
+            for (int i = 0; i < n; i++) {
+                DrawableObject obj = objects.get(i);
+                if (obj == null) {
+                    this.occlusionCulledScratch[i] =
+                            false;
+                    continue;
+                }
+                int prev9150 = obj.occlusionState9150;
+                boolean raw9150 =
+                        this.occlusionCulledScratch[i];
+                int next9150 = com.lumiyaviewer.lumiya
+                        .render.Perf9150
+                        .nextOcclusionState9150(
+                                prev9150, raw9150,
+                                this.occlusionExemptScratch[i]);
+                obj.occlusionState9150 = next9150;
+                this.occlusionCulledScratch[i] =
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9150
+                                .occlusionCulled9150(
+                                        next9150);
+                com.lumiyaviewer.lumiya.render.Perf9150
+                        .noteOcclusion9150(prev9150,
+                                next9150, raw9150);
+            }
             return this.occlusionCulledScratch;
         } catch (Throwable t) {
             /* Fail open: any doubt draws everything,

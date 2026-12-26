@@ -125,15 +125,33 @@ public final class DrawableHUD {
             renderContext.glModelScalef(1.0f, scaleFactor, scaleFactor);
         }
         renderContext.glModelTranslatef(-this.minPos.getX(), (-centerY) + offsetY, (-centerZ) + offsetZ);
-        for (DrawableObject drawableObject : this.hudObjects) {
-            if (drawHoverText) {
-                drawableObject.DrawHoverText(renderContext, true);
-            } else {
-                drawableObject.Draw(renderContext, 3);
-                if (touchHUDEvent != null && (intersect = drawableObject.PickObject(renderContext, touchHUDEvent.x, touchHUDEvent.y, Float.NEGATIVE_INFINITY)) != null && (result == null || intersect.pickDepth < result.pickDepth)) {
-                    result = intersect;
+        /* BUILD 9.142: mark the genuine HUD
+         * attachment draw so DrawablePrim can
+         * suppress lit legacy material shading /
+         * stage PBR HUD fullbright-to-base
+         * (Perf9142, Firestorm parity). Hover text
+         * is not a prim draw and stays unmarked;
+         * the previous value is restored exactly
+         * so no later pass inherits the flag. */
+        boolean prevHud9142 =
+                renderContext.hudAttachmentPass9142;
+        if (!drawHoverText) {
+            renderContext.hudAttachmentPass9142 = true;
+        }
+        try {
+            for (DrawableObject drawableObject : this.hudObjects) {
+                if (drawHoverText) {
+                    drawableObject.DrawHoverText(renderContext, true);
+                } else {
+                    drawableObject.Draw(renderContext, 3);
+                    if (touchHUDEvent != null && (intersect = drawableObject.PickObject(renderContext, touchHUDEvent.x, touchHUDEvent.y, Float.NEGATIVE_INFINITY)) != null && (result == null || intersect.pickDepth < result.pickDepth)) {
+                        result = intersect;
+                    }
                 }
             }
+        } finally {
+            renderContext.hudAttachmentPass9142 =
+                    prevHud9142;
         }
         renderContext.glModelPopMatrix();
         if (touchHUDEvent != null && result != null) {

@@ -730,20 +730,76 @@ public final class DrawablePrim {
                     useCache);
             return;
         }
+        /* BUILD 9.142: HUD material shading,
+         * Firestorm parity (Perf9142). A genuine HUD
+         * attachment face (hudAttachmentPass9142,
+         * set only by DrawableHUD -- pass 3 alone is
+         * overloaded: CAV fallback / glow source /
+         * highlight keep lit shading) never takes
+         * the lit legacy material arm: non-PBR HUD
+         * stages classic mode 0 + fullbright below
+         * (Firestorm FULLBRIGHT state, legacy
+         * material suppressed), PBR HUD keeps mode 1
+         * with fullbright 1 mixing fully to base
+         * colour (its dedicated HUD PBR program
+         * outcome). Shadow-caster / glow-source arms
+         * above already returned, so HUD glow faces
+         * are untouched. Alpha floor / cutoff /
+         * legacy-emissive staging above and below is
+         * unchanged: HUD alpha shape is 9.141's,
+         * only material RGB shading changes. */
+        int hudMode9142 =
+                com.lumiyaviewer.lumiya.render.Perf9142
+                        .hudMaterialMode9142(
+                                renderContext
+                                        .hudAttachmentPass9142,
+                                passMask, highlight,
+                                renderContext.materialsEnabled,
+                                draw != null,
+                                draw != null
+                                        && draw.material.pbr);
+        if (hudMode9142 != com.lumiyaviewer.lumiya
+                .render.Perf9142.MODE_EXISTING9142) {
+            com.lumiyaviewer.lumiya.render.Perf9142
+                    .hudFaces9142++;
+            if (hudMode9142 == com.lumiyaviewer.lumiya
+                    .render.Perf9142.MODE_PBR_HUD9142) {
+                com.lumiyaviewer.lumiya.render.Perf9142
+                        .hudPbr9142++;
+            } else if (draw != null
+                    && renderContext.materialsEnabled) {
+                com.lumiyaviewer.lumiya.render.Perf9142
+                        .hudLegacySuppressed9142++;
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9142
+                        .hudClassic9142++;
+            }
+        }
         /* BUILD 9.71: fullbright + glow staged for EVERY
          * face beside uLegacyEmissive, before any early
          * return, so no face inherits a previous face's
-         * state. Highlight stages both 0. */
+         * state. Highlight stages both 0. BUILD 9.142:
+         * HUD faces stage fullbright 1 from the HUD
+         * rule (hudFullbright9142), PBR included --
+         * fullbrightStaged's PBR exclusion is a world
+         * rule and would re-grey PBR HUD pieces. */
         stage1f(renderContext, prog.uFullbright,
                 StagedMaterialCache.F_FULLBRIGHT,
-                AlphaMaskPolicy.fullbrightStaged(renderContext.fullbrightEnabled,
+                com.lumiyaviewer.lumiya.render.Perf9142
+                        .hudFullbright9142(
+                                renderContext
+                                        .hudAttachmentPass9142,
+                                passMask, highlight)
+                        || AlphaMaskPolicy.fullbrightStaged(renderContext.fullbrightEnabled,
                         fullbright, draw != null && draw.material.pbr,
                         highlight) ? 1.0f : 0.0f, useCache);
         stage1f(renderContext, prog.uGlow,
                 StagedMaterialCache.F_GLOW,
                 AlphaMaskPolicy.glowStaged(glow,
                         renderContext.glowGain, highlight), useCache);
-        if (draw == null || highlight || !renderContext.materialsEnabled) {
+        if (draw == null || highlight || !renderContext.materialsEnabled
+                || hudMode9142 == com.lumiyaviewer.lumiya
+                        .render.Perf9142.MODE_CLASSIC9142) {
             /* BUILD 9.32: highlight stages the selection
              * outline rim (uMatMode 3, SelectionOutline)
              * instead of the red fill, with the camera

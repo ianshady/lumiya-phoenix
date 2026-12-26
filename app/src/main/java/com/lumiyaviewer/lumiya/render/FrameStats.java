@@ -142,6 +142,12 @@ public final class FrameStats {
         this.lastTerrain = terrain;
         this.lastRenderUs = renderUs;
         this.lastIntervalUs = intervalUs;
+        /* BUILD 9.150: frame stall counters +
+         * impostor capture period floor input. */
+        Perf9150.noteFrame9150(intervalUs, renderUs);
+        /* BUILD 9.151: smoothed interval grading
+         * capture/upload aggregate rates. */
+        Perf9151.noteFrame9151(intervalUs);
     }
 
     private static int clampUs(long ns) {

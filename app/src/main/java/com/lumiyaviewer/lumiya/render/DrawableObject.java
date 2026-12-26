@@ -130,6 +130,12 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         return prim != null && !this.isInvisible && prim.hasGlowFace();
     }
 
+    /* BUILD 9.150: occlusion entry-hysteresis
+     * packed state (Perf9150); render thread only.
+     * Entry needs 3 consecutive culled verdicts,
+     * exit/exempt draws immediately. */
+    public int occlusionState9150;
+
     /* BUILD 9.126 occlusion culling (OcclusionCull).
      * Exempt = never culled and never an occluder:
      * picked/selected, worn/HUD attachment, animated

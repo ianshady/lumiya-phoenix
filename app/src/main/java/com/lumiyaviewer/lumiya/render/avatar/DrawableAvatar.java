@@ -121,6 +121,19 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
      * outfit/skin change shows at impostor
      * distance immediately. */
     public volatile boolean impostorTexStale9141;
+    /* BUILD 9.142: quality-settings signature the
+     * live snapshot was captured under; a change
+     * forces recapture next draw (live settings). */
+    private int impostorQualitySig9142 =
+            Integer.MIN_VALUE;
+    /* BUILD 9.143: refresh period chosen for the
+     * pending capture (scan) + distance at which
+     * the live snapshot size was chosen, for
+     * size-change hysteresis (hovering on a
+     * resolution-step boundary must not realloc
+     * the FBO every fast close-range refresh). */
+    private int impostorPeriod9143;
+    private float impostorSizeDist9143;
     public volatile long impostorCaptures;
     public volatile long impostorBillboards;
     public volatile long impostorFallbacks;
@@ -1041,7 +1054,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         /* BUILD 9.122 impostor tier: snapshot billboard
          * (clothed -- capture draws the full avatar,
          * worn linksets included) refreshed on the
-         * Firestorm 32/48/64-frame rank-band cadence.
+         * 9.143 distance-graded cadence (2-4 frames
+         * close, 32/48/64 rank bands beyond far).
          * Any failure (no GL20, FBO incomplete, behind
          * camera, shadow-caster pass handled below)
          * falls back to the full draw -- never the
@@ -1169,7 +1183,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         return true;
     }
 
-    private boolean ensureImpostorFbo(int w, int h) {
+    private boolean ensureImpostorFbo(int w, int h,
+            boolean mipmaps9142) {
         if (this.impostorFbo != 0
                 && this.impostorTexW == w
                 && this.impostorTexH == h) {
@@ -1181,9 +1196,15 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         this.impostorTex = ids[0];
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,
                 this.impostorTex);
+        /* BUILD 9.142: on GL30 the snapshot gets
+         * mipmaps (NPOT-safe in ES3) so a raised
+         * resolution minifies cleanly instead of
+         * shimmering; GL20 keeps plain linear. */
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
                 GLES20.GL_TEXTURE_MIN_FILTER,
-                GLES20.GL_LINEAR);
+                mipmaps9142
+                        ? GLES20.GL_LINEAR_MIPMAP_LINEAR
+                        : GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
                 GLES20.GL_TEXTURE_MAG_FILTER,
                 GLES20.GL_LINEAR);
@@ -1272,15 +1293,93 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         if (!(rectWpx > 2.0f) || !(rectHpx > 2.0f)) {
             return false;
         }
-        int texW = Math.max(32, Math.min(256,
-                Math.round(rectWpx)));
-        int texH = Math.max(32, Math.min(512,
-                Math.round(rectHpx)));
-        /* Quantise to 32px steps so small distance
-         * changes do not realloc the FBO. */
-        texW = Math.max(32, (texW + 31) / 32 * 32);
-        texH = Math.max(32, (texH + 31) / 32 * 32);
-        if (!ensureImpostorFbo(texW, texH)) return false;
+        /* BUILD 9.142 impostor quality: size from
+         * the user's rule (distance steps close->
+         * far in 32 px increments, or fixed),
+         * read live from GlobalOptions. Hysteresis:
+         * under unchanged settings a target within
+         * one 32 px step of the live texture keeps
+         * the live size, so hovering on a step
+         * boundary does not realloc the FBO every
+         * refresh; a settings change always
+         * resizes. Failure below still falls back
+         * to the full clothed draw. */
+        /* BUILD 9.143: rules from Perf9143 --
+         * Rule 1 close / optional Rule 2 middle /
+         * Rule 3 far (renumbered to page order in
+         * 9.144), resolutions exactly
+         * 32/64/128/256/512. Size hysteresis is
+         * distance-based now (steps are 2x, so the
+         * old one-32px-step band is too coarse):
+         * under unchanged settings a different
+         * step within 15% of the distance the live
+         * size was chosen at keeps the live size;
+         * moving further resizes. A settings
+         * change always resizes. */
+        GlobalOptions opts9142 =
+                GlobalOptions.getInstance();
+        float dist9142 = Math.max(0.1f, ndcRect[5]);
+        int sig9142 = com.lumiyaviewer.lumiya.render
+                .Perf9143.settingsSignature9143(
+                opts9142.impostorDistanceStepsEnabled,
+                opts9142.impostorMidEnabled,
+                opts9142.impostorCloseDistance,
+                opts9142.impostorCloseResolution,
+                opts9142.impostorMidDistance,
+                opts9142.impostorMidResolution,
+                opts9142.impostorFarDistance,
+                opts9142.impostorFarResolution,
+                opts9142.impostorFixedResolution);
+        int band9142 = com.lumiyaviewer.lumiya.render
+                .Perf9143.band9143(
+                opts9142.impostorDistanceStepsEnabled,
+                opts9142.impostorMidEnabled,
+                dist9142,
+                opts9142.impostorCloseDistance,
+                opts9142.impostorMidDistance,
+                opts9142.impostorFarDistance);
+        int texW = com.lumiyaviewer.lumiya.render
+                .Perf9143.targetWidth9143(
+                opts9142.impostorDistanceStepsEnabled,
+                opts9142.impostorMidEnabled,
+                dist9142,
+                opts9142.impostorCloseDistance,
+                opts9142.impostorCloseResolution,
+                opts9142.impostorMidDistance,
+                opts9142.impostorMidResolution,
+                opts9142.impostorFarDistance,
+                opts9142.impostorFarResolution,
+                opts9142.impostorFixedResolution,
+                rectWpx);
+        int texH = com.lumiyaviewer.lumiya.render
+                .Perf9142.impostorTargetHeight9142(
+                texW, rectWpx, rectHpx);
+        if (this.impostorTex != 0
+                && sig9142 == this.impostorQualitySig9142
+                && texW != this.impostorTexW
+                && this.impostorSizeDist9143 > 0.0f
+                && Math.abs(dist9142
+                        - this.impostorSizeDist9143)
+                        <= 0.15f
+                                * this.impostorSizeDist9143) {
+            texW = this.impostorTexW;
+            texH = this.impostorTexH;
+        }
+        boolean sizeChanged9143 =
+                texW != this.impostorTexW;
+        /* BUILD 9.150 flicker guard 3: full GL state
+         * save before ensureImpostorFbo (it binds
+         * texture/renderbuffer/FBO on whatever unit
+         * was active) and restore in the finally
+         * below, after the 9.144 subset restore.
+         * Capture behaviour itself is unchanged. */
+        com.lumiyaviewer.lumiya.render.Perf9150
+                .GlState9150 state9150 =
+                com.lumiyaviewer.lumiya.render.Perf9150
+                        .saveGlState9150(rc.getHasGL30());
+        try {
+        if (!ensureImpostorFbo(texW, texH,
+                rc.getHasGL30())) return false;
         float kx = texW / rectWpx;
         float ky = texH / rectHpx;
         float x0px = (ndcRect[0] + 1.0f) * 0.5f * viewW;
@@ -1339,6 +1438,35 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             }
             this.impostorLastCaptureFrame = rc.frameCount;
             this.impostorCaptures++;
+            this.impostorQualitySig9142 = sig9142;
+            if (sizeChanged9143
+                    || this.impostorSizeDist9143 <= 0.0f) {
+                this.impostorSizeDist9143 = dist9142;
+            }
+            /* 9.142 counters keep counting (middle
+             * band folds into step there); 9.143
+             * counters carry the real band/period. */
+            com.lumiyaviewer.lumiya.render.Perf9142
+                    .noteImpostorCapture9142(
+                            band9142 == com.lumiyaviewer
+                                    .lumiya.render.Perf9143
+                                    .BAND_MID9143
+                                    ? com.lumiyaviewer.lumiya
+                                            .render.Perf9142
+                                            .IMPOSTOR_BAND_STEP9142
+                                    : band9142,
+                            texW, texH, dist9142);
+            com.lumiyaviewer.lumiya.render.Perf9143
+                    .noteCapture9143(band9142,
+                            texW, texH, dist9142,
+                            this.impostorPeriod9143);
+            if (rc.getHasGL30()) {
+                GLES20.glBindTexture(
+                        GLES20.GL_TEXTURE_2D,
+                        this.impostorTex);
+                GLES20.glGenerateMipmap(
+                        GLES20.GL_TEXTURE_2D);
+            }
             return true;
         } catch (Throwable t) {
             Debug.Warning(t instanceof Exception
@@ -1365,6 +1493,10 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             rc.setCurPrimProgram(null);
             rc.clearFaceTexture();
         }
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9150
+                    .restoreGlState9150(rc, state9150);
+        }
     }
 
     private boolean drawImpostor(RenderContext rc) {
@@ -1380,6 +1512,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             this.impostorTexH = 0;
             this.impostorLastCaptureFrame = -1L;
             this.impostorFailed = false;
+            this.impostorQualitySig9142 =
+                    Integer.MIN_VALUE;
         }
         if (this.impostorFailed) return false;
         float[] centre;
@@ -1412,11 +1546,66 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         int phase = this.avatarUUID == null ? 0
                 : (int) (this.avatarUUID
                         .getMostSignificantBits() & 63L);
-        boolean due = AvatarDistancePolicy
-                .impostorRefreshDue(rc.frameCount,
-                        this.impostorLastCaptureFrame,
+        /* BUILD 9.143: refresh period graded by
+         * distance against the rule anchors (2-4
+         * frames close, old 32/48/64 rank bands
+         * beyond the far distance) instead of the
+         * rank-only 32/48/64 at every distance
+         * that throttled close animations to the
+         * far rate. */
+        GlobalOptions opts9143 =
+                GlobalOptions.getInstance();
+        int period9143 = com.lumiyaviewer.lumiya
+                .render.Perf9143
+                .refreshPeriodFrames9143(dist,
+                        opts9143.impostorCloseDistance,
+                        opts9143.impostorFarDistance,
                         Math.max(1, this.distanceRank),
-                        this.distanceCap, phase);
+                        this.distanceCap);
+        /* BUILD 9.150: capture-cost bound. At low
+         * FPS the 2-frame close cadence recaptures
+         * full avatars often enough to negate the
+         * impostor saving (cap1 crowd, 19 FPS);
+         * floor the period by frame interval /
+         * thermal shed, grading to Firestorm's
+         * 32-frame cadence. Healthy FPS: unchanged
+         * 9.143 smoothness. */
+        int floor9150 = com.lumiyaviewer.lumiya.render
+                .Perf9150.effectivePeriod9150(
+                        period9143,
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9150
+                                .lastFrameIntervalMs9150,
+                        com.lumiyaviewer.lumiya.res
+                                .textures.TextureCache
+                                .thermalShedLevel());
+        /* BUILD 9.151: that floor was global and
+         * took near smoothness with it (Nessa:
+         * "near animations no longer smooth").
+         * Near keeps the exact 9.143 period; mid/
+         * far grade hard. Aggregate cost is bound
+         * by the Perf9151 token bucket below, with
+         * a near reserve far work cannot borrow. */
+        int cls9151 = com.lumiyaviewer.lumiya.render
+                .Perf9151.classify9151(dist,
+                        opts9143.impostorCloseDistance,
+                        opts9143.impostorFarDistance,
+                        this.distanceRank,
+                        this.distanceCap);
+        period9143 = com.lumiyaviewer.lumiya.render
+                .Perf9151.period9151(period9143,
+                        cls9151,
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9151.emaFrameMs9151,
+                        com.lumiyaviewer.lumiya.res
+                                .textures.TextureCache
+                                .thermalShedLevel(),
+                        floor9150);
+        this.impostorPeriod9143 = period9143;
+        boolean due = com.lumiyaviewer.lumiya.render
+                .Perf9143.refreshDue9143(rc.frameCount,
+                        this.impostorLastCaptureFrame,
+                        period9143, phase);
         /* Firestorm angle/distance refresh triggers:
          * view direction moved or distance changed
          * >10% since capture. */
@@ -1432,10 +1621,103 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 due = true;
             }
         }
+        /* BUILD 9.142: quality settings changed
+         * since this snapshot was captured --
+         * recapture now at the new size/rule
+         * instead of waiting out the cadence. */
+        if (!due && this.impostorTex != 0) {
+            int sig9142 = com.lumiyaviewer.lumiya
+                    .render.Perf9143
+                    .settingsSignature9143(
+                    opts9143.impostorDistanceStepsEnabled,
+                    opts9143.impostorMidEnabled,
+                    opts9143.impostorCloseDistance,
+                    opts9143.impostorCloseResolution,
+                    opts9143.impostorMidDistance,
+                    opts9143.impostorMidResolution,
+                    opts9143.impostorFarDistance,
+                    opts9143.impostorFarResolution,
+                    opts9143.impostorFixedResolution);
+            if (sig9142 != this.impostorQualitySig9142) {
+                due = true;
+            }
+        }
         if (due || this.impostorTexStale9141
                 || this.impostorTex == 0) {
+            /* BUILD 9.143 capture budget: at most
+             * MAX_CAPTURES_PER_FRAME9143 recaptures
+             * a frame, so a close crowd refreshing
+             * every 2-4 frames spreads its full-
+             * avatar FBO draws instead of spiking
+             * one frame. Deferred = keep drawing
+             * the existing clothed billboard and
+             * retry next frame (stale flag kept).
+             * No snapshot yet is never deferred:
+             * budget must not force a full draw. */
+            boolean budgetOk9143;
+            boolean first9151 = this.impostorTex == 0;
+            if (first9151) {
+                /* First capture never deferred:
+                 * never invisible/naked, fallback
+                 * to full draw untouched. */
+                com.lumiyaviewer.lumiya.render.Perf9143
+                        .noteForcedCapture9143(
+                                rc.frameCount);
+                budgetOk9143 = true;
+            } else if (!com.lumiyaviewer.lumiya.render
+                    .Perf9151.tryAcquireCapture9151(
+                            cls9151, System.nanoTime(),
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9151
+                                    .emaFrameMs9151,
+                            com.lumiyaviewer.lumiya.res
+                                    .textures.TextureCache
+                                    .thermalShedLevel())) {
+                /* BUILD 9.151 aggregate bucket spent
+                 * for this class; hold the existing
+                 * clothed snapshot. Near reserve
+                 * means this is almost always mid/
+                 * far deferring, not near. */
+                budgetOk9143 = false;
+            } else if (cls9151 != com.lumiyaviewer
+                    .lumiya.render.Perf9151.CLS_NEAR9151
+                    && !com.lumiyaviewer.lumiya.render
+                            .Perf9150
+                            .tryAcquireCaptureMs9150(
+                                    rc.frameCount)) {
+                /* BUILD 9.150 per-frame ms budget,
+                 * now mid/far only: near smoothness
+                 * must not queue behind a far
+                 * capture that spent the frame. */
+                budgetOk9143 = false;
+            } else if (cls9151 == com.lumiyaviewer
+                    .lumiya.render.Perf9151.CLS_NEAR9151) {
+                com.lumiyaviewer.lumiya.render.Perf9143
+                        .noteForcedCapture9143(
+                                rc.frameCount);
+                budgetOk9143 = true;
+            } else {
+                budgetOk9143 = com.lumiyaviewer.lumiya
+                        .render.Perf9143
+                        .tryAcquireCapture9143(
+                                rc.frameCount);
+            }
+            if (budgetOk9143) {
             this.impostorTexStale9141 = false;
-            if (!captureImpostor(rc, rect)) {
+            long captureStart9150 = System.nanoTime();
+            boolean captured9150 =
+                    captureImpostor(rc, rect);
+            com.lumiyaviewer.lumiya.render.Perf9150
+                    .noteCaptureMs9150(rc.frameCount,
+                            System.nanoTime()
+                                    - captureStart9150);
+            if (captured9150) {
+                com.lumiyaviewer.lumiya.render.Perf9151
+                        .noteCapture9151(cls9151,
+                                first9151,
+                                System.nanoTime());
+            }
+            if (!captured9150) {
                 if (this.impostorTex == 0) {
                     this.impostorFailed = true;
                 }
@@ -1445,15 +1727,25 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             this.impostorCaptureDir[1] = dirY;
             this.impostorCaptureDir[2] = dirZ;
             this.impostorCaptureDist = dist;
+            }
         }
         /* Billboard quad in NDC via QuadProgram.
          * scale.y negative flips UV (FBO v=0 is feet;
          * quad uv v=0 is its top vertex). */
+        com.lumiyaviewer.lumiya.render.Perf9150
+                .GlState9150 billboardState9150 = null;
         try {
             com.lumiyaviewer.lumiya.render.shaders
                     .QuadProgram quad =
                     rc.getQuadProgram();
             if (quad == null) return false;
+            /* BUILD 9.150 flicker guard 3: billboard
+             * draw state save/restore (9.144 depth-
+             * writing billboard unchanged). */
+            billboardState9150 = com.lumiyaviewer
+                    .lumiya.render.Perf9150
+                    .saveGlState9150(rc.getHasGL30(),
+                            false);
             rc.getQuad().PrepareDrawQuads(rc);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,
@@ -1476,9 +1768,24 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             GLES20.glDisable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-            GLES20.glDepthMask(false);
+            /* BUILD 9.144: depth WRITE on. The sky
+             * pass runs after the avatar pass at
+             * far-plane depth with LEQUAL, filling
+             * every pixel where nothing wrote depth;
+             * with depthMask(false) here it painted
+             * opaque sky over the billboard wherever
+             * sky was behind her (upper body cut at
+             * the horizon, Nessa's 9.143 screenshot).
+             * quad.fsh discards alpha < 0.1, so the
+             * transparent surround still writes no
+             * depth; only the clothed figure does,
+             * like Firestorm's renderImpostor and
+             * every other avatar-pass draw. */
+            GLES20.glDepthMask(true);
             rc.getQuad().DrawQuad(rc);
             GLES20.glDepthMask(true);
+            com.lumiyaviewer.lumiya.render.Perf9144
+                    .noteBillboard9144(rect[4]);
             if (prevCull) {
                 GLES20.glEnable(GLES20.GL_CULL_FACE);
             }
@@ -1502,6 +1809,10 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                     ? (Exception) t
                     : new Exception(t));
             return false;
+        } finally {
+            com.lumiyaviewer.lumiya.render.Perf9150
+                    .restoreGlState9150(rc,
+                            billboardState9150);
         }
     }
 
@@ -1728,6 +2039,30 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                         effectiveFocal,
                         GlobalOptions.INSTANCE.getInstance()
                                 .avatarThrottleEnabled);
+        /* BUILD 9.143: impostor-tier skeleton
+         * compose graded by distance against the
+         * rule anchors (16/33 ms close, 250 ms
+         * beyond far) instead of the flat
+         * 100/166/250 tier>=simplified grading
+         * that capped close impostor poses at
+         * 10 Hz. Throttle setting off keeps the
+         * legacy 16/66 above exactly; simplified
+         * and names-only tiers are unchanged;
+         * self/focal already returned 16 ms. */
+        if (!effectiveFocal
+                && this.distanceTier
+                        == AvatarDistancePolicy
+                                .TIER_IMPOSTOR
+                && GlobalOptions.INSTANCE.getInstance()
+                        .avatarThrottleEnabled) {
+            GlobalOptions opts9143 =
+                    GlobalOptions.getInstance();
+            minIntervalMs = com.lumiyaviewer.lumiya
+                    .render.Perf9143.animIntervalMs9143(
+                            distM,
+                            opts9143.impostorCloseDistance,
+                            opts9143.impostorFarDistance);
+        }
         long now = System.currentTimeMillis();
         // BUILD 9.15: a pending skeleton swap (Reset Skeleton
         // or a refold) must not sit throttle-deferred behind

@@ -176,6 +176,15 @@ public final class RenderContext {
      * FBO (DrawablePrim stages uMatMode 4 then). */
     public float glowStrength = 0.325f;
     public boolean glowSourcePass;
+    /* BUILD 9.142: true only while DrawableHUD
+     * draws a HUD attachment (pass 3). Pass 3 is
+     * overloaded (CAV rigid fallback, glow-source
+     * non-rigged, selection highlight), so HUD
+     * material suppression (Perf9142) gates on
+     * this flag, never on passMask alone. Set and
+     * restored by DrawableHUD.Draw; default false
+     * everywhere else, incl. hover-text HUD draw. */
+    public boolean hudAttachmentPass9142;
     /* BUILD 9.95: dynamic lighting + sun shadows live
      * state, refreshed beside glow. dynamicLightCap /
      * shadowMapSize are the Adaptive-graded effective
@@ -807,6 +816,23 @@ public final class RenderContext {
                                     .thermalShedLevel());
             com.lumiyaviewer.lumiya.render.Perf9137
                     .budgetPacked9137++;
+            /* BUILD 9.151: completion budget also
+             * tightens by smoothed frame interval,
+             * not only Adaptive/thermal-shed (both
+             * off in Nessa's 9.150 crowd scan, so
+             * 48 completions/4 ms ran at 12-19 FPS).
+             * At least one always runs. */
+            long cap9151 = com.lumiyaviewer.lumiya
+                    .render.Perf9151.completionCap9151(
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9151
+                                    .emaFrameMs9151);
+            if (cap9151 != 0L) {
+                packed = Math.min(packed >>> 32,
+                        cap9151 >>> 32) << 32
+                        | Math.min(packed & 0xffffffffL,
+                                cap9151 & 0xffffffffL);
+            }
             this.loadQueue.RunLoadQueue(this,
                     (int) (packed >>> 32),
                     packed & 0xffffffffL);

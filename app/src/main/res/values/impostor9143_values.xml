@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.143: impostor resolution steps, exactly
+     32/64/128/256/512 px (Nessa). Appended values flat
+     (values_impostor9143_values.arsc.flat), z-prefixed
+     names so alphabetical ID assignment appends fresh
+     IDs and no pre-existing symbol moves. -->
+<resources>
+    <string-array name="zzzzzzzzzz_pref_gl_impostor_resolution">
+        <item>32 px</item>
+        <item>64 px</item>
+        <item>128 px</item>
+        <item>256 px</item>
+        <item>512 px</item>
+    </string-array>
+    <string-array name="zzzzzzzzzz_pref_gl_impostor_resolution_values">
+        <item>32</item>
+        <item>64</item>
+        <item>128</item>
+        <item>256</item>
+        <item>512</item>
+    </string-array>
+</resources>

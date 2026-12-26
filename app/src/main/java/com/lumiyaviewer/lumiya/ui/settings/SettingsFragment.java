@@ -611,6 +611,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             wirePrivacyAlarmPreferences();
         }
         wireAdaptiveControlledPreferences();
+        wireImpostorPreferences9143();
         Preference soundOnNotify = findPreference("soundOnNotify");
         if (soundOnNotify != null) {
             soundOnNotify.setVisible(!NotificationChannels.INSTANCE.getInstance().areNotificationsSystemControlled());
@@ -809,6 +810,141 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                 summary = summary.replace("%", "%%");
             }
             pref.setSummary(summary);
+        }
+    }
+
+    /* BUILD 9.143: Avatar impostors page (its own
+     * menu area). Grey out combinations that cannot
+     * apply: everything rule-shaped while impostors
+     * are off; close/middle/far rows while distance
+     * rules are off (fixed resolution applies);
+     * fixed row while distance rules are on; middle
+     * rows until the middle rule is added. Stored
+     * 9.142 resolutions (32 px increments) snap to
+     * the nearest 32/64/128/256/512 step in place,
+     * so the selectors always show a real step.
+     * Distance ordering itself is enforced by the
+     * Perf9143 seam (far never inside close, middle
+     * clamped between), stated in the summaries. */
+    private void wireImpostorPreferences9143() {
+        if (findPreference("gl_impostor_distance_steps")
+                == null) {
+            return;
+        }
+        SharedPreferences prefs = android.preference
+                .PreferenceManager
+                .getDefaultSharedPreferences(
+                        requireContext());
+        String[] resKeys = {
+                "gl_impostor_close_resolution",
+                "gl_impostor_mid_resolution",
+                "gl_impostor_far_resolution",
+                "gl_impostor_fixed_resolution"};
+        for (String key : resKeys) {
+            Preference pref = findPreference(key);
+            if (pref instanceof ListPreference) {
+                String stored = prefs.getString(key, null);
+                if (stored != null) {
+                    int snapped = com.lumiyaviewer.lumiya
+                            .render.Perf9143
+                            .snapResolution9143(
+                                    parsePrefInt(prefs, key,
+                                            128));
+                    if (!String.valueOf(snapped)
+                            .equals(stored)) {
+                        ((ListPreference) pref).setValue(
+                                String.valueOf(snapped));
+                    }
+                }
+            }
+        }
+        applyImpostorEnabled9143(
+                prefs.getBoolean("gl_avatar_simplified",
+                        true),
+                prefs.getBoolean(
+                        "gl_impostor_distance_steps", true),
+                prefs.getBoolean("gl_impostor_mid_enabled",
+                        false));
+        String[] toggles = {"gl_avatar_simplified",
+                "gl_impostor_distance_steps",
+                "gl_impostor_mid_enabled"};
+        for (String key : toggles) {
+            Preference pref = findPreference(key);
+            if (pref != null) {
+                final String toggleKey = key;
+                pref.setOnPreferenceChangeListener(
+                        new Preference
+                                .OnPreferenceChangeListener() {
+                    @Override
+                    public boolean onPreferenceChange(
+                            Preference preference,
+                            Object newValue) {
+                        SharedPreferences p2 = android
+                                .preference
+                                .PreferenceManager
+                                .getDefaultSharedPreferences(
+                                        requireContext());
+                        boolean impostors = p2.getBoolean(
+                                "gl_avatar_simplified",
+                                true);
+                        boolean steps = p2.getBoolean(
+                                "gl_impostor_distance_steps",
+                                true);
+                        boolean mid = p2.getBoolean(
+                                "gl_impostor_mid_enabled",
+                                false);
+                        boolean v = Boolean.TRUE
+                                .equals(newValue);
+                        if ("gl_avatar_simplified"
+                                .equals(toggleKey)) {
+                            impostors = v;
+                        } else if (
+                                "gl_impostor_distance_steps"
+                                        .equals(toggleKey)) {
+                            steps = v;
+                        } else {
+                            mid = v;
+                        }
+                        applyImpostorEnabled9143(
+                                impostors, steps, mid);
+                        return true;
+                    }
+                });
+            }
+        }
+    }
+
+    private void applyImpostorEnabled9143(
+            boolean impostorsOn, boolean stepsOn,
+            boolean midOn) {
+        setImpostorRowEnabled9143(
+                "gl_impostor_distance_steps", impostorsOn);
+        String[] ruleKeys = {
+                "gl_impostor_close_distance",
+                "gl_impostor_close_resolution",
+                "gl_impostor_far_distance",
+                "gl_impostor_far_resolution",
+                "gl_impostor_mid_enabled"};
+        for (String key : ruleKeys) {
+            setImpostorRowEnabled9143(key,
+                    impostorsOn && stepsOn);
+        }
+        setImpostorRowEnabled9143(
+                "gl_impostor_mid_distance",
+                impostorsOn && stepsOn && midOn);
+        setImpostorRowEnabled9143(
+                "gl_impostor_mid_resolution",
+                impostorsOn && stepsOn && midOn);
+        setImpostorRowEnabled9143(
+                "gl_impostor_fixed_resolution",
+                impostorsOn && !stepsOn);
+    }
+
+    private void setImpostorRowEnabled9143(
+            String key, boolean enabled) {
+        Preference pref = findPreference(key);
+        if (pref != null) {
+            pref.setEnabled(enabled);
         }
     }
 

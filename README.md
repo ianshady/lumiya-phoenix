@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.141** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.151** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.141** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.151** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -126,6 +126,42 @@ like stock.
   about 56 m), both default **off** and both stepped down or off by
   Adaptive at higher levels. Built and rig-verified; device verdict
   pending.
+- **Avatar impostors with distance rules** — Avatars past the Avatar draw
+  limit (default 12; Adaptive grades it 3–16, your own avatar counts)
+  draw as clothed snapshot billboards at any distance, so nobody is
+  simplified into nakedness. Their settings have their own page:
+  **Settings → 3D → Performance → Scene detail → Avatar impostors**.
+  There you can switch impostors on or off, and choose how snapshot
+  quality follows distance:
+  - **Use distance rules** (default on) — snapshot resolution and
+    animation refresh follow the rules below, stepping gradually
+    between them. Changes apply live, no relog needed.
+  - **Rule 1 – Close** (default 20 m, 256 px) — at or inside the close
+    distance, impostors use the close resolution and refresh every few
+    frames, so close animations stay smooth instead of being throttled
+    like far avatars.
+  - **Rule 2 – Middle (optional)** (default off; 40 m, 128 px) — turn on
+    **Add middle rule** for a middle step between close and far; off,
+    quality steps directly from close to far.
+  - **Rule 3 – Far** (default 80 m, 64 px) — at or beyond the far
+    distance, impostors use the far resolution and a slower refresh,
+    saving frame rate, memory and heat in crowds.
+  - Distances are selectable from 1–512 m (kept in close ≤ middle ≤ far
+    order automatically) and resolutions are exactly 32, 64, 128, 256
+    or 512 px. Higher close resolution is sharper but uses more memory;
+    lower far resolution is cheaper in a crowd. A good starting point is
+    the defaults; raise close resolution to 512 px if close impostors
+    look soft and your phone stays cool, or lower far resolution to
+    32 px in very busy areas.
+  - **Fixed resolution** (default 128 px) — used at every distance when
+    distance rules are off; animation refresh still grades by distance.
+  - **Distant avatar animation throttle** (default on) — distant and far
+    impostor avatars animate at a lower rate to save frame rate; close
+    impostors always refresh fast.
+  Impostors are whole against the sky, and in crowds their snapshot
+  refresh and texture uploads are paced so near impostors keep smooth
+  animation while far work cannot eat the frame-rate saving. Developer
+  verdict on 9.151: it was good, with texture flicker fixed in 9.150.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -479,7 +515,24 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.141** is the current release. Since 9.138: skin and
+**Build 9.151** is the current release. Since 9.141: HUDs render
+unlit as in Firestorm, so material shading no longer greys HUD body
+pieces (for example the Maitreya alpha-selection pieces) when
+Materials are on; avatar impostors gained their own settings page
+with selectable close, optional middle, and far distance rules
+(resolutions exactly 32/64/128/256/512 px, distances 1–512 m,
+applied live), close impostor animation refreshes near-continuously
+instead of at the far rate, and impostors stay whole against the
+sky. Crowd stability work followed: texture flicker from repeated
+high-quality texture upgrades is guarded (developer verdict:
+flicker fixed), occlusion changes need consistent frames before
+holding an object hidden, impostor snapshot work cannot leak render
+state into world textures, ping/keepalive traffic bypasses flooded
+queues under load, and snapshot refresh plus texture uploads are
+paced in crowds with near impostors served first, restoring the
+frame-rate gain without losing close animation smoothness
+(developer verdict on 9.151: it was good).
+Build 9.141 before it, since 9.138: skin and
 tattoo layer changes update on your own avatar without relogging
 (the server rebake request now retries with the version the
 sim expects instead of treating a rejection as success —

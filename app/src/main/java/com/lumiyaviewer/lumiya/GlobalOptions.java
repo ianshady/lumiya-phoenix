@@ -279,6 +279,37 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public boolean avatarSimplifiedEnabled = true;
     public boolean avatarComplexityEnabled = true;
     public boolean avatarThrottleEnabled = true;
+    /* BUILD 9.142: impostor snapshot quality
+     * (3D performance options). Two selectable
+     * rules: distance steps (default ON -- close
+     * resolution inside the close distance, far
+     * resolution beyond the far distance, 32 px
+     * increments between) or one fixed resolution
+     * at every distance. Defaults close 20 m /
+     * 256 px, far 80 m / 64 px, fixed 128 px
+     * approximate the old screen-size sizing.
+     * Sizes only the clothed snapshot; cap,
+     * Adaptive grading and the full-draw fallback
+     * never read these. Reloaded on every
+     * preference change and read live at capture,
+     * so changes apply without relog. */
+    public boolean impostorDistanceStepsEnabled = true;
+    public int impostorCloseDistance = 20;
+    public int impostorCloseResolution = 256;
+    public int impostorFarDistance = 80;
+    public int impostorFarResolution = 64;
+    public int impostorFixedResolution = 128;
+    /* BUILD 9.143: optional middle rule (Rule 2
+     * since the 9.144 renumber),
+     * off by default so existing two-rule users
+     * are unchanged; resolutions snap to exactly
+     * 32/64/128/256/512 px (Perf9143), stored
+     * 9.142 values migrate to the nearest step.
+     * Settings live on their own Avatar impostors
+     * page (preferences_3d_impostors). */
+    public boolean impostorMidEnabled = false;
+    public int impostorMidDistance = 40;
+    public int impostorMidResolution = 128;
     /* BUILD 8.0-diag (web media, Nessa's addendum
      * 2026-12-09): the master web-media toggle (key
      * enableMedia), surfaced in BOTH the in-world sound
@@ -940,6 +971,19 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.avatarSimplifiedEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_simplified", true);
         this.avatarComplexityEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_complexity", true);
         this.avatarThrottleEnabled = safePrefBoolean(sharedPreferences, "gl_avatar_throttle", true);
+        // BUILD 9.142/9.143: impostor rules (see
+        // fields); distances clamped, resolutions
+        // snapped to 32/64/128/256/512 by Perf9143
+        // (9.142 stored values migrate nearest-step).
+        this.impostorDistanceStepsEnabled = safePrefBoolean(sharedPreferences, "gl_impostor_distance_steps", true);
+        this.impostorCloseDistance = com.lumiyaviewer.lumiya.render.Perf9143.clampDistance9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_close_distance", "20"), 20));
+        this.impostorCloseResolution = com.lumiyaviewer.lumiya.render.Perf9143.snapResolution9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_close_resolution", "256"), 256));
+        this.impostorFarDistance = com.lumiyaviewer.lumiya.render.Perf9143.clampDistance9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_far_distance", "80"), 80));
+        this.impostorFarResolution = com.lumiyaviewer.lumiya.render.Perf9143.snapResolution9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_far_resolution", "64"), 64));
+        this.impostorFixedResolution = com.lumiyaviewer.lumiya.render.Perf9143.snapResolution9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_fixed_resolution", "128"), 128));
+        this.impostorMidEnabled = safePrefBoolean(sharedPreferences, "gl_impostor_mid_enabled", false);
+        this.impostorMidDistance = com.lumiyaviewer.lumiya.render.Perf9143.clampDistance9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_mid_distance", "40"), 40));
+        this.impostorMidResolution = com.lumiyaviewer.lumiya.render.Perf9143.snapResolution9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_mid_resolution", "128"), 128));
         // BUILD 8.0-diag: the master web-media toggle (see
         // the field). Default ON, Firestorm parity.
         this.mediaEnabled = safePrefBoolean(sharedPreferences, "enableMedia", true);

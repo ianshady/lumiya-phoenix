@@ -137,6 +137,33 @@ public final class GLAsyncLoadQueue extends GLLoadQueue implements GLLoadQueue.G
                         take = this.this$0
                                 .pickStreamingFirst(take);
                         if (TextureMemoryTracker.canAllocateMemory(take.GLGetLoadSize())) {
+                            /* BUILD 9.151 upload budget:
+                             * pace GL uploads (count +
+                             * bytes/sec by frame time,
+                             * high-priority reserve) so
+                             * upload churn cannot eat
+                             * every frame's GPU/memory
+                             * bandwidth. Deferred far/HQ
+                             * uploads land later; holder
+                             * keeps its current texture
+                             * and the 9.150 HQ guard
+                             * prevents downgrade flicker.
+                             * Interrupt = queue stopping:
+                             * fail-complete as before. */
+                            int prio9151;
+                            try {
+                                prio9151 = take.loadPriority();
+                            } catch (Throwable t9151) {
+                                prio9151 = 5;
+                            }
+                            if (!com.lumiyaviewer.lumiya
+                                    .render.Perf9151
+                                    .awaitUpload9151(prio9151,
+                                            take.GLGetLoadSize())) {
+                                try { take.GLFailLoad(); }
+                                catch (Throwable ignored) {}
+                                continue;
+                            }
                             Intrinsics.checkNotNull(rc);
                             take.GLLoad(rc, this.this$0);
                             /* BUILD 9.128: uploaded counts
