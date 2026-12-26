@@ -25,6 +25,10 @@ public final class DrawableHoverText implements ResourceConsumer, GLCleanable {
     private volatile GLLoadedTextTexture hoverTextTexture;
     private final GLTextTextureCache textTextureCache;
     private boolean textureRequested;
+    /* BUILD 9.140: projection scratch (draw is
+     * synchronous; the array never escapes).
+     * GC toggle gated; OFF exact 9.139. */
+    private final float[] project9140 = new float[8];
 
     public DrawableHoverText(GLTextTextureCache textTextureCache, String hoverText, int backgroundColor) {
         Intrinsics.checkNotNullParameter(textTextureCache, "textTextureCache");
@@ -38,7 +42,15 @@ public final class DrawableHoverText implements ResourceConsumer, GLCleanable {
         boolean z2;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(matrixStack, "matrixStack");
-        float[] floats = new float[8];
+        float[] floats;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            floats = this.project9140;
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .hoverScratchReuse9140++;
+        } else {
+            floats = new float[8];
+        }
         float[] matrixData = renderContext.modelViewMatrix.getMMatrix();
         int matrixDataOffset = renderContext.modelViewMatrix.getMTop();
         float[] matrixData2 = matrixStack.getMMatrix();

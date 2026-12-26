@@ -381,6 +381,27 @@ public final class DrawableAttachments {
 
     public final void forEachObject(Consumer<DrawableObject> action) {
         Intrinsics.checkNotNullParameter(action, "action");
+        /* BUILD 9.140: index loops when the GC toggle
+         * is on. nonRiggedOrdered is built in sorted-
+         * key traversal order, which is exactly
+         * nonRigged.values() order (ImmutableMultimap
+         * preserves key insertion -- sorted here --
+         * and per-key value insertion), so the visit
+         * sequence is identical. OFF keeps the exact
+         * 9.139 iterators. */
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .attachIterAvoided9140 += 2;
+            for (int i = 0; i < this.rigged.size(); i++) {
+                action.accept(this.rigged.get(i));
+            }
+            for (int i = 0;
+                    i < this.nonRiggedOrdered.size(); i++) {
+                action.accept(this.nonRiggedOrdered.get(i));
+            }
+            return;
+        }
         UnmodifiableIterator<DrawableObject> it = this.rigged.iterator();
         while (it.hasNext()) {
             DrawableObject drawableObject = it.next();
@@ -434,9 +455,26 @@ public final class DrawableAttachments {
             List<DrawableObject> ordinary = gc9133
                     ? this.ordinary9133 : new ArrayList<>();
             boolean hasOrdinary = false;
-            UnmodifiableIterator<DrawableObject> partition = this.rigged.iterator();
-            while (partition.hasNext()) {
-                DrawableObject obj = partition.next();
+            /* BUILD 9.139: index loop over the
+             * immutable rigged list when the GC
+             * toggle is on (identical order, no
+             * iterator per avatar draw). The loop
+             * bound re-reads size each iteration,
+             * as the iterator's hasNext did. */
+            if (gc9133) {
+                com.lumiyaviewer.lumiya.render.Perf9139
+                        .attachIterAvoided9139++;
+            }
+            UnmodifiableIterator<DrawableObject> partition =
+                    gc9133 ? null : this.rigged.iterator();
+            for (int partitionIdx9139 = 0;
+                    gc9133 ? partitionIdx9139
+                            < this.rigged.size()
+                            : partition.hasNext();
+                    partitionIdx9139++) {
+                DrawableObject obj = gc9133
+                        ? this.rigged.get(partitionIdx9139)
+                        : partition.next();
                 /* BUILD 9.81: glow-source redraw only
                  * needs glow attachments; one worn glow
                  * face used to redraw the whole outfit. */
@@ -516,8 +554,25 @@ public final class DrawableAttachments {
                     // never the wearer's (see the controlAvatarFor
                     // doc); the ordinary list is exactly the prims
                     // this loop used to filter for.
-                    for (DrawableObject obj : ordinary) {
-                        drawFlags |= obj.DrawRigged30(renderContext, 1);
+                    /* BUILD 9.140: index loop when gated
+                     * (ordinary is an ArrayList; identical
+                     * order; OFF exact 9.139 iterator). */
+                    if (gc9133) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9140
+                                .attachIterAvoided9140++;
+                        for (int oi9140 = 0;
+                                oi9140 < ordinary.size();
+                                oi9140++) {
+                            drawFlags |= ordinary
+                                    .get(oi9140)
+                                    .DrawRigged30(
+                                            renderContext, 1);
+                        }
+                    } else {
+                        for (DrawableObject obj : ordinary) {
+                            drawFlags |= obj.DrawRigged30(renderContext, 1);
+                        }
                     }
                     if ((drawFlags & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
@@ -620,8 +675,20 @@ public final class DrawableAttachments {
                 // HUD pass 3 and non-rigged pass 3 below
                 // are untouched (9.29 fence).
                 int drawFlags20 = 0;
-                for (DrawableObject obj20 : ordinary) {
-                    drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);
+                if (gc9133) {
+                    com.lumiyaviewer.lumiya.render.Perf9140
+                            .attachIterAvoided9140++;
+                    for (int oi9140 = 0;
+                            oi9140 < ordinary.size();
+                            oi9140++) {
+                        drawFlags20 |= ordinary.get(oi9140)
+                                .DrawRigged(renderContext,
+                                        avatarSkeleton, 1);
+                    }
+                } else {
+                    for (DrawableObject obj20 : ordinary) {
+                        drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);
+                    }
                 }
                 if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
@@ -731,10 +798,30 @@ public final class DrawableAttachments {
          * (pass 3, glow faces only) keep their exact
          * previous single-pass shape. */
         boolean hasNewRigged = false;
+        /* BUILD 9.140: index loops over
+         * nonRiggedOrdered (ArrayList) when the GC
+         * toggle is on; OFF exact 9.139 iterators.
+         * Bound re-reads size, as hasNext did. */
+        final boolean gc9140 = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled();
         if (renderContext.shadowCasterPass
                 || renderContext.glowSourcePass) {
-            for (DrawableObject drawableObject
-                    : this.nonRiggedOrdered) {
+            if (gc9140) {
+                com.lumiyaviewer.lumiya.render.Perf9140
+                        .attachIterAvoided9140++;
+            }
+            java.util.Iterator<DrawableObject> nrIt9140 =
+                    gc9140 ? null
+                    : this.nonRiggedOrdered.iterator();
+            for (int nrIdx9140 = 0;
+                    gc9140 ? nrIdx9140
+                            < this.nonRiggedOrdered.size()
+                            : nrIt9140.hasNext();
+                    nrIdx9140++) {
+                DrawableObject drawableObject = gc9140
+                        ? this.nonRiggedOrdered
+                                .get(nrIdx9140)
+                        : nrIt9140.next();
                 if (drawableObject.isRiggedMesh()) {
                     hasNewRigged = true;
                     continue;
@@ -762,8 +849,22 @@ public final class DrawableAttachments {
             return hasNewRigged;
         }
         int nonRiggedFlags = 0;
-        for (DrawableObject drawableObject
-                : this.nonRiggedOrdered) {
+        if (gc9140) {
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .attachIterAvoided9140++;
+        }
+        java.util.Iterator<DrawableObject> nrIt2_9140 =
+                gc9140 ? null
+                : this.nonRiggedOrdered.iterator();
+        for (int nrIdx2_9140 = 0;
+                gc9140 ? nrIdx2_9140
+                        < this.nonRiggedOrdered.size()
+                        : nrIt2_9140.hasNext();
+                nrIdx2_9140++) {
+            DrawableObject drawableObject = gc9140
+                    ? this.nonRiggedOrdered
+                            .get(nrIdx2_9140)
+                    : nrIt2_9140.next();
             if (drawableObject.isRiggedMesh()) {
                 hasNewRigged = true;
                 continue;

@@ -851,23 +851,76 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         this$0.performServerSideAppearanceUpdate($cofVersion, capability);
     }
 
+    /* BUILD 9.141: Firestorm parity for the server
+     * bake reply (llappearancemgr.cpp
+     * serverAppearanceUpdateCoro). The pre-9.141
+     * code sent the cached COF folder version --
+     * stale right after an AIS link create/delete
+     * for a worn skin/tattoo layer -- and swallowed
+     * the sim's error reply (logged it, cleared
+     * lastCofUpdateError, returned), so no rebake
+     * was ever requested for the new layer set and
+     * the old bake stayed on the avatar. Now: an
+     * error carrying "expected" retries with that
+     * cof_version (bounded, backoff, exactly
+     * Firestorm's shape); a bare error leaves
+     * lastCofUpdateError armed so
+     * RequestServerRebake's guard allows a later
+     * re-request; success only on a non-error
+     * reply. Transport exceptions keep the old
+     * bounded retry. */
     private final void performServerSideAppearanceUpdate(int cofVersion, String capability) {
         LLSDXMLRequest request = new LLSDXMLRequest();
-        LLSDMap requestBody = new LLSDMap(new LLSDMap.LLSDMapEntry("cof_version", new LLSDInt(cofVersion)));
+        int sentVersion = cofVersion;
+        int expectedRetries = 0;
         int retries = 3;
         while (retries > 0) {
             try {
+                LLSDMap requestBody = new LLSDMap(new LLSDMap.LLSDMapEntry("cof_version", new LLSDInt(sentVersion)));
+                com.lumiyaviewer.lumiya.render.Perf9141.rebakeRequests9141++;
+                com.lumiyaviewer.lumiya.render.Perf9141.lastSentCof9141 = sentVersion;
                 LLSDNode result = request.PerformRequest(capability, requestBody);
-                if (result.keyExists("error")) {
-                    LLSDNode errorNode = result.byKey("error");
-                    if (errorNode.isString()) {
-                        Debug.Printf("AvatarAppearance: server-side error: %s", errorNode.asString());
-                    } else {
-                        Debug.Printf("AvatarAppearance: server-side update ok.", new Object[0]);
-                    }
+                boolean hasError = result.keyExists("error");
+                if (com.lumiyaviewer.lumiya.render.Perf9141.replyIsSuccess9141(hasError)) {
+                    Debug.Printf("AvatarAppearance: server-side update ok.", new Object[0]);
+                    com.lumiyaviewer.lumiya.render.Perf9141.rebakeOk9141++;
+                    this.lastCofUpdateError = false;
+                    return;
                 }
-                this.lastCofUpdateError = false;
-                return;
+                LLSDNode errorNode = result.byKey("error");
+                if (errorNode.isString()) {
+                    Debug.Printf("AvatarAppearance: server-side error: %s", errorNode.asString());
+                }
+                com.lumiyaviewer.lumiya.render.Perf9141.rebakeError9141++;
+                boolean hasExpected = result.keyExists("expected")
+                        && result.byKey("expected").isInt();
+                int expected = hasExpected
+                        ? result.byKey("expected").asInt() : -1;
+                if (hasExpected) {
+                    com.lumiyaviewer.lumiya.render.Perf9141.lastExpectedCof9141 = expected;
+                }
+                int retryVersion = com.lumiyaviewer.lumiya.render.Perf9141
+                        .retryVersion9141(hasError, hasExpected,
+                                expected, sentVersion,
+                                expectedRetries);
+                if (retryVersion < 0) {
+                    /* Bare error / budget spent: stay
+                     * armed so a later pass re-requests
+                     * instead of the guard refusing. */
+                    this.lastCofUpdateError = true;
+                    return;
+                }
+                expectedRetries++;
+                com.lumiyaviewer.lumiya.render.Perf9141.rebakeExpectedRetry9141++;
+                Debug.Printf("AvatarAppearance: rebake retry with expected cof_version %d (sent %d)", Integer.valueOf(retryVersion), Integer.valueOf(sentVersion));
+                sentVersion = retryVersion;
+                this.currentCofInventoryVersion = retryVersion;
+                this.lastCofUpdatedVersion = retryVersion;
+                try {
+                    Thread.sleep(500L * expectedRetries);
+                } catch (InterruptedException e2) {
+                    return;
+                }
             } catch (Exception e) {
                 Debug.Printf("AvatarAppearance: server-side update error: [exception %s]", e.toString());
                 this.lastCofUpdateError = true;
@@ -1756,6 +1809,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         Intrinsics.checkNotNullParameter(avatarAppearance, "avatarAppearance");
         if (avatarAppearance.AppearanceData_Fields.size() > 0) {
             this.currentCofAppearanceVersion = avatarAppearance.AppearanceData_Fields.get(0).CofVersion;
+            com.lumiyaviewer.lumiya.render.Perf9141.lastAppearanceCof9141 = this.currentCofAppearanceVersion;
             Debug.Printf("AvatarAppearance: inventory COF %d, last updated COF %d, appearance COF %d", Integer.valueOf(this.currentCofInventoryVersion), Integer.valueOf(this.lastCofUpdatedVersion), Integer.valueOf(this.currentCofAppearanceVersion));
         }
     }

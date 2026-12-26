@@ -114,6 +114,13 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     private final float[] impostorCaptureDir =
             new float[3];
     private float impostorCaptureDist;
+    /* BUILD 9.141: texture set changed -- force
+     * the clothed impostor snapshot to recapture
+     * on next draw instead of waiting out the
+     * 32/48/64-frame cadence, so another avatar's
+     * outfit/skin change shows at impostor
+     * distance immediately. */
+    public volatile boolean impostorTexStale9141;
     public volatile long impostorCaptures;
     public volatile long impostorBillboards;
     public volatile long impostorFallbacks;
@@ -1425,7 +1432,9 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 due = true;
             }
         }
-        if (due || this.impostorTex == 0) {
+        if (due || this.impostorTexStale9141
+                || this.impostorTex == 0) {
+            this.impostorTexStale9141 = false;
             if (!captureImpostor(rc, rect)) {
                 if (this.impostorTex == 0) {
                     this.impostorFailed = true;
@@ -1885,6 +1894,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 });
             }
         }
+        this.impostorTexStale9141 = true;
+        com.lumiyaviewer.lumiya.render.Perf9141.impostorTexStale9141++;
         refreshPartVisibility();
     }
 

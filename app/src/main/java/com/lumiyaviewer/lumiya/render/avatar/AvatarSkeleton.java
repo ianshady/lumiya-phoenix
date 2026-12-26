@@ -311,6 +311,27 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
     private float[] attachFloats9134;
     private float[] attachPalette9134;
 
+    /* BUILD 9.140: pre-boxed attachment-slot keys
+     * (slot = joint count + non-HUD index, bounded
+     * by the 56 attachment points). */
+    private static final Integer[] SLOT_KEYS_9140 =
+            new Integer[256];
+
+    public static Integer slotKey9140(int slot) {
+        if (slot < 0 || slot >= SLOT_KEYS_9140.length) {
+            return Integer.valueOf(slot);
+        }
+        Integer key = SLOT_KEYS_9140[slot];
+        if (key == null) {
+            key = Integer.valueOf(slot);
+            SLOT_KEYS_9140[slot] = key;
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .skeletonBoxAvoided9140++;
+        }
+        return key;
+    }
+
     private final void updateAttachmentMatrix() {
         float[] floats;
         float[] palette;
@@ -365,9 +386,19 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
                     // No override (the standard-rig case)
                     // copies the rigid matrix, bit-identical
                     // to 9.69.
+                    /* BUILD 9.140: pre-boxed slot key
+                     * when the GC toggle is on (slot is
+                     * beyond the Integer cache, so
+                     * valueOf allocated per point per
+                     * composition); OFF exact 9.139. */
                     float[] override = bone != null
                             ? this.meshJointTranslations.attachmentOverrides
-                                    .get(Integer.valueOf(slot))
+                                    .get(com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9131
+                                            .gcEnabled()
+                                            ? slotKey9140(slot)
+                                            : Integer.valueOf(slot))
                             : null;
                     if (override != null && override.length >= 4) {
                         buildAttachmentPaletteMatrix(

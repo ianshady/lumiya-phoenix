@@ -96,8 +96,30 @@ public final class VoiceIndicatorDraw {
        or the explicit projection multiply. Returns the
        NDC triple plus the clip w, or null on a degenerate
        w. */
+    /* BUILD 9.140: per-thread projection scratch;
+     * the caller consumes the result immediately.
+     * GC toggle gated; OFF exact 9.139. */
+    private static final ThreadLocal<float[]>
+            project9140 = new ThreadLocal<>();
+    private static final ThreadLocal<float[]>
+            projectOut9140 = new ThreadLocal<>();
+
     private static float[] projectAnchor(RenderContext rc, MatrixStack projectionMatrix, float x, float y, float z, float yOffset) {
-        float[] f = new float[8];
+        final boolean gc9140 = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled();
+        float[] f;
+        if (gc9140) {
+            f = project9140.get();
+            if (f == null) {
+                f = new float[8];
+                project9140.set(f);
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9140
+                        .hoverScratchReuse9140++;
+            }
+        } else {
+            f = new float[8];
+        }
         f[0] = x;
         f[1] = y;
         f[2] = z;
@@ -111,6 +133,18 @@ public final class VoiceIndicatorDraw {
         }
         if (f[3] == 0.0f) {
             return null;
+        }
+        if (gc9140) {
+            float[] out = projectOut9140.get();
+            if (out == null) {
+                out = new float[4];
+                projectOut9140.set(out);
+            }
+            out[0] = f[0] / f[3];
+            out[1] = f[1] / f[3];
+            out[2] = f[2] / f[3];
+            out[3] = f[3];
+            return out;
         }
         return new float[]{f[0] / f[3], f[1] / f[3], f[2] / f[3], f[3]};
     }

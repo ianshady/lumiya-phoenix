@@ -98,6 +98,81 @@ public final class ParticleRenderer {
     private final float[] mvp9133 = new float[16];
     private final GroupKey probeKey9133 =
             new GroupKey(null, 0, 0);
+    /* BUILD 9.140 allocation scratch (render
+     * thread): the 9.133 map still allocated a
+     * LinkedHashMap entry node + a fresh stored
+     * GroupKey per group per frame, HashSet nodes
+     * per used texture slot, and entrySet/keySet/
+     * values/per-group iterators. ON
+     * (gl_gc_reduction): parallel retained arrays --
+     * pooled GroupKey objects (re-keyed via
+     * set9133) and pooled particle lists in
+     * insertion order, linear group lookup (group
+     * counts are small; the particleDraw sample
+     * bounds them), index loops throughout, and
+     * list-based slot-use tracking. Group insertion
+     * order, within-group order, range order,
+     * blend/texture submission order and slot
+     * eviction protection are unchanged. OFF runs
+     * the exact 9.139 map path below. */
+    private final ArrayList<GroupKey> groupKeys9140 =
+            new ArrayList<>();
+    private final ArrayList<ArrayList> groupLists9140 =
+            new ArrayList<>();
+    private int groupCount9140;
+    private final ArrayList<UUID> slotsUsedList9140 =
+            new ArrayList<>();
+    private final ArrayList<UUID> frameIdsList9140 =
+            new ArrayList<>();
+    private boolean gc9140;
+
+    /* BUILD 9.140 seam: eldest-first victims with
+     * list-based protection (same result as the
+     * Set form; linear membership, small lists). */
+    public static List<UUID> slotEvictionVictims9140(
+            LinkedHashMap<UUID, ?> slots,
+            List<UUID> protectedIds, int cap) {
+        ArrayList<UUID> victims = new ArrayList<>();
+        int excess = slots.size() - cap;
+        if (excess <= 0) {
+            return victims;
+        }
+        for (UUID id : slots.keySet()) {
+            if (victims.size() >= excess) {
+                break;
+            }
+            if (protectedIds == null
+                    || !protectedIds.contains(id)) {
+                victims.add(id);
+            }
+        }
+        return victims;
+    }
+
+    /* BUILD 9.140: return pooled group lists and
+     * reset the parallel group arrays. Keys stay
+     * pooled for re-keying next frame. */
+    private void releaseGroups9140() {
+        for (int i = 0; i < this.groupCount9140; i++) {
+            ArrayList list = this.groupLists9140.get(i);
+            list.clear();
+            this.groupListPool9133.add(list);
+        }
+        this.groupCount9140 = 0;
+        for (int i = 0; i < this.mainRanges9133.size();
+                i++) {
+            this.rangePool9133.add(
+                    (int[]) this.mainRanges9133.get(i));
+        }
+        for (int i = 0; i < this.glowRanges9133.size();
+                i++) {
+            this.rangePool9133.add(
+                    (int[]) this.glowRanges9133.get(i));
+        }
+        this.mainRanges9133.clear();
+        this.glowRanges9133.clear();
+        this.groupKeys9133.clear();
+    }
 
     /* Return pooled group lists / range arrays and
      * clear the scratch map. No-op when OFF (fresh
@@ -314,6 +389,7 @@ public final class ParticleRenderer {
         this.defaultSprite = null;
         this.slots.clear();
         this.slotsUsedThisDraw.clear();
+        this.slotsUsedList9140.clear();
         this.vertexBuffer = ByteBuffer.allocateDirect(this.vertexData.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         ByteBuffer indexBytes = ByteBuffer.allocateDirect(98304).order(ByteOrder.nativeOrder());
         ShortBuffer ib = indexBytes.asShortBuffer();
@@ -415,14 +491,32 @@ public final class ParticleRenderer {
         // BUILD 9.80: access-order get touches the LRU;
         // record frame use, then evict eldest unused slots
         // beyond the cap (dropping the strong ref only).
-        this.slotsUsedThisDraw.add(textureID);
+        // BUILD 9.140: gated list tracking instead of
+        // HashSet nodes (same protection set).
+        if (this.gc9140) {
+            if (!this.slotsUsedList9140.contains(textureID)) {
+                this.slotsUsedList9140.add(textureID);
+                com.lumiyaviewer.lumiya.render.Perf9140
+                        .particleSlotSetAvoided9140++;
+            }
+        } else {
+            this.slotsUsedThisDraw.add(textureID);
+        }
         TextureSlot slot = this.slots.get(textureID);
         if (slot == null) {
             slot = new TextureSlot();
             this.slots.put(textureID, slot);
-            for (UUID victim : slotEvictionVictims(this.slots,
-                    this.slotsUsedThisDraw, MAX_TEXTURE_SLOTS)) {
-                this.slots.remove(victim);
+            if (this.gc9140) {
+                for (UUID victim : slotEvictionVictims9140(
+                        this.slots, this.slotsUsedList9140,
+                        MAX_TEXTURE_SLOTS)) {
+                    this.slots.remove(victim);
+                }
+            } else {
+                for (UUID victim : slotEvictionVictims(this.slots,
+                        this.slotsUsedThisDraw, MAX_TEXTURE_SLOTS)) {
+                    this.slots.remove(victim);
+                }
             }
         }
         /* BUILD 9.105: particle textures touch recency and
@@ -496,11 +590,17 @@ public final class ParticleRenderer {
         // BUILD 9.80: new frame -- previous frame's slots
         // become evictable again.
         this.slotsUsedThisDraw.clear();
+        this.slotsUsedList9140.clear();
         if (rc.getHasGL20() && !ensureProgram()) {
             return;
         }
         GLLoadedTexture sprite = defaultSprite(rc);
         final boolean gc9133 = Perf9131.gcEnabled();
+        this.gc9140 = gc9133;
+        if (gc9133) {
+            drawGated9140(rc, arrayList, sprite);
+            return;
+        }
         LinkedHashMap groups;
         if (gc9133) {
             /* Leftover state only if a previous draw
@@ -773,6 +873,320 @@ public final class ParticleRenderer {
         GLES20.glBindTexture(LegacyGlesBackend.GL_TEXTURE_2D, 0);
         releaseGroups9133(gc9133, groups, live2,
                 glowRanges3);
+    }
+
+    /* BUILD 9.140: gated particle draw. Identical
+     * grouping membership, group insertion order,
+     * within-group order, quad writing, ranges,
+     * blend/texture submission order and slot
+     * eviction to the 9.139 map path below, over
+     * parallel pooled key/list arrays with linear
+     * lookup and index loops -- no map entry nodes,
+     * no fresh stored GroupKeys, no set nodes, no
+     * iterators. */
+    private final void drawGated9140(RenderContext rc,
+            ArrayList<SLParticleSim.Particle> arrayList,
+            GLLoadedTexture sprite) {
+        /* Leftover state only if a previous draw
+         * threw mid-frame: release before reuse. */
+        if (this.groupCount9140 > 0
+                || !this.mainRanges9133.isEmpty()
+                || !this.glowRanges9133.isEmpty()) {
+            releaseGroups9140();
+        }
+        for (int pi = 0; pi < arrayList.size(); pi++) {
+            SLParticleSim.Particle p = arrayList.get(pi);
+            ArrayList list = null;
+            for (int gi = 0; gi < this.groupCount9140;
+                    gi++) {
+                GroupKey key = this.groupKeys9140.get(gi);
+                if (key.getBlendSrc() == p.blendSrcGL
+                        && key.getBlendDst()
+                                == p.blendDstGL
+                        && (key.getTextureID()
+                                        == p.textureID
+                                || (key.getTextureID()
+                                                != null
+                                        && key.getTextureID()
+                                                .equals(
+                                                p.textureID)))) {
+                    list = this.groupLists9140.get(gi);
+                    break;
+                }
+            }
+            if (list == null) {
+                if (!this.groupListPool9133.isEmpty()) {
+                    list = this.groupListPool9133.remove(
+                            this.groupListPool9133.size()
+                                    - 1);
+                    Perf9133.particleListsPooled++;
+                } else {
+                    list = new ArrayList();
+                }
+                int gi = this.groupCount9140;
+                GroupKey key;
+                if (gi < this.groupKeys9140.size()) {
+                    key = this.groupKeys9140.get(gi);
+                    key.set9133(p.textureID,
+                            p.blendSrcGL, p.blendDstGL);
+                    Perf9140.particleGroupReuse9140++;
+                } else {
+                    key = new GroupKey(p.textureID,
+                            p.blendSrcGL, p.blendDstGL);
+                    this.groupKeys9140.add(key);
+                }
+                if (gi < this.groupLists9140.size()) {
+                    this.groupLists9140.set(gi, list);
+                } else {
+                    this.groupLists9140.add(list);
+                }
+                this.groupCount9140 = gi + 1;
+            } else {
+                /* Group hit: the GroupKey 9.132 built
+                 * for this particle never existed. */
+                Perf9133.particleKeysAvoided++;
+            }
+            list.add(p);
+        }
+        // BUILD 9.80: evict eldest slots not used by
+        // this frame's groups (list form, 9.140).
+        if (this.slots.size() > MAX_TEXTURE_SLOTS) {
+            ArrayList<UUID> frameIds =
+                    this.frameIdsList9140;
+            frameIds.clear();
+            for (int gi = 0; gi < this.groupCount9140;
+                    gi++) {
+                UUID tid = this.groupKeys9140.get(gi)
+                        .getTextureID();
+                if (tid != null
+                        && !frameIds.contains(tid)) {
+                    frameIds.add(tid);
+                }
+            }
+            for (UUID victim : slotEvictionVictims9140(
+                    this.slots, frameIds,
+                    MAX_TEXTURE_SLOTS)) {
+                this.slots.remove(victim);
+            }
+        }
+        MatrixStack mv = rc.modelViewMatrix;
+        float[] m2 = mv.getMMatrix();
+        int o = mv.getMTop();
+        float camX = rc.frameCamera.getX();
+        float camY = rc.frameCamera.getY();
+        float camZ = rc.frameCamera.getZ();
+        ArrayList mainRanges = this.mainRanges9133;
+        ArrayList glowRanges = this.glowRanges9133;
+        int quad = 0;
+        for (int gi = 0; gi < this.groupCount9140;
+                gi++) {
+            ArrayList<SLParticleSim.Particle> list2 =
+                    this.groupLists9140.get(gi);
+            int start = quad;
+            for (int li = 0; li < list2.size(); li++) {
+                if (quad >= 8192) {
+                    break;
+                }
+                SLParticleSim.Particle p2 = list2.get(li);
+                Intrinsics.checkNotNull(p2);
+                writeQuad(quad, p2, camX, camY, camZ,
+                        p2.r, p2.g, p2.b, p2.a);
+                quad++;
+            }
+            mainRanges.add(range9133(true, start,
+                    quad - start));
+        }
+        for (int gi = 0; gi < this.groupCount9140;
+                gi++) {
+            ArrayList<SLParticleSim.Particle> list3 =
+                    this.groupLists9140.get(gi);
+            int start = quad;
+            for (int li = 0; li < list3.size(); li++) {
+                SLParticleSim.Particle p3 = list3.get(li);
+                if (p3.glow > 0.003f) {
+                    if (quad >= 8192) {
+                        break;
+                    }
+                    Intrinsics.checkNotNull(p3);
+                    writeQuad(quad, p3, camX, camY, camZ,
+                            p3.r, p3.g, p3.b, p3.glow);
+                    quad++;
+                }
+            }
+            glowRanges.add(range9133(true, start,
+                    quad - start));
+        }
+        FloatBuffer vb = this.vertexBuffer;
+        if (quad == 0 || vb == null) {
+            releaseGroups9140();
+            return;
+        }
+        vb.position(0);
+        vb.put(this.vertexData, 0, quad * 4 * 9);
+        vb.position(0);
+        if (!rc.getHasGL20()) {
+            drawBasic9140(rc, mainRanges, glowRanges,
+                    sprite, vb);
+            releaseGroups9140();
+            return;
+        }
+        float[] mvp = this.mvp9133;
+        System.arraycopy(m2, o, mvp, 0, 16);
+        GLES20.glUseProgram(this.program);
+        GLES20.glUniformMatrix4fv(this.uniformMVP, 1,
+                false, mvp, 0);
+        GLES20.glUniform1i(this.uniformTex, 0);
+        GLES20.glActiveTexture(33984);
+        GLES20.glBindBuffer(34962, this.vertexBufferId);
+        GLES20.glBufferData(34962, quad * 4 * 9 * 4, vb,
+                35048);
+        GLES20.glBindBuffer(34963, this.indexBufferId);
+        GLES20.glEnableVertexAttribArray(this.attribPos);
+        GLES20.glVertexAttribPointer(this.attribPos, 3,
+                5126, false, 36, 0);
+        GLES20.glEnableVertexAttribArray(this.attribUV);
+        GLES20.glVertexAttribPointer(this.attribUV, 2,
+                5126, false, 36, 12);
+        GLES20.glEnableVertexAttribArray(this.attribColor);
+        GLES20.glVertexAttribPointer(this.attribColor, 4,
+                5126, false, 36, 20);
+        GLES20.glEnable(3042);
+        GLES20.glDepthMask(false);
+        for (int gi = 0; gi < this.groupCount9140;
+                gi++) {
+            GroupKey key2 = this.groupKeys9140.get(gi);
+            int[] range = (int[]) mainRanges.get(gi);
+            if (range[1] == 0) {
+                continue;
+            }
+            GLLoadedTexture tex2 = null;
+            if (key2.getTextureID() != null) {
+                tex2 = slotFor(rc, key2.getTextureID())
+                        .getLoadedTexture();
+            }
+            if (tex2 == null) {
+                tex2 = sprite;
+            }
+            if (tex2 != null) {
+                tex2.GLDraw();
+            } else {
+                GLES20.glBindTexture(
+                        LegacyGlesBackend.GL_TEXTURE_2D, 0);
+            }
+            GLES20.glBlendFunc(key2.getBlendSrc(),
+                    key2.getBlendDst());
+            GLES20.glDrawElements(4, range[1] * 6, 5123,
+                    range[0] * 6 * 2);
+        }
+        for (int gi = 0; gi < this.groupCount9140;
+                gi++) {
+            GroupKey key3 = this.groupKeys9140.get(gi);
+            int[] range2 = (int[]) glowRanges.get(gi);
+            if (range2[1] == 0) {
+                continue;
+            }
+            GLLoadedTexture tex = null;
+            if (key3.getTextureID() != null) {
+                tex = slotFor(rc, key3.getTextureID())
+                        .getLoadedTexture();
+            }
+            if (tex == null) {
+                tex = sprite;
+            }
+            if (tex != null) {
+                tex.GLDraw();
+            } else {
+                GLES20.glBindTexture(
+                        LegacyGlesBackend.GL_TEXTURE_2D, 0);
+            }
+            GLES20.glBlendFunc(770, 1);
+            GLES20.glDrawElements(4, range2[1] * 6, 5123,
+                    range2[0] * 6 * 2);
+        }
+        GLES20.glDepthMask(true);
+        GLES20.glBlendFunc(770, 771);
+        GLES20.glDisableVertexAttribArray(this.attribPos);
+        GLES20.glDisableVertexAttribArray(this.attribUV);
+        GLES20.glDisableVertexAttribArray(this.attribColor);
+        GLES20.glBindBuffer(34962, 0);
+        GLES20.glBindBuffer(34963, 0);
+        GLES20.glBindTexture(
+                LegacyGlesBackend.GL_TEXTURE_2D, 0);
+        releaseGroups9140();
+    }
+
+    /* BUILD 9.140: gated ES1 particle draw -- the
+     * drawBasic body over the parallel group arrays
+     * (same order, same state). */
+    private final void drawBasic9140(RenderContext rc,
+            ArrayList mainRanges, ArrayList glowRanges,
+            GLLoadedTexture sprite, FloatBuffer vb) {
+        GLES10.glEnable(3553);
+        GLES10.glEnable(3042);
+        GLES10.glDisable(3008);
+        GLES10.glDepthMask(false);
+        if (rc.getHasVBO()) {
+            rc.glBindArrayBuffer(0);
+            rc.glBindElementArrayBuffer(0);
+        }
+        GLES10.glEnableClientState(32884);
+        GLES10.glEnableClientState(32888);
+        GLES10.glEnableClientState(32886);
+        FloatBuffer pos = vb.duplicate();
+        pos.position(0);
+        GLES10.glVertexPointer(3, 5126, 36, pos);
+        FloatBuffer uv = vb.duplicate();
+        uv.position(3);
+        GLES10.glTexCoordPointer(2, 5126, 36, uv);
+        FloatBuffer col = vb.duplicate();
+        col.position(5);
+        GLES10.glColorPointer(4, 5126, 36, col);
+        for (int pass = 0; pass < 2; pass++) {
+            ArrayList ranges = pass == 0 ? mainRanges
+                    : glowRanges;
+            for (int gi = 0; gi < this.groupCount9140;
+                    gi++) {
+                GroupKey key = this.groupKeys9140.get(gi);
+                int[] range = (int[]) ranges.get(gi);
+                if (range[1] == 0) {
+                    continue;
+                }
+                GLLoadedTexture tex = null;
+                if (key.getTextureID() != null) {
+                    tex = slotFor(rc, key.getTextureID())
+                            .getLoadedTexture();
+                }
+                if (tex == null) {
+                    tex = sprite;
+                }
+                if (tex != null) {
+                    tex.GLDraw();
+                } else {
+                    GLES10.glBindTexture(
+                            LegacyGlesBackend.GL_TEXTURE_2D,
+                            0);
+                }
+                if (pass == 0) {
+                    GLES10.glBlendFunc(key.getBlendSrc(),
+                            key.getBlendDst());
+                } else {
+                    GLES10.glBlendFunc(770, 1);
+                }
+                ShortBuffer ib = this.indexBuffer
+                        .duplicate();
+                ib.position(range[0] * 6);
+                GLES10.glDrawElements(4, range[1] * 6,
+                        5123, ib);
+            }
+        }
+        GLES10.glDisableClientState(32888);
+        GLES10.glDisableClientState(32886);
+        GLES10.glDepthMask(true);
+        GLES10.glBlendFunc(770, 771);
+        GLES10.glEnable(3008);
+        GLES10.glBindTexture(
+                LegacyGlesBackend.GL_TEXTURE_2D, 0);
+        GLES10.glDisable(3553);
     }
 
     /* BUILD 9.20: ES1 fixed-function particle draw.

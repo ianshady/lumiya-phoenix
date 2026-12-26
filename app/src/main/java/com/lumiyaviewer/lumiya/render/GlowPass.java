@@ -109,12 +109,40 @@ public final class GlowPass {
             return;
         }
         boolean anyGlow = false;
-        for (DrawableObject obj : drawList.objects) {
-            if (obj.hasGlowFace()) { anyGlow = true; break; }
+        /* BUILD 9.140: index loops when the GC toggle
+         * is on (ArrayLists, identical order/scan);
+         * OFF exact 9.139 iterators. */
+        final boolean gc9140 = Perf9131.gcEnabled();
+        if (gc9140) {
+            Perf9140.glowLightIterAvoided9140++;
+            for (int i = 0; i < drawList.objects.size();
+                    i++) {
+                if (drawList.objects.get(i)
+                        .hasGlowFace()) {
+                    anyGlow = true;
+                    break;
+                }
+            }
+        } else {
+            for (DrawableObject obj : drawList.objects) {
+                if (obj.hasGlowFace()) { anyGlow = true; break; }
+            }
         }
         if (!anyGlow) {
-            for (DrawableAvatar avatar : drawList.avatars) {
-                if (avatar.hasGlowAttachments()) { anyGlow = true; break; }
+            if (gc9140) {
+                Perf9140.glowLightIterAvoided9140++;
+                for (int i = 0;
+                        i < drawList.avatars.size(); i++) {
+                    if (drawList.avatars.get(i)
+                            .hasGlowAttachments()) {
+                        anyGlow = true;
+                        break;
+                    }
+                }
+            } else {
+                for (DrawableAvatar avatar : drawList.avatars) {
+                    if (avatar.hasGlowAttachments()) { anyGlow = true; break; }
+                }
             }
         }
         if (!anyGlow) {
@@ -285,14 +313,34 @@ public final class GlowPass {
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
         rc.glowSourcePass = true;
         try {
-            for (DrawableObject obj : drawList.objects) {
-                if (obj.hasGlowFace()) {
-                    obj.Draw(rc, 1);
+            if (Perf9131.gcEnabled()) {
+                Perf9140.glowLightIterAvoided9140 += 2;
+                for (int i = 0;
+                        i < drawList.objects.size(); i++) {
+                    DrawableObject obj =
+                            drawList.objects.get(i);
+                    if (obj.hasGlowFace()) {
+                        obj.Draw(rc, 1);
+                    }
                 }
-            }
-            for (DrawableAvatar avatar : drawList.avatars) {
-                if (avatar.hasGlowAttachments()) {
-                    avatar.drawGlowAttachments(rc);
+                for (int i = 0;
+                        i < drawList.avatars.size(); i++) {
+                    DrawableAvatar avatar =
+                            drawList.avatars.get(i);
+                    if (avatar.hasGlowAttachments()) {
+                        avatar.drawGlowAttachments(rc);
+                    }
+                }
+            } else {
+                for (DrawableObject obj : drawList.objects) {
+                    if (obj.hasGlowFace()) {
+                        obj.Draw(rc, 1);
+                    }
+                }
+                for (DrawableAvatar avatar : drawList.avatars) {
+                    if (avatar.hasGlowAttachments()) {
+                        avatar.drawGlowAttachments(rc);
+                    }
                 }
             }
         } finally {

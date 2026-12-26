@@ -40,10 +40,24 @@ public final class AvatarAnimationList {
         Intrinsics.checkNotNullParameter(priorityPos, "priorityPos");
         Intrinsics.checkNotNullParameter(quaternions, "quaternions");
         Intrinsics.checkNotNullParameter(positions, "positions");
-        UnmodifiableIterator<AvatarRunningAnimation> it = this.animations.iterator();
-        while (it.hasNext()) {
-            AvatarRunningAnimation animation = it.next();
-            animation.animate(avatarSkeleton, priorityRot, priorityPos, quaternions, positions);
+        /* BUILD 9.139: index loop over the immutable
+         * list (identical order, no iterator alloc
+         * per avatar per frame). OFF = exact 9.138. */
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            com.lumiyaviewer.lumiya.render.Perf9139
+                    .avatarIterAvoided9139++;
+            for (int i = 0; i < this.animations.size(); i++) {
+                this.animations.get(i).animate(
+                        avatarSkeleton, priorityRot,
+                        priorityPos, quaternions, positions);
+            }
+        } else {
+            UnmodifiableIterator<AvatarRunningAnimation> it = this.animations.iterator();
+            while (it.hasNext()) {
+                AvatarRunningAnimation animation = it.next();
+                animation.animate(avatarSkeleton, priorityRot, priorityPos, quaternions, positions);
+            }
         }
         int length = priorityRot.length;
         for (int i = 0; i < length; i++) {
@@ -61,10 +75,20 @@ public final class AvatarAnimationList {
 
     public final boolean needAnimate(long now) {
         boolean result = false;
-        UnmodifiableIterator<AvatarRunningSequence> it = this.sequences.iterator();
-        while (it.hasNext()) {
-            AvatarRunningSequence sequence = it.next();
-            result |= sequence.needAnimate(now);
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            com.lumiyaviewer.lumiya.render.Perf9139
+                    .avatarIterAvoided9139++;
+            for (int i = 0; i < this.sequences.size(); i++) {
+                result |= this.sequences.get(i)
+                        .needAnimate(now);
+            }
+        } else {
+            UnmodifiableIterator<AvatarRunningSequence> it = this.sequences.iterator();
+            while (it.hasNext()) {
+                AvatarRunningSequence sequence = it.next();
+                result |= sequence.needAnimate(now);
+            }
         }
         return result;
     }

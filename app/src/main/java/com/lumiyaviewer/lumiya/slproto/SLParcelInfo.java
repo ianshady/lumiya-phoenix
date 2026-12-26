@@ -199,6 +199,20 @@ public class SLParcelInfo {
     // when the object appears in addObject, cleared on reset.
     public static final int EARLY_OBJECT_ANIMATION_CAP = 256;
     private final LinkedHashMap<UUID, ObjectAnimation> earlyObjectAnimations = new LinkedHashMap<>();
+    /* BUILD 9.141: early AvatarAppearance store,
+     * same shape as the 9.98 early ObjectAnimation
+     * store. An appearance that beats the avatar
+     * object (teleport-in / crowded streaming) was
+     * dropped outright; the sim does not resend an
+     * unchanged set, so that avatar kept default /
+     * stale textures until they changed outfit
+     * again. Bounded (oldest evicted), applied when
+     * the avatar appears in addObject, cleared on
+     * reset. Firestorm keys appearance by avatar id
+     * (processAvatarAppearance), never by object
+     * existence. */
+    public static final int EARLY_AVATAR_APPEARANCE_CAP = 256;
+    private final LinkedHashMap<UUID, AvatarAppearance> earlyAvatarAppearances = new LinkedHashMap<>();
 
     public SLParcelInfo() {
         Map<UUID, SLObjectInfo> mapSynchronizedMap = Collections.synchronizedMap(new LinkedHashMap());
@@ -369,9 +383,53 @@ public class SLParcelInfo {
 
     public final synchronized void ApplyAvatarAppearance$app_debug(AvatarAppearance avatarAppearance) {
         Intrinsics.checkNotNullParameter(avatarAppearance, "avatarAppearance");
-        SLObjectInfo sLObjectInfo = this.allObjectsNearby.get(avatarAppearance.Sender_Field.ID);
+        UUID sender = avatarAppearance.Sender_Field.ID;
+        SLObjectInfo sLObjectInfo = sender != null
+                ? this.allObjectsNearby.get(sender) : null;
         if (sLObjectInfo instanceof SLObjectAvatarInfo) {
+            this.earlyAvatarAppearances.remove(sender);
             ((SLObjectAvatarInfo) sLObjectInfo).ApplyAvatarAppearance(avatarAppearance);
+        } else if (sender != null) {
+            /* BUILD 9.141: unknown avatar -- store,
+             * do not drop. */
+            this.earlyAvatarAppearances.remove(sender);
+            this.earlyAvatarAppearances.put(sender, avatarAppearance);
+            com.lumiyaviewer.lumiya.render.Perf9141.appearanceEarlyStored9141++;
+            while (this.earlyAvatarAppearances.size()
+                    > EARLY_AVATAR_APPEARANCE_CAP) {
+                java.util.Iterator<UUID> it =
+                        this.earlyAvatarAppearances.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    /** BUILD 9.141 rig/dev view of the early store. */
+    public final synchronized int earlyAvatarAppearanceCount() {
+        return this.earlyAvatarAppearances.size();
+    }
+
+    /** BUILD 9.141 rig/dev view of the early store. */
+    public final synchronized boolean hasEarlyAvatarAppearance(UUID sender) {
+        return sender != null
+                && this.earlyAvatarAppearances.containsKey(sender);
+    }
+
+    // BUILD 9.141: apply a stored early
+    // AvatarAppearance to a just-appeared avatar
+    // (addObject / adoption). Caller holds the
+    // parcel lock (addObject is synchronized).
+    private void applyEarlyAvatarAppearance(SLObjectInfo obj) {
+        if (!(obj instanceof SLObjectAvatarInfo)
+                || obj.getId() == null) {
+            return;
+        }
+        AvatarAppearance early =
+                this.earlyAvatarAppearances.remove(obj.getId());
+        if (early != null) {
+            com.lumiyaviewer.lumiya.render.Perf9141.appearanceEarlyApplied9141++;
+            ((SLObjectAvatarInfo) obj).ApplyAvatarAppearance(early);
         }
     }
 
@@ -408,11 +466,13 @@ public class SLParcelInfo {
                     // BUILD 9.98: adoption path -- an adopted
                     // orphan with a stored early message gets it.
                     applyEarlyObjectAnimation(sLObjectInfo3);
+                    applyEarlyAvatarAppearance(sLObjectInfo3);
                 }
             }
             // BUILD 9.98: message beat the object update; the
             // stored set lands now, before first draw/poll.
             applyEarlyObjectAnimation(sLObjectInfo);
+            applyEarlyAvatarAppearance(sLObjectInfo);
             sLObjectInfo.updateSpatialIndex(false);
             return true;
         }
@@ -692,6 +752,7 @@ public class SLParcelInfo {
         this.rootObjects.clear();
         this.orphanObjects.clear();
         this.earlyObjectAnimations.clear();
+        this.earlyAvatarAppearances.clear();
         this.objectNamesQueue.clear();
         this.terrainData.reset();
         this.simSunHour = 0.5f;

@@ -132,14 +132,61 @@ public final class SpatialTree {
             this.treeWalkNeeded = false;
             return 0;
         }
-        java.util.ArrayList<SpatialTreeNode> snapshot =
-                new java.util.ArrayList<>(this.dirtyNodes);
-        for (SpatialTreeNode node : snapshot) {
-            node.walkTree(this.cullPlanes, 1,
+        /* BUILD 9.139: reuse the snapshot list
+         * (spatial-thread confined; walkTree may
+         * dirty nodes, so the snapshot copy itself
+         * is still required). OFF = exact 9.138. */
+        java.util.ArrayList<SpatialTreeNode> snapshot;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            if (this.dirtySnapshot9139 == null) {
+                this.dirtySnapshot9139 =
+                        new java.util.ArrayList<>();
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9139
+                        .dirtySnapshotReuse9139++;
+            }
+            snapshot = this.dirtySnapshot9139;
+            snapshot.clear();
+            snapshot.addAll(this.dirtyNodes);
+        } else {
+            snapshot =
+                    new java.util.ArrayList<>(this.dirtyNodes);
+        }
+        for (int i = 0; i < snapshot.size(); i++) {
+            snapshot.get(i).walkTree(this.cullPlanes, 1,
                     this.depthBuf);
         }
         this.treeWalkNeeded = false;
         return snapshot.size();
+    }
+    private java.util.ArrayList<SpatialTreeNode>
+            dirtySnapshot9139;
+
+    /* BUILD 9.139: refill a segment list in place
+     * with source[from..size) -- identical contents
+     * and order to new ArrayList(source.subList(..)),
+     * without the list/backing-array allocation or
+     * the subList view. Null list allocates (first
+     * capture). Pure seam for the rig. */
+    public static <T> java.util.ArrayList<T>
+            refillSegment9139(
+                    java.util.ArrayList<T> list,
+                    java.util.List<T> source, int from) {
+        if (list == null) {
+            list = new java.util.ArrayList<>();
+        } else {
+            list.clear();
+            com.lumiyaviewer.lumiya.render.Perf9139
+                    .segListReuse9139++;
+        }
+        for (int i = from; i < source.size(); i++) {
+            list.add(source.get(i));
+        }
+        com.lumiyaviewer.lumiya.render.Perf9139
+                .segEntriesRefilled9139 +=
+                Math.max(0, source.size() - from);
+        return list;
     }
     private SLObjectInfo lastPickedForAvatars;
     private int lastAvatarBudgetDemotedCount;
@@ -277,22 +324,57 @@ public final class SpatialTree {
                 int avFrom = drawList.avatarCandidates
                         .size();
                 int terFrom = drawList.terrain.size();
+                /* BUILD 9.139: segment capture reuses
+                 * the node's four lists in place when
+                 * the GC toggle is on (was four fresh
+                 * ArrayLists + subList copies per
+                 * rebuilt node). Contents/order are
+                 * identical; a throw mid-rebuild leaves
+                 * the node dirty (dirtyNodes clears
+                 * only after the whole pass), so a
+                 * partially refilled segment is never
+                 * reused. OFF = exact 9.138. */
+                boolean segReuse9139 =
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9131.gcEnabled();
                 java.util.ArrayList<DrawListEntry>
-                        included = new java.util.ArrayList<>();
+                        included;
+                if (segReuse9139
+                        && node.segEntries != null) {
+                    included = node.segEntries;
+                    included.clear();
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9139.segListReuse9139++;
+                } else {
+                    included = new java.util.ArrayList<>();
+                }
                 node.addDrawables(drawList, this.cullPlanes,
                         this.cullCamX, this.cullCamY, this.cullCamZ,
                         this.pickedObject, included);
-                node.segObjects = new java.util.ArrayList<>(
-                        drawList.objects.subList(objFrom,
-                                drawList.objects.size()));
-                node.segAvatars = new java.util.ArrayList<>(
-                        drawList.avatarCandidates.subList(
-                                avFrom, drawList
-                                        .avatarCandidates
-                                        .size()));
-                node.segTerrain = new java.util.ArrayList<>(
-                        drawList.terrain.subList(terFrom,
-                                drawList.terrain.size()));
+                if (segReuse9139) {
+                    node.segObjects = refillSegment9139(
+                            node.segObjects,
+                            drawList.objects, objFrom);
+                    node.segAvatars = refillSegment9139(
+                            node.segAvatars,
+                            drawList.avatarCandidates,
+                            avFrom);
+                    node.segTerrain = refillSegment9139(
+                            node.segTerrain,
+                            drawList.terrain, terFrom);
+                } else {
+                    node.segObjects = new java.util.ArrayList<>(
+                            drawList.objects.subList(objFrom,
+                                    drawList.objects.size()));
+                    node.segAvatars = new java.util.ArrayList<>(
+                            drawList.avatarCandidates.subList(
+                                    avFrom, drawList
+                                            .avatarCandidates
+                                            .size()));
+                    node.segTerrain = new java.util.ArrayList<>(
+                            drawList.terrain.subList(terFrom,
+                                    drawList.terrain.size()));
+                }
                 node.segEntries = included;
                 node.segStamp = stamp;
                 node.segValid = true;

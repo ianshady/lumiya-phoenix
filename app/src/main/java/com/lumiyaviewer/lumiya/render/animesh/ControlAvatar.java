@@ -175,6 +175,44 @@ public final class ControlAvatar {
     private final float[] modelMatrix = new float[16];
     private final float[] scratchMatrix = new float[16];
 
+    /* BUILD 9.140 allocation scratch (render thread,
+     * same confinement as modelMatrix/rootWorldState;
+     * GC toggle gated, OFF allocates exactly as
+     * 9.139). Standalone/HUD compose ran per prim per
+     * pass allocating rotM/bindM/composed plus
+     * getUnscaledQuaternion's n/out/LLQuaternion;
+     * the per-frame polls allocated the linkset /
+     * volumes / found lists and a HashSet of live
+     * volume UUIDs. Poll scratch carries an in-use
+     * guard: a nested poll (updateAnimations ->
+     * refreshRiggedMeshes, re-entrant drawPrim)
+     * allocates fresh exactly as 9.139 instead of
+     * clobbering the outer poll's lists. The found
+     * scratch is never retained as riggedMeshes
+     * (reconcile reads that list on PrimCompute):
+     * on change it is copied, episodic only. */
+    private final float[] composeRot9140 = new float[16];
+    private final float[] composeBind9140 = new float[16];
+    private final float[] composeComposed9140 =
+            new float[16];
+    private final float[] unscaledN9140 = new float[16];
+    private final float[] unscaledOut9140 = new float[16];
+    private final LLQuaternion unscaledQuat9140 =
+            new LLQuaternion();
+    private final float[] fixupUnshift9140 = new float[6];
+    private final float[] fixupOff9140 = new float[3];
+    private final ArrayList<SLObjectInfo> linkset9140 =
+            new ArrayList<>();
+    private final ArrayList<SLObjectInfo> volumes9140 =
+            new ArrayList<>();
+    private final ArrayList<UUID> liveIds9140 =
+            new ArrayList<>();
+    private final ArrayList<DrawableObject> found9140 =
+            new ArrayList<>();
+    private boolean pollScratchInUse9140;
+    private static final ThreadLocal<float[]>
+            applyTop9140 = new ThreadLocal<>();
+
 
     // PHASE 1 (build 60; firestorm-fitting-port-study.md S3 state
     // 1, S4.4 Phase 1): the control avatar's ROOT TRANSFORM as
@@ -381,7 +419,25 @@ public final class ControlAvatar {
     }
 
     private List<SLObjectInfo> collectLinkset() {
-        List<SLObjectInfo> out = new ArrayList<>();
+        return collectLinkset9140(false);
+    }
+
+    /* BUILD 9.140: scratch variant for the
+     * runAnimations poll chain only. Public/nested
+     * callers keep the fresh list (a returned
+     * scratch list could be retained or clobbered);
+     * contents and order are identical either way. */
+    private List<SLObjectInfo> collectLinkset9140(
+            boolean scratch) {
+        List<SLObjectInfo> out;
+        if (scratch) {
+            out = this.linkset9140;
+            out.clear();
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .cavPollReuse9140++;
+        } else {
+            out = new ArrayList<>();
+        }
         LinkedTreeNode<SLObjectInfo> node = this.rootObject.getTreeNode();
         if (node != null) {
             collectSubtree(node, out);
@@ -400,8 +456,30 @@ public final class ControlAvatar {
     // linkset, so one evaluation walks the tree once (see
     // runAnimations) instead of once per poll.
     private List<SLObjectInfo> getAnimatedVolumes(List<SLObjectInfo> linkset) {
-        List<SLObjectInfo> out = new ArrayList<>();
-        for (SLObjectInfo obj : linkset) {
+        return getAnimatedVolumes9140(linkset, false);
+    }
+
+    /* BUILD 9.140: scratch + index-loop variant for
+     * the poll chain (identical membership/order). */
+    private List<SLObjectInfo> getAnimatedVolumes9140(
+            List<SLObjectInfo> linkset, boolean scratch) {
+        List<SLObjectInfo> out;
+        if (scratch) {
+            out = this.volumes9140;
+            out.clear();
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .cavPollReuse9140++;
+        } else {
+            out = new ArrayList<>();
+        }
+        Iterator<SLObjectInfo> vit9140 = scratch
+                ? null : linkset.iterator();
+        for (int vi9140 = 0;
+                scratch ? vi9140 < linkset.size()
+                        : vit9140.hasNext();
+                vi9140++) {
+            SLObjectInfo obj = scratch
+                    ? linkset.get(vi9140) : vit9140.next();
             // BUILD 9.98: root-flagged => all linkset children
             // (see managesPrim). Linkset is collected from this
             // root, so membership needs no per-prim root walk.
@@ -488,11 +566,38 @@ public final class ControlAvatar {
     // no change -- but as an allocation-free identity scan:
     // linksets are small, and this ran per prim per pass.
     private void refreshRiggedMeshes(List<SLObjectInfo> linkset) {
+        refreshRiggedMeshes9140(linkset, false);
+    }
+
+    /* BUILD 9.140: scratch found list + index loops
+     * for the poll chain. On change the retained
+     * riggedMeshes is a copy (reconcile reads it on
+     * another thread; the scratch is refilled next
+     * poll) -- episodic, change-only allocation.
+     * Membership, order and the change verdict are
+     * identical. */
+    private void refreshRiggedMeshes9140(
+            List<SLObjectInfo> linkset, boolean scratch) {
         if (this.dead) {
             return;
         }
-        List<DrawableObject> found = new ArrayList<>();
-        for (SLObjectInfo obj : linkset) {
+        List<DrawableObject> found;
+        if (scratch) {
+            found = this.found9140;
+            found.clear();
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .cavPollReuse9140++;
+        } else {
+            found = new ArrayList<>();
+        }
+        Iterator<SLObjectInfo> fit9140 = scratch
+                ? null : linkset.iterator();
+        for (int fi9140 = 0;
+                scratch ? fi9140 < linkset.size()
+                        : fit9140.hasNext();
+                fi9140++) {
+            SLObjectInfo obj = scratch
+                    ? linkset.get(fi9140) : fit9140.next();
             DrawableObject drawable = drawableOf(obj);
             if (drawable != null && drawable.isRiggedMesh()) {
                 found.add(drawable);
@@ -500,7 +605,8 @@ public final class ControlAvatar {
         }
         List<DrawableObject> current = this.riggedMeshes;
         if (!sameIdentitySet(found, current)) {
-            this.riggedMeshes = found;
+            this.riggedMeshes = scratch
+                    ? new ArrayList<>(found) : found;
             this.riggedMeshesVersion.incrementAndGet();
             requestReconcile();
         } else if ((this.rootObject.getAttachmentID() != this.lastReconciledAttachmentID
@@ -528,6 +634,27 @@ public final class ControlAvatar {
                                            List<DrawableObject> b) {
         if (a.size() != b.size()) {
             return false;
+        }
+        /* BUILD 9.140: index loops when the GC toggle
+         * is on (the enhanced-for recreated the inner
+         * iterator per element); OFF keeps the exact
+         * 9.139 iterator form. Verdict identical. */
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            for (int i = 0; i < a.size(); i++) {
+                DrawableObject x = a.get(i);
+                boolean seen = false;
+                for (int j = 0; j < b.size(); j++) {
+                    if (x == b.get(j)) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen) {
+                    return false;
+                }
+            }
+            return true;
         }
         for (DrawableObject x : a) {
             boolean seen = false;
@@ -966,16 +1093,53 @@ public final class ControlAvatar {
 
     /** Consume any per-volume signaled-set changes. */
     private void maybeUpdateAnimations(List<SLObjectInfo> linkset) {
+        maybeUpdateAnimations9140(linkset, false);
+    }
+
+    /* BUILD 9.140: scratch volumes + live-id list for
+     * the poll chain. The prune keeps exactly the
+     * seenSignaledVersions keys that are live (the
+     * retainAll result), via one keySet iterator and
+     * linear membership over the small live list --
+     * no HashSet, no per-volume set node. Version
+     * diffing, first-play and updateAnimations
+     * triggering are unchanged; updateAnimations
+     * itself collects fresh lists, so it cannot
+     * clobber the scratch held here. */
+    private void maybeUpdateAnimations9140(
+            List<SLObjectInfo> linkset, boolean scratch) {
         boolean changed = false;
-        List<SLObjectInfo> volumes = getAnimatedVolumes(linkset);
-        Set<UUID> live = new HashSet<>();
-        for (SLObjectInfo volume : volumes) {
+        List<SLObjectInfo> volumes = scratch
+                ? getAnimatedVolumes9140(linkset, true)
+                : getAnimatedVolumes(linkset);
+        Set<UUID> live = scratch ? null : new HashSet<>();
+        ArrayList<UUID> liveList = null;
+        if (scratch) {
+            liveList = this.liveIds9140;
+            liveList.clear();
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .cavPollReuse9140++;
+        }
+        Iterator<SLObjectInfo> mit9140 = scratch
+                ? null : volumes.iterator();
+        for (int vi9140 = 0;
+                scratch ? vi9140 < volumes.size()
+                        : mit9140.hasNext();
+                vi9140++) {
+            SLObjectInfo volume = scratch
+                    ? volumes.get(vi9140) : mit9140.next();
             UUID id = volume.getId();
             if (id == null) {
                 changed = true;
                 continue;
             }
-            live.add(id);
+            if (scratch) {
+                if (!liveList.contains(id)) {
+                    liveList.add(id);
+                }
+            } else {
+                live.add(id);
+            }
             int version = volume.getObjectAnimationVersion();
             Integer seen = this.seenSignaledVersions.get(id);
             if (seen == null || seen.intValue() != version) {
@@ -984,7 +1148,17 @@ public final class ControlAvatar {
             }
         }
         // Prune departed volumes so the map stays linkset-sized.
-        this.seenSignaledVersions.keySet().retainAll(live);
+        if (scratch) {
+            Iterator<UUID> kit = this.seenSignaledVersions
+                    .keySet().iterator();
+            while (kit.hasNext()) {
+                if (!liveList.contains(kit.next())) {
+                    kit.remove();
+                }
+            }
+        } else {
+            this.seenSignaledVersions.keySet().retainAll(live);
+        }
         if (changed) {
             updateAnimations();
         }
@@ -1157,8 +1331,22 @@ public final class ControlAvatar {
             // unconditionally below, in this same call.
         }
         // BUILD 9.46: one linkset walk serves both polls.
-        List<SLObjectInfo> linkset = collectLinkset();
-        maybeUpdateAnimations(linkset);
+        // BUILD 9.140: scratch poll lists when the GC
+        // toggle is on and no outer poll holds them;
+        // OFF / nested allocates exactly as 9.139.
+        final boolean pollScratch9140 =
+                com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcEnabled()
+                && !this.pollScratchInUse9140;
+        if (pollScratch9140) {
+            this.pollScratchInUse9140 = true;
+        }
+        List<SLObjectInfo> linkset;
+        try {
+            linkset = collectLinkset9140(
+                    pollScratch9140);
+            maybeUpdateAnimations9140(linkset,
+                    pollScratch9140);
         // BUILD 47 (F2 -- CAV fold collects late prims, census-vs-
         // build46-audit.md): refreshRiggedMeshes used to run only while
         // the collected set was EMPTY (or on an animation's first play),
@@ -1177,7 +1365,17 @@ public final class ControlAvatar {
         // a reconciliation pass. There is no build request here
         // any more, because there is no build: the skeleton
         // exists from construction (change 2).
-        refreshRiggedMeshes(linkset);
+            refreshRiggedMeshes9140(linkset,
+                    pollScratch9140);
+        } finally {
+            if (pollScratch9140) {
+                this.linkset9140.clear();
+                this.volumes9140.clear();
+                this.liveIds9140.clear();
+                this.found9140.clear();
+                this.pollScratchInUse9140 = false;
+            }
+        }
         AvatarSkeleton skel = this.skeleton;
         if (skel == null) {
             // The asset-less construction-failure environment
@@ -1319,15 +1517,59 @@ public final class ControlAvatar {
                     if (world != null) {
                         // Un-shift by the CURRENT fixup before
                         // measuring, exactly as Firestorm does.
-                        float[] unshift = new float[]{
-                                ext[0] - this.fixupPosX, ext[1] - this.fixupPosY, ext[2] - this.fixupPosZ,
-                                ext[3] - this.fixupPosX, ext[4] - this.fixupPosY, ext[5] - this.fixupPosZ};
+                        /* BUILD 9.140: instance scratch
+                         * when the GC toggle is on; OFF
+                         * allocates exactly as 9.139. */
+                        final boolean fixupScratch9140 =
+                                com.lumiyaviewer.lumiya.render
+                                        .Perf9131.gcEnabled();
+                        float[] unshift;
+                        if (fixupScratch9140) {
+                            unshift = this.fixupUnshift9140;
+                            unshift[0] = ext[0] - this.fixupPosX;
+                            unshift[1] = ext[1] - this.fixupPosY;
+                            unshift[2] = ext[2] - this.fixupPosZ;
+                            unshift[3] = ext[3] - this.fixupPosX;
+                            unshift[4] = ext[4] - this.fixupPosY;
+                            unshift[5] = ext[5] - this.fixupPosZ;
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9140
+                                    .cavComposeReuse9140++;
+                        } else {
+                            unshift = new float[]{
+                                    ext[0] - this.fixupPosX, ext[1] - this.fixupPosY, ext[2] - this.fixupPosZ,
+                                    ext[3] - this.fixupPosX, ext[4] - this.fixupPosY, ext[5] - this.fixupPosZ};
+                        }
                         // BUILD 9.99: Firestorm's vol_pos is
                         // getRenderPosition, which carries the
                         // pelvis fixup; measure against the same
                         // point the model is placed at.
-                        float[] off = pointToBoxOffset(world[12], world[13],
-                                world[14] + placedPelvisOffset(), unshift);
+                        float[] off;
+                        if (fixupScratch9140) {
+                            off = this.fixupOff9140;
+                            float px9140 = world[12];
+                            float py9140 = world[13];
+                            float pz9140 = world[14]
+                                    + placedPelvisOffset();
+                            off[0] = px9140 < unshift[0]
+                                    ? unshift[0] - px9140
+                                    : (px9140 > unshift[3]
+                                            ? unshift[3] - px9140
+                                            : 0.0f);
+                            off[1] = py9140 < unshift[1]
+                                    ? unshift[1] - py9140
+                                    : (py9140 > unshift[4]
+                                            ? unshift[4] - py9140
+                                            : 0.0f);
+                            off[2] = pz9140 < unshift[2]
+                                    ? unshift[2] - pz9140
+                                    : (pz9140 > unshift[5]
+                                            ? unshift[5] - pz9140
+                                            : 0.0f);
+                        } else {
+                            off = pointToBoxOffset(world[12], world[13],
+                                    world[14] + placedPelvisOffset(), unshift);
+                        }
                         float dist = (float) Math.sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
                         if (dist > MAX_LEGAL_OFFSET && dist > 0.0f) {
                             float t = (dist - MAX_LEGAL_OFFSET) / dist;
@@ -1401,6 +1643,92 @@ public final class ControlAvatar {
             return new LLQuaternion(out);
         }
         return new LLQuaternion(n);
+    }
+
+    /* BUILD 9.140: getUnscaledQuaternion into caller
+     * scratch -- identical arithmetic and branch
+     * structure (row-normalize, 3x3 inverse, matrix
+     * to quaternion replicating LLQuaternion(float[])
+     * exactly, including its zero-fill assumption:
+     * n/out are fully rewritten here because scratch
+     * is reused, where the fresh arrays were
+     * zero-filled; every element the original read
+     * holds the same value). Rig parity-tested
+     * against getUnscaledQuaternion. */
+    public static LLQuaternion getUnscaledQuaternionInto9140(
+            float[] m, float[] n, float[] out,
+            LLQuaternion quat) {
+        for (int r = 0; r < 3; r++) {
+            float x = m[r * 4];
+            float y = m[r * 4 + 1];
+            float z = m[r * 4 + 2];
+            float len = (float) Math.sqrt(x * x + y * y + z * z);
+            if (len > 0.0f) {
+                x /= len;
+                y /= len;
+                z /= len;
+            }
+            n[r * 4] = x;
+            n[r * 4 + 1] = y;
+            n[r * 4 + 2] = z;
+            n[r * 4 + 3] = 0.0f;
+        }
+        n[12] = 0.0f;
+        n[13] = 0.0f;
+        n[14] = 0.0f;
+        n[15] = 1.0f;
+        float a = n[0], b = n[1], c = n[2];
+        float d = n[4], e = n[5], f = n[6];
+        float g = n[8], h = n[9], i = n[10];
+        float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+        float[] src = n;
+        if (det != 0.0f) {
+            float inv = 1.0f / det;
+            out[0] = (e * i - f * h) * inv;
+            out[1] = (c * h - b * i) * inv;
+            out[2] = (b * f - c * e) * inv;
+            out[3] = 0.0f;
+            out[4] = (f * g - d * i) * inv;
+            out[5] = (a * i - c * g) * inv;
+            out[6] = (c * d - a * f) * inv;
+            out[7] = 0.0f;
+            out[8] = (d * h - e * g) * inv;
+            out[9] = (b * g - a * h) * inv;
+            out[10] = (a * e - b * d) * inv;
+            out[11] = 0.0f;
+            out[12] = 0.0f;
+            out[13] = 0.0f;
+            out[14] = 0.0f;
+            out[15] = 1.0f;
+            src = out;
+        }
+        float trace = src[0] + 1.0f + src[5] + src[10];
+        if (trace > 0.5f) {
+            float sqrt = (float) (Math.sqrt(trace) * 2.0d);
+            quat.setComponents9134((src[9] - src[6]) / sqrt,
+                    (src[2] - src[8]) / sqrt,
+                    (src[4] - src[1]) / sqrt,
+                    0.25f * sqrt);
+        } else if (src[0] > src[5] && src[0] > src[10]) {
+            float sqrt2 = (float) (Math.sqrt(((src[0] + 1.0f) - src[5]) - src[10]) * 2.0d);
+            quat.setComponents9134(0.25f * sqrt2,
+                    (src[4] + src[1]) / sqrt2,
+                    (src[2] + src[8]) / sqrt2,
+                    (src[9] - src[6]) / sqrt2);
+        } else if (src[5] > src[10]) {
+            float sqrt3 = (float) (Math.sqrt(((src[5] + 1.0f) - src[0]) - src[10]) * 2.0d);
+            quat.setComponents9134((src[4] + src[1]) / sqrt3,
+                    0.25f * sqrt3,
+                    (src[9] + src[6]) / sqrt3,
+                    (src[2] - src[8]) / sqrt3);
+        } else {
+            float sqrt4 = (float) (Math.sqrt(((src[10] + 1.0f) - src[0]) - src[5]) * 2.0d);
+            quat.setComponents9134((src[2] + src[8]) / sqrt4,
+                    (src[9] + src[6]) / sqrt4,
+                    0.25f * sqrt4,
+                    (src[4] - src[1]) / sqrt4);
+        }
+        return quat;
     }
 
     /**
@@ -1608,7 +1936,20 @@ public final class ControlAvatar {
         // bind_rot * obj_rot under those conventions; for the common
         // identity bind shape the model rotation is exactly the
         // object's world rotation.
-        float[] rotM = new float[16];
+        /* BUILD 9.140: instance scratch when the GC
+         * toggle is on (this tail runs per prim per
+         * pass); OFF allocates exactly as 9.139.
+         * Same confinement as scratchMatrix above;
+         * composed values identical. */
+        final boolean composeScratch9140 =
+                com.lumiyaviewer.lumiya.render.Perf9131
+                        .gcEnabled();
+        float[] rotM = composeScratch9140
+                ? this.composeRot9140 : new float[16];
+        if (composeScratch9140) {
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .cavComposeReuse9140++;
+        }
         System.arraycopy(world, 0, rotM, 0, 16);
         rotM[12] = 0.0f;
         rotM[13] = 0.0f;
@@ -1616,10 +1957,19 @@ public final class ControlAvatar {
         DrawableObject rootDrawable = drawableOf(root);
         float[] bindShape = rootDrawable != null ? rootDrawable.getBindShapeMatrix() : null;
         if (bindShape != null) {
-            LLQuaternion bindRot = getUnscaledQuaternion(bindShape);
-            float[] bindM = new float[16];
+            LLQuaternion bindRot = composeScratch9140
+                    ? getUnscaledQuaternionInto9140(
+                            bindShape, this.unscaledN9140,
+                            this.unscaledOut9140,
+                            this.unscaledQuat9140)
+                    : getUnscaledQuaternion(bindShape);
+            float[] bindM = composeScratch9140
+                    ? this.composeBind9140
+                    : new float[16];
             bindRot.getInverseMatrix(bindM, 0);
-            float[] composed = new float[16];
+            float[] composed = composeScratch9140
+                    ? this.composeComposed9140
+                    : new float[16];
             Matrix.multiplyMM(composed, 0, rotM, 0, bindM, 0);
             rotM = composed;
         }
@@ -1687,7 +2037,24 @@ public final class ControlAvatar {
     // matrix it applied (the rig reads it; production ignores it).
     // ------------------------------------------------------------------
     public static float[] applyComposedModelToProgram$app_debug(RenderContext renderContext) {
-        float[] top = new float[16];
+        /* BUILD 9.140: per-thread scratch top when the
+         * GC toggle is on (production ignores the
+         * return; the rig reads it immediately);
+         * OFF allocates exactly as 9.139. */
+        float[] top;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            top = applyTop9140.get();
+            if (top == null) {
+                top = new float[16];
+                applyTop9140.set(top);
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9140
+                        .cavApplyReuse9140++;
+            }
+        } else {
+            top = new float[16];
+        }
         renderContext.objWorldMatrix.getMatrix(top, 0);
         RiggedMeshProgram30 program = renderContext.currentRiggedMeshProgram;
         if (program != null) {

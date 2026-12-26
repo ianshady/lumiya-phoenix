@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.138** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.141** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.138** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.141** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -479,7 +479,19 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.138** is the current release. Since 9.132: several
+**Build 9.141** is the current release. Since 9.138: skin and
+tattoo layer changes update on your own avatar without relogging
+(the server rebake request now retries with the version the
+sim expects instead of treating a rejection as success —
+developer verdict: saw it update), other avatars' appearance
+updates that arrive before the avatar itself are kept and applied
+on arrival, and a texture change refreshes a clothed impostor
+snapshot immediately instead of waiting for its next refresh.
+Also further allocation/GC reduction in spatial rebuilds,
+rendering and cache scanning, gated by the existing
+GC-reduction toggle (default on, live). Occlusion culling has
+now been observed actually culling hidden objects on device.
+Build 9.138 before it, since 9.132: several
 allocation/GC reduction rounds in hot paths (particles, instancing,
 object updates, texture sidecar encoding, circuit receive, spatial
 object updates and spatial-tree bounding-box shrinking — the last

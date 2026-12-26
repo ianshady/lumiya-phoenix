@@ -620,12 +620,30 @@ public final class TextureDiskCacheEvictor {
                     }
                 }
             }
-            java.util.Set<String> seenFiles =
-                    new java.util.HashSet<>();
+            /* BUILD 9.139: dedupe on File objects
+             * (File.equals/hashCode are path-based,
+             * same result) instead of allocating a
+             * getAbsolutePath() String per cached
+             * file per pass. OFF = exact 9.138. */
             List<File> deduped = new ArrayList<>();
-            for (File file : files) {
-                if (seenFiles.add(file.getAbsolutePath())) {
-                    deduped.add(file);
+            if (com.lumiyaviewer.lumiya.render.Perf9131
+                    .gcEnabled()) {
+                java.util.Set<File> seenFiles9139 =
+                        new java.util.HashSet<>();
+                for (File file : files) {
+                    com.lumiyaviewer.lumiya.render.Perf9139
+                            .cachePathStringsAvoided9139++;
+                    if (seenFiles9139.add(file)) {
+                        deduped.add(file);
+                    }
+                }
+            } else {
+                java.util.Set<String> seenFiles =
+                        new java.util.HashSet<>();
+                for (File file : files) {
+                    if (seenFiles.add(file.getAbsolutePath())) {
+                        deduped.add(file);
+                    }
                 }
             }
             files = deduped;

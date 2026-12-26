@@ -166,13 +166,33 @@ public final class TextureAnimState {
      * not cover fall back to the face's TE values at
      * matrix build (llvovolume.cpp). */
     public static final class Frame {
-        public final int result;
-        public final float offS;
-        public final float offT;
-        public final float scaleS;
-        public final float scaleT;
-        public final float rot;
-        public final float frameCounter;
+        /* BUILD 9.139: fields non-final so a
+         * per-thread scratch Frame can be refilled
+         * by evaluateInto; evaluate() still returns
+         * a fresh Frame with identical values. */
+        public int result;
+        public float offS;
+        public float offT;
+        public float scaleS;
+        public float scaleT;
+        public float rot;
+        public float frameCounter;
+
+        public Frame() {
+        }
+
+        Frame set9139(int result, float offS, float offT,
+                float scaleS, float scaleT, float rot,
+                float frameCounter) {
+            this.result = result;
+            this.offS = offS;
+            this.offT = offT;
+            this.scaleS = scaleS;
+            this.scaleT = scaleT;
+            this.rot = rot;
+            this.frameCounter = frameCounter;
+            return this;
+        }
 
         Frame(int result, float offS, float offT,
                 float scaleS, float scaleT, float rot,
@@ -195,8 +215,14 @@ public final class TextureAnimState {
      * and never mutates pooled TE state. Mode without
      * ON evaluates to result 0 (authored TE draws). */
     public Frame evaluate(long nowNanos) {
+        return evaluateInto(nowNanos, new Frame());
+    }
+
+    /* BUILD 9.139: identical evaluation, written
+     * into the caller's Frame (no allocation). */
+    public Frame evaluateInto(long nowNanos, Frame out) {
         if (!isOn()) {
-            return new Frame(0, 0f, 0f, 1f, 1f, 0f, 0f);
+            return out.set9139(0, 0f, 0f, 1f, 1f, 0f, 0f);
         }
         float numFrames;
         float fullLength;
@@ -230,7 +256,7 @@ public final class TextureAnimState {
                 || !Float.isFinite(numFrames)
                 || !Float.isFinite(fullLength)
                 || fullLength <= 0f) {
-            return new Frame(0, 0f, 0f, 1f, 1f, 0f, 0f);
+            return out.set9139(0, 0f, 0f, 1f, 1f, 0f, 0f);
         }
 
         if ((mode & MODE_LOOP) != 0) {
@@ -298,7 +324,7 @@ public final class TextureAnimState {
                 offT = 0f;
             }
         }
-        return new Frame(result, offS, offT, scaleS,
+        return out.set9139(result, offS, offT, scaleS,
                 scaleT, rot, frameCounter);
     }
 

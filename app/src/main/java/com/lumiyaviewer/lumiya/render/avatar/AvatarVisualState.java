@@ -392,7 +392,18 @@ public final class AvatarVisualState {
         if (!Intrinsics.areEqual(this.avatarShapeParams, oldParams)) {
             updateAvatarShape();
         }
+        /* BUILD 9.141 counters: appearance received
+         * (self vs other) and bake/texture UUID set
+         * actually changed -- her scan separates
+         * "message never arrived" from "arrived but
+         * textures unchanged". */
+        if (this.avatarObject.getIsMyAvatarField()) {
+            com.lumiyaviewer.lumiya.render.Perf9141.appearanceSelf9141++;
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9141.appearanceOther9141++;
+        }
         if (this.textures.ApplyAvatarAppearance(avatarAppearance)) {
+            com.lumiyaviewer.lumiya.render.Perf9141.appearanceTexChanged9141++;
             updateTextures();
         }
     }

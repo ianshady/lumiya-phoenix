@@ -137,12 +137,30 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         }
     }
 
+    /* BUILD 9.140: own-avatar world-matrix scratch.
+     * Every caller consumes the result immediately
+     * (push-and-mult copies it, bounding box /
+     * physics copy read it inline); a nested compose
+     * for a worn linkset recomputes the identical
+     * values. GC toggle gated; OFF allocates
+     * exactly as 9.139. */
+    private final float[] ownWorld9140 = new float[32];
+
     public float[] getWorldMatrix(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (!this.avatarObject.getIsMyAvatarField() || this.avatarObject.getParentID() != 0) {
             return this.avatarObject.getWorldMatrix();
         }
-        float[] matrix = new float[32];
+        float[] matrix;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            matrix = this.ownWorld9140;
+            java.util.Arrays.fill(matrix, 0.0f);
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .ownMatrixReuse9140++;
+        } else {
+            matrix = new float[32];
+        }
         LLQuaternion rotation = this.avatarObject.getRotation();
         if (rotation != null) {
             Matrix.setIdentityM(matrix, 16);

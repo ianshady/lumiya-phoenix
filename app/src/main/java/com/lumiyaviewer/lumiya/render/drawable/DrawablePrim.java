@@ -124,6 +124,32 @@ public final class DrawablePrim {
      * the resource manager, re-upload on next bind). */
     private boolean batchPlanBuilt;
     private int[][] batchGroups;
+    /* BUILD 9.140: per-thread grouped-face scratch
+     * for drawBatchedFast20 (was boolean[FaceCount]
+     * per batched prim draw). ThreadLocal because
+     * DrawablePrim instances are shared via the prim
+     * cache across objects; the array is cleared
+     * over [0,n) before use, read only inside the
+     * draw that filled it, and DrawFaceFast20 never
+     * re-enters drawBatchedFast20. GC toggle gated;
+     * OFF allocates exactly as 9.139. */
+    private static final ThreadLocal<boolean[]>
+            groupedScratch9140 = new ThreadLocal<>();
+
+    /* BUILD 9.140 seam: grouped scratch sized >= n,
+     * cleared over [0,n). */
+    public static boolean[] groupedScratch9140(int n) {
+        boolean[] grouped = groupedScratch9140.get();
+        if (grouped == null || grouped.length < n) {
+            grouped = new boolean[Math.max(n, 16)];
+            groupedScratch9140.set(grouped);
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .batchedGroupedReuse9140++;
+        }
+        java.util.Arrays.fill(grouped, 0, n, false);
+        return grouped;
+    }
     private GLLoadableBuffer[] batchBuffers;
     private int[] batchIndexCounts;
     /* BUILD 9.129 cross-object instancing plan:
@@ -1626,7 +1652,10 @@ public final class DrawablePrim {
             return -1;
         }
         int n = this.FaceCount;
-        boolean[] grouped = new boolean[n];
+        boolean[] grouped = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled()
+                ? groupedScratch9140(n)
+                : new boolean[n];
         int mask = 0;
         for (int[] g : this.batchGroups) {
             int head = g[0];
@@ -1991,10 +2020,35 @@ public final class DrawablePrim {
         return this.animUvScratch;
     }
 
+    /* BUILD 9.139: per-thread reusable anim Frame.
+     * Every caller reads the frame only inside the
+     * prim draw that evaluated it (face loop /
+     * animMatrixFor), never retains it, and no
+     * nested prim draw intervenes -- so one scratch
+     * per thread is exact. OFF = fresh Frame. */
+    private static final ThreadLocal<TextureAnimState.Frame>
+            ANIM_FRAME_9139 = new ThreadLocal<>();
+
     private static TextureAnimState.Frame evalAnim(
             TextureAnimState anim) {
-        return anim == null ? null
-                : anim.evaluate(System.nanoTime());
+        if (anim == null) {
+            return null;
+        }
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            TextureAnimState.Frame frame =
+                    ANIM_FRAME_9139.get();
+            if (frame == null) {
+                frame = new TextureAnimState.Frame();
+                ANIM_FRAME_9139.set(frame);
+            } else {
+                com.lumiyaviewer.lumiya.render.Perf9139
+                        .animFrameReuse9139++;
+            }
+            return anim.evaluateInto(
+                    System.nanoTime(), frame);
+        }
+        return anim.evaluate(System.nanoTime());
     }
 
     public final void ApplyJointTranslations(MeshJointTranslations meshJointTranslations) {

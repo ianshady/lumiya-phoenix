@@ -209,6 +209,22 @@ public final class LightingPass {
      * wearer's world translation (their own world matrix
      * is avatar-parent identity, i.e. near the origin). */
     private final float[][] lightTop996 = new float[MAX_LIGHTS][9];
+    /* BUILD 9.140: wearer-translation scratch +
+     * lambda-free light collection state (render
+     * thread). GC toggle gated; OFF exact 9.139. */
+    private final float[] wearer9140 = new float[3];
+    private float lightOx9140;
+    private float lightOy9140;
+    private float lightOz9140;
+    private float lightCamX9140;
+    private float lightCamY9140;
+    private float lightCamZ9140;
+    private final java.util.function.Consumer<
+            com.lumiyaviewer.lumiya.render.DrawableObject>
+            lightCollector9140 = obj -> addCandidate(obj,
+                    this.lightOx9140, this.lightOy9140,
+                    this.lightOz9140, this.lightCamX9140,
+                    this.lightCamY9140, this.lightCamZ9140);
     private int lightTopCount996;
     private int lightCap996;
 
@@ -222,18 +238,51 @@ public final class LightingPass {
         final float camZ = rc.frameCamera.getZ();
         this.lightCap996 = cap;
         this.lightTopCount996 = 0;
-        for (DrawableObject obj : drawList.objects) {
-            addCandidate(obj, 0.0f, 0.0f, 0.0f, camX, camY, camZ);
-        }
-        float[] wearer = new float[3];
-        for (DrawableAvatar avatar : drawList.avatars) {
-            if (!avatar.getWearerWorldTranslation(
-                    rc.myAviPosition, wearer)) {
-                continue;
+        /* BUILD 9.140: index loops + wearer scratch +
+         * retained collector when the GC toggle is on
+         * (identical candidate visit order); OFF
+         * exact 9.139 iterators/lambda/array. */
+        final boolean gc9140 = Perf9131.gcEnabled();
+        if (gc9140) {
+            Perf9140.glowLightIterAvoided9140 += 2;
+            for (int i = 0; i < drawList.objects.size();
+                    i++) {
+                addCandidate(drawList.objects.get(i),
+                        0.0f, 0.0f, 0.0f,
+                        camX, camY, camZ);
             }
-            final float ox = wearer[0], oy = wearer[1], oz = wearer[2];
-            avatar.forEachAttachmentObject(obj ->
-                    addCandidate(obj, ox, oy, oz, camX, camY, camZ));
+            float[] wearer = this.wearer9140;
+            for (int i = 0; i < drawList.avatars.size();
+                    i++) {
+                DrawableAvatar avatar =
+                        drawList.avatars.get(i);
+                if (!avatar.getWearerWorldTranslation(
+                        rc.myAviPosition, wearer)) {
+                    continue;
+                }
+                this.lightOx9140 = wearer[0];
+                this.lightOy9140 = wearer[1];
+                this.lightOz9140 = wearer[2];
+                this.lightCamX9140 = camX;
+                this.lightCamY9140 = camY;
+                this.lightCamZ9140 = camZ;
+                avatar.forEachAttachmentObject(
+                        this.lightCollector9140);
+            }
+        } else {
+            for (DrawableObject obj : drawList.objects) {
+                addCandidate(obj, 0.0f, 0.0f, 0.0f, camX, camY, camZ);
+            }
+            float[] wearer = new float[3];
+            for (DrawableAvatar avatar : drawList.avatars) {
+                if (!avatar.getWearerWorldTranslation(
+                        rc.myAviPosition, wearer)) {
+                    continue;
+                }
+                final float ox = wearer[0], oy = wearer[1], oz = wearer[2];
+                avatar.forEachAttachmentObject(obj ->
+                        addCandidate(obj, ox, oy, oz, camX, camY, camZ));
+            }
         }
         int n = this.lightTopCount996;
         for (int i = 0; i < n; i++) {
@@ -432,9 +481,21 @@ public final class LightingPass {
             /* BUILD 9.96: cull casters outside the shadow
              * radius (+ object radius) instead of redrawing
              * the whole draw list into the map. */
-            for (DrawableObject obj : drawList.objects) {
-                if (casterNear996(obj, cx, cy, cz)) {
-                    obj.Draw(rc, 1);
+            if (Perf9131.gcEnabled()) {
+                Perf9140.glowLightIterAvoided9140++;
+                for (int i = 0;
+                        i < drawList.objects.size(); i++) {
+                    DrawableObject obj =
+                            drawList.objects.get(i);
+                    if (casterNear996(obj, cx, cy, cz)) {
+                        obj.Draw(rc, 1);
+                    }
+                }
+            } else {
+                for (DrawableObject obj : drawList.objects) {
+                    if (casterNear996(obj, cx, cy, cz)) {
+                        obj.Draw(rc, 1);
+                    }
                 }
             }
             rc.setCurPrimProgram(null);
@@ -447,8 +508,24 @@ public final class LightingPass {
             }
             rc.setCurPrimProgram(null);
             rc.clearFaceTexture();
-            float[] wearer = new float[3];
-            for (DrawableAvatar avatar : drawList.avatars) {
+            float[] wearer = Perf9131.gcEnabled()
+                    ? this.wearer9140 : new float[3];
+            java.util.Iterator<DrawableAvatar>
+                    avIt9140 = Perf9131.gcEnabled()
+                    ? null : drawList.avatars.iterator();
+            if (avIt9140 == null) {
+                Perf9140.glowLightIterAvoided9140++;
+            }
+            for (int avIdx9140 = 0;
+                    avIt9140 == null
+                            ? avIdx9140
+                                    < drawList.avatars
+                                            .size()
+                            : avIt9140.hasNext();
+                    avIdx9140++) {
+                DrawableAvatar avatar = avIt9140 == null
+                        ? drawList.avatars.get(avIdx9140)
+                        : avIt9140.next();
                 boolean hidden = avatar == drawList.myAvatar
                         && ownAvatarHidden;
                 if (hidden) {

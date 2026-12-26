@@ -792,6 +792,22 @@ public final class DrawableGeometry implements GLCleanable {
      * geometry index buffer (single-face prims);
      * otherwise the auxiliary rebased buffer of
      * one face group (9.125 groupedIndexData). */
+    /* BUILD 9.140: instanced attribs scratch. */
+    private static final ThreadLocal<int[]>
+            attribs9140 = new ThreadLocal<>();
+
+    public static int[] attribsScratch9140() {
+        int[] attribs = attribs9140.get();
+        if (attribs == null) {
+            attribs = new int[5];
+            attribs9140.set(attribs);
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9140
+                    .instancedAttribsReuse9140++;
+        }
+        return attribs;
+    }
+
     public final void GLDrawInstanced30(
             RenderContext renderContext,
             InstancedPrimProgram prog,
@@ -809,9 +825,23 @@ public final class DrawableGeometry implements GLCleanable {
                 prog.vNormal, 3, 5126, 24, 12);
         this.TexCoordsBuffer.Bind20(renderContext,
                 prog.vTexCoord, 2, 5126, 8, 0);
-        int[] attribs = {prog.iObjWorld0,
-                prog.iObjWorld1, prog.iObjWorld2,
-                prog.iObjWorld3, prog.iObjCoordScale};
+        /* BUILD 9.140: per-thread attribs scratch
+         * when the GC toggle is on; OFF allocates
+         * exactly as 9.139. */
+        int[] attribs;
+        if (com.lumiyaviewer.lumiya.render.Perf9131
+                .gcEnabled()) {
+            attribs = attribsScratch9140();
+            attribs[0] = prog.iObjWorld0;
+            attribs[1] = prog.iObjWorld1;
+            attribs[2] = prog.iObjWorld2;
+            attribs[3] = prog.iObjWorld3;
+            attribs[4] = prog.iObjCoordScale;
+        } else {
+            attribs = new int[]{prog.iObjWorld0,
+                    prog.iObjWorld1, prog.iObjWorld2,
+                    prog.iObjWorld3, prog.iObjCoordScale};
+        }
         GLES30.glBindBuffer(34962, instanceBufferId);
         try {
             for (int k = 0; k < attribs.length; k++) {
