@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen android:title="Far object proxy"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:title="Far object proxy">
+        <CheckBoxPreference android:title="Far object proxy" android:key="gl_far_proxy" android:summary="Off by default. On: opaque objects farther than your rule below draw their real geometry merged into one draw call instead of one per face, to save FPS and heat. Real 3D geometry, so depth and rotation stay exact. Near, picked, worn, media, animated, glowing, see-through and material objects always draw in full. Applies live, no relog" android:defaultValue="false" />
+        <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Proxy distance" android:key="gl_far_proxy_distance" android:summary="%s m - objects whose nearest part is farther than this draw merged (20-512 m). Objects still have to be within your draw distance to be loaded at all" android:defaultValue="64" android:inputType="number" />
+    </PreferenceCategory>
+</PreferenceScreen>

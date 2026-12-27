@@ -248,39 +248,6 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     this.occlusionRectScratch,
                     this.occlusionRectOkScratch,
                     this.occlusionOrderScratch);
-            /* BUILD 9.150 flicker guard 2: occlusion
-             * entry hysteresis. Raw per-frame verdict
-             * still computed exactly as 9.126-9.149;
-             * an object is only skipped after 3
-             * consecutive culled verdicts, and any
-             * drawn/exempt verdict draws immediately
-             * (invisible -> visible rezes next frame,
-             * fail-open doubt paths unchanged). */
-            for (int i = 0; i < n; i++) {
-                DrawableObject obj = objects.get(i);
-                if (obj == null) {
-                    this.occlusionCulledScratch[i] =
-                            false;
-                    continue;
-                }
-                int prev9150 = obj.occlusionState9150;
-                boolean raw9150 =
-                        this.occlusionCulledScratch[i];
-                int next9150 = com.lumiyaviewer.lumiya
-                        .render.Perf9150
-                        .nextOcclusionState9150(
-                                prev9150, raw9150,
-                                this.occlusionExemptScratch[i]);
-                obj.occlusionState9150 = next9150;
-                this.occlusionCulledScratch[i] =
-                        com.lumiyaviewer.lumiya.render
-                                .Perf9150
-                                .occlusionCulled9150(
-                                        next9150);
-                com.lumiyaviewer.lumiya.render.Perf9150
-                        .noteOcclusion9150(prev9150,
-                                next9150, raw9150);
-            }
             return this.occlusionCulledScratch;
         } catch (Throwable t) {
             /* Fail open: any doubt draws everything,
@@ -1510,6 +1477,11 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                                 .DrawIfPicked(renderContext, sLObjectInfo);
                                     }
                                 }
+                                /* BUILD 9.158: edit gizmo (position
+                                 * arrows / rotation circles by mode)
+                                 * over the selection highlight. */
+                                ObjectEdit9158.drawGizmo9158(
+                                        renderContext);
                                 if (!renderContext.getHasGL20()) {
                                     GLES10.glMatrixMode(5889);
                                     GLES10.glLoadIdentity();
@@ -1949,6 +1921,11 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                                         .DrawIfPicked(renderContext, sLObjectInfo);
                             }
                         }
+                        /* BUILD 9.158: edit gizmo (position
+                         * arrows / rotation circles by mode)
+                         * over the selection highlight. */
+                        ObjectEdit9158.drawGizmo9158(
+                                renderContext);
                         if (!renderContext.getHasGL20()) {
                             GLES10.glMatrixMode(5889);
                             GLES10.glLoadIdentity();
@@ -3067,6 +3044,11 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
 
     public final void setDrawPickedObject(SLObjectInfo objectInfo) {
         this.drawPickedObject = objectInfo;
+        /* BUILD 9.161: picked linkset never proxied. */
+        com.lumiyaviewer.lumiya.render.Perf9161
+                .pickedRoot9161 = objectInfo == null
+                        ? null
+                        : objectInfo.getRootPrim();
         /* BUILD 9.109: selection-triggered cabinet PBR
          * recovery -- the picked linkset is asked for
          * in one small message (Firestorm

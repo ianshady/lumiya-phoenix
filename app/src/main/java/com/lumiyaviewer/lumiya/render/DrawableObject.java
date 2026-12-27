@@ -130,12 +130,6 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         return prim != null && !this.isInvisible && prim.hasGlowFace();
     }
 
-    /* BUILD 9.150: occlusion entry-hysteresis
-     * packed state (Perf9150); render thread only.
-     * Entry needs 3 consecutive culled verdicts,
-     * exit/exempt draws immediately. */
-    public int occlusionState9150;
-
     /* BUILD 9.126 occlusion culling (OcclusionCull).
      * Exempt = never culled and never an occluder:
      * picked/selected, worn/HUD attachment, animated
@@ -383,6 +377,74 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
     }
 
+    /* BUILD 9.161 far proxy state: hysteresis
+     * latch so orbiting the rule boundary cannot
+     * flap merged/full. */
+    private boolean wasProxy9161;
+    private final float[] proxyBox9161 = new float[6];
+
+    /* Would this object draw merged right now?
+     * Fail-open: disabled, basic tier, picked /
+     * worn / animated / media / glow / hover /
+     * particles / TextureAnim / flexi / rigged /
+     * alpha / material, or no bounds = full draw
+     * exactly as 9.156. Nearest-bounds distance,
+     * never centre, so a large building with a
+     * wall near the camera stays full. */
+    public final boolean farProxyWould9161(
+            RenderContext rc) {
+        try {
+            com.lumiyaviewer.lumiya.GlobalOptions o =
+                    com.lumiyaviewer.lumiya.GlobalOptions
+                            .INSTANCE.getInstance();
+            if (!o.farProxyEnabled || rc == null
+                    || !rc.getHasGL20()
+                    || this.isInvisible
+                    || this.attachedTo != null
+                    || this.flexibleInfo != null) {
+                this.wasProxy9161 = false;
+                return false;
+            }
+            DrawablePrim prim = this.drawablePrim;
+            if (prim == null
+                    || !prim.proxyEligible9161()) {
+                this.wasProxy9161 = false;
+                return false;
+            }
+            Object picked = Perf9161.pickedRoot9161;
+            if (picked != null
+                    && this.objInfo.getRootPrim()
+                            == picked) {
+                this.wasProxy9161 = false;
+                return false;
+            }
+            if (occlusionExempt(null)) {
+                this.wasProxy9161 = false;
+                return false;
+            }
+            if (!occlusionBox(this.proxyBox9161)) {
+                this.wasProxy9161 = false;
+                return false;
+            }
+            float dist = Perf9161.aabbDistance9161(
+                    this.proxyBox9161,
+                    rc.frameCamera.getX(),
+                    rc.frameCamera.getY(),
+                    rc.frameCamera.getZ());
+            boolean proxy = Perf9161.shouldProxy9161(
+                    true, dist, o.farProxyDistance,
+                    this.wasProxy9161);
+            this.wasProxy9161 = proxy;
+            if (proxy) {
+                Perf9161.eligible9161++;
+            }
+            return proxy;
+        } catch (Throwable t) {
+            this.wasProxy9161 = false;
+            return false;
+        }
+    }
+
     public final int Draw(RenderContext renderContext, int i) {
         int DrawFast20;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
@@ -392,6 +454,15 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         if (drawablePrim == null || worldMatrix == null || this.isInvisible) {
             return 0;
         }
+        /* BUILD 9.161 far proxy: merged in pass 1,
+         * nothing in pass 2 (all faces opaque by
+         * eligibility, so no blended remainder). */
+        boolean proxy9161 = farProxyWould9161(
+                renderContext);
+        if (proxy9161 && i == 2) {
+            return 0;
+        }
+        drawablePrim.proxy9161 = proxy9161 && i == 1;
         // ANIMESH (unified4): a rigged prim of a standalone animesh
         // linkset skins against the linkset's control skeleton, not
         // against bind pose. Only the world draw path reaches this
@@ -432,6 +503,7 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         } else {
             DrawFast20 = drawablePrim.Draw(renderContext, false, primFlexibleInfo, i, this.objInfo.getTextureAnim());
         }
+        drawablePrim.proxy9161 = false;
         renderContext.glPopObjectScale$app_debug();
         renderContext.glObjWorldPopMatrix();
         return DrawFast20;

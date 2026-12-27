@@ -47,6 +47,7 @@ import com.lumiyaviewer.lumiya.slproto.llsd.LLSDNode;
 import com.lumiyaviewer.lumiya.slproto.https.LLSDXMLAsyncRequest;
 import com.lumiyaviewer.lumiya.slproto.llsd.types.LLSDMap;
 import com.lumiyaviewer.lumiya.slproto.messages.AcceptFriendship;
+import com.lumiyaviewer.lumiya.slproto.messages.MultipleObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.AgentFOV;
 import com.lumiyaviewer.lumiya.slproto.messages.AgentMovementComplete;
 import com.lumiyaviewer.lumiya.slproto.messages.AgentPause;
@@ -78,6 +79,8 @@ import com.lumiyaviewer.lumiya.slproto.messages.ObjectGrab;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectProperties;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectDeselect;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectSelect;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectPosition;
+import com.lumiyaviewer.lumiya.slproto.messages.ObjectRotation;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdate;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCached;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectUpdateCompressed;
@@ -2590,6 +2593,94 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     .singletonList(
                             Integer.valueOf(previous)));
         }
+    }
+
+    /* BUILD 9.158 rezzed-object edit controls:
+     * begin editing the linkset root -- send the
+     * Firestorm-shaped single-prim ObjectSelect so the
+     * sim holds the selection the edit messages act
+     * on, and record it as the held pick (Done clears
+     * it through the normal deselect path). */
+    public final void beginObjectEdit9158(int localID) {
+        if (localID == 0) {
+            return;
+        }
+        noteUserPickedLocalID(localID);
+        ObjectSelect select = new ObjectSelect();
+        select.AgentData_Field.AgentID =
+                getCircuitInfo().agentID;
+        select.AgentData_Field.SessionID =
+                getCircuitInfo().sessionID;
+        ObjectSelect.ObjectData data =
+                new ObjectSelect.ObjectData();
+        data.ObjectLocalID = localID;
+        select.ObjectData_Fields.add(data);
+        select.setReliable(true);
+        SendMessage(select);
+        this.simSelectedLocalIDs.add(
+                Integer.valueOf(localID));
+    }
+
+    /* BUILD 9.159: one edit send, Firestorm shape.
+     * LLSelectMgr::sendMultipleUpdate packs ONE
+     * MultipleObjectUpdate: AgentData, then per
+     * object ObjectLocalID + Type + Data (position
+     * LLVector3 then rotation quaternion xyz, both
+     * little-endian floats, in that order -- "You
+     * MUST pack the data in this order"). Type
+     * carries UPD_LINKED_SETS so the root move
+     * applies to the whole linkset. This replaces
+     * 9.158's separate legacy ObjectPosition /
+     * ObjectRotation messages streamed per hold
+     * repeat, which disconnected Nessa; the activity
+     * now coalesces steps and calls this on release
+     * / Done (reliable) and at most twice a second
+     * during a long hold (unreliable). The sim
+     * confirms with ObjectUpdate; permission failures
+     * simply do not move the object sim-side and the
+     * next update snaps the local prediction back. */
+    public final void sendObjectEdit9158(int localID,
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 position,
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLQuaternion rotation,
+            boolean reliable) {
+        if (localID == 0 || position == null
+                || rotation == null
+                || !Float.isFinite(position.getX())
+                || !Float.isFinite(position.getY())
+                || !Float.isFinite(position.getZ())
+                || !Float.isFinite(rotation.getX())
+                || !Float.isFinite(rotation.getY())
+                || !Float.isFinite(rotation.getZ())) {
+            return;
+        }
+        java.nio.ByteBuffer data =
+                java.nio.ByteBuffer.allocate(24);
+        data.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        data.putFloat(position.getX());
+        data.putFloat(position.getY());
+        data.putFloat(position.getZ());
+        data.putFloat(rotation.getX());
+        data.putFloat(rotation.getY());
+        data.putFloat(rotation.getZ());
+        MultipleObjectUpdate msg =
+                new MultipleObjectUpdate();
+        msg.AgentData_Field.AgentID =
+                getCircuitInfo().agentID;
+        msg.AgentData_Field.SessionID =
+                getCircuitInfo().sessionID;
+        MultipleObjectUpdate.ObjectData objectData =
+                new MultipleObjectUpdate.ObjectData();
+        objectData.ObjectLocalID = localID;
+        objectData.Type = com.lumiyaviewer.lumiya
+                .render.ObjectEdit9158.UPD_TYPE9159;
+        objectData.Data = data.array();
+        msg.ObjectData_Fields.add(objectData);
+        msg.setReliable(reliable);
+        SendMessage(msg);
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .sends9159++;
     }
 
     /* Dev-scan seams (read-only). */

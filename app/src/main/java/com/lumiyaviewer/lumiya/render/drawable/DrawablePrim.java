@@ -2240,6 +2240,33 @@ public final class DrawablePrim {
      * parity; rigged pass 2 (LaraX sheer) and passes 1/3
      * keep depth-write exactly as before. Restored in
      * finally so no later pass inherits the mask. */
+    /* BUILD 9.161 far proxy: set by DrawableObject
+     * for one Draw call when the user rule says
+     * this prim is far; consumed in DrawFast20Inner
+     * pass 1 only. Merged submission = whole index
+     * buffer once with first-face state (real
+     * geometry: exact depth/rotation/silhouette).
+     * Eligible only when every face is provably
+     * opaque classic (solidOpaqueFaces: no alpha,
+     * no material record, no glow) and multi-face
+     * (single-face already draws once). Anything
+     * else fails open to the exact per-face path. */
+    public boolean proxy9161;
+
+    public final boolean proxyEligible9161() {
+        try {
+            return !this.isSingleFace
+                    && !this.isRiggedMesh
+                    && this.FaceCount > 1
+                    && this.FaceColorsIDs != null
+                    && this.FaceTextures != null
+                    && this.FaceUVMatrices != null
+                    && solidOpaqueFaces();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public final int DrawFast20(RenderContext renderContext, boolean z, PrimFlexibleInfo primFlexibleInfo, int i) {
         return DrawFast20(renderContext, z,
                 primFlexibleInfo, i, null);
@@ -2340,6 +2367,26 @@ public final class DrawablePrim {
                     evalAnim(anim), 0,
                     this.singleTexParams, 0);
             return DrawFaceFast20(renderContext, drawableGeometry, -1, i2, drawableFaceTexture, animM != null ? animM : fArr, 0, i, this.singleFaceMaterialDraw, this.singleFaceGlow, -1, this.singleFaceFullbright);
+        }
+        /* BUILD 9.161 far proxy merged submission:
+         * pass 1, classic opaque multi-face only;
+         * one draw for the whole geometry. */
+        if (this.proxy9161 && i == 1
+                && matrices == null
+                && (anim == null || !anim.isOn())
+                && proxyEligible9161()) {
+            com.lumiyaviewer.lumiya.render.Perf9161
+                    .proxied9161++;
+            return DrawFaceFast20(renderContext,
+                    drawableGeometry, -1,
+                    this.FaceColorsIDs[0],
+                    this.FaceTextures[0],
+                    this.FaceUVMatrices, 0, i, null,
+                    Float.intBitsToFloat(
+                            this.FaceColorsIDs[1]),
+                    -1,
+                    this.faceFullbright != null
+                            && this.faceFullbright[0]);
         }
         /* BUILD 9.125 draw-call batching (see
          * DrawBatching): pass 1 classic-face groups as

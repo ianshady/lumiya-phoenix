@@ -66,15 +66,6 @@ public class SLCircuit extends SLMessageHandler {
     private AtomicInteger lastSeqNum;
     private SLMessageRouter messageRouter;
     private ConcurrentLinkedQueue<SLMessage> outgoingQueue;
-    /* BUILD 9.150: priority lane for keepalive
-     * replies (CompletePingCheck / StartPingCheck
-     * / PacketAck) so they never wait behind a
-     * flooded outgoing queue; ProcessTransmit
-     * drains this lane first, one message per
-     * writable event exactly as before. */
-    private ConcurrentLinkedQueue<SLMessage>
-            outgoingPriorityQueue9150 =
-            new ConcurrentLinkedQueue<>();
     private List<Integer> pendingAcks;
     private int pingSentCount;
     private List<Integer> receivedAcks;
@@ -112,8 +103,6 @@ public class SLCircuit extends SLMessageHandler {
             this.lastReceivedPacketMillis = circuit.lastReceivedPacketMillis;
             this.lastSeqNum = circuit.lastSeqNum;
             this.outgoingQueue = circuit.outgoingQueue;
-            this.outgoingPriorityQueue9150 =
-                    circuit.outgoingPriorityQueue9150;
             this.unackedQueue = circuit.unackedQueue;
             this.pendingAcks = circuit.pendingAcks;
             this.handledPackets = circuit.handledPackets;
@@ -481,27 +470,13 @@ public class SLCircuit extends SLMessageHandler {
                 message2.handleMessageAcknowledged();
             }
         }
-        Iterator<SLMessage> it3 =
-                this.outgoingPriorityQueue9150
-                        .iterator();
-        while (it3.hasNext()) {
-            SLMessage message3 = it3.next();
-            if (message3.getSeqNum() == var1) {
-                it3.remove();
-                message3.handleMessageAcknowledged();
-            }
-        }
     }
 
     public void ProcessTimeout() {
     }
 
     public final boolean ProcessTransmit() throws IOException {
-        SLMessage message =
-                this.outgoingPriorityQueue9150.peek();
-        if (message == null) {
-            message = this.outgoingQueue.peek();
-        }
+        SLMessage message = this.outgoingQueue.peek();
         if (message != null) {
             int var2;
             try {
@@ -514,15 +489,11 @@ public class SLCircuit extends SLMessageHandler {
                 Debug.Log("SLCircuit: dropping poison outgoing message "
                         + message.getClass().getSimpleName() + ": " + t);
                 this.outgoingQueue.remove(message);
-                this.outgoingPriorityQueue9150
-                        .remove(message);
                 return false;
             }
             this.txBuffer.flip();
             if (this.datagramChannel.write(this.txBuffer) != 0) {
                 this.outgoingQueue.remove(message);
-                this.outgoingPriorityQueue9150
-                        .remove(message);
                 if (var2 >= this.pendingAcks.size()) {
                     this.pendingAcks.clear();
                 } else {
@@ -594,13 +565,7 @@ public class SLCircuit extends SLMessageHandler {
         message.setSeqNum(this.lastSeqNum.incrementAndGet());
         message.setSentTimeMillis(System.currentTimeMillis());
         message.setRetries(0);
-        if (message instanceof CompletePingCheck
-                || message instanceof StartPingCheck
-                || message instanceof PacketAck) {
-            this.outgoingPriorityQueue9150.add(message);
-        } else {
-            this.outgoingQueue.add(message);
-        }
+        this.outgoingQueue.add(message);
         UpdateSelectorOps();
         this.selector.wakeup();
     }
@@ -662,7 +627,7 @@ public class SLCircuit extends SLMessageHandler {
     public final void UpdateSelectorOps() {
         if (this.selectionKey.isValid()) {
             try {
-                if (this.outgoingQueue.isEmpty() && this.outgoingPriorityQueue9150.isEmpty() && this.pendingAcks.isEmpty()) {
+                if (this.outgoingQueue.isEmpty() && this.pendingAcks.isEmpty()) {
                     this.selectionKey.interestOps(1);
                 } else {
                     this.selectionKey.interestOps(5);

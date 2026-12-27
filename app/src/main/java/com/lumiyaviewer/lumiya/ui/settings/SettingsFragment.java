@@ -612,6 +612,7 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         }
         wireAdaptiveControlledPreferences();
         wireImpostorPreferences9143();
+        wireFarProxyPreferences9161();
         Preference soundOnNotify = findPreference("soundOnNotify");
         if (soundOnNotify != null) {
             soundOnNotify.setVisible(!NotificationChannels.INSTANCE.getInstance().areNotificationsSystemControlled());
@@ -945,6 +946,39 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
         Preference pref = findPreference(key);
         if (pref != null) {
             pref.setEnabled(enabled);
+        }
+    }
+
+    /* BUILD 9.161: Far object proxy page, one
+     * distance rule greyed while off (default
+     * off). Applies live via GlobalOptions. */
+    private void wireFarProxyPreferences9161() {
+        if (findPreference("gl_far_proxy") == null) {
+            return;
+        }
+        SharedPreferences prefs = android.preference
+                .PreferenceManager
+                .getDefaultSharedPreferences(
+                        requireContext());
+        setImpostorRowEnabled9143(
+                "gl_far_proxy_distance",
+                prefs.getBoolean("gl_far_proxy", false));
+        Preference toggle =
+                findPreference("gl_far_proxy");
+        if (toggle != null) {
+            toggle.setOnPreferenceChangeListener(
+                    new Preference
+                            .OnPreferenceChangeListener() {
+                @Override
+                public boolean onPreferenceChange(
+                        Preference preference,
+                        Object newValue) {
+                    setImpostorRowEnabled9143(
+                            "gl_far_proxy_distance",
+                            Boolean.TRUE.equals(newValue));
+                    return true;
+                }
+            });
         }
     }
 

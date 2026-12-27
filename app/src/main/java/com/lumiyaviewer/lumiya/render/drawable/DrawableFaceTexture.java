@@ -434,33 +434,6 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
          * despite the historical name. */
         boolean intermediate = success;
         if (resource instanceof GLLoadedTexture) {
-            /* BUILD 9.150 flicker guard 1 (holder
-             * residency pin): a final texture already
-             * showing is never swapped down to an
-             * intermediate from a re-request (same
-             * refresh epoch). The final stays on
-             * screen; the request's own final still
-             * lands and replaces it. A manual-refresh
-             * epoch change lets the intermediate land
-             * as progress. Fail-open: nothing is
-             * dropped, the better texture stays. */
-            if (com.lumiyaviewer.lumiya.render
-                    .Perf9150.suppressDowngrade9150(
-                            this.loadedTexture != null,
-                            this.loadedIntermediate,
-                            intermediate,
-                            this.loadedRefreshEpoch
-                                    == this.requestedEpoch)) {
-                com.lumiyaviewer.lumiya.render.Perf9150
-                        .noteDowngradeSuppressed9150();
-                return;
-            }
-            if (!intermediate
-                    && this.loadedTexture != null
-                    && !this.loadedIntermediate) {
-                com.lumiyaviewer.lumiya.render.Perf9150
-                        .noteFinalReupload9150();
-            }
             this.loadedTexture = (GLLoadedTexture) resource;
             this.loadedIntermediate = intermediate;
             if (!intermediate) {

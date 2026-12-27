@@ -16,13 +16,6 @@ import kotlin.jvm.internal.Intrinsics;
 public class SLThreadingCircuit extends SLCircuit implements Executor {
     private static final int DEFAULT_IDLE_INTERVAL = 1000;
     private final BlockingQueue<Runnable> queue;
-    /* BUILD 9.150: queue depth without size()
-     * (LinkedBlockingQueue.size() is O(n) -- the
-     * exact flood case must not pay it). */
-    private final java.util.concurrent.atomic
-            .AtomicInteger queueDepth9150 =
-            new java.util.concurrent.atomic
-                    .AtomicInteger();
     private volatile boolean workEnabled;
     private final Runnable workingRunnable;
     private final Thread workingThread;
@@ -54,10 +47,6 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
             try {
                 long idleTimeout = this$0.getIdleInterval();
                 Runnable runnable = this$0.queue.poll(idleTimeout, TimeUnit.MILLISECONDS);
-                if (runnable != null) {
-                    this$0.queueDepth9150
-                            .decrementAndGet();
-                }
                 /* BUILD 9.103: idle must run on cadence
                  * even under load. Pre-9.96 the caps drain
                  * also ran ProcessIdle frequently; 9.96
@@ -118,33 +107,6 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
     @Override // com.lumiyaviewer.lumiya.slproto.SLCircuit
     public void HandleMessage(final SLMessage message) {
         Intrinsics.checkNotNullParameter(message, "message");
-        /* BUILD 9.150 keepalive guard: a sim
-         * StartPingCheck must not wait FIFO behind
-         * a crowd-flooded unbounded message queue
-         * (5 min crowded -> kicked from online
-         * status). Its handler only queues a
-         * CompletePingCheck reply (thread-safe
-         * outgoing queue, priority lane in
-         * SLCircuit), so run it immediately on the
-         * calling selector thread. Depth at bypass
-         * is counted: a large value in her scan is
-         * the discriminating evidence. */
-        if (message instanceof com.lumiyaviewer.lumiya
-                .slproto.messages.StartPingCheck) {
-            com.lumiyaviewer.lumiya.render.Perf9150
-                    .notePingBypass9150(
-                            this.queueDepth9150.get());
-            try {
-                message.Handle(this);
-            } catch (Throwable t) {
-                Debug.Log("SLThreadingCircuit: ping bypass threw: " + t);
-            }
-            return;
-        }
-        int depth9150 = this.queueDepth9150
-                .incrementAndGet();
-        com.lumiyaviewer.lumiya.render.Perf9150
-                .noteCircuitQueueDepth9150(depth9150);
         this.queue.offer(new Runnable() { // from class: com.lumiyaviewer.lumiya.slproto.SLThreadingCircuit$$ExternalSyntheticLambda1
             @Override // java.lang.Runnable
             public final void run() {
@@ -195,10 +157,6 @@ public class SLThreadingCircuit extends SLCircuit implements Executor {
              * instead of queueing it unboundedly. */
             return;
         }
-        int depth9150 = this.queueDepth9150
-                .incrementAndGet();
-        com.lumiyaviewer.lumiya.render.Perf9150
-                .noteCircuitQueueDepth9150(depth9150);
         this.queue.offer(runnable);
     }
 }

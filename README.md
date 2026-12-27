@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.151** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.161** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.151** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.161** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -158,10 +158,18 @@ like stock.
   - **Distant avatar animation throttle** (default on) — distant and far
     impostor avatars animate at a lower rate to save frame rate; close
     impostors always refresh fast.
-  Impostors are whole against the sky, and in crowds their snapshot
-  refresh and texture uploads are paced so near impostors keep smooth
-  animation while far work cannot eat the frame-rate saving. Developer
-  verdict on 9.151: it was good, with texture flicker fixed in 9.150.
+  Impostors are whole against the sky and always clothed. Developer
+  verdict on the current impostor behaviour: working fine, no
+  glitching at all.
+- **Far object proxy** (Settings → 3D → Performance → Scene detail →
+  Far object proxy, default **off**) — One user rule: a distance
+  (default 64 m, selectable 20–512 m). Beyond that distance, eligible
+  opaque classic prims draw their real geometry merged into a single
+  submission instead of one draw per face, saving draw calls while
+  keeping exact depth, rotation and silhouette. Picked, worn, animated,
+  media, glowing and alpha prims always draw in full. Multi-texture
+  prims look simplified at distance (first-face texture); changes
+  apply live.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -297,6 +305,30 @@ parsed and dropped. Phoenix implements it:
   red fill covering the view; alpha-cut shapes outline their shape.
 - **Deselect button** — Appears beside the ground-sit button whenever
   something is selected; tap to clear the selection.
+
+### Editing rezzed objects
+
+Pick a placed object you can edit and tap **Edit**. A clean floating
+panel opens — drag it by its title to move it out of the way — and the
+object shows position arrows or rotation circles depending on mode:
+
+- **Position / Rotation toggle** — Switches the panel and gizmo between
+  moving and rotating the object.
+- **Axis buttons** — Up, down, left and right move (or rotate) the
+  object on its axes; **In** and **Out** move it nearer and farther.
+- **Tap or hold** — A tap moves by the selected increment; holding a
+  button moves continuously.
+- **Increment pull-down** — Choose how far each tap moves: position
+  increments from 1 cm to 1 m and rotation increments from 0.1° to
+  45°, remembered separately for each mode (defaults 5 cm / 1°).
+- **Done** — Releases the object and returns the HUD to normal.
+- **Take** — Takes the object back into your inventory, after a
+  confirmation naming the object; cancelling keeps editing.
+
+Edits are sent coalesced, Firestorm-style — the resting transform is
+sent once when you release, rather than streaming updates while you
+hold a button — so editing does not flood the connection. Developer
+verdict: editing works without disconnecting.
 
 ### Inventory
 
@@ -515,7 +547,16 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.151** is the current release. Since 9.141: HUDs render
+**Build 9.161** is the current release. Since 9.151: rezzed-object
+editing (see Editing rezzed objects above) — floating draggable edit
+panel, Position/Rotation modes with axis and In/Out controls, tap/hold
+movement, an increment pull-down, Done, and Take back into inventory,
+with coalesced updates so editing does not disconnect you (developer
+verdict: editing works without issue). Avatar impostors returned to
+the simpler proven behaviour (developer verdict: working fine, no
+glitching at all), and an optional far-object proxy (default off, one
+distance rule) merges eligible far prims into a single draw.
+Build 9.151 before it, since 9.141: HUDs render
 unlit as in Firestorm, so material shading no longer greys HUD body
 pieces (for example the Maitreya alpha-selection pieces) when
 Materials are on; avatar impostors gained their own settings page

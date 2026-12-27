@@ -1367,17 +1367,6 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         }
         boolean sizeChanged9143 =
                 texW != this.impostorTexW;
-        /* BUILD 9.150 flicker guard 3: full GL state
-         * save before ensureImpostorFbo (it binds
-         * texture/renderbuffer/FBO on whatever unit
-         * was active) and restore in the finally
-         * below, after the 9.144 subset restore.
-         * Capture behaviour itself is unchanged. */
-        com.lumiyaviewer.lumiya.render.Perf9150
-                .GlState9150 state9150 =
-                com.lumiyaviewer.lumiya.render.Perf9150
-                        .saveGlState9150(rc.getHasGL30());
-        try {
         if (!ensureImpostorFbo(texW, texH,
                 rc.getHasGL30())) return false;
         float kx = texW / rectWpx;
@@ -1493,10 +1482,6 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             rc.setCurPrimProgram(null);
             rc.clearFaceTexture();
         }
-        } finally {
-            com.lumiyaviewer.lumiya.render.Perf9150
-                    .restoreGlState9150(rc, state9150);
-        }
     }
 
     private boolean drawImpostor(RenderContext rc) {
@@ -1562,45 +1547,6 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                         opts9143.impostorFarDistance,
                         Math.max(1, this.distanceRank),
                         this.distanceCap);
-        /* BUILD 9.150: capture-cost bound. At low
-         * FPS the 2-frame close cadence recaptures
-         * full avatars often enough to negate the
-         * impostor saving (cap1 crowd, 19 FPS);
-         * floor the period by frame interval /
-         * thermal shed, grading to Firestorm's
-         * 32-frame cadence. Healthy FPS: unchanged
-         * 9.143 smoothness. */
-        int floor9150 = com.lumiyaviewer.lumiya.render
-                .Perf9150.effectivePeriod9150(
-                        period9143,
-                        com.lumiyaviewer.lumiya.render
-                                .Perf9150
-                                .lastFrameIntervalMs9150,
-                        com.lumiyaviewer.lumiya.res
-                                .textures.TextureCache
-                                .thermalShedLevel());
-        /* BUILD 9.151: that floor was global and
-         * took near smoothness with it (Nessa:
-         * "near animations no longer smooth").
-         * Near keeps the exact 9.143 period; mid/
-         * far grade hard. Aggregate cost is bound
-         * by the Perf9151 token bucket below, with
-         * a near reserve far work cannot borrow. */
-        int cls9151 = com.lumiyaviewer.lumiya.render
-                .Perf9151.classify9151(dist,
-                        opts9143.impostorCloseDistance,
-                        opts9143.impostorFarDistance,
-                        this.distanceRank,
-                        this.distanceCap);
-        period9143 = com.lumiyaviewer.lumiya.render
-                .Perf9151.period9151(period9143,
-                        cls9151,
-                        com.lumiyaviewer.lumiya.render
-                                .Perf9151.emaFrameMs9151,
-                        com.lumiyaviewer.lumiya.res
-                                .textures.TextureCache
-                                .thermalShedLevel(),
-                        floor9150);
         this.impostorPeriod9143 = period9143;
         boolean due = com.lumiyaviewer.lumiya.render
                 .Perf9143.refreshDue9143(rc.frameCount,
@@ -1655,43 +1601,7 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
              * No snapshot yet is never deferred:
              * budget must not force a full draw. */
             boolean budgetOk9143;
-            boolean first9151 = this.impostorTex == 0;
-            if (first9151) {
-                /* First capture never deferred:
-                 * never invisible/naked, fallback
-                 * to full draw untouched. */
-                com.lumiyaviewer.lumiya.render.Perf9143
-                        .noteForcedCapture9143(
-                                rc.frameCount);
-                budgetOk9143 = true;
-            } else if (!com.lumiyaviewer.lumiya.render
-                    .Perf9151.tryAcquireCapture9151(
-                            cls9151, System.nanoTime(),
-                            com.lumiyaviewer.lumiya.render
-                                    .Perf9151
-                                    .emaFrameMs9151,
-                            com.lumiyaviewer.lumiya.res
-                                    .textures.TextureCache
-                                    .thermalShedLevel())) {
-                /* BUILD 9.151 aggregate bucket spent
-                 * for this class; hold the existing
-                 * clothed snapshot. Near reserve
-                 * means this is almost always mid/
-                 * far deferring, not near. */
-                budgetOk9143 = false;
-            } else if (cls9151 != com.lumiyaviewer
-                    .lumiya.render.Perf9151.CLS_NEAR9151
-                    && !com.lumiyaviewer.lumiya.render
-                            .Perf9150
-                            .tryAcquireCaptureMs9150(
-                                    rc.frameCount)) {
-                /* BUILD 9.150 per-frame ms budget,
-                 * now mid/far only: near smoothness
-                 * must not queue behind a far
-                 * capture that spent the frame. */
-                budgetOk9143 = false;
-            } else if (cls9151 == com.lumiyaviewer
-                    .lumiya.render.Perf9151.CLS_NEAR9151) {
+            if (this.impostorTex == 0) {
                 com.lumiyaviewer.lumiya.render.Perf9143
                         .noteForcedCapture9143(
                                 rc.frameCount);
@@ -1704,20 +1614,7 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             }
             if (budgetOk9143) {
             this.impostorTexStale9141 = false;
-            long captureStart9150 = System.nanoTime();
-            boolean captured9150 =
-                    captureImpostor(rc, rect);
-            com.lumiyaviewer.lumiya.render.Perf9150
-                    .noteCaptureMs9150(rc.frameCount,
-                            System.nanoTime()
-                                    - captureStart9150);
-            if (captured9150) {
-                com.lumiyaviewer.lumiya.render.Perf9151
-                        .noteCapture9151(cls9151,
-                                first9151,
-                                System.nanoTime());
-            }
-            if (!captured9150) {
+            if (!captureImpostor(rc, rect)) {
                 if (this.impostorTex == 0) {
                     this.impostorFailed = true;
                 }
@@ -1732,20 +1629,11 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         /* Billboard quad in NDC via QuadProgram.
          * scale.y negative flips UV (FBO v=0 is feet;
          * quad uv v=0 is its top vertex). */
-        com.lumiyaviewer.lumiya.render.Perf9150
-                .GlState9150 billboardState9150 = null;
         try {
             com.lumiyaviewer.lumiya.render.shaders
                     .QuadProgram quad =
                     rc.getQuadProgram();
             if (quad == null) return false;
-            /* BUILD 9.150 flicker guard 3: billboard
-             * draw state save/restore (9.144 depth-
-             * writing billboard unchanged). */
-            billboardState9150 = com.lumiyaviewer
-                    .lumiya.render.Perf9150
-                    .saveGlState9150(rc.getHasGL30(),
-                            false);
             rc.getQuad().PrepareDrawQuads(rc);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,
@@ -1809,10 +1697,6 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                     ? (Exception) t
                     : new Exception(t));
             return false;
-        } finally {
-            com.lumiyaviewer.lumiya.render.Perf9150
-                    .restoreGlState9150(rc,
-                            billboardState9150);
         }
     }
 

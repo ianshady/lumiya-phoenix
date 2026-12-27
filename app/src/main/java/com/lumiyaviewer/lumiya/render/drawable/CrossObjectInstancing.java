@@ -184,6 +184,11 @@ public final class CrossObjectInstancing {
                             pickedObject)) {
                 continue;
             }
+            /* BUILD 9.161: far-proxy candidates draw
+             * merged per-object, not instanced full. */
+            if (obj.farProxyWould9161(rc)) {
+                continue;
+            }
             DrawablePrim prim = obj.getDrawablePrim();
             com.lumiyaviewer.lumiya.utils.IntList9133
                     group = GROUPS.get(prim);

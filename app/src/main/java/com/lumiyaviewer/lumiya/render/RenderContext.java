@@ -816,23 +816,6 @@ public final class RenderContext {
                                     .thermalShedLevel());
             com.lumiyaviewer.lumiya.render.Perf9137
                     .budgetPacked9137++;
-            /* BUILD 9.151: completion budget also
-             * tightens by smoothed frame interval,
-             * not only Adaptive/thermal-shed (both
-             * off in Nessa's 9.150 crowd scan, so
-             * 48 completions/4 ms ran at 12-19 FPS).
-             * At least one always runs. */
-            long cap9151 = com.lumiyaviewer.lumiya
-                    .render.Perf9151.completionCap9151(
-                            com.lumiyaviewer.lumiya
-                                    .render.Perf9151
-                                    .emaFrameMs9151);
-            if (cap9151 != 0L) {
-                packed = Math.min(packed >>> 32,
-                        cap9151 >>> 32) << 32
-                        | Math.min(packed & 0xffffffffL,
-                                cap9151 & 0xffffffffL);
-            }
             this.loadQueue.RunLoadQueue(this,
                     (int) (packed >>> 32),
                     packed & 0xffffffffL);

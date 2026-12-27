@@ -345,6 +345,29 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * run/ground-sit stack; visible only while something
      * is picked (see updateObjectPanel). */
     private android.widget.ImageButton deselectButton;
+    /* BUILD 9.158 rezzed-object edit controls: Edit
+     * button in the object-controls panel (rezzed
+     * objects only), the edit panel, and the session
+     * target (linkset root) + predicted transform. */
+    private android.widget.Button editObjectButton9158;
+    private ObjectEditPanel9158 editPanel9158;
+    private SLObjectInfo editTarget9158;
+    private final com.lumiyaviewer.lumiya.slproto
+            .types.LLVector3 editPos9158 =
+            new com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3();
+    private final com.lumiyaviewer.lumiya.slproto
+            .types.LLQuaternion editRot9158 =
+            new com.lumiyaviewer.lumiya.slproto.types
+                    .LLQuaternion();
+    private boolean editMoved9158;
+    /* BUILD 9.159: edit send coalescing. Steps are
+     * local prediction; editDirty9159 = predicted
+     * transform not yet sent, editLastSendMs9159
+     * paces the at-most-twice-a-second hold send.
+     * Release/Done flushes once, reliably. */
+    private boolean editDirty9159;
+    private long editLastSendMs9159;
     /* BUILD 9.104 clean: dev scan tool removed; the
      * 9.103 dev build release was withdrawn at Nessa's
      * direction ("You cant release the dev build"). */
@@ -384,7 +407,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 @Override // java.lang.Runnable
                 public void run() {
                     worldViewActivity.objectDeselectTimerStarted = false;
-                    if (!worldViewActivity.detailsVisible() && !worldViewActivity.isDragging) {
+                    if (!worldViewActivity.detailsVisible() && !worldViewActivity.isDragging && !com.lumiyaviewer.lumiya.render.ObjectEdit9158.active9158) {
                         long remaining = (worldViewActivity.lastObjectActivityTime + 6000) - SystemClock.uptimeMillis();
                         Debug.Printf("ObjectDeselect: remaining %d", Long.valueOf(remaining));
                         if (remaining > 0) {
@@ -1698,6 +1721,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         setupDeselectButton();
         setupResetSkeletonButton();
         setupHoverPanel();
+        setupObjectEdit9158();
         setupMediaOverlay();
     }
 
@@ -2485,6 +2509,433 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private void onDeselectButton() {
         handlePickedObject(null);
         MediaSurfaceManager.INSTANCE.onNonMediaPicked();
+    }
+
+    /* BUILD 9.158 rezzed-object edit controls. Edit
+     * button joins the object-controls panel (code-
+     * built, frozen resources); the edit panel floats
+     * bottom-centre in the overlays container like the
+     * media bar. Session: begin selects the linkset
+     * root sim-side and shows panel+gizmo; steps move
+     * the root (local prediction + ObjectPosition /
+     * ObjectRotation); Done resends the resting
+     * transform reliably, hides the panel, and
+     * releases the object through the normal deselect
+     * end state, returning the HUD to normal. */
+    private void setupObjectEdit9158() {
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return;
+        }
+        android.widget.Button edit =
+                new android.widget.Button(this);
+        edit.setText("Edit");
+        edit.setContentDescription("Edit object");
+        edit.setFocusable(false);
+        edit.setVisibility(View.GONE);
+        edit.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        beginObjectEdit9158();
+                    }
+                });
+        b.objectControlsPanel.addView(edit);
+        this.editObjectButton9158 = edit;
+        ObjectEditPanel9158 panel =
+                new ObjectEditPanel9158(this,
+                        new ObjectEditPanel9158
+                                .Listener() {
+                            @Override
+                            public void onEditStep9158(
+                                    int control,
+                                    boolean hold) {
+                                stepObjectEdit9158(
+                                        control, hold);
+                            }
+
+                            @Override
+                            public void
+                                    onEditStepEnd9158() {
+                                flushObjectEdit9158();
+                            }
+
+                            @Override
+                            public void
+                                    onEditModeToggle9158() {
+                                com.lumiyaviewer.lumiya
+                                        .render.ObjectEdit9158
+                                        .mode9158 =
+                                        com.lumiyaviewer
+                                                .lumiya.render
+                                                .ObjectEdit9158
+                                                .mode9158
+                                        == com.lumiyaviewer
+                                                .lumiya.render
+                                                .ObjectEdit9158
+                                                .MODE_POS9158
+                                        ? com.lumiyaviewer
+                                                .lumiya.render
+                                                .ObjectEdit9158
+                                                .MODE_ROT9158
+                                        : com.lumiyaviewer
+                                                .lumiya.render
+                                                .ObjectEdit9158
+                                                .MODE_POS9158;
+                                if (editPanel9158
+                                        != null) {
+                                    editPanel9158
+                                            .setMode9158(
+                                            com.lumiyaviewer
+                                                    .lumiya
+                                                    .render
+                                                    .ObjectEdit9158
+                                                    .mode9158);
+                                }
+                                beginCountingObjectDeselect();
+                            }
+
+                            @Override
+                            public void
+                                    onEditDone9158() {
+                                endObjectEdit9158(true);
+                            }
+
+                            @Override
+                            public void onEditTake9160() {
+                                confirmTakeObject9160();
+                            }
+                        });
+        android.widget.FrameLayout.LayoutParams lp =
+                new android.widget.FrameLayout
+                        .LayoutParams(
+                        android.widget.FrameLayout
+                                .LayoutParams.WRAP_CONTENT,
+                        android.widget.FrameLayout
+                                .LayoutParams
+                                .WRAP_CONTENT);
+        lp.gravity = android.view.Gravity.BOTTOM
+                | android.view.Gravity.CENTER_HORIZONTAL;
+        lp.bottomMargin = (int) TypedValue
+                .applyDimension(1, 96.0f,
+                        getResources()
+                                .getDisplayMetrics());
+        panel.getRoot().setLayoutParams(lp);
+        b.worldOverlaysContainer.addView(
+                panel.getRoot());
+        this.editPanel9158 = panel;
+    }
+
+    /* BUILD 9.160 Take (Nessa: Pick Up / Take
+     * button in the edit HUD, labelled exactly
+     * "Take"). Firestorm parity: Take asks for
+     * confirmation, then sends one reliable
+     * DeRezObject with DRD_TAKE_INTO_AGENT_INVENTORY
+     * for the linkset root -- the existing
+     * SLAgentCircuit.DerezObject path the object
+     * derez dialog already uses. Cancel keeps the
+     * edit session untouched. Confirm flushes any
+     * resting transform first, sends the take,
+     * then releases edit/HUD to normal. Fail-safe:
+     * nothing is deleted locally; if the sim
+     * refuses (no permission), the object stays
+     * rezzed and the sim alert explains why. */
+    private void confirmTakeObject9160() {
+        final SLObjectInfo root = this.editTarget9158;
+        final SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        String name = root.getName();
+        String message = getString(
+                com.lumiyaviewer.lumiya.phoenix.R
+                        .string.derez_confirm_take)
+                + (name != null && !name.isEmpty()
+                        ? "\n\n" + name : "");
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(message)
+                .setCancelable(true)
+                .setPositiveButton("Take",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                dialog.dismiss();
+                                takeObject9160(root,
+                                        circuit);
+                            }
+                        })
+                .setNegativeButton("Cancel",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                dialog.cancel();
+                            }
+                        })
+                .create().show();
+    }
+
+    private void takeObject9160(SLObjectInfo root,
+            SLAgentCircuit circuit) {
+        if (root == null || circuit == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        /* Resting transform first (coalesced flush,
+         * exactly as Done), then the take. */
+        flushObjectEdit9158();
+        circuit.DerezObject(root.getLocalID(),
+                com.lumiyaviewer.lumiya.slproto.types
+                        .EDeRezDestination
+                        .DRD_TAKE_INTO_AGENT_INVENTORY);
+        com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.takes9160++;
+        /* Release edit/HUD to normal. The object
+         * itself is removed by the sim (KillObject)
+         * if the take succeeds; on refusal it stays
+         * and can be re-edited. */
+        endObjectEdit9158(true);
+    }
+
+    private void beginObjectEdit9158() {
+        SLObjectInfo picked = this.pickedObject;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (picked == null || circuit == null) {
+            return;
+        }
+        SLObjectInfo root = picked.getRootPrim();
+        if (root == null || !com.lumiyaviewer.lumiya
+                .render.ObjectEdit9158.eligible9158(
+                        root.isAvatar(),
+                        root.getIsAttachment(),
+                        root.getAttachedTo() != null,
+                        root.getLocalID())) {
+            return;
+        }
+        this.editTarget9158 = root;
+        this.editMoved9158 = false;
+        this.editDirty9159 = false;
+        this.editLastSendMs9159 =
+                SystemClock.uptimeMillis();
+        root.getObjectCoords().get(0, this.editPos9158);
+        com.lumiyaviewer.lumiya.slproto.types
+                .LLQuaternion rot = root.getRotation();
+        if (rot != null) {
+            this.editRot9158.setComponents9134(
+                    rot.getX(), rot.getY(), rot.getZ(),
+                    rot.getW());
+        } else {
+            this.editRot9158.setIdentity();
+        }
+        circuit.beginObjectEdit9158(root.getLocalID());
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .begin9158(root.getLocalID(),
+                        this.editPos9158.getX(),
+                        this.editPos9158.getY(),
+                        this.editPos9158.getZ(),
+                        root.getObjRadius());
+        if (this.editPanel9158 != null) {
+            this.editPanel9158.show9158(root.getName(),
+                    com.lumiyaviewer.lumiya.render
+                            .ObjectEdit9158.MODE_POS9158);
+        }
+        beginCountingObjectDeselect();
+        updateObjectPanel();
+    }
+
+    private void stepObjectEdit9158(int control,
+            boolean hold) {
+        SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        int mode = com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.mode9158;
+        float amount = com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.stepAmount9158(mode,
+                        hold);
+        if (mode == com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.MODE_POS9158) {
+            float[] step = new float[3];
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.stepVector9158(
+                            control,
+                            com.lumiyaviewer.lumiya.render
+                                    .ObjectEdit9158
+                                    .camRight9158,
+                            com.lumiyaviewer.lumiya.render
+                                    .ObjectEdit9158
+                                    .camForward9158,
+                            amount, step);
+            this.editPos9158.setX(
+                    this.editPos9158.getX() + step[0]);
+            this.editPos9158.setY(
+                    this.editPos9158.getY() + step[1]);
+            this.editPos9158.setZ(
+                    this.editPos9158.getZ() + step[2]);
+            root.getObjectCoords().set(0,
+                    this.editPos9158.getX(),
+                    this.editPos9158.getY(),
+                    this.editPos9158.getZ());
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.centre9158[0] =
+                    this.editPos9158.getX();
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.centre9158[1] =
+                    this.editPos9158.getY();
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.centre9158[2] =
+                    this.editPos9158.getZ();
+            /* BUILD 9.159: no per-step network send
+             * (Firestorm sends on release only); the
+             * step is local prediction, coalesced
+             * below. */
+        } else {
+            float[] axis = new float[3];
+            float signedDeg = com.lumiyaviewer.lumiya
+                    .render.ObjectEdit9158
+                    .rotationStep9158(control,
+                            com.lumiyaviewer.lumiya.render
+                                    .ObjectEdit9158
+                                    .camRight9158,
+                            com.lumiyaviewer.lumiya.render
+                                    .ObjectEdit9158
+                                    .camForward9158,
+                            amount, axis);
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLQuaternion delta =
+                    new com.lumiyaviewer.lumiya.slproto
+                            .types.LLQuaternion();
+            delta.setQuat((float) Math.toRadians(
+                    signedDeg), axis[0], axis[1],
+                    axis[2]);
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLQuaternion next =
+                    new com.lumiyaviewer.lumiya.slproto
+                            .types.LLQuaternion();
+            /* setMul(a, b) computes b * a: world-frame
+             * premultiply of the step onto the current
+             * rotation. */
+            next.setMul(this.editRot9158, delta);
+            next.normalize();
+            this.editRot9158.setComponents9134(
+                    next.getX(), next.getY(),
+                    next.getZ(), next.getW());
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLQuaternion rootRot =
+                    root.getRotation();
+            if (rootRot != null) {
+                rootRot.setComponents9134(
+                        next.getX(), next.getY(),
+                        next.getZ(), next.getW());
+            }
+            /* BUILD 9.159: local prediction only,
+             * coalesced below. */
+        }
+        root.updateWorldMatrix(false);
+        root.updateSpatialIndex(false);
+        this.editMoved9158 = true;
+        this.editDirty9159 = true;
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .steps9158++;
+        /* BUILD 9.159 coalescing: during a long hold,
+         * at most one unreliable send per
+         * HOLD_SEND_MS9159; every other step is
+         * coalesced into the release/Done flush. */
+        long now9159 = SystemClock.uptimeMillis();
+        if (com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.holdSendDue9159(hold,
+                        now9159,
+                        this.editLastSendMs9159)) {
+            circuit.sendObjectEdit9158(
+                    root.getLocalID(),
+                    new com.lumiyaviewer.lumiya.slproto
+                            .types.LLVector3(
+                                    this.editPos9158),
+                    new com.lumiyaviewer.lumiya.slproto
+                            .types.LLQuaternion(
+                                    this.editRot9158),
+                    false);
+            this.editDirty9159 = false;
+            this.editLastSendMs9159 = now9159;
+        } else {
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.coalesced9159++;
+        }
+        beginCountingObjectDeselect();
+    }
+
+    /* BUILD 9.159: the ONE reliable resting-
+     * transform send on button release / Done, and
+     * only when steps since the last send actually
+     * changed it (9.158 sent reliable duplicates on
+     * tap, release and Done). Firestorm's mouse-up
+     * MultipleObjectUpdate, same shape. */
+    private void flushObjectEdit9158() {
+        SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !this.editMoved9158
+                || !this.editDirty9159) {
+            return;
+        }
+        circuit.sendObjectEdit9158(root.getLocalID(),
+                new com.lumiyaviewer.lumiya.slproto.types
+                        .LLVector3(this.editPos9158),
+                new com.lumiyaviewer.lumiya.slproto.types
+                        .LLQuaternion(this.editRot9158),
+                true);
+        this.editDirty9159 = false;
+        this.editLastSendMs9159 =
+                SystemClock.uptimeMillis();
+    }
+
+    /* Done (release=true): flush, hide panel/gizmo,
+     * release the object through the normal deselect
+     * end state so the HUD returns to normal. Pick
+     * change (release=false): just close the session;
+     * the pick flow owns what happens next. */
+    private void endObjectEdit9158(boolean release) {
+        if (!com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.active9158
+                && this.editTarget9158 == null) {
+            return;
+        }
+        flushObjectEdit9158();
+        if (this.editPanel9158 != null) {
+            this.editPanel9158.hide9158();
+        }
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .end9158();
+        this.editTarget9158 = null;
+        this.editMoved9158 = false;
+        this.editDirty9159 = false;
+        if (release) {
+            handlePickedObject(null);
+            MediaSurfaceManager.INSTANCE
+                    .onNonMediaPicked();
+        }
+        updateObjectPanel();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -4565,6 +5016,26 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     deselectButtonVisible(hasPicked, hasCircuit, this.isDragging)
                             ? 0 : 8);
         }
+        /* BUILD 9.158: Edit button only for a rezzed
+         * (placed, non-attachment) object pick, and
+         * never while an edit session is already open
+         * (the edit panel replaces the object panel). */
+        if (this.editObjectButton9158 != null) {
+            SLObjectInfo editPick = this.pickedObject;
+            boolean canEdit9158 = editPick != null
+                    && hasCircuit && !this.isDragging
+                    && !com.lumiyaviewer.lumiya.render
+                            .ObjectEdit9158.active9158
+                    && com.lumiyaviewer.lumiya.render
+                            .ObjectEdit9158.eligible9158(
+                            editPick.isAvatar(),
+                            editPick.getIsAttachment(),
+                            editPick.getAttachedTo() != null,
+                            editPick.getRootPrim()
+                                    .getLocalID());
+            this.editObjectButton9158.setVisibility(
+                    canEdit9158 ? 0 : 8);
+        }
         if (groundSitting) {
             WorldViewBinding worldViewBinding14 = this.binding;
             if (worldViewBinding14 == null) {
@@ -4663,7 +5134,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.throwUninitializedPropertyAccessException("binding");
             worldViewBinding24 = null;
         }
-        worldViewBinding24.objectControlsPanel.setVisibility(0);
+        worldViewBinding24.objectControlsPanel.setVisibility(
+                com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158 ? 8 : 0);
         boolean touchable = picked.isTouchable();
         boolean isAvatar = picked.isAvatar();
         if (isAvatar) {
@@ -5009,6 +5482,21 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     }
 
     public final boolean handlePickedObject(ObjectIntersectInfo objectIntersectInfo) {
+        /* BUILD 9.158: a pick change away from the edit
+         * target (including the deselect routes) ends
+         * the edit session first; Done ends it itself
+         * before clearing the pick, so this is a no-op
+         * there. */
+        if (com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.active9158
+                && (objectIntersectInfo == null
+                        || objectIntersectInfo.objInfo
+                                == null
+                        || objectIntersectInfo.objInfo
+                                .getRootPrim()
+                                != this.editTarget9158)) {
+            endObjectEdit9158(false);
+        }
         this.pickedIntersectInfo = objectIntersectInfo;
         WorldSurfaceView worldSurfaceView = null;
         this.pickedObject = objectIntersectInfo != null ? objectIntersectInfo.objInfo : null;

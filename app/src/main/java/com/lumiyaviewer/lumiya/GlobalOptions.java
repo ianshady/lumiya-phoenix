@@ -310,6 +310,14 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
     public boolean impostorMidEnabled = false;
     public int impostorMidDistance = 40;
     public int impostorMidResolution = 128;
+    /* BUILD 9.161: far proxy, one user rule
+     * (Perf9161). Objects whose nearest bounds are
+     * beyond farProxyDistance draw merged into one
+     * geometry submission. Default OFF (opt-in);
+     * distance clamped 20-512 m. Read live at
+     * draw, applies without relog. */
+    public boolean farProxyEnabled = false;
+    public int farProxyDistance = 64;
     /* BUILD 8.0-diag (web media, Nessa's addendum
      * 2026-12-09): the master web-media toggle (key
      * enableMedia), surfaced in BOTH the in-world sound
@@ -984,6 +992,8 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.impostorMidEnabled = safePrefBoolean(sharedPreferences, "gl_impostor_mid_enabled", false);
         this.impostorMidDistance = com.lumiyaviewer.lumiya.render.Perf9143.clampDistance9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_mid_distance", "40"), 40));
         this.impostorMidResolution = com.lumiyaviewer.lumiya.render.Perf9143.snapResolution9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_mid_resolution", "128"), 128));
+        this.farProxyEnabled = safePrefBoolean(sharedPreferences, "gl_far_proxy", false);
+        this.farProxyDistance = com.lumiyaviewer.lumiya.render.Perf9161.clampDistance9161(parseIntOrDefault(safePrefString(sharedPreferences, "gl_far_proxy_distance", "64"), 64));
         // BUILD 8.0-diag: the master web-media toggle (see
         // the field). Default ON, Firestorm parity.
         this.mediaEnabled = safePrefBoolean(sharedPreferences, "enableMedia", true);

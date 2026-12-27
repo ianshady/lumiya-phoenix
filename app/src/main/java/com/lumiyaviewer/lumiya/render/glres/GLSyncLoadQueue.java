@@ -37,33 +37,6 @@ public final class GLSyncLoadQueue extends GLLoadQueue implements GLLoadQueue.GL
                 this.loadQueue.add(removed);
                 break;
             }
-            /* BUILD 9.151 upload budget, sync path:
-             * render thread never sleeps -- a paced
-             * upload requeues for a later frame.
-             * First load of the frame always runs
-             * (loadedCount==0 bypass) so the queue
-             * can never stall outright. */
-            if (loadedCount > 0) {
-                int prio9151;
-                try {
-                    prio9151 = removed.loadPriority();
-                } catch (Throwable t9151) {
-                    prio9151 = 5;
-                }
-                if (!com.lumiyaviewer.lumiya.render
-                        .Perf9151.tryAcquireUpload9151(
-                                prio9151,
-                                removed.GLGetLoadSize(),
-                                System.nanoTime(),
-                                com.lumiyaviewer.lumiya
-                                        .render.Perf9151
-                                        .emaFrameMs9151)) {
-                    com.lumiyaviewer.lumiya.render
-                            .Perf9151.uploadDeferred9151++;
-                    this.loadQueue.add(removed);
-                    break;
-                }
-            }
             int newLoadedSize;
             try {
                 newLoadedSize = removed.GLLoad(renderContext, this)
