@@ -1306,6 +1306,28 @@ public final class GridConnectionService extends Service implements SharedPrefer
 
     public final void acceptVoiceCall(ChatterID chatterID) {
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
+        /* BUILD 9.162: was an empty stub -- the answer button
+           did nothing. Accept the pending incoming IM call
+           for this peer (SLVoice joins the invitation
+           channel). */
+        try {
+            java.util.UUID peerID =
+                    chatterID.getOptionalChatterUUID();
+            com.lumiyaviewer.lumiya.slproto.users.manager
+                    .UserManager userManager =
+                    chatterID.getUserManager();
+            com.lumiyaviewer.lumiya.slproto.SLAgentCircuit circuit =
+                    userManager != null
+                    ? userManager.getActiveAgentCircuit() : null;
+            if (peerID != null && circuit != null
+                    && circuit.getModules() != null
+                    && circuit.getModules().getVoice() != null) {
+                circuit.getModules().getVoice()
+                        .acceptIncomingVoiceCallForPeer9162(peerID);
+            }
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
     }
 
     public final void enableVoiceMic(boolean enabled) {
@@ -1544,6 +1566,29 @@ public final class GridConnectionService extends Service implements SharedPrefer
 
     public final void terminateVoiceCall(ChatterID chatterID) {
         Intrinsics.checkNotNullParameter(chatterID, "chatterID");
+        /* BUILD 9.162: terminating while ringing declines the
+           incoming IM call (decline p2p voice POST); an
+           established call disconnects as before. */
+        try {
+            java.util.UUID peerID =
+                    chatterID.getOptionalChatterUUID();
+            com.lumiyaviewer.lumiya.slproto.users.manager
+                    .UserManager userManager =
+                    chatterID.getUserManager();
+            com.lumiyaviewer.lumiya.slproto.SLAgentCircuit circuit =
+                    userManager != null
+                    ? userManager.getActiveAgentCircuit() : null;
+            if (peerID != null && circuit != null
+                    && circuit.getModules() != null
+                    && circuit.getModules().getVoice() != null
+                    && circuit.getModules().getVoice()
+                            .declineIncomingVoiceCallForPeer9162(
+                                    peerID)) {
+                return;
+            }
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
         WebRTCVoiceClient webRTCVoiceClient = this.webRTCVoiceClient;
         if (webRTCVoiceClient != null) {
             webRTCVoiceClient.terminateCall(chatterID);

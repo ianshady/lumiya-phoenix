@@ -152,6 +152,12 @@ public final class DrawablePrim {
     }
     private GLLoadableBuffer[] batchBuffers;
     private int[] batchIndexCounts;
+    /* BUILD 9.164: per-group material flag (toggle OFF
+     * submits classic groups only, exact 9.163) and
+     * the plan's auxiliary index type (5123, or 5125
+     * beyond 65,536 vertices). */
+    private boolean[] batchGroupMaterial9164;
+    private int batchIndexType9164 = 5123;
     /* BUILD 9.129 cross-object instancing plan:
      * submission units covering EVERY face (9.125
      * batch groups + each ungrouped face as its
@@ -166,6 +172,7 @@ public final class DrawablePrim {
     private int[][] instanceUnits;
     private GLLoadableBuffer[] instanceBuffers;
     private int[] instanceIndexCounts;
+    private int[] instanceIndexTypes9164;
 
     /* BUILD 7.1 (materials): one face's material record plus
      * the texture holders for its maps. Unit assignment in the
@@ -1332,9 +1339,28 @@ public final class DrawablePrim {
         if (colors == null || textures == null || uv == null) {
             return false;
         }
-        if (this.faceMaterialDraws != null
-                && (this.faceMaterialDraws[a] != null
-                        || this.faceMaterialDraws[b] != null)) {
+        /* BUILD 9.164: material faces may group when
+         * their records are field-for-field identical
+         * and every map holder names the same texture
+         * (per-frame map-loaded agreement is verified
+         * before submission). Classic-vs-material
+         * never groups. */
+        FaceMaterialDraw matA = this.faceMaterialDraws != null
+                ? this.faceMaterialDraws[a] : null;
+        FaceMaterialDraw matB = this.faceMaterialDraws != null
+                ? this.faceMaterialDraws[b] : null;
+        if ((matA == null) != (matB == null)) {
+            return false;
+        }
+        if (matA != null && (!com.lumiyaviewer.lumiya
+                        .render.Perf9164.sameMaterial9164(
+                                matA.material, matB.material)
+                || !sameMapHolder9164(matA.mapUnit1,
+                        matB.mapUnit1)
+                || !sameMapHolder9164(matA.normalMap,
+                        matB.normalMap)
+                || !sameMapHolder9164(matA.emissiveMap,
+                        matB.emissiveMap))) {
             return false;
         }
         if (colors[a * 2] != colors[b * 2]
@@ -1362,8 +1388,103 @@ public final class DrawablePrim {
         return true;
     }
 
+    /* BUILD 9.164 helpers. */
+    private static boolean sameMapHolder9164(
+            DrawableFaceTexture a, DrawableFaceTexture b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.sameTextureAs(b);
+    }
+
+    private final FaceMaterialDraw matDrawAt9164(int f) {
+        return this.faceMaterialDraws != null
+                && f < this.faceMaterialDraws.length
+                ? this.faceMaterialDraws[f] : null;
+    }
+
+    /* Per-frame: every material-map holder of face f
+     * agrees with the head's on loaded state, so the
+     * head's useMR/useSpec/useNormal/useEmissive
+     * staging is exactly what f would stage. */
+    private final boolean mapLoadedAgree9164(
+            int head, int f) {
+        FaceMaterialDraw h = matDrawAt9164(head);
+        FaceMaterialDraw d = matDrawAt9164(f);
+        if (h == null || d == null) {
+            return h == d;
+        }
+        return loadedEq9164(h.mapUnit1, d.mapUnit1)
+                && loadedEq9164(h.normalMap, d.normalMap)
+                && loadedEq9164(h.emissiveMap,
+                        d.emissiveMap);
+    }
+
+    private static boolean loadedEq9164(
+            DrawableFaceTexture a, DrawableFaceTexture b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.isLoaded() == b.isLoaded();
+    }
+
+    public final boolean hasMaterialFace9164() {
+        if (this.isSingleFace) {
+            return this.singleFaceMaterialDraw != null;
+        }
+        if (this.faceMaterialDraws != null) {
+            for (FaceMaterialDraw d
+                    : this.faceMaterialDraws) {
+                if (d != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public final int vertexCount9164() {
+        return this.volumeGeometry.getVertexCount();
+    }
+
+    /* Auxiliary index buffer for a face set at this
+     * prim's index width; countOut[0] = index count. */
+    private final GLLoadableBuffer auxBuffer9164(
+            int[] faces, int[] countOut) {
+        if (this.volumeGeometry.getVertexCount()
+                > 65536) {
+            int[] data = this.volumeGeometry
+                    .groupedIndexData32(faces);
+            DirectByteBuffer raw =
+                    new DirectByteBuffer(data.length * 4);
+            raw.asIntBuffer().put(data);
+            raw.position(0);
+            countOut[0] = data.length;
+            return new GLLoadableBuffer(raw);
+        }
+        short[] data = this.volumeGeometry
+                .groupedIndexData(faces);
+        DirectByteBuffer raw =
+                new DirectByteBuffer(data.length * 2);
+        raw.loadFromShortArray(0, data, 0, data.length);
+        raw.position(0);
+        countOut[0] = data.length;
+        return new GLLoadableBuffer(raw);
+    }
+
     private final boolean sameFaceSubmissionState(int a, int b, int passMask) {
         if (!sameStaticFaceState(a, b)) {
+            return false;
+        }
+        /* BUILD 9.164: material run-merge (consecutive
+         * faces, contiguous indices, triangle order
+         * preserved exactly) only under the wide
+         * toggle; OFF keeps the 9.163 classic-only
+         * merge. Map-loaded agreement is per-frame. */
+        FaceMaterialDraw matA = matDrawAt9164(a);
+        if (matA != null && (!com.lumiyaviewer.lumiya
+                        .render.Perf9164.enabled9164()
+                || !mapLoadedAgree9164(a, b))) {
             return false;
         }
         int[] colors = this.FaceColorsIDs;
@@ -1377,10 +1498,15 @@ public final class DrawablePrim {
         int colorB = colors[b * 2];
         float glowA = Float.intBitsToFloat(colors[a * 2 + 1]);
         float glowB = Float.intBitsToFloat(colors[b * 2 + 1]);
-        return getFaceRenderMask(colorA, texA, null, glowA, passMask, true, false, false, false)
-                == getFaceRenderMask(colorB, texB, null, glowB, passMask, true, false, false, false)
-                && isAutoMaskFace(colorA, texA, null, glowA, passMask, true)
-                == isAutoMaskFace(colorB, texB, null, glowB, passMask, true);
+        FaceMaterialDraw matB = matDrawAt9164(b);
+        return getFaceRenderMask(colorA, texA, matA, glowA, passMask, true, false, false, false)
+                == getFaceRenderMask(colorB, texB, matB, glowB, passMask, true, false, false, false)
+                && isAutoMaskFace(colorA, texA, matA, glowA, passMask, true)
+                == isAutoMaskFace(colorB, texB, matB, glowB, passMask, true)
+                && legacyEmissive(matA, colorA, passMask, false)
+                        == legacyEmissive(matB, colorB,
+                                passMask, false)
+                && cullOffFace(matA) == cullOffFace(matB);
     }
 
     /* BUILD 9.125: build the batch plan once. Only
@@ -1391,24 +1517,23 @@ public final class DrawablePrim {
     private final void buildBatchPlan() {
         this.batchPlanBuilt = true;
         int n = this.FaceCount;
-        boolean[] classic = new boolean[n];
-        for (int i = 0; i < n; i++) {
-            classic[i] = this.faceMaterialDraws == null
-                    || this.faceMaterialDraws[i] == null;
-        }
+        /* BUILD 9.164: every face partitions; classic
+         * faces keep their exact 9.163 classes (the
+         * relation restricted to classic faces is
+         * unchanged), identical-material faces form
+         * their own groups, flagged for the toggle. */
+        boolean[] all = new boolean[n];
+        java.util.Arrays.fill(all, true);
         boolean[][] same = new boolean[n][n];
         for (int a = 0; a < n; a++) {
-            if (!classic[a]) {
-                continue;
-            }
             for (int b = a + 1; b < n; b++) {
-                if (classic[b] && sameStaticFaceState(a, b)) {
+                if (sameStaticFaceState(a, b)) {
                     same[a][b] = true;
                     same[b][a] = true;
                 }
             }
         }
-        int[][] groups = DrawBatching.partition(classic, same);
+        int[][] groups = DrawBatching.partition(all, same);
         int keep = 0;
         for (int[] g : groups) {
             if (g.length >= 2) {
@@ -1418,20 +1543,22 @@ public final class DrawablePrim {
         this.batchGroups = new int[keep][];
         this.batchBuffers = new GLLoadableBuffer[keep];
         this.batchIndexCounts = new int[keep];
+        this.batchGroupMaterial9164 = new boolean[keep];
+        this.batchIndexType9164 =
+                this.volumeGeometry.getVertexCount() > 65536
+                        ? 5125 : 5123;
         int w = 0;
+        int[] countOut = new int[1];
         for (int[] g : groups) {
             if (g.length < 2) {
                 continue;
             }
-            short[] data = this.volumeGeometry
-                    .groupedIndexData(g);
-            DirectByteBuffer raw =
-                    new DirectByteBuffer(data.length * 2);
-            raw.loadFromShortArray(0, data, 0, data.length);
-            raw.position(0);
             this.batchGroups[w] = g;
-            this.batchBuffers[w] = new GLLoadableBuffer(raw);
-            this.batchIndexCounts[w] = data.length;
+            this.batchBuffers[w] =
+                    auxBuffer9164(g, countOut);
+            this.batchIndexCounts[w] = countOut[0];
+            this.batchGroupMaterial9164[w] =
+                    matDrawAt9164(g[0]) != null;
             w++;
         }
     }
@@ -1445,34 +1572,31 @@ public final class DrawablePrim {
      * flexi/TextureAnim/picked) live in
      * DrawableObject.instanceCandidate. */
     public final boolean instanceStaticCandidate() {
-        if (this.isRiggedMesh || hasGlowFace()) {
+        /* BUILD 9.164: material/glow faces and
+         * >65,536-vertex multi-face geometry are
+         * candidates (32-bit auxiliary indices);
+         * DrawableObject.instanceCandidate rejects
+         * them again when the wide toggle is OFF, so
+         * OFF submission is exact 9.163. Single-face
+         * prims draw the whole 16-bit geometry buffer
+         * and stay size-gated. */
+        if (this.isRiggedMesh) {
             return false;
         }
         int vc = this.volumeGeometry.getVertexCount();
-        if (vc <= 0 || vc > 65536
+        if (vc <= 0
                 || this.volumeGeometry.getIndexCount()
                         <= 0) {
             return false;
         }
         if (this.isSingleFace) {
-            return this.singleFaceMaterialDraw == null
+            return vc <= 65536
                     && this.singleFaceTexture != null;
         }
-        if (this.FaceCount <= 0
-                || this.FaceTextures == null
-                || this.FaceColorsIDs == null
-                || this.FaceUVMatrices == null) {
-            return false;
-        }
-        if (this.faceMaterialDraws != null) {
-            for (FaceMaterialDraw d
-                    : this.faceMaterialDraws) {
-                if (d != null) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return this.FaceCount > 0
+                && this.FaceTextures != null
+                && this.FaceColorsIDs != null
+                && this.FaceUVMatrices != null;
     }
 
     private final void buildInstancePlan() {
@@ -1487,6 +1611,8 @@ public final class DrawablePrim {
                     new GLLoadableBuffer[1];
             this.instanceIndexCounts = new int[]{
                     this.volumeGeometry.getIndexCount()};
+            this.instanceIndexTypes9164 =
+                    new int[]{5123};
             this.instancePlanEligible = true;
             return;
         }
@@ -1512,6 +1638,7 @@ public final class DrawablePrim {
         this.instanceUnits = new int[units][];
         this.instanceBuffers = new GLLoadableBuffer[units];
         this.instanceIndexCounts = new int[units];
+        this.instanceIndexTypes9164 = new int[units];
         int w = 0;
         if (this.batchGroups != null) {
             for (int gi = 0;
@@ -1521,6 +1648,8 @@ public final class DrawablePrim {
                         this.batchBuffers[gi];
                 this.instanceIndexCounts[w] =
                         this.batchIndexCounts[gi];
+                this.instanceIndexTypes9164[w] =
+                        this.batchIndexType9164;
                 w++;
             }
         }
@@ -1529,19 +1658,17 @@ public final class DrawablePrim {
                 continue;
             }
             int[] unit = new int[]{f};
-            short[] data = this.volumeGeometry
-                    .groupedIndexData(unit);
-            if (data.length == 0) {
+            int[] countOut = new int[1];
+            GLLoadableBuffer buf =
+                    auxBuffer9164(unit, countOut);
+            if (countOut[0] == 0) {
                 continue;
             }
-            DirectByteBuffer raw =
-                    new DirectByteBuffer(data.length * 2);
-            raw.loadFromShortArray(0, data, 0, data.length);
-            raw.position(0);
             this.instanceUnits[w] = unit;
-            this.instanceBuffers[w] =
-                    new GLLoadableBuffer(raw);
-            this.instanceIndexCounts[w] = data.length;
+            this.instanceBuffers[w] = buf;
+            this.instanceIndexCounts[w] = countOut[0];
+            this.instanceIndexTypes9164[w] =
+                    this.batchIndexType9164;
             w++;
         }
         if (w < units) {
@@ -1555,6 +1682,8 @@ public final class DrawablePrim {
                     .copyOf(this.instanceBuffers, w);
             this.instanceIndexCounts = java.util.Arrays
                     .copyOf(this.instanceIndexCounts, w);
+            this.instanceIndexTypes9164 = java.util.Arrays
+                    .copyOf(this.instanceIndexTypes9164, w);
         }
         this.instancePlanEligible = w > 0;
     }
@@ -1587,7 +1716,8 @@ public final class DrawablePrim {
             DrawableFaceTexture tex =
                     this.singleFaceTexture;
             return getFaceRenderMask(
-                    this.singleFaceColor, tex, null,
+                    this.singleFaceColor, tex,
+                    this.singleFaceMaterialDraw,
                     this.singleFaceGlow, 1, true, false,
                     false, false) == 1
                     && !tex.suppressPlaceholderDraw()
@@ -1595,9 +1725,11 @@ public final class DrawablePrim {
         }
         for (int[] unit : this.instanceUnits) {
             int head = unit[0];
+            FaceMaterialDraw headMat =
+                    matDrawAt9164(head);
             boolean headAuto = isAutoMaskFace(
                     this.FaceColorsIDs[head * 2],
-                    this.FaceTextures[head], null,
+                    this.FaceTextures[head], headMat,
                     Float.intBitsToFloat(
                             this.FaceColorsIDs[head * 2 + 1]),
                     1, true);
@@ -1607,11 +1739,13 @@ public final class DrawablePrim {
                         this.FaceColorsIDs[f * 2 + 1]);
                 DrawableFaceTexture tex =
                         this.FaceTextures[f];
-                if (getFaceRenderMask(color, tex, null,
+                FaceMaterialDraw mat = matDrawAt9164(f);
+                if (getFaceRenderMask(color, tex, mat,
                         glow, 1, true, false, false,
                         false) != 1
-                        || isAutoMaskFace(color, tex, null,
+                        || isAutoMaskFace(color, tex, mat,
                                 glow, 1, true) != headAuto
+                        || !mapLoadedAgree9164(head, f)
                         || (tex != null
                                 && (tex.suppressPlaceholderDraw()
                                         || tex.isLiveMediaFace()))) {
@@ -1644,6 +1778,7 @@ public final class DrawablePrim {
         float[] uv;
         int uvOff;
         boolean fullbright;
+        FaceMaterialDraw matDraw9164 = null;
         if (this.isSingleFace) {
             color = this.singleFaceColor;
             glow = this.singleFaceGlow;
@@ -1651,6 +1786,7 @@ public final class DrawablePrim {
             uv = this.singleFaceMatrix;
             uvOff = 0;
             fullbright = this.singleFaceFullbright;
+            matDraw9164 = this.singleFaceMaterialDraw;
         } else {
             color = this.FaceColorsIDs[head * 2];
             glow = Float.intBitsToFloat(
@@ -1660,6 +1796,7 @@ public final class DrawablePrim {
             uvOff = head * 16;
             fullbright = this.faceFullbright != null
                     && this.faceFullbright[head];
+            matDraw9164 = matDrawAt9164(head);
         }
         GLES20.glUniform4f(prog.vColor,
                 (255 - (color & 255)) / 255.0f,
@@ -1672,17 +1809,47 @@ public final class DrawablePrim {
                     1, false, uv, uvOff);
         }
         boolean autoMask = isAutoMaskFace(color, tex,
-                null, glow, 1, true);
-        applyFaceMaterial(renderContext, null, false,
-                autoMask, 1, false, fullbright, glow);
+                matDraw9164, glow, 1, true);
+        /* BUILD 9.164: stage the unit head's material
+         * record in full on the instanced program
+         * (same prim_opaque fragment stage); verified
+         * identical for every face in the unit. */
+        applyFaceMaterial(renderContext, matDraw9164,
+                false, autoMask, 1,
+                legacyEmissive(matDraw9164, color, 1,
+                        false),
+                fullbright, glow);
         this.cachedColorValid = false;
         this.cachedTexMatrixValid = false;
         this.cachedClassicAutoMask = -1;
-        this.volumeGeometry.GLDrawInstanced30(
-                renderContext, prog,
-                this.instanceBuffers[unit],
-                this.instanceIndexCounts[unit],
-                instanceBufferId, instanceCount);
+        boolean cullOff9164 = cullOffFace(matDraw9164);
+        boolean cullWasOn9164 = cullOff9164
+                && GLES20.glIsEnabled(2884);
+        if (cullWasOn9164) {
+            GLES20.glDisable(2884);
+        }
+        try {
+            int type9164 = this.instanceIndexTypes9164
+                    != null
+                    && unit < this.instanceIndexTypes9164
+                            .length
+                    ? this.instanceIndexTypes9164[unit]
+                    : 5123;
+            if (type9164 == 5125) {
+                com.lumiyaviewer.lumiya.render.Perf9164
+                        .wideIndexDraws9164++;
+            }
+            this.volumeGeometry.GLDrawInstanced30(
+                    renderContext, prog,
+                    this.instanceBuffers[unit],
+                    this.instanceIndexCounts[unit],
+                    instanceBufferId, instanceCount,
+                    type9164);
+        } finally {
+            if (cullWasOn9164) {
+                GLES20.glEnable(2884);
+            }
+        }
     }
 
     /* BUILD 9.125: batched pass-1 submission. Returns
@@ -1707,56 +1874,126 @@ public final class DrawablePrim {
                 || this.batchGroups.length == 0) {
             return -1;
         }
+        /* BUILD 9.164: wide ON verifies and falls back
+         * PER GROUP (one async texture verdict no
+         * longer un-batches the whole prim) and admits
+         * identical-material groups. Wide OFF is the
+         * exact 9.163 path: classic groups only, any
+         * disagreement falls the whole prim back. */
+        boolean wide9164 = com.lumiyaviewer.lumiya
+                .render.Perf9164.enabled9164();
         int n = this.FaceCount;
         boolean[] grouped = com.lumiyaviewer.lumiya
                 .render.Perf9131.gcEnabled()
                 ? groupedScratch9140(n)
                 : new boolean[n];
+        boolean[] groupGood = new boolean[
+                this.batchGroups.length];
+        int goodGroups = 0;
         int mask = 0;
-        for (int[] g : this.batchGroups) {
+        for (int gi = 0; gi < this.batchGroups.length;
+                gi++) {
+            int[] g = this.batchGroups[gi];
+            if (!wide9164
+                    && this.batchGroupMaterial9164[gi]) {
+                continue;
+            }
             int head = g[0];
             int headColor = this.FaceColorsIDs[head * 2];
             float headGlow = Float.intBitsToFloat(
                     this.FaceColorsIDs[head * 2 + 1]);
             DrawableFaceTexture headTex =
                     this.FaceTextures[head];
+            FaceMaterialDraw headMat =
+                    matDrawAt9164(head);
             boolean headAuto = isAutoMaskFace(headColor,
-                    headTex, null, headGlow, 1, true);
+                    headTex, headMat, headGlow, 1, true);
+            boolean good = true;
             for (int f : g) {
-                grouped[f] = true;
                 int color = this.FaceColorsIDs[f * 2];
                 float glow = Float.intBitsToFloat(
                         this.FaceColorsIDs[f * 2 + 1]);
                 DrawableFaceTexture tex = this.FaceTextures[f];
+                FaceMaterialDraw mat = matDrawAt9164(f);
                 int faceMask = getFaceRenderMask(color, tex,
-                        null, glow, 1, true, false, false,
+                        mat, glow, 1, true, false, false,
                         false);
                 mask |= faceMask;
                 if ((faceMask & 1) == 0
-                        || isAutoMaskFace(color, tex, null,
+                        || isAutoMaskFace(color, tex, mat,
                                 glow, 1, true) != headAuto
+                        || !mapLoadedAgree9164(head, f)
                         || (tex != null
                                 && (tex.suppressPlaceholderDraw()
                                         || tex.isLiveMediaFace()))) {
-                    DrawBatching.noteFallback();
-                    return -1;
+                    good = false;
+                    if (!wide9164) {
+                        DrawBatching.noteFallback();
+                        return -1;
+                    }
                 }
             }
+            if (good) {
+                groupGood[gi] = true;
+                goodGroups++;
+                for (int f : g) {
+                    grouped[f] = true;
+                }
+            } else {
+                DrawBatching.noteFallback();
+                com.lumiyaviewer.lumiya.render.Perf9164
+                        .groupFallbacks9164++;
+            }
         }
-        /* Verified: submit groups, then the rest. */
+        if (goodGroups == 0) {
+            return -1;
+        }
+        /* Verified groups submit, then every other face
+         * per-face (ungrouped, material when OFF, and
+         * fallen-back group faces). Pass 1 is
+         * depth-tested opaque/masked; intra-prim order
+         * is state-safe (9.106 opaque-sort argument). */
         for (int gi = 0; gi < this.batchGroups.length; gi++) {
+            if (!groupGood[gi]) {
+                continue;
+            }
             int head = this.batchGroups[gi][0];
             int color = this.FaceColorsIDs[head * 2];
             float glow = Float.intBitsToFloat(
                     this.FaceColorsIDs[head * 2 + 1]);
             stageGroupStateFast20(renderContext, head,
                     color, glow);
-            this.volumeGeometry.GLDrawGrouped20(
-                    renderContext, this.batchBuffers[gi],
-                    this.batchIndexCounts[gi]);
+            boolean cullOff9164 = cullOffFace(
+                    matDrawAt9164(head));
+            boolean cullWasOn9164 = cullOff9164
+                    && GLES20.glIsEnabled(2884);
+            if (cullWasOn9164) {
+                GLES20.glDisable(2884);
+            }
+            try {
+                if (this.batchIndexType9164 == 5125) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9164.wideIndexDraws9164++;
+                }
+                this.volumeGeometry.GLDrawGrouped20(
+                        renderContext, this.batchBuffers[gi],
+                        this.batchIndexCounts[gi],
+                        this.batchIndexType9164);
+            } finally {
+                if (cullWasOn9164) {
+                    GLES20.glEnable(2884);
+                }
+            }
             this.fastGeometryBound = true;
             DrawBatching.noteGroup(
                     this.batchGroups[gi].length);
+            if (this.batchGroupMaterial9164[gi]) {
+                com.lumiyaviewer.lumiya.render.Perf9164
+                        .matGroups9164++;
+                com.lumiyaviewer.lumiya.render.Perf9164
+                        .matGroupFaces9164 +=
+                        this.batchGroups[gi].length;
+            }
         }
         for (int f = 0; f < n; f++) {
             if (grouped[f]) {
@@ -1779,11 +2016,11 @@ public final class DrawablePrim {
     }
 
     /* BUILD 9.125: stage a group head's state exactly
-     * as DrawFaceFast20 stages that face (colour with
-     * the same caches, diffuse bind, UV matrix, classic
-     * material staging; no material record by plan
-     * construction, so no cull-off). The group draw
-     * itself is DrawableGeometry.GLDrawGrouped20. */
+     * as DrawFaceFast20 stages that face. BUILD
+     * 9.164: a material group stages its head record
+     * in full (verified identical across the group)
+     * and invalidates the classic cache, exactly as
+     * a material face does per-face. */
     private final void stageGroupStateFast20(
             RenderContext renderContext, int head,
             int color, float glow) {
@@ -1821,18 +2058,21 @@ public final class DrawablePrim {
         }
         boolean fullbright = this.faceFullbright != null
                 && this.faceFullbright[head];
-        boolean autoMask = isAutoMaskFace(color, tex, null,
+        FaceMaterialDraw mat = matDrawAt9164(head);
+        boolean autoMask = isAutoMaskFace(color, tex, mat,
                 glow, 1, true);
-        if (this.cachedClassicAutoMask == (autoMask ? 1 : 0)
+        if (mat == null
+                && this.cachedClassicAutoMask == (autoMask ? 1 : 0)
                 && this.cachedClassicFullbright == fullbright
                 && this.cachedClassicGlow == glow) {
             return;
         }
-        applyFaceMaterial(renderContext, null, false,
+        applyFaceMaterial(renderContext, mat, false,
                 autoMask, 1,
-                legacyEmissive(null, color, 1, false),
+                legacyEmissive(mat, color, 1, false),
                 fullbright, glow);
-        this.cachedClassicAutoMask = autoMask ? 1 : 0;
+        this.cachedClassicAutoMask = mat == null
+                ? (autoMask ? 1 : 0) : -1;
         this.cachedClassicFullbright = fullbright;
         this.cachedClassicGlow = glow;
     }
@@ -2392,7 +2632,7 @@ public final class DrawablePrim {
          * DrawBatching): pass 1 classic-face groups as
          * one draw each; -1 falls back to the exact
          * per-face loop below. */
-        if (DrawBatching.eligible(
+        if (DrawBatching.eligible9164(
                 GlobalOptions.INSTANCE.getInstance()
                         .drawBatchingEnabled,
                 i, this.isRiggedMesh, matrices != null,
@@ -2400,7 +2640,15 @@ public final class DrawablePrim {
                 renderContext.glowSourcePass,
                 renderContext.shadowCasterPass,
                 this.isSingleFace, this.FaceCount,
-                drawableGeometry.getVertexCount())) {
+                drawableGeometry.getVertexCount(),
+                com.lumiyaviewer.lumiya.render.Perf9164
+                        .indexType9164(
+                                drawableGeometry
+                                        .getVertexCount(),
+                                renderContext.getHasGL30(),
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9164
+                                        .enabled9164()) == 5125)) {
             int batched = drawBatchedFast20(renderContext);
             if (batched >= 0) {
                 return batched;

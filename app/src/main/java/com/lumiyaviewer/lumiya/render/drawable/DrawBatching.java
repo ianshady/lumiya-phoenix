@@ -51,6 +51,22 @@ public final class DrawBatching {
             boolean textureAnimOn, boolean glowSourcePass,
             boolean shadowCasterPass, boolean singleFace,
             int faceCount, int vertexCount) {
+        return eligible9164(enabled, passMask, rigged,
+                flexible, textureAnimOn, glowSourcePass,
+                shadowCasterPass, singleFace, faceCount,
+                vertexCount, false);
+    }
+
+    /* BUILD 9.164: wideIndex admits >65,536-vertex
+     * geometry (32-bit auxiliary indices, GL30 tier;
+     * the caller computes it via Perf9164.indexType9164
+     * so GL20/toggle-OFF stay in 16-bit space). */
+    public static boolean eligible9164(boolean enabled,
+            int passMask, boolean rigged, boolean flexible,
+            boolean textureAnimOn, boolean glowSourcePass,
+            boolean shadowCasterPass, boolean singleFace,
+            int faceCount, int vertexCount,
+            boolean wideIndex) {
         return enabled
                 && passMask == 1
                 && !rigged
@@ -61,7 +77,7 @@ public final class DrawBatching {
                 && !singleFace
                 && faceCount >= 2
                 && vertexCount > 0
-                && vertexCount <= 65536;
+                && (vertexCount <= 65536 || wideIndex);
     }
 
     /* Pure partition: groups of eligible faces sharing

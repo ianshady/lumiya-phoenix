@@ -577,6 +577,44 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             if (fromID != null && Intrinsics.areEqual(fromID, this.agentUUID)) {
                 return;
             }
+            /* BUILD 9.162: voice invitation. Firestorm
+               LLViewerChatterBoxInvitation: a "voice" node
+               (channel_uri/channel_credentials inside) is an
+               incoming call, not a conference text invite.
+               Pre-9.162 it fell through to the conference
+               card and the credentials were dropped, so an
+               IM call could never be answered. Ring in the
+               caller's IM with an Answer/Reject card. */
+            if (lLSDNode.keyExists("voice") && fromID != null) {
+                String[] voiceCreds = com.lumiyaviewer.lumiya
+                        .slproto.modules.voice.SLVoice
+                        .parseVoiceCredentials9162(
+                                lLSDNode.byKey("voice"));
+                SLModules voiceModules = this.modules;
+                if (voiceCreds != null && voiceModules != null
+                        && voiceModules.getVoice() != null) {
+                    voiceModules.getVoice()
+                            .onIncomingVoiceCall9162(sessionID,
+                                    fromID, voiceCreds[0],
+                                    voiceCreds[1]);
+                    String caller = fromName != null
+                            && fromName.length() > 0
+                            ? fromName : "Someone";
+                    HandleChatEvent(
+                            ChatterID.INSTANCE.getUserChatterID(
+                                    this.agentUUID, fromID),
+                            new com.lumiyaviewer.lumiya.slproto
+                                    .chat.SLVoiceCallInvitationEvent(
+                                    new ChatMessageSourceUser(fromID),
+                                    this.agentUUID, sessionID,
+                                    caller + " is calling you."),
+                            true);
+                    return;
+                }
+                Debug.Log("ChatterBoxInvitation 9.162: voice "
+                        + "invitation without usable credentials");
+                return;
+            }
             AvatarGroupList.AvatarGroupEntry groupEntry = knownGroupEntry(sessionID);
             boolean persistedGroup = groupEntry == null
                     && persistedChatterExists(ChatterID.INSTANCE.getGroupChatterID(this.agentUUID, sessionID));
@@ -2655,15 +2693,31 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 || !Float.isFinite(rotation.getZ())) {
             return;
         }
+        /* BUILD 9.165 flip fix: pack the canonical
+         * w >= 0 xyz (Firestorm packToVector3). Raw
+         * xyz with w < 0 rebuilt sim-side as a
+         * different, flipped orientation. */
+        float[] packed9165 = new float[3];
+        if (com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.packRotation9165(
+                        rotation.getX(),
+                        rotation.getY(),
+                        rotation.getZ(),
+                        rotation.getW(),
+                        packed9165)) {
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158
+                    .canonicalised9165++;
+        }
         java.nio.ByteBuffer data =
                 java.nio.ByteBuffer.allocate(24);
         data.order(java.nio.ByteOrder.LITTLE_ENDIAN);
         data.putFloat(position.getX());
         data.putFloat(position.getY());
         data.putFloat(position.getZ());
-        data.putFloat(rotation.getX());
-        data.putFloat(rotation.getY());
-        data.putFloat(rotation.getZ());
+        data.putFloat(packed9165[0]);
+        data.putFloat(packed9165[1]);
+        data.putFloat(packed9165[2]);
         MultipleObjectUpdate msg =
                 new MultipleObjectUpdate();
         msg.AgentData_Field.AgentID =

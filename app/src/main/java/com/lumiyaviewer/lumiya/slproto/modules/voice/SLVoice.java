@@ -39,6 +39,8 @@ import com.lumiyaviewer.lumiya.voice.common.model.VoiceChatInfo;
 import com.lumiyaviewer.lumiya.voice.common.model.VoiceLoginInfo;
 import com.lumiyaviewer.lumiya.voice.webrtc.WebRTCVoiceClient;
 import java.util.Collections;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -86,6 +88,55 @@ public class SLVoice extends SLModule {
     private final SubscriptionData<SubscriptionSingleKey, Boolean> voiceLoggedInSubscription;
     private volatile VoiceLoginInfo voiceLoginInfo;
     private volatile WebRTCVoiceClient webRTCVoiceClient;
+    /* BUILD 9.162: pending incoming IM voice calls, keyed by
+       session id. Credentials stay in memory only (never in
+       the chat DB); a card tapped after a restart finds no
+       entry and fails safe with a call-back hint. */
+    private final Map<UUID, PendingVoiceCall9162> pendingVoiceCalls9162 =
+            new ConcurrentHashMap<>();
+
+    /* BUILD 9.162 dev-scan counters. */
+    public static final java.util.concurrent.atomic.AtomicLong
+            callsStarted9162 =
+            new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong
+            callsCredentialed9162 =
+            new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong
+            callsIncoming9162 =
+            new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong
+            callsAccepted9162 =
+            new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong
+            callsDeclined9162 =
+            new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong
+            callsFailed9162 =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public static String summary9162() {
+        return "started=" + callsStarted9162.get()
+                + " credentialed=" + callsCredentialed9162.get()
+                + " incoming=" + callsIncoming9162.get()
+                + " accepted=" + callsAccepted9162.get()
+                + " declined=" + callsDeclined9162.get()
+                + " failed=" + callsFailed9162.get();
+    }
+
+    public static final class PendingVoiceCall9162 {
+        public final UUID sessionID;
+        public final UUID peerID;
+        public final String channelUri;
+        public final String channelCredentials;
+        public PendingVoiceCall9162(UUID sessionID, UUID peerID,
+                String channelUri, String channelCredentials) {
+            this.sessionID = sessionID;
+            this.peerID = peerID;
+            this.channelUri = channelUri;
+            this.channelCredentials = channelCredentials;
+        }
+    }
 
     /* JADX WARN: 'super' call moved to the top of the method (can break code semantics) */
     public SLVoice(SLAgentCircuit agentCircuit, SLCaps caps) {
@@ -445,7 +496,7 @@ public class SLVoice extends SLModule {
         }
         String str = this.chatSessionRequestURL;
         Intrinsics.checkNotNull(str);
-        new LLSDXMLAsyncRequest(str, new LLSDMap(new LLSDMap.LLSDMapEntry("method", new LLSDString(NotificationCompat.CATEGORY_CALL)), new LLSDMap.LLSDMapEntry("session-id", new LLSDUUID(uuid))), new LLSDXMLAsyncRequest.LLSDXMLResultListener() { // from class: com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice$$ExternalSyntheticLambda5
+        new LLSDXMLAsyncRequest(str, buildCallBody9162(uuid), new LLSDXMLAsyncRequest.LLSDXMLResultListener() { // from class: com.lumiyaviewer.lumiya.slproto.modules.voice.SLVoice$$ExternalSyntheticLambda5
             @Override // com.lumiyaviewer.lumiya.slproto.https.LLSDXMLAsyncRequest.LLSDXMLResultListener
             public final void onLLSDXMLResult(LLSDNode lLSDNode) {
                 SLVoice.onGroupSessionReady$lambda$3(SLVoice.this, uuid, lLSDNode);
@@ -682,16 +733,343 @@ public class SLVoice extends SLModule {
         this$0.onVoiceEnabled();
     }
 
-    public final boolean userVoiceChatRequest(UUID uuid) {
+    /* BUILD 9.162: IM (P2P) voice calls. Firestorm parity
+       (llimview.cpp startP2PVoiceCoro / LLVoiceChannelGroup::
+       voiceCallCapCoro / llvoicewebrtc.cpp adhoc session):
+       a P2P call is an adhoc/multiagent channel, NOT a direct
+       join on the peer's UUID. Sequence: ChatSessionRequest
+       {method:"start p2p voice", session-id:XOR(self,peer),
+       params:peer, alt_params:{voice_server_type:"webrtc"}}
+       creates the session, then {method:"call",
+       session-id:XOR, alt_params:{preferred_voice_server_
+       type:"webrtc"}} returns voice_credentials
+       {channel_uri, channel_credentials} and rings the peer;
+       provision then joins that channel (multiagent body in
+       WebRTCVoiceConnection). Pre-9.162 Phoenix skipped both
+       POSTs and provisioned channel_type "adhoc" on the peer
+       UUID with no credentials and no channel -- the peer was
+       never rung and no shared channel existed. Group voice
+       already did the "call" POST; it now shares the body
+       builder (alt_params added) and the fixed provision. */
+
+    public static UUID p2pSessionId9162(UUID self, UUID peer) {
+        if (self == null || peer == null) {
+            return null;
+        }
+        if (self.equals(peer)) {
+            return self;
+        }
+        return new UUID(self.getMostSignificantBits()
+                ^ peer.getMostSignificantBits(),
+                self.getLeastSignificantBits()
+                ^ peer.getLeastSignificantBits());
+    }
+
+    public static LLSDMap buildStartP2PVoiceBody9162(
+            UUID sessionID, UUID peerID) {
+        return new LLSDMap(
+                new LLSDMap.LLSDMapEntry("method",
+                        new LLSDString("start p2p voice")),
+                new LLSDMap.LLSDMapEntry("session-id",
+                        new LLSDUUID(sessionID)),
+                new LLSDMap.LLSDMapEntry("params",
+                        new LLSDUUID(peerID)),
+                new LLSDMap.LLSDMapEntry("alt_params", new LLSDMap(
+                        new LLSDMap.LLSDMapEntry("voice_server_type",
+                                new LLSDString("webrtc")))));
+    }
+
+    public static LLSDMap buildCallBody9162(UUID sessionID) {
+        return new LLSDMap(
+                new LLSDMap.LLSDMapEntry("method",
+                        new LLSDString(NotificationCompat.CATEGORY_CALL)),
+                new LLSDMap.LLSDMapEntry("session-id",
+                        new LLSDUUID(sessionID)),
+                new LLSDMap.LLSDMapEntry("alt_params", new LLSDMap(
+                        new LLSDMap.LLSDMapEntry(
+                                "preferred_voice_server_type",
+                                new LLSDString("webrtc")))));
+    }
+
+    public static LLSDMap buildDeclineP2PVoiceBody9162(UUID sessionID) {
+        return new LLSDMap(
+                new LLSDMap.LLSDMapEntry("method",
+                        new LLSDString("decline p2p voice")),
+                new LLSDMap.LLSDMapEntry("session-id",
+                        new LLSDUUID(sessionID)));
+    }
+
+    /* voice_credentials {channel_uri, channel_credentials}
+       from a "call" reply, or the voice node of a
+       ChatterBoxInvitation (same two keys). Null when absent
+       or malformed -- callers fail safe, never join blind. */
+    public static String[] parseVoiceCredentials9162(LLSDNode node) {
+        if (node == null) {
+            return null;
+        }
+        try {
+            LLSDNode creds = node.keyExists("voice_credentials")
+                    ? node.byKey("voice_credentials") : node;
+            String uri = creds.byKey("channel_uri").asString();
+            String credentials =
+                    creds.byKey("channel_credentials").asString();
+            if (uri == null || uri.length() == 0
+                    || credentials == null
+                    || credentials.length() == 0) {
+                return null;
+            }
+            return new String[]{uri, credentials};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public final boolean userVoiceChatRequest(final UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        WebRTCVoiceClient client = this.webRTCVoiceClient;
-        VoiceLoginInfo loginInfo = this.voiceLoginInfo;
-        if (!this.voiceEnabled || !this.voiceLoggedIn || client == null || loginInfo == null || this.userManager == null) {
+        if (!this.voiceEnabled || !this.voiceLoggedIn
+                || this.webRTCVoiceClient == null
+                || this.voiceLoginInfo == null
+                || this.userManager == null
+                || this.chatSessionRequestURL == null) {
+            Debug.Printf("SLVoice 9.162: IM call not started "
+                    + "(enabled=%s loggedIn=%s client=%s cap=%s)",
+                    Boolean.valueOf(this.voiceEnabled),
+                    Boolean.valueOf(this.voiceLoggedIn),
+                    Boolean.valueOf(this.webRTCVoiceClient != null),
+                    Boolean.valueOf(this.chatSessionRequestURL != null));
             return false;
         }
-        VoiceChannelInfo voiceChannelInfo = VoiceChannelInfo.INSTANCE.forUser(uuid);
-        client.addChannel(ChatterID.INSTANCE.getUserChatterID(this.userManager.getUserID(), uuid), voiceChannelInfo);
-        client.connectChannel(voiceChannelInfo, null);
+        final UUID sessionID = p2pSessionId9162(
+                getAgentCircuit().getAgentUUID(), uuid);
+        final String url = this.chatSessionRequestURL;
+        callsStarted9162.incrementAndGet();
+        Debug.Printf("SLVoice 9.162: IM call start p2p voice "
+                + "session=%s peer=%s", sessionID, uuid);
+        new LLSDXMLAsyncRequest(url,
+                buildStartP2PVoiceBody9162(sessionID, uuid),
+                new LLSDXMLAsyncRequest.LLSDXMLResultListener() {
+            @Override
+            public final void onLLSDXMLResult(LLSDNode result) {
+                /* Proceed to "call" even if start answered
+                   null: the session may already exist from an
+                   earlier IM/call, and "call" is the step
+                   that rings the peer and returns credentials.
+                   Its own failure is reported in the IM. */
+                Debug.Printf("SLVoice 9.162: start p2p voice "
+                        + "answered=%s, sending call",
+                        Boolean.valueOf(result != null));
+                SLVoice.this.requestCallCredentials9162(
+                        url, sessionID, uuid);
+            }
+        });
+        return true;
+    }
+
+    private final void requestCallCredentials9162(
+            String url, final UUID sessionID, final UUID peerID) {
+        new LLSDXMLAsyncRequest(url, buildCallBody9162(sessionID),
+                new LLSDXMLAsyncRequest.LLSDXMLResultListener() {
+            @Override
+            public final void onLLSDXMLResult(LLSDNode result) {
+                String[] creds = parseVoiceCredentials9162(result);
+                if (creds == null) {
+                    Debug.Printf("SLVoice 9.162: IM call failed, "
+                            + "no voice_credentials in call reply");
+                    SLVoice.this.voiceCallFailed9162(peerID);
+                    return;
+                }
+                callsCredentialed9162.incrementAndGet();
+                Debug.Printf("SLVoice 9.162: IM call credentials "
+                        + "received, joining channel");
+                SLVoice.this.joinVoiceChannel9162(peerID,
+                        creds[0], creds[1], false);
+            }
+        });
+    }
+
+    private final void voiceCallFailed9162(UUID peerID) {
+        callsFailed9162.incrementAndGet();
+        try {
+            if (this.userManager == null) {
+                return;
+            }
+            ChatterID chatterID = ChatterID.INSTANCE.getUserChatterID(
+                    this.userManager.getUserID(), peerID);
+            this.userManager.setVoiceChatInfo(chatterID,
+                    com.lumiyaviewer.lumiya.voice.common.model
+                            .VoiceChatInfo.INSTANCE.empty());
+            getAgentCircuit().HandleChatEvent(chatterID,
+                    new SLChatSystemMessageEvent(
+                            ChatMessageSourceUnknown.INSTANCE
+                                    .getInstance(),
+                            this.userManager.getUserID(),
+                            "Voice call failed to connect. "
+                            + "Check voice is on and try again."),
+                    false);
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+    }
+
+    /* Join a multiagent channel for a user (IM) or, with
+       isConference, a group/conference chatter. */
+    public final boolean joinVoiceChannel9162(UUID peerID,
+            String channelUri, String channelCredentials,
+            boolean isConference) {
+        WebRTCVoiceClient client = this.webRTCVoiceClient;
+        if (!this.voiceEnabled || !this.voiceLoggedIn
+                || client == null || this.userManager == null
+                || channelUri == null || channelUri.length() == 0) {
+            return false;
+        }
+        VoiceChannelInfo info = new VoiceChannelInfo(
+                channelUri, false, isConference);
+        ChatterID chatterID = isConference
+                ? ChatterID.INSTANCE.getGroupChatterID(
+                        this.userManager.getUserID(), peerID)
+                : ChatterID.INSTANCE.getUserChatterID(
+                        this.userManager.getUserID(), peerID);
+        client.addChannel(chatterID, info);
+        client.connectChannel(info, channelCredentials);
+        return true;
+    }
+
+    /* Incoming IM voice invitation (ChatterBoxInvitation
+       "voice" node). Stores the pending call and rings:
+       VoiceChatInfo Ringing drives the answer button. */
+    public final void onIncomingVoiceCall9162(UUID sessionID,
+            UUID peerID, String channelUri,
+            String channelCredentials) {
+        if (sessionID == null || peerID == null
+                || channelUri == null) {
+            return;
+        }
+        this.pendingVoiceCalls9162.put(sessionID,
+                new PendingVoiceCall9162(sessionID, peerID,
+                        channelUri, channelCredentials));
+        if (this.userManager != null) {
+            ChatterID chatterID = ChatterID.INSTANCE
+                    .getUserChatterID(
+                            this.userManager.getUserID(), peerID);
+            this.userManager.setVoiceChatInfo(chatterID,
+                    com.lumiyaviewer.lumiya.voice.common.model
+                            .VoiceChatInfo.INSTANCE.create(
+                            com.lumiyaviewer.lumiya.voice.common
+                                    .model.VoiceChatInfo
+                                    .VoiceChatState.Ringing,
+                            com.lumiyaviewer.lumiya.voice.common
+                                    .model.VoiceChatInfo
+                                    .VoiceChatState.None,
+                            0, peerID, false, false));
+        }
+        callsIncoming9162.incrementAndGet();
+        Debug.Printf("SLVoice 9.162: incoming IM voice call "
+                + "session=%s peer=%s", sessionID, peerID);
+    }
+
+    public final boolean hasPendingVoiceCall9162(UUID peerID) {
+        for (PendingVoiceCall9162 pending
+                : this.pendingVoiceCalls9162.values()) {
+            if (pending.peerID.equals(peerID)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public final boolean acceptIncomingVoiceCall9162(UUID sessionID) {
+        PendingVoiceCall9162 pending = sessionID == null ? null
+                : this.pendingVoiceCalls9162.remove(sessionID);
+        if (pending == null) {
+            return false;
+        }
+        return acceptPending9162(pending);
+    }
+
+    public final boolean acceptIncomingVoiceCallForPeer9162(
+            UUID peerID) {
+        for (PendingVoiceCall9162 pending
+                : this.pendingVoiceCalls9162.values()) {
+            if (pending.peerID.equals(peerID)) {
+                this.pendingVoiceCalls9162.remove(pending.sessionID);
+                return acceptPending9162(pending);
+            }
+        }
+        return false;
+    }
+
+    private final boolean acceptPending9162(
+            PendingVoiceCall9162 pending) {
+        /* Firestorm P2P accept creates the IM session, which
+           POSTs "start p2p voice", then joins with the
+           invitation's channel info directly (no accept-
+           invitation POST for P2P). Mirror both. */
+        if (this.chatSessionRequestURL != null) {
+            new LLSDXMLAsyncRequest(this.chatSessionRequestURL,
+                    buildStartP2PVoiceBody9162(
+                            pending.sessionID, pending.peerID),
+                    new LLSDXMLAsyncRequest
+                            .LLSDXMLResultListener() {
+                @Override
+                public final void onLLSDXMLResult(LLSDNode r) {
+                }
+            });
+        }
+        callsAccepted9162.incrementAndGet();
+        boolean joined = joinVoiceChannel9162(pending.peerID,
+                pending.channelUri, pending.channelCredentials,
+                false);
+        if (!joined) {
+            voiceCallFailed9162(pending.peerID);
+        }
+        return joined;
+    }
+
+    public final boolean declineIncomingVoiceCall9162(
+            UUID sessionID) {
+        PendingVoiceCall9162 pending = sessionID == null ? null
+                : this.pendingVoiceCalls9162.remove(sessionID);
+        if (pending == null) {
+            return false;
+        }
+        return declinePending9162(pending);
+    }
+
+    public final boolean declineIncomingVoiceCallForPeer9162(
+            UUID peerID) {
+        for (PendingVoiceCall9162 pending
+                : this.pendingVoiceCalls9162.values()) {
+            if (pending.peerID.equals(peerID)) {
+                this.pendingVoiceCalls9162.remove(pending.sessionID);
+                return declinePending9162(pending);
+            }
+        }
+        return false;
+    }
+
+    private final boolean declinePending9162(
+            PendingVoiceCall9162 pending) {
+        if (this.chatSessionRequestURL != null) {
+            new LLSDXMLAsyncRequest(this.chatSessionRequestURL,
+                    buildDeclineP2PVoiceBody9162(pending.sessionID),
+                    new LLSDXMLAsyncRequest
+                            .LLSDXMLResultListener() {
+                @Override
+                public final void onLLSDXMLResult(LLSDNode r) {
+                }
+            });
+        }
+        if (this.userManager != null) {
+            this.userManager.setVoiceChatInfo(
+                    ChatterID.INSTANCE.getUserChatterID(
+                            this.userManager.getUserID(),
+                            pending.peerID),
+                    com.lumiyaviewer.lumiya.voice.common.model
+                            .VoiceChatInfo.INSTANCE.empty());
+        }
+        callsDeclined9162.incrementAndGet();
+        Debug.Printf("SLVoice 9.162: declined IM voice call "
+                + "session=%s", pending.sessionID);
         return true;
     }
 }

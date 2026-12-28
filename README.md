@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.161** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.165** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.161** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.165** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -100,7 +100,13 @@ like stock.
   dynamic distance detail (LOD) with a switch restoring the exact
   non-LOD path, per-object frustum and angular-size culling, merged
   face-run submission, and an optional draggable FPS counter (off by
-  default, position remembered).
+  default, position remembered). **Wide draw batching** (Settings → 3D
+  performance → Scene detail, default on) widens draw-call batching
+  and instancing: faces with identical materials batch into one draw,
+  a disagreeing face group falls back on its own without unbatching
+  the rest of the prim, material and glowing prims can instance, and
+  large geometry over 65,536 vertices batches with 32-bit indices.
+  Turning it off restores the previous submission exactly.
 - **Vulkan presenter, frame generation x2, and Adaptive graphics**
   (Settings → 3D → Performance options; presenter and generation sit in
   an Experimental section, all default **off**)
@@ -213,6 +219,12 @@ Second Life's modern WebRTC voice stack:
   transmitting working in-world.
 - **Talk button** — A latched Talk button in the 3D view, beside the chat
   button and shown only while voice is on.
+- **IM voice calls** — One-to-one voice calls from an IM now ring the
+  other person and connect on a shared channel, Firestorm-style.
+  Incoming calls arrive as an Answer/Reject card in the caller's IM;
+  answering joins the call, rejecting (or ending while it rings)
+  declines it. Group voice joins use the same corrected channel
+  setup.
 - **Voice indicator** — A dot above the head of avatars in your voice channel,
   with speaking waves that grow with volume (grey quiet, green loud, red at
   overdrive). The indicator has not yet been tested with other participants in
@@ -315,12 +327,18 @@ object shows position arrows or rotation circles depending on mode:
 - **Position / Rotation toggle** — Switches the panel and gizmo between
   moving and rotating the object.
 - **Axis buttons** — Up, down, left and right move (or rotate) the
-  object on its axes; **In** and **Out** move it nearer and farther.
+  object on its own prim-local axes; **In** and **Out** move it along
+  its local Y axis. The arrows and rotation circles turn with the
+  object, so a rotated prim nudges and turns along its own axes
+  whatever the camera is doing. Rotating continuously past a half
+  turn no longer flips the object.
 - **Tap or hold** — A tap moves by the selected increment; holding a
   button moves continuously.
 - **Increment pull-down** — Choose how far each tap moves: position
   increments from 1 cm to 1 m and rotation increments from 0.1° to
   45°, remembered separately for each mode (defaults 5 cm / 1°).
+- **Reset position** — Returns the object to the position and
+  rotation it had when editing started, and keeps editing.
 - **Done** — Releases the object and returns the HUD to normal.
 - **Take** — Takes the object back into your inventory, after a
   confirmation naming the object; cancelling keeps editing.
@@ -454,7 +472,7 @@ verdict: editing works without disconnecting.
 |---|---|---|
 | Particles | Full simulation + rendering, with a settings cap | Ignored entirely |
 | PBR materials | Material assets resolved and applied, per-face overrides; toggle defaults off | Data received, never applied |
-| Voice | WebRTC voice rebuilt end-to-end, Talk button, voice indicator | Non-functional in the recovered build |
+| Voice | WebRTC voice rebuilt end-to-end, IM voice calls, Talk button, voice indicator | Non-functional in the recovered build |
 | Web media | In-world media surfaces with video, floating keyboard and tools panel | Media data parsed and dropped |
 | In-world sound | Positional sound engine with sound classes | Silent (handlers are stubs) |
 | Sound settings | Dedicated settings page + in-world volume panel | None |
@@ -547,7 +565,20 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.161** is the current release. Since 9.151: rezzed-object
+**Build 9.165** is the current release. Since 9.161: IM voice calls
+work end to end — outgoing calls ring the other person and connect
+on a shared channel, incoming calls arrive as an Answer/Reject card
+in the caller's IM, and group voice joins use the same corrected
+channel setup. Editing now works on the object's own prim-local
+axes (buttons, arrows and rotation circles turn with the prim),
+with a **Reset position** button returning it to where editing
+started, and rotating continuously past a half turn no longer
+flips the object. **Wide draw batching** (default on, in the 3D
+performance Scene detail settings) batches identical-material
+faces into one draw, lets material and glowing prims instance, and
+batches large geometry with 32-bit indices, saving draw calls;
+turning it off restores the previous submission exactly.
+Build 9.161 before it, since 9.151: rezzed-object
 editing (see Editing rezzed objects above) — floating draggable edit
 panel, Position/Rotation modes with axis and In/Out controls, tap/hold
 movement, an increment pull-down, Done, and Take back into inventory,

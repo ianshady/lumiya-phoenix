@@ -318,6 +318,15 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * draw, applies without relog. */
     public boolean farProxyEnabled = false;
     public int farProxyDistance = 64;
+    /* BUILD 9.164: wide draw submission kill switch
+     * (3D performance options, key gl_wide_batching,
+     * default ON). ON widens 9.125 batching / 9.129
+     * instancing to identical-material faces, glow/
+     * hover/particle objects and >64k-vertex geometry
+     * (GL30 32-bit indices), with per-group fallback
+     * (Perf9164). OFF is the exact 9.163 submission.
+     * Read live at draw. */
+    public boolean wideBatchingEnabled = true;
     /* BUILD 8.0-diag (web media, Nessa's addendum
      * 2026-12-09): the master web-media toggle (key
      * enableMedia), surfaced in BOTH the in-world sound
@@ -994,6 +1003,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.impostorMidResolution = com.lumiyaviewer.lumiya.render.Perf9143.snapResolution9143(parseIntOrDefault(safePrefString(sharedPreferences, "gl_impostor_mid_resolution", "128"), 128));
         this.farProxyEnabled = safePrefBoolean(sharedPreferences, "gl_far_proxy", false);
         this.farProxyDistance = com.lumiyaviewer.lumiya.render.Perf9161.clampDistance9161(parseIntOrDefault(safePrefString(sharedPreferences, "gl_far_proxy_distance", "64"), 64));
+        this.wideBatchingEnabled = safePrefBoolean(sharedPreferences, "gl_wide_batching", true);
         // BUILD 8.0-diag: the master web-media toggle (see
         // the field). Default ON, Firestorm parity.
         this.mediaEnabled = safePrefBoolean(sharedPreferences, "enableMedia", true);

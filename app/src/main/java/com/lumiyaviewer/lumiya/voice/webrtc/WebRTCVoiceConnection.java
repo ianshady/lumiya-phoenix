@@ -45,6 +45,16 @@ import org.webrtc.SessionDescription;
 public final class WebRTCVoiceConnection {
     private final String channelCredentials;
     private final String channelType;
+    /* BUILD 9.162: the multiagent channel id (channel_uri from
+       ChatSessionRequest voice_credentials / the voice
+       invitation). Firestorm's adhoc provision body carries it
+       as "channel" beside "credentials" with channel_type
+       "multiagent" (llvoicewebrtc.cpp
+       LLVoiceWebRTCAdHocConnection::requestVoiceConnection);
+       Phoenix sent channel_type "adhoc" + "channel_credentials"
+       and no channel at all, so no IM/group call could ever
+       land in the peer's channel. Null for spatial. */
+    private String channelId9162;
     private DataChannel dataChannel;
     private final DataChannel.Observer dataChannelObserver;
     private DataChannel serverDataChannel;
@@ -926,11 +936,27 @@ public final class WebRTCVoiceConnection {
        the server places the agent from the cap's region plus the
        parcel field. Body construction only; sendSdpOfferToServer
        below is otherwise unchanged. */
+    public void setChannelId9162(String channelId) {
+        this.channelId9162 = channelId;
+    }
+
     public static LLSDMap buildProvisionBody(String sdp, String channelType, String channelCredentials, Integer parcelLocalId) {
+        return buildProvisionBody(sdp, channelType, channelCredentials, parcelLocalId, null);
+    }
+
+    /* BUILD 9.162: multiagent (IM P2P / group / conference)
+       body, Firestorm adhoc shape: {jsep, credentials,
+       channel, channel_type:"multiagent", voice_server_type}.
+       Spatial ("local") is byte-identical to before: no
+       channel, no credentials, parcel_local_id iff parcel. */
+    public static LLSDMap buildProvisionBody(String sdp, String channelType, String channelCredentials, Integer parcelLocalId, String channelId) {
         LLSDMap jsep = new LLSDMap(new LLSDMap.LLSDMapEntry("type", new LLSDString("offer")), new LLSDMap.LLSDMapEntry("sdp", new LLSDString(sdp)));
         List bodyEntries = CollectionsKt.mutableListOf(new LLSDMap.LLSDMapEntry("jsep", jsep), new LLSDMap.LLSDMapEntry("voice_server_type", new LLSDString("webrtc")), new LLSDMap.LLSDMapEntry("channel_type", new LLSDString(channelType)));
         if (channelCredentials != null && channelCredentials.length() != 0) {
-            bodyEntries.add(new LLSDMap.LLSDMapEntry("channel_credentials", new LLSDString(channelCredentials)));
+            bodyEntries.add(new LLSDMap.LLSDMapEntry("credentials", new LLSDString(channelCredentials)));
+        }
+        if (channelId != null && channelId.length() != 0) {
+            bodyEntries.add(new LLSDMap.LLSDMapEntry("channel", new LLSDString(channelId)));
         }
         if (parcelLocalId != null) {
             bodyEntries.add(new LLSDMap.LLSDMapEntry("parcel_local_id", new LLSDInt(parcelLocalId.intValue())));
@@ -943,7 +969,7 @@ public final class WebRTCVoiceConnection {
     /* JADX INFO: Access modifiers changed from: private */
     public final void sendSdpOfferToServer(String sdp) {
         setState(VoiceConnectionState.WAITING_FOR_ANSWER);
-        LLSDMap body = buildProvisionBody(sdp, this.channelType, this.channelCredentials, this.parcelLocalId);
+        LLSDMap body = buildProvisionBody(sdp, this.channelType, this.channelCredentials, this.parcelLocalId, this.channelId9162);
         // Build 7.9-diag (M4): provision request fired (SDP as type
         // + length only; never the body).
         // Build 8.7-diag (M4, round 3): the offer's application

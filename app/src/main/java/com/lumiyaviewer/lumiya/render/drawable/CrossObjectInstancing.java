@@ -282,6 +282,16 @@ public final class CrossObjectInstancing {
                     drawn[idx] = true;
                     renderPasses[idx] = 1;
                 }
+                /* BUILD 9.164: prove wide engagement. */
+                if (prim.hasMaterialFace9164()
+                        || prim.hasGlowFace()
+                        || prim.vertexCount9164() > 65536) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9164.instWideGroups9164++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9164
+                            .instWideInstances9164 += count;
+                }
                 frameGroups++;
                 frameInstances += count;
                 frameDraws += units;

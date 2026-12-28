@@ -287,7 +287,9 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
             Debug.Printf("WebRTCVoice: already connected to channel %s", key);
             return;
         }
-        String channelType = channelInfo.getIsSpatial() ? "local" : "adhoc";
+        /* BUILD 9.162: Firestorm adhoc provision uses
+           channel_type "multiagent" (never "adhoc"). */
+        String channelType = channelInfo.getIsSpatial() ? "local" : "multiagent";
         /* Build 7.9 (voice parity audit rank 2): the parcel local ID
            arrives on the channel info itself (SLVoice builds spatial
            infos with VoiceChannelInfo.forParcel, threading its known
@@ -297,6 +299,9 @@ public final class WebRTCVoiceClient implements VoiceConnectionListener {
            request went out with no parcel_local_id. */
         Integer parcelLocalId = channelInfo.getIsSpatial() ? channelInfo.getParcelLocalId() : null;
         WebRTCVoiceConnection connection = new WebRTCVoiceConnection(factory, this.localAudioTrack, capURL, this.signalingCapURL, credentials, channelType, parcelLocalId, channelInfo.getIsSpatial(), this);
+        if (!channelInfo.getIsSpatial()) {
+            connection.setChannelId9162(key);
+        }
         this.connections.put(key, connection);
         ChatterID chatterID = this.voiceChannels.inverse().get(channelInfo);
         if (chatterID != null && (um = this.userManager.get()) != null) {

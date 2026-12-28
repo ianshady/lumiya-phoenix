@@ -728,8 +728,39 @@ public final class DrawableGeometry implements GLCleanable {
      * bound -- every prim's first drawn face rebinds
      * its geometry before drawing (fastGeometryBound),
      * so no later draw can consume the auxiliary one. */
+    /* BUILD 9.164: 32-bit twin of groupedIndexData
+     * for geometry beyond the 16-bit vertex space
+     * (GL30 tier only at submission). Same rebasing. */
+    public final int[] groupedIndexData32(int[] faces) {
+        int total = 0;
+        for (int f : faces) {
+            total += this.FaceIndexStartsCounts[f * 3 + 2];
+        }
+        int[] out = new int[total];
+        int w = 0;
+        for (int f : faces) {
+            int start = this.FaceIndexStartsCounts[f * 3 + 1];
+            int count = this.FaceIndexStartsCounts[f * 3 + 2];
+            int base = this.facesCombined ? 0
+                    : this.FaceVertexStartsCounts[f * 2];
+            for (int k = 0; k < count; k++) {
+                out[w++] = (this.IndexBuffer
+                        .getShort(start + k) & 0xFFFF) + base;
+            }
+        }
+        return out;
+    }
+
     public final void GLDrawGrouped20(RenderContext renderContext,
             GLLoadableBuffer auxIndexBuffer, int indexCount) {
+        GLDrawGrouped20(renderContext, auxIndexBuffer,
+                indexCount, 5123);
+    }
+
+    /* BUILD 9.164: indexType 5123 or 5125. */
+    public final void GLDrawGrouped20(RenderContext renderContext,
+            GLLoadableBuffer auxIndexBuffer, int indexCount,
+            int indexType) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (indexCount <= 0) {
             return;
@@ -741,7 +772,7 @@ public final class DrawableGeometry implements GLCleanable {
             this.VertexBuffer.Bind20(renderContext, prog.vNormal, 3, 5126, 24, 12);
             this.TexCoordsBuffer.Bind20(renderContext, prog.vTexCoord, 2, 5126, 8, 0);
             auxIndexBuffer.BindElements20(renderContext);
-            auxIndexBuffer.DrawElements20(4, indexCount, 5123, 0);
+            auxIndexBuffer.DrawElements20(4, indexCount, indexType, 0);
             return;
         }
         /* Ensure the VAO set exists under the scene
@@ -766,7 +797,7 @@ public final class DrawableGeometry implements GLCleanable {
         }
         this.vertexArrayObject.Bind(slot);
         auxIndexBuffer.BindElements20(renderContext);
-        auxIndexBuffer.DrawElements20(4, indexCount, 5123, 0);
+        auxIndexBuffer.DrawElements20(4, indexCount, indexType, 0);
         this.vertexArrayObject.Unbind();
     }
 
@@ -814,6 +845,20 @@ public final class DrawableGeometry implements GLCleanable {
             GLLoadableBuffer auxIndexBuffer,
             int indexCount, int instanceBufferId,
             int instanceCount) {
+        GLDrawInstanced30(renderContext, prog,
+                auxIndexBuffer, indexCount,
+                instanceBufferId, instanceCount, 5123);
+    }
+
+    /* BUILD 9.164: indexType 5123 or 5125 (auxiliary
+     * buffer only; the whole-geometry buffer stays
+     * 16-bit and its prims stay size-gated). */
+    public final void GLDrawInstanced30(
+            RenderContext renderContext,
+            InstancedPrimProgram prog,
+            GLLoadableBuffer auxIndexBuffer,
+            int indexCount, int instanceBufferId,
+            int instanceCount, int indexType) {
         if (indexCount <= 0 || instanceCount <= 0
                 || instanceBufferId == 0) {
             return;
@@ -860,7 +905,7 @@ public final class DrawableGeometry implements GLCleanable {
                         renderContext);
             }
             GLES30.glDrawElementsInstanced(4,
-                    indexCount, 5123, 0, instanceCount);
+                    indexCount, indexType, 0, instanceCount);
         } finally {
             for (int attrib : attribs) {
                 GLES30.glVertexAttribDivisor(attrib, 0);

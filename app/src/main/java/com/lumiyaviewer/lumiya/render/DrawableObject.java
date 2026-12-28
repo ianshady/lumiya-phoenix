@@ -185,7 +185,38 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     public final boolean instanceCandidate(
             SLObjectInfo pickedObject) {
         try {
-            if (this.isInvisible
+            /* BUILD 9.164 wide gate: glow/hover/particle
+             * objects instance (separate loops draw those
+             * features); every exclusion that changes the
+             * prim's own submission stays. Toggle OFF is
+             * the exact 9.163 gate, including rejecting
+             * the material/glow/>64k prims the widened
+             * static candidate now admits. */
+            boolean wide9164 = com.lumiyaviewer.lumiya
+                    .render.Perf9164.enabled9164();
+            if (wide9164) {
+                com.lumiyaviewer.lumiya.slproto.prims
+                        .TextureAnimState anim9164 =
+                        this.objInfo.getTextureAnim();
+                if (!com.lumiyaviewer.lumiya.render
+                        .Perf9164.instanceObjectWide9164(
+                                this.isInvisible,
+                                this.objInfo == pickedObject,
+                                this.attachedTo != null
+                                        || this.objInfo
+                                                .getIsAttachment(),
+                                this.objInfo
+                                        .isAnimatedLinkset(),
+                                this.objInfo.hasMediaFace(),
+                                anim9164 != null && (anim9164.mode
+                                        & com.lumiyaviewer.lumiya
+                                                .slproto.prims
+                                                .TextureAnimState
+                                                .MODE_ON) != 0,
+                                this.flexibleInfo != null)) {
+                    return false;
+                }
+            } else if (this.isInvisible
                     || occlusionExempt(pickedObject)) {
                 return false;
             }
@@ -194,6 +225,11 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             if (prim == null || wm == null
                     || wm.length < 16
                     || !prim.instanceStaticCandidate()) {
+                return false;
+            }
+            if (!wide9164 && (prim.hasGlowFace()
+                    || prim.hasMaterialFace9164()
+                    || prim.vertexCount9164() > 65536)) {
                 return false;
             }
             float sx = this.objCoordsData[this.objCoordsScale];

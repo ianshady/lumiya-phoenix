@@ -368,6 +368,18 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * Release/Done flushes once, reliably. */
     private boolean editDirty9159;
     private long editLastSendMs9159;
+    /* BUILD 9.163 Reset position: the root
+     * transform captured at edit start. Reset
+     * restores exactly this (position+rotation)
+     * and keeps the session open. */
+    private final com.lumiyaviewer.lumiya.slproto
+            .types.LLVector3 editOrigPos9163 =
+            new com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3();
+    private final com.lumiyaviewer.lumiya.slproto
+            .types.LLQuaternion editOrigRot9163 =
+            new com.lumiyaviewer.lumiya.slproto.types
+                    .LLQuaternion();
     /* BUILD 9.104 clean: dev scan tool removed; the
      * 9.103 dev build release was withdrawn at Nessa's
      * direction ("You cant release the dev build"). */
@@ -2605,6 +2617,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             public void onEditTake9160() {
                                 confirmTakeObject9160();
                             }
+
+                            @Override
+                            public void
+                                    onEditReset9163() {
+                                resetObjectEdit9163();
+                            }
                         });
         android.widget.FrameLayout.LayoutParams lp =
                 new android.widget.FrameLayout
@@ -2742,13 +2760,30 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         } else {
             this.editRot9158.setIdentity();
         }
+        /* BUILD 9.163: capture the starting
+         * transform for Reset position. */
+        this.editOrigPos9163.setX(
+                this.editPos9158.getX());
+        this.editOrigPos9163.setY(
+                this.editPos9158.getY());
+        this.editOrigPos9163.setZ(
+                this.editPos9158.getZ());
+        this.editOrigRot9163.setComponents9134(
+                this.editRot9158.getX(),
+                this.editRot9158.getY(),
+                this.editRot9158.getZ(),
+                this.editRot9158.getW());
         circuit.beginObjectEdit9158(root.getLocalID());
         com.lumiyaviewer.lumiya.render.ObjectEdit9158
                 .begin9158(root.getLocalID(),
                         this.editPos9158.getX(),
                         this.editPos9158.getY(),
                         this.editPos9158.getZ(),
-                        root.getObjRadius());
+                        root.getObjRadius(),
+                        this.editRot9158.getX(),
+                        this.editRot9158.getY(),
+                        this.editRot9158.getZ(),
+                        this.editRot9158.getW());
         if (this.editPanel9158 != null) {
             this.editPanel9158.show9158(root.getName(),
                     com.lumiyaviewer.lumiya.render
@@ -2773,18 +2808,24 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         float amount = com.lumiyaviewer.lumiya.render
                 .ObjectEdit9158.stepAmount9158(mode,
                         hold);
+        /* BUILD 9.163: directions/axes are the
+         * root's own local axes, recomputed from its
+         * current rotation every step -- never the
+         * camera/screen. */
+        float[] axes9163 = new float[9];
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .axesFromQuat9163(
+                        this.editRot9158.getX(),
+                        this.editRot9158.getY(),
+                        this.editRot9158.getZ(),
+                        this.editRot9158.getW(),
+                        axes9163);
         if (mode == com.lumiyaviewer.lumiya.render
                 .ObjectEdit9158.MODE_POS9158) {
             float[] step = new float[3];
             com.lumiyaviewer.lumiya.render
-                    .ObjectEdit9158.stepVector9158(
-                            control,
-                            com.lumiyaviewer.lumiya.render
-                                    .ObjectEdit9158
-                                    .camRight9158,
-                            com.lumiyaviewer.lumiya.render
-                                    .ObjectEdit9158
-                                    .camForward9158,
+                    .ObjectEdit9158.stepVector9163(
+                            control, axes9163,
                             amount, step);
             this.editPos9158.setX(
                     this.editPos9158.getX() + step[0]);
@@ -2813,14 +2854,8 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             float[] axis = new float[3];
             float signedDeg = com.lumiyaviewer.lumiya
                     .render.ObjectEdit9158
-                    .rotationStep9158(control,
-                            com.lumiyaviewer.lumiya.render
-                                    .ObjectEdit9158
-                                    .camRight9158,
-                            com.lumiyaviewer.lumiya.render
-                                    .ObjectEdit9158
-                                    .camForward9158,
-                            amount, axis);
+                    .rotationStep9163(control,
+                            axes9163, amount, axis);
             com.lumiyaviewer.lumiya.slproto.types
                     .LLQuaternion delta =
                     new com.lumiyaviewer.lumiya.slproto
@@ -2837,6 +2872,24 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
              * rotation. */
             next.setMul(this.editRot9158, delta);
             next.normalize();
+            /* BUILD 9.165 flip fix: keep the local
+             * quaternion in the canonical w >= 0
+             * hemisphere (same rotation/axes), so it
+             * can never drift past w = 0 into the
+             * form the wire/sim rebuild flips. */
+            float[] canon9165 = new float[4];
+            if (com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.canonical9165(
+                            next.getX(), next.getY(),
+                            next.getZ(), next.getW(),
+                            canon9165)) {
+                com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158
+                        .canonicalised9165++;
+                next.setComponents9134(canon9165[0],
+                        canon9165[1], canon9165[2],
+                        canon9165[3]);
+            }
             this.editRot9158.setComponents9134(
                     next.getX(), next.getY(),
                     next.getZ(), next.getW());
@@ -2848,6 +2901,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         next.getX(), next.getY(),
                         next.getZ(), next.getW());
             }
+            /* BUILD 9.163: gizmo axes turn with the
+             * prim, so the next step/gizmo frame use
+             * the new local orientation. */
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.setLocalAxes9163(
+                            next.getX(), next.getY(),
+                            next.getZ(), next.getW());
             /* BUILD 9.159: local prediction only,
              * coalesced below. */
         }
@@ -2855,6 +2915,18 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         root.updateSpatialIndex(false);
         this.editMoved9158 = true;
         this.editDirty9159 = true;
+        /* BUILD 9.165: arm the stale-echo guard with
+         * the live edit transform. */
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .noteEditTransform9165(
+                        this.editPos9158.getX(),
+                        this.editPos9158.getY(),
+                        this.editPos9158.getZ(),
+                        this.editRot9158.getX(),
+                        this.editRot9158.getY(),
+                        this.editRot9158.getZ(),
+                        this.editRot9158.getW(),
+                        System.currentTimeMillis());
         com.lumiyaviewer.lumiya.render.ObjectEdit9158
                 .steps9158++;
         /* BUILD 9.159 coalescing: during a long hold,
@@ -2881,6 +2953,111 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             com.lumiyaviewer.lumiya.render
                     .ObjectEdit9158.coalesced9159++;
         }
+        beginCountingObjectDeselect();
+    }
+
+    /* BUILD 9.163 Reset position: restore the
+     * position+rotation captured at edit start and
+     * keep editing (panel/mode/increment untouched).
+     * One coalesced send: the same reliable
+     * MultipleObjectUpdate flush as button release,
+     * and only when the current transform actually
+     * differs from the original or an unsent
+     * prediction is outstanding -- tapping Reset
+     * with nothing moved sends nothing. */
+    private void resetObjectEdit9163() {
+        SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        boolean changed =
+                Math.abs(this.editPos9158.getX()
+                        - this.editOrigPos9163.getX())
+                        > 1.0e-6f
+                || Math.abs(this.editPos9158.getY()
+                        - this.editOrigPos9163.getY())
+                        > 1.0e-6f
+                || Math.abs(this.editPos9158.getZ()
+                        - this.editOrigPos9163.getZ())
+                        > 1.0e-6f
+                || Math.abs(this.editRot9158.getX()
+                        - this.editOrigRot9163.getX())
+                        > 1.0e-6f
+                || Math.abs(this.editRot9158.getY()
+                        - this.editOrigRot9163.getY())
+                        > 1.0e-6f
+                || Math.abs(this.editRot9158.getZ()
+                        - this.editOrigRot9163.getZ())
+                        > 1.0e-6f
+                || Math.abs(this.editRot9158.getW()
+                        - this.editOrigRot9163.getW())
+                        > 1.0e-6f;
+        if (!changed && !this.editDirty9159) {
+            return;
+        }
+        this.editPos9158.setX(
+                this.editOrigPos9163.getX());
+        this.editPos9158.setY(
+                this.editOrigPos9163.getY());
+        this.editPos9158.setZ(
+                this.editOrigPos9163.getZ());
+        this.editRot9158.setComponents9134(
+                this.editOrigRot9163.getX(),
+                this.editOrigRot9163.getY(),
+                this.editOrigRot9163.getZ(),
+                this.editOrigRot9163.getW());
+        root.getObjectCoords().set(0,
+                this.editPos9158.getX(),
+                this.editPos9158.getY(),
+                this.editPos9158.getZ());
+        com.lumiyaviewer.lumiya.slproto.types
+                .LLQuaternion rootRot =
+                root.getRotation();
+        if (rootRot != null) {
+            rootRot.setComponents9134(
+                    this.editRot9158.getX(),
+                    this.editRot9158.getY(),
+                    this.editRot9158.getZ(),
+                    this.editRot9158.getW());
+        }
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .centre9158[0] =
+                this.editPos9158.getX();
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .centre9158[1] =
+                this.editPos9158.getY();
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .centre9158[2] =
+                this.editPos9158.getZ();
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .setLocalAxes9163(
+                        this.editRot9158.getX(),
+                        this.editRot9158.getY(),
+                        this.editRot9158.getZ(),
+                        this.editRot9158.getW());
+        root.updateWorldMatrix(false);
+        root.updateSpatialIndex(false);
+        this.editMoved9158 = true;
+        this.editDirty9159 = true;
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .noteEditTransform9165(
+                        this.editPos9158.getX(),
+                        this.editPos9158.getY(),
+                        this.editPos9158.getZ(),
+                        this.editRot9158.getX(),
+                        this.editRot9158.getY(),
+                        this.editRot9158.getZ(),
+                        this.editRot9158.getW(),
+                        System.currentTimeMillis());
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .resets9163++;
+        /* Coalesced send: one reliable flush, then
+         * keep editing from the restored transform. */
+        flushObjectEdit9158();
         beginCountingObjectDeselect();
     }
 

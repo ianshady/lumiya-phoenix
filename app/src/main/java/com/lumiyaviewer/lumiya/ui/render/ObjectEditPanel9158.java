@@ -46,6 +46,7 @@ import com.lumiyaviewer.lumiya.render.ObjectEdit9158;
  *   [ < ][In][Out][ > ]
  *        [ v ]
  *   [Position][5 cm v][Take][Done]
+ *        [Reset position]
  *
  * Tap = selected increment; hold = continuous
  * repeats at twice it (ObjectEdit9158). Take asks
@@ -58,6 +59,7 @@ public final class ObjectEditPanel9158 {
         void onEditModeToggle9158();
         void onEditDone9158();
         void onEditTake9160();
+        void onEditReset9163();
     }
 
     /* Hold timing: first repeat after 350 ms (so a
@@ -258,6 +260,31 @@ public final class ObjectEditPanel9158 {
         doneLp.leftMargin = dp(context, 4.0f);
         rowMode.addView(done, doneLp);
         root.addView(rowMode);
+
+        /* BUILD 9.163 Reset position: restore the
+         * transform captured at edit start, keep
+         * editing. Own centred row so the compact
+         * mode row never overflows narrow screens. */
+        LinearLayout rowReset = row(context);
+        Button reset = smallButton(context,
+                "Reset position");
+        reset.setContentDescription(
+                "Reset position to where editing started");
+        reset.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        stopRepeat();
+                        listener.onEditReset9163();
+                    }
+                });
+        LinearLayout.LayoutParams resetLp =
+                new LinearLayout.LayoutParams(
+                        dp(context, 140.0f),
+                        dp(context, BUTTON_DP9160));
+        resetLp.topMargin = dp(context, 4.0f);
+        rowReset.addView(reset, resetLp);
+        root.addView(rowReset);
         syncSpinner9160(context);
     }
 

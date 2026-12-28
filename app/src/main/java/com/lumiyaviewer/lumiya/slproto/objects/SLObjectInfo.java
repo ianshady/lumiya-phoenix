@@ -1915,6 +1915,58 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         this.particleBlockCRC = 0;
     }
 
+    /* BUILD 9.165 stale-echo guard: while this prim
+     * is the active edit target and steps are still
+     * landing, a sim ObjectUpdate echo carries an
+     * older transform (hold sends are 500 ms apart;
+     * with the pre-9.165 raw-xyz pack it could carry
+     * a flipped one). Re-assert the live local edit
+     * transform over it -- position/rotation only;
+     * every other field of the update (scale, TE,
+     * materials, hover, particles) has already
+     * applied normally above. Outside the guard
+     * window / after Done, updates apply untouched,
+     * so a refused edit still snaps back. */
+    private final void reassertEditTransform9165() {
+        try {
+            if (!com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.echoGuard9165(
+                            com.lumiyaviewer.lumiya
+                                    .render
+                                    .ObjectEdit9158
+                                    .active9158,
+                            com.lumiyaviewer.lumiya
+                                    .render
+                                    .ObjectEdit9158
+                                    .targetLocalID9158,
+                            this.localID,
+                            System.currentTimeMillis(),
+                            com.lumiyaviewer.lumiya
+                                    .render
+                                    .ObjectEdit9158
+                                    .lastStepMs9165)) {
+                return;
+            }
+            float[] c = com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.centre9158;
+            float[] q = com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.editQuat9165;
+            this.objectCoords.set(0, c[0], c[1], c[2]);
+            if (this.rotation != null) {
+                this.rotation.setComponents9134(
+                        q[0], q[1], q[2], q[3]);
+            } else {
+                this.rotation = new LLQuaternion(
+                        q[0], q[1], q[2], q[3]);
+            }
+            com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.echoGuarded9165++;
+            updateSpatialIndex(false);
+        } catch (Throwable ignored9165) {
+            /* Guard is cosmetic; never break an update. */
+        }
+    }
+
     public final void ApplyObjectUpdate(ObjectUpdate.ObjectData objectData) {
         int sampleToken9136 = com.lumiyaviewer.lumiya
                 .render.Perf9136.begin(
@@ -1922,6 +1974,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                         .CAT_OBJECT_UPDATE);
         try {
             applyObjectUpdateFull9136(objectData);
+            reassertEditTransform9165();
         } finally {
             com.lumiyaviewer.lumiya.render.Perf9136
                     .end(sampleToken9136);
@@ -2033,6 +2086,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                         .CAT_OBJECT_UPDATE);
         try {
             applyObjectUpdateCompressed9136(objectData);
+            reassertEditTransform9165();
         } finally {
             com.lumiyaviewer.lumiya.render.Perf9136
                     .end(sampleToken9136);
@@ -2390,6 +2444,7 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                         .CAT_OBJECT_UPDATE);
         try {
             applyTerseObjectUpdate9136(objectData);
+            reassertEditTransform9165();
         } finally {
             com.lumiyaviewer.lumiya.render.Perf9136
                     .end(sampleToken9136);
