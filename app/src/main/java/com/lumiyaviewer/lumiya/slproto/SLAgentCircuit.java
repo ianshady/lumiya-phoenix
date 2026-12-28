@@ -908,6 +908,35 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             switch (i) {
                 case 0:
                 case 20:
+                    /* BUILD 9.171: IM arrival clears
+                     * that sender's typing label/icon. */
+                    try {
+                        UUID typingClearUUID =
+                                chatMessageSource == null
+                                        ? null
+                                        : chatMessageSource
+                                                .getUuid();
+                        if (typingClearUUID != null) {
+                            com.lumiyaviewer.lumiya
+                                    .slproto.chat
+                                    .Typing9171
+                                    .clearIm9171(
+                                            typingClearUUID);
+                            this.typingUsers.remove(
+                                    typingClearUUID);
+                            UserManager typingUM =
+                                    this.userManager;
+                            if (typingUM != null
+                                    && typingUM
+                                            .getChatterList()
+                                            != null) {
+                                typingUM.getChatterList()
+                                        .updateUserTypingStatus(
+                                                typingClearUUID);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
                     UUID uuid = this.agentUUID;
                     SLMessage.Companion companion = SLMessage.INSTANCE;
                     byte[] bArr = improvedInstantMessage.MessageBlock_Field.Message;
@@ -1047,6 +1076,33 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     break;
                 case 41:
                     HandleTypingNotification(chatMessageSource, true);
+                    /* BUILD 9.171: remember the name
+                     * for the clear IM typing label. */
+                    try {
+                        UUID typingNameUUID =
+                                chatMessageSource == null
+                                        ? null
+                                        : chatMessageSource
+                                                .getUuid();
+                        byte[] typingNameBytes =
+                                improvedInstantMessage
+                                        .MessageBlock_Field
+                                        .FromAgentName;
+                        if (typingNameUUID != null
+                                && typingNameBytes != null) {
+                            com.lumiyaviewer.lumiya
+                                    .slproto.chat
+                                    .Typing9171
+                                    .noteIm9171(
+                                            typingNameUUID,
+                                            SLMessage.INSTANCE
+                                                    .stringFromVariableOEM(
+                                                            typingNameBytes),
+                                            true,
+                                            System.currentTimeMillis());
+                        }
+                    } catch (Throwable ignored) {
+                    }
                     break;
                 case 42:
                     HandleTypingNotification(chatMessageSource, false);
@@ -1132,6 +1188,22 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     private final void HandleTypingNotification(ChatMessageSource chatMessageSource, boolean z) {
+        /* BUILD 9.171: named, expiring IM typing
+         * state for the clear label (the icon pool
+         * below is unchanged). */
+        try {
+            UUID typingUUID = chatMessageSource == null
+                    ? null : chatMessageSource.getUuid();
+            if (typingUUID != null
+                    && !typingUUID.equals(
+                            this.agentUUID)) {
+                com.lumiyaviewer.lumiya.slproto.chat
+                        .Typing9171.noteIm9171(
+                                typingUUID, "", z,
+                                System.currentTimeMillis());
+            }
+        } catch (Throwable ignored) {
+        }
         UUID sourceUUID;
         UserManager userManager;
         ChatterList chatterList;
@@ -1964,13 +2036,62 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                     return;
                 }
             }
-            if (chatFromSimulator.ChatData_Field.Audible != 1 || chatFromSimulator.ChatData_Field.ChatType == 6 || chatFromSimulator.ChatData_Field.ChatType == 4 || chatFromSimulator.ChatData_Field.ChatType == 5) {
+            /* BUILD 9.171: nearby typing start/stop
+             * (ChatType 4/5) was dropped here, so no
+             * typing state/sound/label could happen.
+             * Record it (Firestorm llviewermessage)
+             * and return; never a chat line. Own
+             * typing is not shown to self. */
+            if (chatFromSimulator.ChatData_Field.ChatType == 4
+                    || chatFromSimulator.ChatData_Field.ChatType == 5) {
+                try {
+                    if (chatFromSimulator.ChatData_Field.SourceType == 1
+                            && uuid != null
+                            && !uuid.equals(this.agentUUID)) {
+                        boolean start = chatFromSimulator
+                                .ChatData_Field.ChatType == 4;
+                        com.lumiyaviewer.lumiya.slproto
+                                .chat.Typing9171.Transition t =
+                                com.lumiyaviewer.lumiya
+                                        .slproto.chat
+                                        .Typing9171
+                                        .noteLocal9171(uuid,
+                                                stringFromVariableOEM,
+                                                start,
+                                                System.currentTimeMillis());
+                        if (t == com.lumiyaviewer.lumiya
+                                        .slproto.chat
+                                        .Typing9171.Transition
+                                        .STARTED
+                                && modules != null
+                                && modules.getSoundPlayer()
+                                        != null) {
+                            modules.getSoundPlayer()
+                                    .playTypingSound9171(
+                                            chatFromSimulator
+                                                    .ChatData_Field
+                                                    .Position);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+            if (chatFromSimulator.ChatData_Field.Audible != 1 || chatFromSimulator.ChatData_Field.ChatType == 6) {
                 return;
             }
             switch (chatFromSimulator.ChatData_Field.SourceType) {
                 case 1:
                     ChatterID chatterID = this.localChatterID;
                     Intrinsics.checkNotNull(uuid);
+                    /* BUILD 9.171: message arrival
+                     * clears that avatar's typing. */
+                    try {
+                        com.lumiyaviewer.lumiya.slproto
+                                .chat.Typing9171
+                                .clearLocal9171(uuid);
+                    } catch (Throwable ignored) {
+                    }
                     HandleChatEvent(chatterID, new SLChatTextEvent(new ChatMessageSourceUser(uuid), this.agentUUID, stringFromVariableUTF), true);
                     break;
                 case 2:
@@ -4643,7 +4764,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     public final boolean isUserTyping(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return this.typingUsers.contains(uuid);
+        /* BUILD 9.171: expiring Typing9171 state is
+         * the truth (a lost stop cannot stick the
+         * icon); the legacy set is the fallback. */
+        try {
+            return com.lumiyaviewer.lumiya.slproto.chat
+                    .Typing9171.imTyping9171(uuid,
+                            System.currentTimeMillis());
+        } catch (Throwable t) {
+            return this.typingUsers.contains(uuid);
+        }
     }
 
     public final void processMyAttachmentUpdate(SLObjectInfo sLObjectInfo) {
@@ -4658,5 +4788,37 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     public final void sendTypingNotify(UUID uuid, boolean z) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         SendInstantMessage(uuid, "", z ? 41 : 42);
+    }
+
+    /* BUILD 9.171: own nearby-chat typing
+     * (Firestorm LLAgent startTyping/stopTyping):
+     * ChatFromViewer type 4/5 on channel 0 plus
+     * the typing animation request. Fail-open. */
+    public final void sendLocalTypingNotify9171(
+            boolean start) {
+        try {
+            ChatFromViewer chatFromViewer =
+                    new ChatFromViewer();
+            chatFromViewer.AgentData_Field.AgentID =
+                    getCircuitInfo().agentID;
+            chatFromViewer.AgentData_Field.SessionID =
+                    getCircuitInfo().sessionID;
+            chatFromViewer.ChatData_Field.Channel = 0;
+            chatFromViewer.ChatData_Field.Type =
+                    start ? 4 : 5;
+            chatFromViewer.ChatData_Field.Message =
+                    SLMessage.INSTANCE
+                            .stringToVariableUTF("");
+            chatFromViewer.setReliable(true);
+            SendMessage(chatFromViewer);
+            SLModules modules = getModules();
+            if (modules != null
+                    && modules.getAvatarControl()
+                            != null) {
+                modules.getAvatarControl()
+                        .sendTypingAnimation9171(start);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }

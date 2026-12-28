@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
+<PreferenceScreen android:title="Adaptive, thermal and frame rate"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="Frame rate">
+        <ListPreference android:entries="@array/zzzz_pref_gl_frame_cap" android:title="Frame rate cap" android:key="gl_frame_cap" android:summary="%s" android:defaultValue="30" android:entryValues="@array/zzzz_pref_gl_frame_cap_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Automatic quality">
+        <CheckBoxPreference android:title="Adaptive graphics" android:key="gl_adaptive_graphics" android:summary="When busy areas slow down, dynamically grade resolution, texture size, draw distance and full avatars (3-16, rest impostors) by FPS (draw distance capped 10-512 m; LOD not controlled)" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Thermal protection" android:key="gl_thermal_floor" android:summary="Off by default. Works with or without Adaptive graphics: when the device gets hot, grade resolution, draw distance, texture size, full avatars (rest impostors) and texture loading to reduce lag and heat. Never turns off Materials or mesh detail, and never sheds while this is off" android:defaultValue="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

@@ -161,6 +161,39 @@ public final class DrawableAttachments {
     private final List<ControlAvatar> cavDrawnCavs9133 =
             new ArrayList<>();
     private boolean partitionScratchInUse9133;
+    /* BUILD 9.168: per-prim pass-1 mask scratch
+     * for the pass-2 skip (Perf9168). Instance
+     * scratch, grown as needed, filled with the
+     * -1 not-walked sentinel on acquire; a
+     * re-entrancy guard falls back to a fresh
+     * array if Draw nests on this instance
+     * (fail-safe, like the 9.133 partition
+     * scratch). Recording runs in both toggle
+     * states (int writes only); skipping is
+     * gated on the toggle at the pass-2 loop. */
+    private int[] pass1Flags9168;
+    private boolean passFlagsInUse9168;
+    private int[] acquirePassFlags9168(int n) {
+        if (this.passFlagsInUse9168) {
+            int[] fresh = new int[n];
+            java.util.Arrays.fill(fresh, -1);
+            return fresh;
+        }
+        this.passFlagsInUse9168 = true;
+        if (this.pass1Flags9168 == null
+                || this.pass1Flags9168.length < n) {
+            this.pass1Flags9168 = new int[n];
+        }
+        java.util.Arrays.fill(this.pass1Flags9168,
+                0, n, -1);
+        return this.pass1Flags9168;
+    }
+    private void releasePassFlags9168(int[] flags) {
+        if (flags != null
+                && flags == this.pass1Flags9168) {
+            this.passFlagsInUse9168 = false;
+        }
+    }
     private int[] pass2Order(List<DrawableObject> subset,
             int slot) {
         int n = subset.size();
@@ -418,6 +451,14 @@ public final class DrawableAttachments {
         boolean z;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(avatarSkeleton, "avatarSkeleton");
+        /* BUILD 9.168: read once per Draw (live
+         * toggle; Perf9168). */
+        final boolean fast9168 = com.lumiyaviewer
+                .lumiya.render.Perf9168.enabled9168();
+        /* BUILD 9.170: read once per Draw (live
+         * toggle; Perf9170). */
+        final boolean fast9170 = com.lumiyaviewer
+                .lumiya.render.Perf9170.enabled9170();
         if (!this.rigged.isEmpty()) {
             // BUILD 37: partition the rigged list once per draw.
             // Ordinary rigged attachments take the wearer-skeleton
@@ -557,6 +598,9 @@ public final class DrawableAttachments {
                     /* BUILD 9.140: index loop when gated
                      * (ordinary is an ArrayList; identical
                      * order; OFF exact 9.139 iterator). */
+                    int[] ordFlags9168 =
+                            acquirePassFlags9168(
+                                    ordinary.size());
                     if (gc9133) {
                         com.lumiyaviewer.lumiya.render
                                 .Perf9140
@@ -564,14 +608,19 @@ public final class DrawableAttachments {
                         for (int oi9140 = 0;
                                 oi9140 < ordinary.size();
                                 oi9140++) {
-                            drawFlags |= ordinary
+                            int f9168 = ordinary
                                     .get(oi9140)
                                     .DrawRigged30(
                                             renderContext, 1);
+                            ordFlags9168[oi9140] = f9168;
+                            drawFlags |= f9168;
                         }
                     } else {
+                        int oi9168 = 0;
                         for (DrawableObject obj : ordinary) {
-                            drawFlags |= obj.DrawRigged30(renderContext, 1);
+                            int f9168 = obj.DrawRigged30(renderContext, 1);
+                            ordFlags9168[oi9168++] = f9168;
+                            drawFlags |= f9168;
                         }
                     }
                     if ((drawFlags & 2) != 0 && !renderContext.glowSourcePass
@@ -598,12 +647,25 @@ public final class DrawableAttachments {
                         // untouched.
                         GLES30.glDepthFunc(515);
                         for (int oi : pass2Order(ordinary, PASS2_SLOT_ORDINARY)) {
+                            if (com.lumiyaviewer.lumiya
+                                    .render.Perf9168
+                                    .pass2Skip9168(fast9168,
+                                            ordFlags9168[oi])) {
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9168
+                                        .notePass2Skipped9168();
+                                continue;
+                            }
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9168
+                                    .notePass2Walked9168();
                             DrawableObject obj2 =
                                     ordinary.get(oi);
                             obj2.DrawRigged30(renderContext, 2);
                         }
                         GLES30.glDepthFunc(513);
                     }
+                    releasePassFlags9168(ordFlags9168);
                     renderContext.clearRiggedMeshProgram();
                 }
                 // BUILD 37: worn-animesh passes, through each prim's
@@ -621,6 +683,9 @@ public final class DrawableAttachments {
                     if (gc9133) {
                         Perf9133.attachListsReused += 2;
                     }
+                    int[] cavFlagsArr9168 =
+                            acquirePassFlags9168(
+                                    wornAnimesh.size());
                     for (int wi = 0; wi < wornAnimesh.size(); wi++) {
                         DrawableObject obj = wornAnimesh.get(wi);
                         ControlAvatar cav = wornCavs.get(wi);
@@ -635,6 +700,8 @@ public final class DrawableAttachments {
                             obj.Draw(renderContext, renderContext.shadowCasterPass ? 1 : 3);
                         } else {
                             cavFlags |= flags;
+                            cavFlagsArr9168[cavDrawn
+                                    .size()] = flags;
                             cavDrawn.add(obj);
                             cavDrawnCavs.add(cav);
                         }
@@ -642,9 +709,22 @@ public final class DrawableAttachments {
                     if ((cavFlags & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
                         for (int ci : pass2Order(cavDrawn, PASS2_SLOT_CAV)) {
+                            if (com.lumiyaviewer.lumiya
+                                    .render.Perf9168
+                                    .pass2Skip9168(fast9168,
+                                            cavFlagsArr9168[ci])) {
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9168
+                                        .notePass2Skipped9168();
+                                continue;
+                            }
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9168
+                                    .notePass2Walked9168();
                             cavDrawnCavs.get(ci).drawPrim(renderContext, cavDrawn.get(ci), 2);
                         }
                     }
+                    releasePassFlags9168(cavFlagsArr9168);
                 }
             } else if (renderContext.getHasGL20()) {
                 // BUILD 9.53: GL20-only tier mirrors the GL30
@@ -675,31 +755,52 @@ public final class DrawableAttachments {
                 // HUD pass 3 and non-rigged pass 3 below
                 // are untouched (9.29 fence).
                 int drawFlags20 = 0;
+                int[] ordFlags20_9168 =
+                        acquirePassFlags9168(
+                                ordinary.size());
                 if (gc9133) {
                     com.lumiyaviewer.lumiya.render.Perf9140
                             .attachIterAvoided9140++;
                     for (int oi9140 = 0;
                             oi9140 < ordinary.size();
                             oi9140++) {
-                        drawFlags20 |= ordinary.get(oi9140)
+                        int f9168 = ordinary.get(oi9140)
                                 .DrawRigged(renderContext,
                                         avatarSkeleton, 1);
+                        ordFlags20_9168[oi9140] = f9168;
+                        drawFlags20 |= f9168;
                     }
                 } else {
+                    int oi9168 = 0;
                     for (DrawableObject obj20 : ordinary) {
-                        drawFlags20 |= obj20.DrawRigged(renderContext, avatarSkeleton, 1);
+                        int f9168 = obj20.DrawRigged(renderContext, avatarSkeleton, 1);
+                        ordFlags20_9168[oi9168++] = f9168;
+                        drawFlags20 |= f9168;
                     }
                 }
                 if ((drawFlags20 & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
                     GLES20.glDepthFunc(515);
                     for (int oi20 : pass2Order(ordinary, PASS2_SLOT_ORDINARY)) {
+                        if (com.lumiyaviewer.lumiya
+                                .render.Perf9168
+                                .pass2Skip9168(fast9168,
+                                        ordFlags20_9168[oi20])) {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9168
+                                    .notePass2Skipped9168();
+                            continue;
+                        }
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9168
+                                .notePass2Walked9168();
                         DrawableObject obj20b =
                                 ordinary.get(oi20);
                         obj20b.DrawRigged(renderContext, avatarSkeleton, 2);
                     }
                     GLES20.glDepthFunc(513);
                 }
+                releasePassFlags9168(ordFlags20_9168);
                 if (!wornAnimesh.isEmpty()) {
                     int cavFlags20 = 0;
                     List<DrawableObject> cavDrawn20 =
@@ -711,6 +812,9 @@ public final class DrawableAttachments {
                     if (gc9133) {
                         Perf9133.attachListsReused += 2;
                     }
+                    int[] cavFlags20Arr9168 =
+                            acquirePassFlags9168(
+                                    wornAnimesh.size());
                     for (int wi20 = 0; wi20 < wornAnimesh.size(); wi20++) {
                         DrawableObject obj20c = wornAnimesh.get(wi20);
                         ControlAvatar cav20 = wornCavs.get(wi20);
@@ -719,6 +823,8 @@ public final class DrawableAttachments {
                             obj20c.Draw(renderContext, renderContext.shadowCasterPass ? 1 : 3);
                         } else {
                             cavFlags20 |= flags20;
+                            cavFlags20Arr9168[cavDrawn20
+                                    .size()] = flags20;
                             cavDrawn20.add(obj20c);
                             cavDrawnCavs20.add(cav20);
                         }
@@ -726,9 +832,22 @@ public final class DrawableAttachments {
                     if ((cavFlags20 & 2) != 0 && !renderContext.glowSourcePass
                         && !renderContext.shadowCasterPass) {
                         for (int ci20 : pass2Order(cavDrawn20, PASS2_SLOT_CAV)) {
+                            if (com.lumiyaviewer.lumiya
+                                    .render.Perf9168
+                                    .pass2Skip9168(fast9168,
+                                            cavFlags20Arr9168[ci20])) {
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9168
+                                        .notePass2Skipped9168();
+                                continue;
+                            }
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9168
+                                    .notePass2Walked9168();
                             cavDrawnCavs20.get(ci20).drawPrim(renderContext, cavDrawn20.get(ci20), 2);
                         }
                     }
+                    releasePassFlags9168(cavFlags20Arr9168);
                 }
             } else {
                 // BUILD 9.46: reuse the partition resolution
@@ -830,6 +949,23 @@ public final class DrawableAttachments {
                         && !drawableObject.hasGlowFace()) {
                     continue;
                 }
+                /* BUILD 9.170 (Perf9170): non-rigged
+                 * worn glow drew pass 3 through the
+                 * blended program, whose mode 4
+                 * discards unconditionally -- the
+                 * redraw wrote nothing. Skip it;
+                 * the halo is exactly today's. */
+                if (com.lumiyaviewer.lumiya.render
+                        .Perf9170.glowDiscardSkip9170(
+                                fast9170,
+                                renderContext
+                                        .glowSourcePass,
+                                3)) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9170
+                            .noteGlowPass3PrimSkipped9170();
+                    continue;
+                }
                 Integer num = this.nonRiggedPoint
                         .get(drawableObject);
                 float[] attachmentMatrix = num == null
@@ -849,6 +985,8 @@ public final class DrawableAttachments {
             return hasNewRigged;
         }
         int nonRiggedFlags = 0;
+        int[] nrFlags9168 = acquirePassFlags9168(
+                this.nonRiggedOrdered.size());
         if (gc9140) {
             com.lumiyaviewer.lumiya.render.Perf9140
                     .attachIterAvoided9140++;
@@ -880,8 +1018,10 @@ public final class DrawableAttachments {
             }
             renderContext.glObjWorldPushAndMultMatrixf(
                     attachmentMatrix, 0);
-            nonRiggedFlags |= drawableObject.Draw(
+            int nrF9168 = drawableObject.Draw(
                     renderContext, 1);
+            nrFlags9168[nrIdx2_9140] = nrF9168;
+            nonRiggedFlags |= nrF9168;
             renderContext.glObjWorldPopMatrix();
         }
         if ((nonRiggedFlags & 2) != 0) {
@@ -892,11 +1032,23 @@ public final class DrawableAttachments {
             }
             try {
                 for (int oi : pass2Order(this.nonRiggedOrdered, PASS2_SLOT_NONRIGGED)) {
+                    if (com.lumiyaviewer.lumiya.render
+                            .Perf9168.pass2Skip9168(
+                                    fast9168,
+                                    nrFlags9168[oi])) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9168
+                                .notePass2Skipped9168();
+                        continue;
+                    }
                     DrawableObject drawableObject =
                             this.nonRiggedOrdered.get(oi);
                     if (drawableObject.isRiggedMesh()) {
                         continue;
                     }
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9168
+                            .notePass2Walked9168();
                     Integer num = this.nonRiggedPoint
                             .get(drawableObject);
                     float[] attachmentMatrix =
@@ -922,6 +1074,7 @@ public final class DrawableAttachments {
                 }
             }
         }
+        releasePassFlags9168(nrFlags9168);
         return hasNewRigged;
     }
 }

@@ -106,6 +106,56 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * both (applyAdaptiveLevel); prefs never written. */
     public boolean dynamicLightingEnabled = false;
     public boolean shadowsEnabled = false;
+    /* BUILD 9.166: shadow-pass culling (3D
+     * performance -> Lighting, key
+     * gl_shadow_culling, default ON): batching
+     * admitted in the shadow caster pass + sub-texel
+     * small casters culled beyond 10 m (Perf9166).
+     * OFF is the exact 9.165 caster submission.
+     * Live per frame; only matters with Shadows on. */
+    public boolean shadowCullingEnabled = true;
+    /* BUILD 9.168: fast avatar draw (3D
+     * performance -> Scene detail, key
+     * gl_fast_avatar_draw, default ON): dynamic-
+     * lighting staged-pair cache, worn pass-2
+     * skip for prims with no blended face, and
+     * rigged-30 repeat-staging skip (Perf9168).
+     * OFF is the exact 9.167 submission. Live
+     * per frame. */
+    public boolean fastAvatarDrawEnabled = true;
+    /* BUILD 9.169: fast opaque draw (3D
+     * performance -> Scene detail, key
+     * gl_fast_opaque_draw, default ON): masked-
+     * caster cheap staging, repeat material-
+     * staging skip, batch-verification verdict
+     * reuse (Perf9169). OFF is the exact 9.168
+     * submission. Live per frame. */
+    public boolean fastOpaqueDrawEnabled = true;
+    /* BUILD 9.170: fast glow and avatar draw (3D
+     * performance -> Scene detail, key
+     * gl_fast_glow_avatar_draw, default ON):
+     * non-glow faces skip the glow source, glow
+     * faces stage cheap, pass-3 glow discards skip,
+     * classic-outcome staging skip, rigged pass-2
+     * mask reuse, hidden system-body prepare skip
+     * (Perf9170). OFF is the exact 9.169
+     * submission. Live per frame. */
+    public boolean fastGlowAvatarDrawEnabled = true;
+    /* BUILD 9.171: Fast avatar and impostor draw
+     * (key gl_fast_avatar_impostor_draw, default
+     * ON, Graphics and performance -> Performance
+     * optimisations). ON skips restaging frame-
+     * fixed avatar-program lighting/constants for
+     * repeat avatar draws in the same frame/pass
+     * (Perf9171); OFF is exact 9.170. Read live. */
+    public boolean fastAvatarImpostorDrawEnabled = true;
+    /* BUILD 9.171: typing animation (key
+     * typing_animation, default ON, Firestorm
+     * PlayTypingAnim parity) and typing sound
+     * (key typing_sound, default ON, Firestorm
+     * PlayModeUISndTyping parity). Read live. */
+    public boolean typingAnimationEnabled = true;
+    public boolean typingSoundEnabled = true;
     /* Adaptive-graded effective values: shadow map size
      * (0 = off) and local-light cap. Recomputed from the
      * toggles on every pref read; Adaptive lowers them. */
@@ -961,6 +1011,13 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.fullbrightEnabled = safePrefBoolean(sharedPreferences, "gl_fullbright", true);
         this.dynamicLightingEnabled = safePrefBoolean(sharedPreferences, "gl_dynamic_lighting", false);
         this.shadowsEnabled = safePrefBoolean(sharedPreferences, "gl_shadows", false);
+        this.shadowCullingEnabled = safePrefBoolean(sharedPreferences, "gl_shadow_culling", true);
+        this.fastAvatarDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_avatar_draw", true);
+        this.fastOpaqueDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_opaque_draw", true);
+        this.fastGlowAvatarDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_glow_avatar_draw", true);
+        this.fastAvatarImpostorDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_avatar_impostor_draw", true);
+        this.typingAnimationEnabled = safePrefBoolean(sharedPreferences, "typing_animation", true);
+        this.typingSoundEnabled = safePrefBoolean(sharedPreferences, "typing_sound", true);
         this.dynamicLightCap = this.dynamicLightingEnabled ? 6 : 0;
         this.shadowMapSize = this.shadowsEnabled ? 1024 : 0;
         this.glowStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapGlowStrength(

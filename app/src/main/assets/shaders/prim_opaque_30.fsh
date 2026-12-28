@@ -211,6 +211,15 @@ vec3 toneMapMaterial(vec3 lit) {
 }
 
 void main() {
+    // BUILD 9.167 shadow caster, depth-only
+    // (uMatMode 6, staged only for cutoff -1
+    // casters with Shadow culling on): packed
+    // depth with no diffuse sample. Mode 5
+    // below is the exact 9.166 masked caster.
+    if (uMatMode == 6) {
+        fragmentColor = packShadowDepth(gl_FragCoord.z);
+        return;
+    }
     vec4 texel = useTexture ? texture(sTexture, vTexCoordOut) : vec4(1.0);
     // BUILD 9.32: selection outline (Fresnel rim, see
     // SelectionOutline). Texel alpha cut preserved from

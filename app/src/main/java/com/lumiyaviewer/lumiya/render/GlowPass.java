@@ -148,6 +148,7 @@ public final class GlowPass {
         if (!anyGlow) {
             return;
         }
+        long t9166 = Perf9166.now9166();
         try {
             ensureResources(rc, width, height);
         } catch (Throwable t) {
@@ -165,6 +166,8 @@ public final class GlowPass {
             failed = true;
             restoreState(rc, sceneFbo, width, height);
         }
+        Perf9166.notePass9166(Perf9166.PASS_GLOW9166,
+                t9166);
     }
 
     private void ensureResources(RenderContext rc, int width, int height)

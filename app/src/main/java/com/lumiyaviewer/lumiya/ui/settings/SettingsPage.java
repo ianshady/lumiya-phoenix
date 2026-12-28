@@ -12,13 +12,16 @@ public enum SettingsPage {
     PageConnection(R.xml.preferences_connection, R.string.prefs_category_connection),
     PageAppearance(R.xml.preferences_appearance, R.string.prefs_category_appearance),
     PageChat(R.xml.preferences_chat, R.string.prefs_category_chat),
-    PageSound(R.xml.preferences_sound, R.string.prefs_category_sound),
+    PageSound(R.xml.preferences_sound, R.string.prefs9171_sound_media),
     PageNotifications(R.xml.preferences_notifications, R.string.prefs_category_notifications),
     /* BUILD 9.67: Privacy proximity alarm. */
     PagePrivacy(R.xml.preferences_privacy, R.string.prefs_category_privacy),
-    Page3D(R.xml.preferences_3d, R.string.prefs_category_3d),
+    /* BUILD 9.171: settings tidy-up titles
+     * (Graphics and performance / Sound and
+     * media / Storage and cache). */
+    Page3D(R.xml.preferences_3d, R.string.prefs9171_graphics),
     PageRLV(R.xml.preferences_rlv, R.string.prefs_category_rlv),
-    PageCache(R.xml.preferences_cache, R.string.prefs_category_cache);
+    PageCache(R.xml.preferences_cache, R.string.prefs9171_storage_cache);
 
     private final int pageResourceId;
     private final int pageTitle;

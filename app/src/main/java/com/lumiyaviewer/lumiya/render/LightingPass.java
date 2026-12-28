@@ -190,9 +190,12 @@ public final class LightingPass {
                         rc.underWater, sunMag)) {
             return;
         }
+        long t9166 = Perf9166.now9166();
         try {
             renderShadowMap(rc, drawList, ownAvatarHidden,
                     sceneFbo, viewport, ln);
+            Perf9166.notePass9166(
+                    Perf9166.PASS_SHADOW9166, t9166);
         } catch (Throwable t) {
             Debug.Printf("LightingPass: shadows disabled (%s)", t);
             shadowFailed = true;
@@ -417,29 +420,40 @@ public final class LightingPass {
         shadowSize = 0;
     }
 
-    /* BUILD 9.96: caster cull test. Unknown position
-     * (no world matrix) draws -- never cull blind. */
+    /* BUILD 9.96 caster sphere cull, widened 9.166
+     * (Perf9166.casterVerdict9166): unknown position
+     * (no world matrix) draws -- never cull blind;
+     * far sphere kept in both toggle states; the
+     * sub-texel small cull applies only with shadow
+     * culling on. Every tested caster is counted. */
     private boolean casterNear996(DrawableObject obj,
-            float cx, float cy, float cz) {
+            float cx, float cy, float cz, int mapSize) {
         SLObjectInfo info = obj.getObjInfo();
-        if (info == null) return true;
-        float[] world = info.getWorldMatrix();
-        if (world == null) return true;
-        float radius = info.getObjRadius();
-        if (!(radius > 0.0f)) {
-            radius = 1.0f;
+        float[] world = info != null
+                ? info.getWorldMatrix() : null;
+        int verdict;
+        if (info == null || world == null) {
+            verdict = Perf9166.casterVerdict9166(
+                    false, false, 0.0f, 0.0f, mapSize);
+        } else {
+            float dx = world[12] - cx;
+            float dy = world[13] - cy;
+            float dz = world[14] - cz;
+            verdict = Perf9166.casterVerdict9166(
+                    Perf9166.enabled9166(), true,
+                    dx * dx + dy * dy + dz * dz,
+                    info.getObjRadius(), mapSize);
         }
-        float dx = world[12] - cx;
-        float dy = world[13] - cy;
-        float dz = world[14] - cz;
-        float reach = SHADOW_RADIUS + radius;
-        return dx * dx + dy * dy + dz * dz <= reach * reach;
+        Perf9166.noteCaster9166(verdict);
+        return verdict == Perf9166.SUBMIT9166;
     }
 
     private void renderShadowMap(RenderContext rc, DrawList drawList,
             boolean ownAvatarHidden, int sceneFbo,
             int[] viewport, float[] ln) {
         int size = rc.shadowMapSize;
+        Perf9166.beginShadowFrame9166();
+        Perf9167.beginShadowFrame9167();
         ensureShadowResources(size);
         float cx = rc.myAviPosition.getX();
         float cy = rc.myAviPosition.getY();
@@ -487,13 +501,15 @@ public final class LightingPass {
                         i < drawList.objects.size(); i++) {
                     DrawableObject obj =
                             drawList.objects.get(i);
-                    if (casterNear996(obj, cx, cy, cz)) {
+                    if (casterNear996(obj, cx, cy, cz,
+                            size)) {
                         obj.Draw(rc, 1);
                     }
                 }
             } else {
                 for (DrawableObject obj : drawList.objects) {
-                    if (casterNear996(obj, cx, cy, cz)) {
+                    if (casterNear996(obj, cx, cy, cz,
+                            size)) {
                         obj.Draw(rc, 1);
                     }
                 }
@@ -503,6 +519,7 @@ public final class LightingPass {
             DrawableTerrainPatch.INSTANCE.GLPrepare(rc);
             for (DrawableTerrainPatch patch : drawList.terrain) {
                 if (patch.shadowCasterNear(cx, cy, SHADOW_RADIUS)) {
+                    Perf9166.noteTerrainCaster9166();
                     patch.GLDraw(rc);
                 }
             }
@@ -542,6 +559,7 @@ public final class LightingPass {
                         continue;
                     }
                 }
+                Perf9166.noteAvatarCaster9166();
                 avatar.drawShadowCaster(rc);
             }
         } finally {

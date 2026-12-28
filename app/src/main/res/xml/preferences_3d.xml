@@ -1,15 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<PreferenceScreen android:title="@string/prefs_category_3d"
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
+<PreferenceScreen android:title="@string/prefs9171_graphics"
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory android:title="Rendering">
+    <PreferenceCategory android:title="Quality">
         <CheckBoxPreference android:title="Advanced rendering" android:key="advanced_rendering" android:summary="Render lighting and other visual effects" android:defaultValue="true" />
-        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Advanced rendering options" android:summary="Fine-tune visual effects" android:dependency="advanced_rendering" app:pageResource="@xml/preferences_3d_advanced" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Visual effects" android:summary="Post-processing, glow, fullbright, clouds and time of day" android:dependency="advanced_rendering" app:pageResource="@xml/preferences_3d_advanced" />
         <ListPreference android:entries="@array/pref_draw_distance" android:title="Draw distance" android:key="drawDistance" android:summary="%s" android:defaultValue="20" android:entryValues="@array/pref_draw_distance_values" />
-        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Performance options" android:summary="Fine-tune performance settings" app:pageResource="@xml/preferences_3d_perf" />
+        <ListPreference android:entries="@array/zzz_pref_gl_render_scale" android:title="Render scale" android:key="gl_render_scale" android:summary="%s" android:defaultValue="75" android:entryValues="@array/zzz_pref_gl_render_scale_values" />
+        <CheckBoxPreference android:title="Materials" android:key="gl_materials" android:summary="Shiny, metallic and textured material effects in the 3D view" android:defaultValue="false" />
     </PreferenceCategory>
-    <PreferenceCategory android:title="Avatar physics">
+    <PreferenceCategory android:title="Performance">
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Adaptive, thermal and frame rate" android:summary="Automatic quality grading when busy or hot, and the frame rate cap" app:pageResource="@xml/preferences_3d_adaptive" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Performance optimisations" android:summary="Fast draw, batching, instancing and occlusion switches" app:pageResource="@xml/preferences_3d_perf" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Experimental" android:summary="Vulkan presenter and ZeroFG frame generation x2" app:pageResource="@xml/preferences_3d_experimental" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Avatars">
+        <com.lumiyaviewer.lumiya.ui.settings.FriendlyEditTextPreference android:title="Avatar draw limit" android:key="avatarCountLimit" android:summary="%s full avatars, largest on screen first (you count; the avatar you pick always draws in full; everyone past the limit is a clothed impostor snapshot, never naked). Adaptive graphics grades this 3-16 by FPS" android:defaultValue="12" android:inputType="number" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Avatar impostors" android:summary="Clothed snapshot billboards past the draw limit: distance rules, resolutions, optional middle rule and animation refresh" app:pageResource="@xml/preferences_3d_impostors" />
         <CheckBoxPreference android:title="Avatar physics" android:key="avatar_physics" android:summary="Breast, butt and belly movement on rigged bodies" android:defaultValue="true" />
         <ListPreference android:entries="@array/zzzzzzzz_pref_avatar_physics_strength" android:title="Physics strength" android:key="avatar_physics_strength" android:summary="%s" android:defaultValue="2" android:dependency="avatar_physics" android:entryValues="@array/zzzzzzzz_pref_avatar_physics_strength_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Scene">
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Lighting and shadows" android:summary="Local lights, sun shadows and shadow culling" app:pageResource="@xml/preferences_3d_lighting" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Scene detail" android:summary="Mesh detail, particles, floating text and terrain" app:pageResource="@xml/preferences_3d_scene" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Far object proxy" android:summary="Off by default. One rule you set: opaque objects farther than it draw merged into one draw call" app:pageResource="@xml/preferences_3d_far_proxy" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="Textures" android:summary="Texture quality, loading and texture-cache guards" app:pageResource="@xml/preferences_3d_textures" />
     </PreferenceCategory>
     <PreferenceCategory android:title="3D view display">
         <CheckBoxPreference android:title="Messages in 3D view" android:key="chat_over_3d" android:summary="Show preview of chat events over 3D view" android:defaultValue="true" />

@@ -181,6 +181,9 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
     private final HashMap<ChatterID, String> tabTitles;
     private final TextWatcher textWatcher;
     private ChatterID typingNotifiedChatter;
+    /* BUILD 9.171: clear who-is-typing label. */
+    private com.lumiyaviewer.lumiya.ui.chat
+            .TypingLabelView typingLabel9171;
     public boolean updateRunnablePosted;
 
     /* JADX INFO: renamed from: updateVisibleRangeRunnable$delegate, reason: from kotlin metadata */
@@ -289,6 +292,31 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
                 ChatPanelView._init_$lambda$3(ChatPanelView.this, view);
             }
         });
+        /* BUILD 9.171: insert the who-is-typing
+         * label above the input row (card -> column
+         * -> [tabs, log, label, input]). */
+        try {
+            android.view.ViewGroup card9171 =
+                    (android.view.ViewGroup) getChildAt(0);
+            android.view.ViewGroup column9171 =
+                    (android.view.ViewGroup)
+                            card9171.getChildAt(0);
+            this.typingLabel9171 =
+                    new com.lumiyaviewer.lumiya.ui.chat
+                            .TypingLabelView(context);
+            column9171.addView(this.typingLabel9171,
+                    Math.max(0,
+                            column9171.getChildCount() - 1),
+                    new android.view.ViewGroup
+                            .LayoutParams(
+                                    android.view.ViewGroup
+                                            .LayoutParams
+                                            .MATCH_PARENT,
+                                    android.view.ViewGroup
+                                            .LayoutParams
+                                            .WRAP_CONTENT));
+        } catch (Throwable ignored) {
+        }
         this.binding.chatPanelInput.addTextChangedListener(this.textWatcher);
         this.binding.chatPanelInput.setOnKeyListener(new View.OnKeyListener() { // from class: com.lumiyaviewer.lumiya.ui.render.ChatPanelView$$ExternalSyntheticLambda6
             @Override // android.view.View.OnKeyListener
@@ -1175,6 +1203,14 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
             manager.getChatterList().getActiveChattersManager().addDisplayedChatter(chatterID);
         }
         this.binding.chatPanelTyping.setChatterID(chatterID);
+        /* BUILD 9.171 */
+        try {
+            if (this.typingLabel9171 != null) {
+                this.typingLabel9171.setChatterID(
+                        chatterID);
+            }
+        } catch (Throwable ignored) {
+        }
         restoreDraft996(chatterID);
         updateInputHint();
         updateVisibleRange();
@@ -1252,6 +1288,30 @@ public final class ChatPanelView extends FrameLayout implements ChatRecyclerAdap
     private final boolean sendTypingNotify(ChatterID chatterID, boolean start) {
         UserManager manager;
         SLAgentCircuit circuit;
+        /* BUILD 9.171: nearby-chat typing now
+         * notifies (start/stop + typing animation);
+         * group/conference typing is not routed by
+         * the current protocol handling and stays
+         * unsent rather than faked. */
+        if (chatterID instanceof ChatterID.ChatterIDLocal) {
+            try {
+                UserManager localManager =
+                        ((ChatterID.ChatterIDLocal)
+                                chatterID).getUserManager();
+                SLAgentCircuit localCircuit =
+                        localManager == null ? null
+                                : localManager
+                                        .getActiveAgentCircuit();
+                if (localCircuit == null) {
+                    return false;
+                }
+                localCircuit.sendLocalTypingNotify9171(
+                        start);
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
         if (!(chatterID instanceof ChatterID.ChatterIDUser) || (manager = ((ChatterID.ChatterIDUser) chatterID).getUserManager()) == null || (circuit = manager.getActiveAgentCircuit()) == null) {
             return false;
         }

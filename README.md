@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.165** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.171** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.165** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.171** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -30,7 +30,7 @@ like stock.
 - **Particle systems** — Stock Lumiya has no particle support at all: particle
   data in object updates is ignored. Phoenix parses prim particle-system data,
   simulates it (`SLParticleSim`), and renders it (`ParticleRenderer`, grouped by
-  texture and blend mode), with a **Max particle count** cap in the 3D
+  texture and blend mode), with a **Max particle count** cap in the Graphics and
   performance settings. Scripted effects — smoke, sparkles, fountains, weather —
   actually display.
 - **PBR / glTF materials** — Stock receives the new Second Life material data
@@ -49,7 +49,7 @@ like stock.
   kitchen-cabinet case that prompted the hardening (PBR IDs absent in held
   params) was fixed by the 9.115 blend-pool parity — developer verdict:
   cabinets fixed.
-- **Texture size tiers and render scale** — 3D performance settings for texture
+- **Texture size tiers and render scale** — Graphics and performance settings for texture
   size (256 / 512 / 1024, default 512) and render scale (100% / 85% / 75% /
   67% / 50%, default 75%), so the world view can be tuned to the phone.
 - **Windlight / EEP environments** — A Windlight entry in the main menu
@@ -68,7 +68,7 @@ like stock.
 - **Emissive markings, fullbright, and glow** — Legacy emissive-alpha faces
   (for example the markings on some mesh bodies) render with the skin
   instead of making the body invisible, and stay bright in shadow by mixing
-  toward unlit diffuse as in Firestorm. Settings → 3D → Advanced adds a
+  toward unlit diffuse as in Firestorm. Settings → Graphics and performance → Quality → Visual effects adds a
   **Fullbright** toggle (device-confirmed: "Fulbright works") and a
   **Glow strength** selector (Off/Low/Default/High) driving an in-surface
   emissive boost plus a halo bloom pass on the Advanced/GL20+ tiers
@@ -79,7 +79,7 @@ like stock.
   points (ears, brows, muzzle) at authored positions now render at those
   positions instead of displaced (device-confirmed: "Holly is fixed").
   Rigid attachments at those points still use the standard offsets.
-- **Avatar physics** — Settings → 3D adds an **Avatar physics** toggle
+- **Avatar physics** — Settings → Graphics and performance → Avatars adds an **Avatar physics** toggle
   (default on) and a **Physics strength** selector (Off/Low/Default/High),
   live without relog. Six Firestorm motions drive the pec/belly/butt
   collision volumes, so rigged mesh weighted to them lags and settles;
@@ -89,7 +89,7 @@ like stock.
 - **Texture compression** — Alpha textures are ETC2-compressed on the
   Advanced path (a quarter of the GPU memory of uncompressed RGBA8), with
   an error-bound gate so sharp detail such as HUD art falls back to
-  uncompressed. Settings → 3D performance → Textures adds an ETC2
+  uncompressed. Settings → Graphics and performance → Scene → Textures adds an ETC2
   (default) / ASTC selector where the device supports ASTC, with
   ETC2/uncompressed fallback. ASTC is restricted to alpha-opaque textures
   (its alpha coupling eroded makeup/lace transparency); non-opaque alpha
@@ -100,15 +100,29 @@ like stock.
   dynamic distance detail (LOD) with a switch restoring the exact
   non-LOD path, per-object frustum and angular-size culling, merged
   face-run submission, and an optional draggable FPS counter (off by
-  default, position remembered). **Wide draw batching** (Settings → 3D
-  performance → Scene detail, default on) widens draw-call batching
+  default, position remembered). **Wide draw batching** (Settings → Graphics and
+  performance → Scene → Scene detail, default on) widens draw-call batching
   and instancing: faces with identical materials batch into one draw,
   a disagreeing face group falls back on its own without unbatching
   the rest of the prim, material and glowing prims can instance, and
   large geometry over 65,536 vertices batches with 32-bit indices.
   Turning it off restores the previous submission exactly.
+  **Fast draw** options (Settings → Graphics and performance →
+  Performance → Performance optimisations, all default on, live)
+  cut repeated CPU staging the GPU never reads: **Fast avatar
+  draw**, **Fast opaque draw**, **Fast glow and avatar draw**, and
+  **Fast avatar and impostor draw** skip identical per-face and
+  per-avatar state repeats in the avatar, opaque, glow and
+  impostor-capture passes. Turning any of them off restores the
+  previous submission for that pass exactly. **Shadow culling**
+  (Settings → Graphics and performance → Scene → Lighting and
+  shadows, default on) batches shadow casters like the main pass,
+  skips casters too small for the shadow map to resolve beyond a
+  near exemption, and submits solid casters depth-only; masked
+  faces keep exact staging so alpha-cut shadows stay shaped.
+  It only matters while shadows are on.
 - **Vulkan presenter, frame generation x2, and Adaptive graphics**
-  (Settings → 3D → Performance options; presenter and generation sit in
+  (Settings → Graphics and performance → Performance; presenter and generation sit in
   an Experimental section, all default **off**)
   — On capable Vulkan 1.3 / arm64 devices the finished GLES frame can be
   presented through Vulkan, with optional x2 frame generation:
@@ -126,8 +140,8 @@ like stock.
   are greyed while it is on. Built and rig-verified;
   device verdicts on smoothness, shimmer, heat, and Adaptive feel are
   pending (see Known issues). Incapable devices keep the current renderer.
-- **Dynamic lighting and shadows** — Settings → 3D → Performance options
-  gains a Lighting section: Dynamic lighting (nearest up to 6 point
+- **Dynamic lighting and shadows** — Settings → Graphics and performance →
+  Scene → Lighting and shadows: Dynamic lighting (nearest up to 6 point
   lights, Advanced/GL20+ only) and Shadows (sun-only, one cascade to
   about 56 m), both default **off** and both stepped down or off by
   Adaptive at higher levels. Built and rig-verified; device verdict
@@ -136,7 +150,7 @@ like stock.
   limit (default 12; Adaptive grades it 3–16, your own avatar counts)
   draw as clothed snapshot billboards at any distance, so nobody is
   simplified into nakedness. Their settings have their own page:
-  **Settings → 3D → Performance → Scene detail → Avatar impostors**.
+  **Settings → Graphics and performance → Avatars → Avatar impostors**.
   There you can switch impostors on or off, and choose how snapshot
   quality follows distance:
   - **Use distance rules** (default on) — snapshot resolution and
@@ -167,7 +181,7 @@ like stock.
   Impostors are whole against the sky and always clothed. Developer
   verdict on the current impostor behaviour: working fine, no
   glitching at all.
-- **Far object proxy** (Settings → 3D → Performance → Scene detail →
+- **Far object proxy** (Settings → Graphics and performance → Scene →
   Far object proxy, default **off**) — One user rule: a distance
   (default 64 m, selectable 20–512 m). Beyond that distance, eligible
   opaque classic prims draw their real geometry merged into a single
@@ -197,13 +211,25 @@ like stock.
 
 ### Appearance
 
+- **Settings, tidied** — Settings are grouped into clear sub-menus:
+  Login and connection, Appearance, Chat and messages, Sound and
+  media, Notifications, Privacy, Graphics and performance, RLV
+  options, and Storage and cache. Graphics and performance is
+  categorised into Quality, Performance, Avatars, Scene, 3D view
+  display and Controls, with sub-pages for Visual effects,
+  Adaptive/thermal/frame rate, Performance optimisations,
+  Experimental, Lighting and shadows, Scene detail, Textures,
+  Avatar impostors and Far object proxy. Duplicate entries were
+  removed; every existing setting keeps its stored value and
+  default, so nothing resets.
+
 - **Seven selectable themes** (Settings → Appearance) — Graphite Grey,
   Midnight, Legacy Blue soft, Warm Dark, Deep Teal, Soft Light, and Soft
   Pink. All are low-glare with no pure white/black; the dark themes are
   greys, not the old different blues. Gradient top bars and primary
   buttons, rounded cards/buttons/fields/dialogs, and themed drawer,
   run/talk toggles, and floating buttons throughout.
-- **Chat font size** — Small/Default/Large/XL in Settings → Chat, applied
+- **Chat font size** — Small/Default/Large/XL in Settings → Chat and messages, applied
   to chat bubbles, timestamps, dialogs, input, panel tabs, and the
   in-world overlay.
 - **GUI fade-out delay** — Settings → Appearance, from 5 seconds up to
@@ -287,7 +313,7 @@ parsed and dropped. Phoenix implements it:
   persist across sessions. Unread tabs flash the theme accent until
   selected, closed group chats stay closed when new messages arrive
   (stored with unread counts), an optional "Show online notifications in
-  chat" setting lives in Settings → Chat (default off), and IMing a
+  chat" setting lives in Settings → Chat and messages (default off), and IMing a
   known-offline friend warns once. Built and rig-verified; device verdict
   pending.
 - **Conference chat** — Add another person (or several) to a current chat:
@@ -296,7 +322,17 @@ parsed and dropped. Phoenix implements it:
   start fresh. Incoming conference invites arrive as a Join/Decline card
   instead of being dropped. The participant picker lists online friends first
   and has search-as-you-type. Known gaps: the picker covers friends only (no
-  people search yet), and there is no conference voice or typing indicators.
+  people search yet), and there is no conference voice, and group/conference typing indicators are not distinguished yet.
+- **Typing indicators, sound and animation** — Nearby chat shows a
+  clear label above the input naming who is typing ("Alice is
+  typing…", "Alice and Bob are typing…"), clearing when they stop,
+  send, or after a few seconds. A typing sound plays with distance
+  falloff (Settings → Sound and media → **Typing sound**, default
+  on), your own avatar plays the typing animation while you type
+  nearby (Settings → Chat and messages → **Typing animation**,
+  default on), and IMs show a clear "Name is typing…" label above
+  the input instead of a tiny icon. Group and conference typing
+  indicators are not distinguished yet.
 - **Clickable SLURLs** — `secondlife://` links and SLURL/map links in chat
   messages become tappable links (`SLURLLinkifier`). Stock shows them as
   plain text.
@@ -452,7 +488,7 @@ verdict: editing works without disconnecting.
   leaving and re-entering a place rebuilt geometry, meshes, and textures.
   It is now bounded with eviction/trim safeguards, so returning reloads
   less. Device-checked: "Ok it feels better".
-- **Split cache clears** (Settings → Cache) — Texture, chat/IM, and
+- **Split cache clears** (Settings → Storage and cache) — Texture, chat/IM, and
   inventory caches clear individually instead of one clear deleting
   everything.
 - **Chat/IM backup** — Writes your conversations to a readable text file
@@ -540,7 +576,7 @@ verdict: editing works without disconnecting.
   with the skin and stay bright in shadow, mixing toward unlit diffuse as
   in Firestorm. A Fullbright toggle (device-confirmed) and Glow strength
   selector with halo bloom (Advanced/GL20+; basic is in-surface only)
-  are in Settings → 3D → Advanced; the halo's device verdict is pending.
+  are in Settings → Graphics and performance → Quality → Visual effects; the halo's device verdict is pending.
   Transparency handling was audited against Firestorm in 9.79 (ASTC
   alpha erosion, ETC2 alpha gate, discard floors, double-sided faces);
   the developer verdict on 9.79 was "Transparency looks fixed";
@@ -550,7 +586,7 @@ verdict: editing works without disconnecting.
   modes can still be invisible-skinned on the GL tiers; basic rendering
   covers it.
 - The single-conversation chat export is broken (scoped-storage path);
-  use the chat/IM backup in Settings → Cache instead.
+  use the chat/IM backup in Settings → Storage and cache instead.
 
 ## Building
 
@@ -565,7 +601,21 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.165** is the current release. Since 9.161: IM voice calls
+**Build 9.171** is the current release. Since 9.165: settings
+are tidied into clear grouped sub-menus (Graphics and
+performance, Sound and media, Storage and cache and friends),
+with duplicates removed and every stored value and default
+preserved. Typing works properly: nearby chat names who is
+typing above the input, a typing sound plays with distance
+falloff, your avatar plays the typing animation while you type
+nearby, and IMs show a clear "Name is typing…" label. A round
+of frame-rate work cuts repeated CPU staging the GPU never
+reads — shadow culling with batched depth-only casters, and
+Fast avatar, Fast opaque, Fast glow and avatar, and Fast
+avatar and impostor draw options (all default on, live;
+turning one off restores that pass exactly) — so more of the
+frame is GPU work and render scale is a working lever again.
+Build 9.165 before it, since 9.161: IM voice calls
 work end to end — outgoing calls ring the other person and connect
 on a shared channel, incoming calls arrive as an Answer/Reject card
 in the caller's IM, and group voice joins use the same corrected
@@ -573,7 +623,7 @@ channel setup. Editing now works on the object's own prim-local
 axes (buttons, arrows and rotation circles turn with the prim),
 with a **Reset position** button returning it to where editing
 started, and rotating continuously past a half turn no longer
-flips the object. **Wide draw batching** (default on, in the 3D
+flips the object. **Wide draw batching** (default on, in the Graphics and
 performance Scene detail settings) batches identical-material
 faces into one draw, lets material and glowing prims instance, and
 batches large geometry with 32-bit indices, saving draw calls;
@@ -899,7 +949,7 @@ markings (device-confirmed fixed; markings brightened in 9.63), moves the chat w
 slim row above the chat tabs at about half their previous size, keeps
 closed group chats closed when new messages arrive (they are stored
 with unread counts until reopened), adds an optional "Show online
-notifications in chat" setting in Settings → Chat (default off), warns
+notifications in chat" setting in Settings → Chat and messages (default off), warns
 once when you IM a known-offline friend, hides and deactivates the 3D
 view buttons behind the open chat window so taps cannot fall through to
 them, and adds a Float/Dock toggle that turns the chat window into a
@@ -909,7 +959,7 @@ with seven easy-on-the-eyes selectable themes in Settings → Appearance
 (Graphite Grey, Midnight, Legacy Blue soft, Warm Dark, Deep Teal, Soft
 Light, Soft Pink — the dark themes are greys, not blues), gradient top
 bars and buttons, rounded cards, a chat font size setting
-(Small/Default/Large/XL) in Settings → Chat, themed run/talk toggles,
+(Small/Default/Large/XL) in Settings → Chat and messages, themed run/talk toggles,
 and unread in-world chat tabs that flash the theme accent until
 selected. It also brings PBR/material shading closer to Firestorm:
 ACES tonemapping, energy-correct diffuse, removal of the constant grey

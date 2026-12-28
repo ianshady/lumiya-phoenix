@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
+<PreferenceScreen android:title="Experimental"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="Frame generation">
+        <CheckBoxPreference android:title="Vulkan presenter (experimental)" android:key="gl_zerofg_presenter" android:summary="Present frames through Vulkan for frame generation. Requires Advanced rendering; turns itself off if unsupported" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Frame generation x2 (experimental)" android:key="gl_zerofg_generation" android:summary="ZeroFG x2 frame generation at reduced internal resolution; pauses if real FPS is too low to benefit. Requires Advanced rendering; adds latency. Frame generation: ZeroFG (Apache-2.0)" android:defaultValue="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

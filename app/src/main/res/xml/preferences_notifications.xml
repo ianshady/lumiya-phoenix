@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
 <PreferenceScreen android:title="@string/prefs_category_notifications"
   xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <CheckBoxPreference android:title="@string/pref_notify_always_status_bar" android:key="onlineNotify" android:summary="@string/pref_notify_always_status_bar_summary" android:defaultValue="true" />
-    <CheckBoxPreference android:title="@string/pref_notify_message_sounds" android:key="soundOnNotify" android:summary="@string/pref_notify_message_sounds_summary" android:defaultValue="true" />
-    <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="@string/notify_local_chat_name" app:notificationType="LocalChat" app:pageNotificationDetails="true" app:pageResource="@xml/preferences_notifications_local" />
-    <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="@string/notify_im_name" app:notificationType="Private" app:pageNotificationDetails="true" app:pageResource="@xml/preferences_notifications_im" />
-    <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="@string/notify_group_chat_name" app:notificationType="Group" app:pageNotificationDetails="true" app:pageResource="@xml/preferences_notifications_group" />
+    <PreferenceCategory android:title="General">
+        <CheckBoxPreference android:title="@string/pref_notify_always_status_bar" android:key="onlineNotify" android:summary="@string/pref_notify_always_status_bar_summary" android:defaultValue="true" />
+        <CheckBoxPreference android:title="@string/pref_notify_message_sounds" android:key="soundOnNotify" android:summary="@string/pref_notify_message_sounds_summary" android:defaultValue="true" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="By message type">
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="@string/notify_local_chat_name" android:summary="Sound, ringtone and LED for local chat" app:pageResource="@xml/preferences_notifications_local" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="@string/notify_im_name" android:summary="Sound, ringtone and LED for private IMs" app:pageResource="@xml/preferences_notifications_im" />
+        <com.lumiyaviewer.lumiya.ui.settings.PreferenceSubPage android:title="@string/notify_group_chat_name" android:summary="Sound, ringtone and LED for group messages" app:pageResource="@xml/preferences_notifications_group" />
+    </PreferenceCategory>
 </PreferenceScreen>

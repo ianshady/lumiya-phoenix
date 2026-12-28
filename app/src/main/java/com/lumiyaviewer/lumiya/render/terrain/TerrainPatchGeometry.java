@@ -183,8 +183,17 @@ public final class TerrainPatchGeometry {
              * historical classic 0. Caster cutoff -1 so a
              * prim face's staged cutoff cannot discard
              * terrain depth. */
+            /* BUILD 9.167: terrain is a cutoff -1
+             * caster -- mode 6 (no diffuse sample)
+             * with Shadow culling on, exact 9.166
+             * mode 5 with it off (Perf9167). */
             GLES20.glUniform1i(primProgram.uMatMode,
-                    context.shadowCasterPass ? 5 : 0);
+                    com.lumiyaviewer.lumiya.render.Perf9167
+                            .casterMode9167(
+                                    context.shadowCasterPass,
+                                    com.lumiyaviewer.lumiya
+                                            .render.Perf9166
+                                            .enabled9166()));
             if (context.shadowCasterPass
                     && primProgram.uAlphaCutoff != -1) {
                 GLES20.glUniform1f(primProgram.uAlphaCutoff, -1.0f);

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
 <PreferenceScreen android:title="@string/prefs_category_appearance"
   xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- BUILD 9.48: six low-glare themes; Graphite Grey is
-         the default for unset/new installs, stored
-         dark/light/pink choices keep their keys. -->
-    <ListPreference android:entries="@array/zzzzz_pref_theme_entries" android:title="Visual theme" android:key="theme" android:summary="%s" android:defaultValue="grey" android:dialogTitle="Visual theme" android:entryValues="@array/zzzzz_pref_theme_values" />
-    <ListPreference android:entries="@array/entries_split_screens" android:title="Split screens" android:key="split_screens" android:summary="%s" android:defaultValue="auto" android:dialogTitle="Split screens" android:entryValues="@array/entryvalues_split_screens" />
+    <PreferenceCategory android:title="Theme and layout">
+        <ListPreference android:entries="@array/zzzzz_pref_theme_entries" android:title="Visual theme" android:key="theme" android:summary="%s" android:defaultValue="grey" android:dialogTitle="Visual theme" android:entryValues="@array/zzzzz_pref_theme_values" />
+        <ListPreference android:entries="@array/entries_split_screens" android:title="Split screens" android:key="split_screens" android:summary="%s" android:defaultValue="auto" android:dialogTitle="Split screens" android:entryValues="@array/entryvalues_split_screens" />
+    </PreferenceCategory>
 </PreferenceScreen>

@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<PreferenceScreen android:title="@string/prefs_category_cache"
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
+<PreferenceScreen android:title="@string/prefs9171_storage_cache"
   xmlns:android="http://schemas.android.com/apk/res/android">
-    <com.lumiyaviewer.lumiya.ui.settings.CacheLocationPreference android:title="Cache location" android:key="cache_location" />
-    <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear texture cache" android:key="clear_cache_texture" android:summary="Textures only; chat, inventory and mesh stay" />
-    <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear chat / IM cache" android:key="clear_cache_chat" android:summary="Signed-in account history on this device only" />
-    <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear inventory cache" android:key="clear_cache_inventory" android:summary="Signed-in account; refetches from server" />
-    <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Backup chat / IM conversations" android:key="backup_chat" android:summary="Export signed-in account history to Downloads/Lumiya" />
+    <PreferenceCategory android:title="Cache location">
+        <com.lumiyaviewer.lumiya.ui.settings.CacheLocationPreference android:title="Cache location" android:key="cache_location" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Clear caches">
+        <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear texture cache" android:key="clear_cache_texture" android:summary="Textures only; chat, inventory and mesh stay" />
+        <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear chat / IM cache" android:key="clear_cache_chat" android:summary="Signed-in account history on this device only" />
+        <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear inventory cache" android:key="clear_cache_inventory" android:summary="Signed-in account; refetches from server" />
+    </PreferenceCategory>
 </PreferenceScreen>

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
 <PreferenceScreen android:title="@string/prefs_category_rlv"
   xmlns:android="http://schemas.android.com/apk/res/android">
-    <CheckBoxPreference android:title="RLV enabled" android:key="rlv_enabled" android:summary="Enable Restrained Love Viewer functions" android:defaultValue="false" />
+    <PreferenceCategory android:title="Restrained Love Viewer">
+        <CheckBoxPreference android:title="RLV enabled" android:key="rlv_enabled" android:summary="Enable Restrained Love Viewer functions" android:defaultValue="false" />
+    </PreferenceCategory>
 </PreferenceScreen>

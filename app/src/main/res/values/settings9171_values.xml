@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up page titles. New
+     string resources (the merged values flat cannot
+     be recompiled piecemeal); the old
+     prefs_category_* strings stay unused. -->
+<resources>
+    <string name="prefs9171_graphics">Graphics and performance</string>
+    <string name="prefs9171_visual_effects">Visual effects</string>
+    <string name="prefs9171_sound_media">Sound and media</string>
+    <string name="prefs9171_storage_cache">Storage and cache</string>
+</resources>

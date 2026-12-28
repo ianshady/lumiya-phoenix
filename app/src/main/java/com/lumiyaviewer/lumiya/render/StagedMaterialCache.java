@@ -73,6 +73,15 @@ public final class StagedMaterialCache {
     private final float[] matrices = new float[M_COUNT * 16];
     private final boolean[] matrixValid = new boolean[M_COUNT];
     private boolean dynamicValid;
+    /* BUILD 9.168: exact (count, shadow) pair last
+     * staged into this program this frame
+     * (Perf9168). Kept coherent by both
+     * stageDynamic (9.167 contract) and
+     * stageDynamic9168, so a mid-frame toggle
+     * flip can never serve a stale pair. */
+    private boolean dynamicPairValid9168;
+    private int dynamicCount9168;
+    private boolean dynamicShadow9168;
     private final Object[] bindHolders = new Object[4];
     private final boolean[] bindResults = new boolean[4];
     private int bindFrame = Integer.MIN_VALUE;
@@ -97,6 +106,7 @@ public final class StagedMaterialCache {
         java.util.Arrays.fill(this.matrixValid, false);
         this.vColorValid = false;
         this.dynamicValid = false;
+        this.dynamicPairValid9168 = false;
         java.util.Arrays.fill(this.bindHolders, null);
         this.bindFrame = Integer.MIN_VALUE;
     }
@@ -186,9 +196,43 @@ public final class StagedMaterialCache {
         if (count == 0 && !shadow) {
             if (this.dynamicValid) return false;
             this.dynamicValid = true;
+            this.dynamicPairValid9168 = true;
+            this.dynamicCount9168 = 0;
+            this.dynamicShadow9168 = false;
             return true;
         }
         this.dynamicValid = false;
+        this.dynamicPairValid9168 = true;
+        this.dynamicCount9168 = count;
+        this.dynamicShadow9168 = shadow;
+        return true;
+    }
+
+    /* BUILD 9.168: with Fast avatar draw on, the
+     * exact (count, shadow) pair is cacheable at
+     * any count/shadow: LightingPass.prepare sets
+     * the light arrays / shadow matrix / texel
+     * once per frame and initAllPrimPrograms
+     * invalidates this cache before the scene
+     * passes in both branches, so a repeat pair
+     * in the same program+frame is the identical
+     * staging. OFF delegates to the exact 9.167
+     * stageDynamic above. Returns true when the
+     * caller must stage. */
+    public boolean stageDynamic9168(int count,
+            boolean shadow, boolean enabled) {
+        if (!enabled) {
+            return stageDynamic(count, shadow);
+        }
+        if (this.dynamicPairValid9168
+                && this.dynamicCount9168 == count
+                && this.dynamicShadow9168 == shadow) {
+            return false;
+        }
+        this.dynamicPairValid9168 = true;
+        this.dynamicCount9168 = count;
+        this.dynamicShadow9168 = shadow;
+        this.dynamicValid = count == 0 && !shadow;
         return true;
     }
 

@@ -115,6 +115,8 @@ public final class DrawableHUD {
     public final ObjectIntersectInfo Draw(RenderContext renderContext, float scale, float offsetY, float offsetZ, TouchHUDEvent touchHUDEvent, boolean drawHoverText) {
         ObjectIntersectInfo intersect;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        long t9166 = com.lumiyaviewer.lumiya.render
+                .Perf9166.now9166();
         ObjectIntersectInfo result = null;
         renderContext.glModelPushMatrix();
         float centerY = (this.minPos.getY() + this.maxPos.getY()) / 2.0f;
@@ -160,6 +162,10 @@ public final class DrawableHUD {
                 Debug.Printf("TouchHUD event: intersect face %d uv (%f, %f) st (%f, %f)", Integer.valueOf(result.intersectInfo.faceID), Float.valueOf(result.intersectInfo.u), Float.valueOf(result.intersectInfo.v), Float.valueOf(result.intersectInfo.s), Float.valueOf(result.intersectInfo.t));
             }
         }
+        com.lumiyaviewer.lumiya.render.Perf9166
+                .notePass9166(com.lumiyaviewer.lumiya
+                        .render.Perf9166.PASS_HUD9166,
+                        t9166);
         return result;
     }
 

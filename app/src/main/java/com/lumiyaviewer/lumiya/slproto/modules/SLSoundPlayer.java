@@ -790,15 +790,8 @@ public class SLSoundPlayer extends SLModule {
         if (fDistanceMeters == null) {
             return 1.0f;
         }
-        float distance = fDistanceMeters.floatValue();
-        if (distance <= 1.0f) {
-            return 1.0f;
-        }
-        float factor = 1.0f / (((distance - 1.0f) * 1.0f) + 1.0f);
-        if (factor < 0.01f) {
-            return 0.0f;
-        }
-        return factor;
+        return falloffForDistance9171(
+                fDistanceMeters.floatValue());
     }
 
     @SLMessageHandler
@@ -952,6 +945,96 @@ public class SLSoundPlayer extends SLModule {
             trigger.SoundData_Field.Position = this.avatarControl.getAgentPosition().getPosition();
             trigger.SoundData_Field.Gain = 1.0f;
             SendMessage(trigger);
+        }
+    }
+
+    /* BUILD 9.171: pure distance-falloff seam
+     * (the ambient/normal sound rule: full within
+     * 1 m, mild nearby, inaudible far away). */
+    public static float falloffForDistance9171(
+            float distance) {
+        if (distance <= 1.0f) {
+            return 1.0f;
+        }
+        float factor = 1.0f / (((distance - 1.0f)
+                * 1.0f) + 1.0f);
+        if (factor < 0.01f) {
+            return 0.0f;
+        }
+        return factor;
+    }
+
+    /* BUILD 9.171: typing sound (Firestorm
+     * UISndTyping, spatial at the typist, avatar/
+     * gesture sound class, distance falloff).
+     * Fail-open; respects master/class toggles and
+     * the typing_sound setting. */
+    public final void playTypingSound9171(
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 position) {
+        try {
+            if (position == null
+                    || !com.lumiyaviewer.lumiya
+                            .GlobalOptions.INSTANCE
+                            .getInstance()
+                            .typingSoundEnabled
+                    || !SoundManager.INSTANCE
+                            .isClassEnabled(
+                                    SoundManager
+                                            .SoundClass
+                                            .SOUNDS)) {
+                return;
+            }
+            if (distanceMeters(position) == null) {
+                return;
+            }
+            float gain = RangesKt.coerceIn(
+                    distanceFalloff(position),
+                    0.0f, 1.0f);
+            if (gain <= 0.0f) {
+                if (!SoundManager.INSTANCE.hasCached(
+                        com.lumiyaviewer.lumiya.slproto
+                                .chat.Typing9171
+                                .TYPING_SOUND_UUID)) {
+                    fetch$default(this,
+                            com.lumiyaviewer.lumiya
+                                    .slproto.chat
+                                    .Typing9171
+                                    .TYPING_SOUND_UUID,
+                            Purpose.PRELOAD, 0.0f, null,
+                            false, null, null, false,
+                            null, 312, null);
+                }
+                return;
+            }
+            com.lumiyaviewer.lumiya.slproto.chat
+                    .Typing9171.soundPlayed9171++;
+            if (SoundManager.INSTANCE.hasCached(
+                    com.lumiyaviewer.lumiya.slproto
+                            .chat.Typing9171
+                            .TYPING_SOUND_UUID)) {
+                Float dist = distanceMeters(position);
+                SoundManager.INSTANCE.playAsset(
+                        com.lumiyaviewer.lumiya.slproto
+                                .chat.Typing9171
+                                .TYPING_SOUND_UUID,
+                        null, gain, false, null,
+                        SoundManager.SoundClass.SOUNDS,
+                        dist != null
+                                ? dist.floatValue()
+                                : Float.NaN);
+            } else {
+                fetch$default(this,
+                        com.lumiyaviewer.lumiya.slproto
+                                .chat.Typing9171
+                                .TYPING_SOUND_UUID,
+                        Purpose.TRIGGER, 1.0f, null,
+                        false,
+                        SoundManager.SoundClass.SOUNDS,
+                        position, false, null, 312,
+                        null);
+            }
+        } catch (Throwable ignored) {
         }
     }
 

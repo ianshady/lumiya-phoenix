@@ -713,6 +713,30 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                         other.drawableTextureParams);
     }
 
+    /* BUILD 9.169: holder verdict equality for
+     * batch-verification reuse (Perf9169). Caller
+     * guarantees equal texture params and identical
+     * static face state (the batch plan's grouping
+     * construction), so classification, auto-mask,
+     * placeholder suppression and live-media answers
+     * are decided by exactly these fields plus the
+     * shared params: hasAlphaLayer/alphaMask/
+     * alphaOpaque/everLoaded and loaded-null-ness
+     * (suppression). Equal here means the head's
+     * answers are this face's answers. */
+    public final boolean sameVerdictAs9169(
+            DrawableFaceTexture other) {
+        return other != null
+                && this.hasAlphaLayer
+                        == other.hasAlphaLayer
+                && this.alphaMask == other.alphaMask
+                && this.alphaOpaque
+                        == other.alphaOpaque
+                && this.everLoaded == other.everLoaded
+                && (this.loadedTexture == null)
+                        == (other.loadedTexture == null);
+    }
+
     /* BUILD 9.44: placeholder-suppression equality for the
      * face-run merge -- a run must not mix a suppressed face
      * with a drawn one. */

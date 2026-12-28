@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD 9.171: settings tidy-up. Organisation and
+     labels only; every key, default, entry list and
+     dependency below is unchanged from 9.170. -->
+<PreferenceScreen android:title="Lighting and shadows"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="Lighting">
+        <CheckBoxPreference android:title="Dynamic lighting" android:key="gl_dynamic_lighting" android:summary="Light from local light prims (lamps, club lights). Advanced rendering only" android:defaultValue="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Shadows">
+        <CheckBoxPreference android:title="Shadows" android:key="gl_shadows" android:summary="Sun shadows around you. Advanced rendering only; may cost FPS and add heat" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Shadow culling" android:key="gl_shadow_culling" android:summary="When Shadows are on, submit shadow casters in batches and skip tiny distant casters whose shadows are smaller than the shadow map can show, for FPS. Turn off if shadows look wrong" android:defaultValue="true" />
+    </PreferenceCategory>
+</PreferenceScreen>

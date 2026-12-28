@@ -604,7 +604,25 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
                     "5", "7.5", "10", "15", "30", "60",
                     "120", "300", "600"});
             fade.setDefaultValue("7.5");
-            getPreferenceScreen().addPreference(fade);
+            /* BUILD 9.171: settings tidy-up -- the
+             * fade row joins the Appearance page's
+             * first category instead of floating
+             * below it. Key/default unchanged. */
+            androidx.preference.Preference first9171 =
+                    getPreferenceScreen()
+                            .getPreferenceCount() > 0
+                    ? getPreferenceScreen()
+                            .getPreference(0) : null;
+            if (first9171 instanceof
+                    androidx.preference
+                            .PreferenceCategory) {
+                ((androidx.preference
+                        .PreferenceCategory) first9171)
+                        .addPreference(fade);
+            } else {
+                getPreferenceScreen()
+                        .addPreference(fade);
+            }
         }
         /* BUILD 9.67: Privacy proximity alarm page. */
         if (findPreference("privacy_alarm_add") != null) {

@@ -348,6 +348,25 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
     private final boolean sendTypingNotify(ChatterID chatterID, boolean z) {
         UserManager userManager;
         SLAgentCircuit activeAgentCircuit;
+        /* BUILD 9.171: nearby-chat typing notifies
+         * (start/stop + typing animation). */
+        if (chatterID instanceof ChatterID.ChatterIDLocal) {
+            try {
+                UserManager localManager =
+                        chatterID.getUserManager();
+                SLAgentCircuit localCircuit =
+                        localManager == null ? null
+                                : localManager
+                                        .getActiveAgentCircuit();
+                if (localCircuit == null) {
+                    return false;
+                }
+                localCircuit.sendLocalTypingNotify9171(z);
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
         if (!(chatterID instanceof ChatterID.ChatterIDUser) || (userManager = ((ChatterID.ChatterIDUser) chatterID).getUserManager()) == null || (activeAgentCircuit = userManager.getActiveAgentCircuit()) == null) {
             return false;
         }
@@ -934,6 +953,44 @@ public final class ChatFragment extends UserFunctionsFragment implements View.On
             TypingIndicatorView typingIndicatorView = (TypingIndicatorView) view.findViewById(R.id.typing_indicator);
             if (typingIndicatorView != null) {
                 typingIndicatorView.setChatterID(chatterID);
+            }
+            /* BUILD 9.171: clear who-is-typing label
+             * above the input row. */
+            try {
+                if (view instanceof android.view.ViewGroup) {
+                    android.view.ViewGroup root9171 =
+                            (android.view.ViewGroup) view;
+                    TypingLabelView label9171 = null;
+                    for (int i9171 = 0;
+                            i9171 < root9171.getChildCount();
+                            i9171++) {
+                        if (root9171.getChildAt(i9171)
+                                instanceof TypingLabelView) {
+                            label9171 = (TypingLabelView)
+                                    root9171.getChildAt(
+                                            i9171);
+                            break;
+                        }
+                    }
+                    if (label9171 == null) {
+                        label9171 = new TypingLabelView(
+                                view.getContext());
+                        root9171.addView(label9171,
+                                Math.min(1,
+                                        root9171
+                                                .getChildCount()),
+                                new android.view.ViewGroup
+                                        .LayoutParams(
+                                                android.view.ViewGroup
+                                                        .LayoutParams
+                                                        .MATCH_PARENT,
+                                                android.view.ViewGroup
+                                                        .LayoutParams
+                                                        .WRAP_CONTENT));
+                    }
+                    label9171.setChatterID(chatterID);
+                }
+            } catch (Throwable ignored) {
             }
             VoiceStatusView voiceStatusView = (VoiceStatusView) view.findViewById(R.id.voice_status_view);
             if (voiceStatusView != null) {

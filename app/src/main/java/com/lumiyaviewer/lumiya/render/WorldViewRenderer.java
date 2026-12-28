@@ -1105,6 +1105,10 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     }
                     iArr2 = iArr;
                     renderContext.clearFaceTexture();
+                    /* BUILD 9.166 per-pass CPU timing
+                     * stamps (Perf9166; submission
+                     * time only, no glFinish). */
+                    long t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                     /* BUILD 9.106: pass 1 in build-sorted
                      * opaque order (program+texture);
                      * pass 2 below keeps reverse depth. */
@@ -1236,6 +1240,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     try {
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_OPAQUE9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         DrawableTerrainPatch.INSTANCE.GLPrepare(renderContext);
                         Perf9131.gcIteratorLoops++;
                         for (int ti9131 = 0;
@@ -1252,6 +1258,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             GLES10.glEnable(3042);
                             GLES10.glEnable(3008);
                         }
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_TERRAIN9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         Perf9131.gcIteratorLoops++;
                         for (int ai9131 = 0;
                                 ai9131 < drawList.avatars.size();
@@ -1338,6 +1346,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 renderContext.getRenderBackend().endFrame(renderContext);
                             }
                         }
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_AVATAR9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         try {
                             if (renderContext.getHasGL20() && (windlightSky = renderContext.getWindlightSky()) != null) {
                                 windlightSky.GLDraw(renderContext, this.cameraParams.getHeading(), this.cameraParams.getTilt());
@@ -1347,7 +1357,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             }
                             renderContext.setCurPrimProgram(null);
                             renderContext.clearFaceTexture();
-                            /* BUILD 9.109: blended pass 2 in
+                            com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_SKY9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
+                        /* BUILD 9.109: blended pass 2 in
                              * per-object camera-depth order
                              * (DrawList.buildAlphaOrder),
                              * not depth-bin reverse. */
@@ -1438,7 +1450,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 }
                             }
                             try {
-                                sLParticleSim = this.particleSim;
+                                com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_ALPHA9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
+                        sLParticleSim = this.particleSim;
                                 if (sLParticleSim != null) {
                                     this.particleRenderer.draw(renderContext, sLParticleSim);
                                 }
@@ -1827,6 +1841,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         }
                         iArr2 = iArr;
                         renderContext.clearFaceTexture();
+                        long t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         /* BUILD 9.126: occlusion culling
                          * for the offset eye too -- the
                          * modelView already carries the
@@ -1850,6 +1865,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         }
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_OPAQUE9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         DrawableTerrainPatch.INSTANCE.GLPrepare(renderContext);
                         Perf9131.gcIteratorLoops++;
                         for (int ti9131 = 0;
@@ -1866,6 +1883,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                             GLES10.glEnable(3042);
                             GLES10.glEnable(3008);
                         }
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_TERRAIN9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         Perf9131.gcIteratorLoops++;
                         for (int ai9131 = 0;
                                 ai9131 < drawList.avatars.size();
@@ -1884,6 +1903,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 z13 = true;
                             }
                         }
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_AVATAR9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         if (renderContext.getHasGL20()) {
                             windlightSky.GLDraw(renderContext, this.cameraParams.getHeading(), this.cameraParams.getTilt());
                         } else if (renderContext.getBasicSky() != null) {
@@ -1891,6 +1912,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                         }
                         renderContext.setCurPrimProgram(null);
                         renderContext.clearFaceTexture();
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_SKY9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         /* BUILD 9.109: blended pass 2 in
                          * per-object camera-depth order. */
 int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.viewX, frustrumInfo.viewY, frustrumInfo.viewZ);
@@ -1900,6 +1923,8 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                             c2 = 2;
                             arrayList.get(i2).Draw(renderContext, 2);
                         }
+                        com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_ALPHA9166, t9166);
+                        t9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
                         sLParticleSim = this.particleSim;
                         if (sLParticleSim != null) {
                             this.particleRenderer.draw(renderContext, sLParticleSim);
@@ -2152,6 +2177,7 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                 c = 2;
                 z2 = true;
             }
+            long tFxaa9166 = com.lumiyaviewer.lumiya.render.Perf9166.now9166();
             if (renderContext.getHasGL20() && renderContext.getUseFXAA() && this.colorbuffers != null) {
                 GLES20.glBindFramebuffer(36160, this.systemFramebuffer[0]);
                 if (viewport != null) {
@@ -2176,6 +2202,8 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                 GLES20.glTexParameteri(LegacyGlesBackend.GL_TEXTURE_2D, 10243, 33071);
                 GLES20.glActiveTexture(33984);
                 renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
+                com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_FXAA9166,
+                        tFxaa9166);
             }
             renderContext.getRenderBackend().endFrame(renderContext);
         }
@@ -2298,6 +2326,22 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
             /* BUILD 9.125: rotate draw-call counters. */
             com.lumiyaviewer.lumiya.render.drawable
                     .DrawBatching.beginFrame();
+            /* BUILD 9.168: rotate avatar-pass
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9168
+                    .beginFrame9168();
+            /* BUILD 9.169: rotate opaque-pass
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9169
+                    .beginFrame9169();
+            /* BUILD 9.170: rotate glow/avatar
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9170
+                    .beginFrame9170();
+            /* BUILD 9.171: rotate avatar/impostor
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9171
+                    .beginFrame9171();
             /* BUILD 9.126: rotate occlusion counters. */
             com.lumiyaviewer.lumiya.render.spatial
                     .OcclusionCull.beginFrame();

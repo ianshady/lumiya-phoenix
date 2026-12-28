@@ -539,7 +539,35 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         computePelvisTranslate(avatarSkeleton);
         renderContext.glObjWorldTranslatef(this.pelvisTranslateX, this.pelvisTranslateY, this.pelvisTranslateZ);
         renderContext.objWorldMatrix.getMatrix(this.localAviWorldMatrix, 0);
-        glPrepare(renderContext, avatarSkeleton.getJointMatrix());
+        /* BUILD 9.170 (Perf9170): skip the system-
+         * body palette/lighting upload when every
+         * part is hidden (mesh body worn) -- no part
+         * draws, worn linksets stage their own
+         * programs, and setCurPrimProgram(null)
+         * after the parts loop still forces the next
+         * bind. GL20 only; ES1 prepare is exact. */
+        boolean anyVisiblePart9170 = false;
+        boolean simplified9170 = isSimplifiedTier();
+        for (MeshIndex partIndex9170
+                : MeshIndex.VALUES) {
+            if (simplified9170
+                    || !this.hiddenParts
+                            .contains(partIndex9170)) {
+                anyVisiblePart9170 = true;
+                break;
+            }
+        }
+        if (com.lumiyaviewer.lumiya.render.Perf9170
+                .bodyPrepareSkip9170(
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9170.enabled9170(),
+                        renderContext.getHasGL20(),
+                        anyVisiblePart9170)) {
+            com.lumiyaviewer.lumiya.render.Perf9170
+                    .noteBodyPrepareSkipped9170();
+        } else {
+            glPrepare(renderContext, avatarSkeleton.getJointMatrix());
+        }
         MeshIndex[] meshIndexArr = MeshIndex.VALUES;
         int length = meshIndexArr.length;
         int i = 0;
@@ -727,16 +755,37 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         AvatarProgram avatarProgram = renderContext.getAvatarProgram();
         Intrinsics.checkNotNull(avatarProgram);
         GLES20.glUseProgram(avatarProgram.getHandle());
-        GLES20.glUniform1i(renderContext.getAvatarProgram().sTexture, 0);
-        GLES20.glUniform4f(renderContext.getAvatarProgram().uObjCoordScale, 1.0f, 1.0f, 1.0f, 1.0f);
+        /* BUILD 9.171: frame-fixed avatar-program
+         * state (sTexture, uObjCoordScale, lighting)
+         * restaged per avatar draw; skip identical
+         * repeats in the same frame/pass (Perf9171).
+         * MVP/mode/cutoff/joints below always upload. */
+        boolean lightingStaged9171 = com.lumiyaviewer
+                .lumiya.render.Perf9171
+                .lightingStaged9171(renderContext);
+        if (!lightingStaged9171) {
+            GLES20.glUniform1i(renderContext.getAvatarProgram().sTexture, 0);
+            GLES20.glUniform4f(renderContext.getAvatarProgram().uObjCoordScale, 1.0f, 1.0f, 1.0f, 1.0f);
+        }
         renderContext.glModelApplyMatrix(renderContext.getAvatarProgram().uMVPMatrix);
-        renderContext.getAvatarProgram().SetupLighting(renderContext, renderContext.getWindlightPreset());
+        if (!lightingStaged9171) {
+            renderContext.getAvatarProgram().SetupLighting(renderContext, renderContext.getWindlightPreset());
+        }
         /* BUILD 9.95: system body caster mode 5 / scene
          * classic 0 (AvatarProgram stages no material
          * mode elsewhere; defaults restored each draw). */
         if (renderContext.getAvatarProgram().uMatModeBasic != -1) {
+            /* BUILD 9.167: system body is a cutoff
+             * -1 caster -- mode 6 (no diffuse sample)
+             * with Shadow culling on, exact 9.166
+             * mode 5 with it off (Perf9167). */
             GLES20.glUniform1i(renderContext.getAvatarProgram().uMatModeBasic,
-                    renderContext.shadowCasterPass ? 5 : 0);
+                    com.lumiyaviewer.lumiya.render.Perf9167
+                            .casterMode9167(
+                                    renderContext.shadowCasterPass,
+                                    com.lumiyaviewer.lumiya
+                                            .render.Perf9166
+                                            .enabled9166()));
         }
         if (renderContext.getAvatarProgram().uAlphaCutoffBasic != -1) {
             GLES20.glUniform1f(renderContext.getAvatarProgram().uAlphaCutoffBasic,
@@ -1614,7 +1663,14 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             }
             if (budgetOk9143) {
             this.impostorTexStale9141 = false;
-            if (!captureImpostor(rc, rect)) {
+            long t9166 = com.lumiyaviewer.lumiya.render
+                    .Perf9166.now9166();
+            boolean captured9166 = captureImpostor(rc, rect);
+            com.lumiyaviewer.lumiya.render.Perf9166
+                    .notePass9166(com.lumiyaviewer.lumiya
+                            .render.Perf9166
+                            .PASS_IMPOSTOR9166, t9166);
+            if (!captured9166) {
                 if (this.impostorTex == 0) {
                     this.impostorFailed = true;
                 }

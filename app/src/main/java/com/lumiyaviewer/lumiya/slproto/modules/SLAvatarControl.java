@@ -465,6 +465,40 @@ public class SLAvatarControl extends SLModule {
         return out;
     }
 
+    /* BUILD 9.171: own typing animation request
+     * (Firestorm ANIM_AGENT_TYPE start/stop).
+     * Start honours typing_animation; stop is
+     * always sent so the animation cannot stick
+     * if the setting flips mid-typing. */
+    public final void sendTypingAnimation9171(
+            boolean start) {
+        try {
+            if (start && !com.lumiyaviewer.lumiya
+                    .GlobalOptions.INSTANCE
+                    .getInstance()
+                    .typingAnimationEnabled) {
+                return;
+            }
+            AgentAnimation msg = newAgentAnimation();
+            AgentAnimation.AnimationList entry =
+                    new AgentAnimation.AnimationList();
+            entry.AnimID = com.lumiyaviewer.lumiya
+                    .slproto.chat.Typing9171
+                    .TYPING_ANIM_UUID;
+            entry.StartAnim = start;
+            msg.AnimationList_Fields.add(entry);
+            SendMessage(msg);
+            if (start) {
+                com.lumiyaviewer.lumiya.slproto.chat
+                        .Typing9171.animStarted9171++;
+            } else {
+                com.lumiyaviewer.lumiya.slproto.chat
+                        .Typing9171.animStopped9171++;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private AgentAnimation newAgentAnimation() {
         AgentAnimation msg = new AgentAnimation();
         msg.AgentData_Field.AgentID =
