@@ -60,6 +60,10 @@ public final class ObjectEditPanel9158 {
         void onEditDone9158();
         void onEditTake9160();
         void onEditReset9163();
+        void onEditDelete9181();
+        void onEditContents9181();
+        void onEditColour9182();
+        void onEditTexture9182();
     }
 
     /* Hold timing: first repeat after 350 ms (so a
@@ -284,7 +288,96 @@ public final class ObjectEditPanel9158 {
                         dp(context, BUTTON_DP9160));
         resetLp.topMargin = dp(context, 4.0f);
         rowReset.addView(reset, resetLp);
+        /* BUILD 9.181 Contents: add inventory items
+         * into this rezzed object (Firestorm Contents
+         * tab / drag-drop parity). */
+        Button contents = smallButton(context,
+                "Contents");
+        contents.setContentDescription(
+                "Add items to object contents");
+        contents.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        stopRepeat();
+                        listener.onEditContents9181();
+                    }
+                });
+        LinearLayout.LayoutParams contentsLp =
+                new LinearLayout.LayoutParams(
+                        dp(context, 96.0f),
+                        dp(context, BUTTON_DP9160));
+        contentsLp.topMargin = dp(context, 4.0f);
+        contentsLp.leftMargin = dp(context, 4.0f);
+        rowReset.addView(contents, contentsLp);
         root.addView(rowReset);
+        /* BUILD 9.181 Delete: derez to Trash after
+         * confirmation, own centred row so it is
+         * never a fat-finger neighbour of Take. */
+        LinearLayout rowDelete = row(context);
+        Button delete = smallButton(context, "Delete");
+        delete.setTextColor(0xFFFF9A9A);
+        delete.setContentDescription(
+                "Delete object to Trash");
+        delete.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        stopRepeat();
+                        listener.onEditDelete9181();
+                    }
+                });
+        LinearLayout.LayoutParams deleteLp =
+                new LinearLayout.LayoutParams(
+                        dp(context, 140.0f),
+                        dp(context, BUTTON_DP9160));
+        deleteLp.topMargin = dp(context, 4.0f);
+        rowDelete.addView(delete, deleteLp);
+        root.addView(rowDelete);
+        /* BUILD 9.182 Colour / Texture: Firestorm
+         * Texture tab parity for the edit root prim
+         * (all faces or one face, chosen in the
+         * picker dialogs). Own centred row under
+         * Delete. */
+        LinearLayout rowAppearance = row(context);
+        Button colour = smallButton(context,
+                "Colour");
+        colour.setContentDescription(
+                "Edit object colour");
+        colour.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        stopRepeat();
+                        listener.onEditColour9182();
+                    }
+                });
+        LinearLayout.LayoutParams colourLp =
+                new LinearLayout.LayoutParams(
+                        dp(context, 96.0f),
+                        dp(context, BUTTON_DP9160));
+        colourLp.topMargin = dp(context, 4.0f);
+        rowAppearance.addView(colour, colourLp);
+        Button texture = smallButton(context,
+                "Texture");
+        texture.setContentDescription(
+                "Edit object texture");
+        texture.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        stopRepeat();
+                        listener.onEditTexture9182();
+                    }
+                });
+        LinearLayout.LayoutParams textureLp =
+                new LinearLayout.LayoutParams(
+                        dp(context, 96.0f),
+                        dp(context, BUTTON_DP9160));
+        textureLp.topMargin = dp(context, 4.0f);
+        textureLp.leftMargin = dp(context, 4.0f);
+        rowAppearance.addView(texture, textureLp);
+        root.addView(rowAppearance);
         syncSpinner9160(context);
     }
 

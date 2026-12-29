@@ -157,6 +157,7 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
     private Button wearSelectedButton;
     private Button addSelectedButton;
     private Button detachSelectedButton;
+    private Button deleteSelectedButton;
     // Build 9.55: browsing state preservation. Scroll is
     // captured per view identity (folder / search string /
     // active filter + pruned-folder stack) so wear/add and
@@ -1176,6 +1177,10 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                     this.detachSelectedButton.setEnabled(
                             !wornSelectedEntries().isEmpty());
                 }
+                if (this.deleteSelectedButton != null) {
+                    this.deleteSelectedButton.setEnabled(
+                            this.invSelection.count() > 0);
+                }
             }
         }
     }
@@ -1204,8 +1209,31 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         Button button = new Button(context);
         button.setText(text);
         button.setAllCaps(false);
+        /* BUILD 9.181 tidy: default button minimum
+         * width + padding made the filter/selection
+         * rows wrap and overlap ("Wear exactly this"
+         * over two lines, summary squeezed). Compact
+         * single-line buttons, ellipsised, 13sp. */
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.0f);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(dp(40));
+        button.setMinimumHeight(dp(40));
+        button.setPadding(dp(8), 0, dp(8), 0);
         button.setOnClickListener(listener);
         return button;
+    }
+
+    private LinearLayout.LayoutParams barWeight() {
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1.0f);
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
+        return lp;
     }
 
     private void buildInventoryBars(View root) {
@@ -1284,6 +1312,11 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         row1.setOrientation(LinearLayout.HORIZONTAL);
         this.selectionSummary = new TextView(context);
         this.selectionSummary.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        this.selectionSummary.setSingleLine(true);
+        this.selectionSummary.setEllipsize(
+                TextUtils.TruncateAt.END);
+        this.selectionSummary.setTextSize(
+                TypedValue.COMPLEX_UNIT_SP, 13.0f);
         row1.addView(this.selectionSummary,
                 new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
@@ -1300,26 +1333,31 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
             applyFilterAndSelection();
         }));
         selection.addView(row1);
+        /* BUILD 9.181 tidy: two weighted buttons per
+         * row (Wear|Add, then Detach|Delete) so no
+         * label wraps or overlaps at phone width. */
         LinearLayout row2 = new LinearLayout(context);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         this.wearSelectedButton = barButton(context, "Wear exactly this",
                 v -> confirmWearSelected(true));
-        row2.addView(this.wearSelectedButton,
-                new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        row2.addView(this.wearSelectedButton, barWeight());
         this.addSelectedButton = barButton(context, "Add to outfit",
                 v -> confirmWearSelected(false));
-        row2.addView(this.addSelectedButton,
-                new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        row2.addView(this.addSelectedButton, barWeight());
+        selection.addView(row2);
+        LinearLayout row3 = new LinearLayout(context);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
         // Build 9.55: detach the worn item(s) in the
         // selection, alongside Wear/Add.
         this.detachSelectedButton = barButton(context, "Detach",
                 v -> confirmDetachSelected());
-        row2.addView(this.detachSelectedButton,
-                new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
-        selection.addView(row2);
+        row3.addView(this.detachSelectedButton, barWeight());
+        /* BUILD 9.181: Delete the selection, to the
+         * Trash folder, after confirmation. */
+        this.deleteSelectedButton = barButton(context, "Delete",
+                v -> confirmDeleteSelected9181());
+        row3.addView(this.deleteSelectedButton, barWeight());
+        selection.addView(row3);
         selection.setVisibility(View.GONE);
         this.selectionBar = selection;
         layout.addView(selection, 1,
@@ -1567,18 +1605,332 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                 .show();
     }
 
+    /* BUILD 9.181: Delete every selected item after
+     * one confirmation. Classification mirrors the
+     * existing single-item delete
+     * (InventoryFragmentHelper.DeleteInventoryEntry):
+     * trashable non-links move to the Trash folder
+     * (TrashInventoryItem -> MoveInventoryItem to
+     * special folder 14, reliable, folder refresh on
+     * ack); links delete only the link and items
+     * already in Trash delete permanently
+     * (RemoveInventoryItem). The dialog says which
+     * counts go where, and warns about worn items.
+     * Cancel sends nothing. */
+    private void confirmDeleteSelected9181() {
+        preserveScrollForReturn(true);
+        final List<SLInventoryEntry> selected =
+                new ArrayList<>(this.invSelection.entries());
+        if (selected.isEmpty()) {
+            disarmScrollRestore();
+            Toast.makeText(getContext(),
+                    "Nothing selected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        if (circuit == null || circuit.getModules() == null
+                || circuit.getModules().getInventory() == null) {
+            disarmScrollRestore();
+            Toast.makeText(getContext(),
+                    "Not connected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final SLInventory inventory =
+                circuit.getModules().getInventory();
+        int trash = 0;
+        int permanent = 0;
+        int worn = 0;
+        for (SLInventoryEntry entry : selected) {
+            if (com.lumiyaviewer.lumiya.render.Perf9181
+                    .classifyDelete9181(
+                            inventory.canMoveToTrash(entry),
+                            entry.isLink())
+                    == com.lumiyaviewer.lumiya.render.Perf9181
+                            .DELETE_TRASH9181) {
+                trash++;
+            } else {
+                permanent++;
+            }
+            SLInventoryEntry target = resolveLinkEntry(entry,
+                    inventoryDatabase());
+            if (isWornEntry(target != null ? target : entry)) {
+                worn++;
+            }
+        }
+        StringBuilder message = new StringBuilder();
+        message.append("Delete these ").append(selected.size())
+                .append(" selected item(s)?");
+        if (trash > 0) {
+            message.append("\n\n").append(trash)
+                    .append(" item(s) will move to your Trash folder.");
+        }
+        if (permanent > 0) {
+            message.append("\n\n").append(permanent)
+                    .append(" item(s) are links or already in Trash"
+                            + " and will be deleted permanently"
+                            + " (a link deletes only the link).");
+        }
+        if (worn > 0) {
+            message.append("\n\n").append(worn)
+                    .append(" selected item(s) are currently worn.");
+        }
+        new AlertDialog.Builder(getContext())
+                .setMessage(message.toString())
+                .setPositiveButton("Delete",
+                        (dialog, which) -> {
+                            SLAgentCircuit data =
+                                    this.agentCircuit.getData();
+                            if (data == null
+                                    || data.getModules() == null
+                                    || data.getModules()
+                                            .getInventory() == null) {
+                                return;
+                            }
+                            SLInventory inv = data.getModules()
+                                    .getInventory();
+                            for (SLInventoryEntry entry : selected) {
+                                if (com.lumiyaviewer.lumiya.render
+                                        .Perf9181.classifyDelete9181(
+                                                inv.canMoveToTrash(entry),
+                                                entry.isLink())
+                                        == com.lumiyaviewer.lumiya
+                                                .render.Perf9181
+                                                .DELETE_TRASH9181) {
+                                    inv.TrashInventoryItem(entry);
+                                    com.lumiyaviewer.lumiya.render
+                                            .Perf9181.trash9181++;
+                                } else {
+                                    inv.DeleteInventoryItem(entry);
+                                    com.lumiyaviewer.lumiya.render
+                                            .Perf9181.permanent9181++;
+                                }
+                            }
+                            this.invSelection.exit();
+                            applyFilterAndSelection();
+                            Toast.makeText(getContext(),
+                                    "Deleting " + selected.size()
+                                            + " item(s)",
+                                    Toast.LENGTH_SHORT).show();
+                        })
+                .setNegativeButton("Cancel",
+                        (dialog, which) ->
+                                disarmScrollRestore())
+                .show();
+    }
+
     private boolean onItemLongClicked(int position) {
         if (!inventoryToolsEnabled() || this.adapter == null) {
             return false;
         }
         SLInventoryEntry item = this.adapter.getItem(position);
-        if (item == null
-                || InventoryFilterSelection.isFolderEntry(item)) {
+        if (item == null) {
             return false;
+        }
+        /* BUILD 9.183: long-touch a folder offers
+         * Open / Delete (Delete confirms first, then
+         * Trash or permanent inside Trash; system
+         * folders refused with a message). Items keep
+         * the 9.181 multi-select entry unchanged. */
+        if (InventoryFilterSelection.isFolderEntry(item)) {
+            showFolderMenu9183(item);
+            return true;
         }
         this.invSelection.enter(item);
         applyFilterAndSelection();
         return true;
+    }
+
+    /* BUILD 9.183: folder long-touch menu. */
+    private void showFolderMenu9183(
+            final SLInventoryEntry folder) {
+        if (getContext() == null || folder == null) {
+            return;
+        }
+        new AlertDialog.Builder(getContext())
+                .setTitle(folder.name)
+                .setItems(new String[]{"Open", "Delete"},
+                        (dialog, which) -> {
+                            if (which == 0) {
+                                if (folder.uuid != null) {
+                                    navigateToFolder(folder.uuid);
+                                }
+                            } else {
+                                confirmDeleteFolder9183(folder);
+                            }
+                        })
+                .show();
+    }
+
+    /* BUILD 9.183: is this folder inside Trash (any
+     * ancestor is the Trash folder)? Walks the local
+     * DB parent chain, capped; fail-open false. */
+    private boolean folderInTrash9183(
+            SLInventoryEntry folder, SLInventory inventory) {
+        try {
+            UUID trash = inventory.findSpecialFolder(14);
+            if (trash == null) {
+                return false;
+            }
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDatabase();
+            UUID parent = folder.parentUUID;
+            for (int depth = 0; depth < 32 && parent != null;
+                    depth++) {
+                if (trash.equals(parent)) {
+                    return true;
+                }
+                if (db == null) {
+                    return false;
+                }
+                SLInventoryEntry up = db.findEntry(parent);
+                if (up == null) {
+                    return false;
+                }
+                parent = up.parentUUID;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /* BUILD 9.183: descendant count from the local
+     * cache (recursive), -1 when unavailable so the
+     * confirmation simply omits it. The cache may
+     * not hold unfetched contents; wording says
+     * "known" only via the count line itself. */
+    private int folderContents9183(SLInventoryEntry folder) {
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDatabase();
+            if (db == null || folder.get_id() == 0) {
+                return -1;
+            }
+            android.database.Cursor cursor = db.getDb().rawQuery(
+                    "WITH RECURSIVE sub(id) AS ("
+                    + "SELECT _id FROM Entries"
+                    + " WHERE parent_id = ?"
+                    + " UNION ALL SELECT e._id FROM Entries e"
+                    + " JOIN sub ON e.parent_id = sub.id)"
+                    + " SELECT COUNT(*) FROM sub",
+                    new String[]{String.valueOf(folder.get_id())});
+            try {
+                if (cursor.moveToFirst()) {
+                    return cursor.getInt(0);
+                }
+            } finally {
+                cursor.close();
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
+    /* BUILD 9.183: Delete a folder after confirmation.
+     * User folder -> Trash (TrashInventoryItem ->
+     * MoveInventoryItem folder branch reparents via
+     * UpdateInventoryFolder, reliable, refresh on
+     * ack, same path 9.181 item Delete uses). User
+     * folder already in Trash -> permanent
+     * (DeleteInventoryItem folder branch,
+     * RemoveInventoryFolder). System/preferred
+     * folder -> clear refusal, nothing sent.
+     * Cancel sends nothing. */
+    private void confirmDeleteFolder9183(
+            final SLInventoryEntry folder) {
+        preserveScrollForReturn(true);
+        SLAgentCircuit circuit = this.agentCircuit.getData();
+        if (circuit == null || circuit.getModules() == null
+                || circuit.getModules().getInventory() == null) {
+            disarmScrollRestore();
+            Toast.makeText(getContext(),
+                    "Not connected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final SLInventory inventory =
+                circuit.getModules().getInventory();
+        final int kind = com.lumiyaviewer.lumiya.render
+                .Perf9183.classifyFolderDelete9183(
+                        folder.typeDefault,
+                        folderInTrash9183(folder, inventory));
+        if (kind == com.lumiyaviewer.lumiya.render.Perf9183
+                .FOLDER_PROTECTED9183) {
+            disarmScrollRestore();
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .folderProtected9183++;
+            new AlertDialog.Builder(getContext())
+                    .setTitle(folder.name)
+                    .setMessage("This is a system folder"
+                            + " and can't be deleted.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        int contents = folderContents9183(folder);
+        StringBuilder message = new StringBuilder();
+        message.append("Delete the folder \"")
+                .append(folder.name).append("\"?");
+        if (contents > 0) {
+            message.append("\n\nIt contains ")
+                    .append(contents)
+                    .append(" known item(s), including"
+                            + " subfolders.");
+        } else if (contents == 0) {
+            message.append("\n\nIt is empty.");
+        }
+        if (kind == com.lumiyaviewer.lumiya.render.Perf9183
+                .FOLDER_PERMANENT9183) {
+            message.append("\n\nIt is already in Trash,"
+                    + " so it and everything inside will"
+                    + " be deleted permanently.");
+        } else {
+            message.append("\n\nIt and everything inside"
+                    + " will move to your Trash folder.");
+        }
+        new AlertDialog.Builder(getContext())
+                .setMessage(message.toString())
+                .setPositiveButton("Delete",
+                        (dialog, which) -> {
+                            SLAgentCircuit data =
+                                    this.agentCircuit.getData();
+                            if (data == null
+                                    || data.getModules() == null
+                                    || data.getModules()
+                                            .getInventory() == null) {
+                                return;
+                            }
+                            SLInventory inv = data.getModules()
+                                    .getInventory();
+                            if (kind == com.lumiyaviewer.lumiya
+                                    .render.Perf9183
+                                    .FOLDER_PERMANENT9183) {
+                                inv.DeleteInventoryItem(folder);
+                                com.lumiyaviewer.lumiya.render
+                                        .Perf9183
+                                        .folderPermanent9183++;
+                                Toast.makeText(getContext(),
+                                        "Deleting folder "
+                                                + folder.name,
+                                        Toast.LENGTH_SHORT).show();
+                            } else {
+                                inv.TrashInventoryItem(folder);
+                                com.lumiyaviewer.lumiya.render
+                                        .Perf9183
+                                        .folderTrash9183++;
+                                Toast.makeText(getContext(),
+                                        "Moving folder "
+                                                + folder.name
+                                                + " to Trash",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                            applyFilterAndSelection();
+                        })
+                .setNegativeButton("Cancel",
+                        (dialog, which) -> {
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9183.folderCancel9183++;
+                            disarmScrollRestore();
+                        })
+                .show();
     }
 
     private final void navigateToFolder(UUID uuid) {

@@ -452,6 +452,78 @@ public class SLInventory extends SLModule {
         SendMessage(updateTaskInventory);
     }
 
+    /* BUILD 9.181 add-to-contents (Firestorm
+     * LLViewerObject::updateInventory parity):
+     * one reliable UpdateTaskInventory, Key 0
+     * (TASK_INVENTORY_ITEM_KEY, the same key the
+     * existing contents-save path sends), LocalID
+     * = linkset root, InventoryData packed from a
+     * clone whose FolderID is the object UUID --
+     * Firestorm constructs the task item with
+     * parent = object id before packMessage, so
+     * the agent entry itself is never mutated.
+     * On ack, refresh the object's contents and
+     * the source folder (a no-copy item leaves
+     * agent inventory sim-side). Nothing is
+     * removed locally first: if the sim refuses
+     * (no modify/transfer permission), its alert
+     * explains and the item stays put. */
+    public final void AddToTaskInventory9181(
+            final SLInventoryEntry entry, final int localID,
+            java.util.UUID objectUUID) {
+        Intrinsics.checkNotNullParameter(entry, "entry");
+        SLInventoryEntry task = new SLInventoryEntry();
+        task.uuid = entry.uuid;
+        task.parentUUID = objectUUID;
+        task.creatorUUID = entry.creatorUUID;
+        task.ownerUUID = entry.ownerUUID;
+        task.groupUUID = entry.groupUUID;
+        task.baseMask = entry.baseMask;
+        task.ownerMask = entry.ownerMask;
+        task.groupMask = entry.groupMask;
+        task.everyoneMask = entry.everyoneMask;
+        task.nextOwnerMask = entry.nextOwnerMask;
+        task.isGroupOwned = entry.isGroupOwned;
+        task.assetType = entry.assetType;
+        task.invType = entry.invType;
+        task.flags = entry.flags;
+        task.saleType = entry.saleType;
+        task.salePrice = entry.salePrice;
+        task.name = entry.name;
+        task.description = entry.description;
+        task.creationDate = entry.creationDate;
+        final java.util.UUID sourceFolder = entry.parentUUID;
+        DoUpdateTaskInventoryItem(task, localID,
+                new SLMessageEventListener
+                        .SLMessageBaseEventListener() {
+                    @Override
+                    public void onMessageAcknowledged(
+                            SLMessage sLMessage) {
+                        Intrinsics.checkNotNullParameter(
+                                sLMessage, "sLMessage");
+                        UserManager userManager =
+                                SLInventory.this.userManager;
+                        if (userManager == null) {
+                            return;
+                        }
+                        userManager.getObjectsManager()
+                                .requestTaskInventoryUpdate(
+                                        localID);
+                        if (sourceFolder != null) {
+                            userManager.getInventoryManager()
+                                    .requestFolderUpdate(
+                                            sourceFolder);
+                        }
+                    }
+                });
+        com.lumiyaviewer.lumiya.render.Perf9181
+                .contentsAdd9181++;
+        if (!entry.isCopyable()) {
+            com.lumiyaviewer.lumiya.render.Perf9181
+                    .contentsNoCopy9181++;
+        }
+    }
+
     public final void MoveTaskInventory(UUID uuid, int i, UUID uuid2) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         Intrinsics.checkNotNullParameter(uuid2, "uuid2");
@@ -463,6 +535,56 @@ public class SLInventory extends SLModule {
         moveTaskInventory.InventoryData_Field.ItemID = uuid2;
         moveTaskInventory.setReliable(true);
         SendMessage(moveTaskInventory);
+    }
+
+    /* BUILD 9.182 Take one item out of a rezzed
+     * object's contents into agent inventory
+     * (Firestorm LLViewerObject::moveInventory):
+     * one reliable MoveTaskInventory to the
+     * item type's special folder (Objects folder
+     * fallback). Copyable items stay in the
+     * object and a copy lands in inventory;
+     * no-copy items move out -- the sim does
+     * both, nothing is removed locally first,
+     * and a permission refusal surfaces as the
+     * sim alert. This is not RemoveTaskInventory
+     * (that deletes from the object). Returns
+     * false, sending nothing, when no destination
+     * folder is known yet. */
+    public final boolean TakeFromTaskInventory9182(
+            SLInventoryEntry entry, final int localID) {
+        if (entry == null || entry.uuid == null) {
+            return false;
+        }
+        java.util.UUID folder = null;
+        try {
+            int folderType = SLAssetType.INSTANCE
+                    .getByType(entry.assetType)
+                    .getSpecialFolderType();
+            if (folderType >= 0) {
+                folder = findSpecialFolder(folderType);
+            }
+            if (folder == null) {
+                folder = findSpecialFolder(6);
+            }
+        } catch (Exception e9182) {
+            Debug.Warning(e9182);
+            folder = null;
+        }
+        if (folder == null) {
+            return false;
+        }
+        MoveTaskInventory(folder, localID, entry.uuid);
+        com.lumiyaviewer.lumiya.render.Perf9182
+                .contentsTake9182++;
+        UserManager userManager = this.userManager;
+        if (userManager != null) {
+            userManager.getObjectsManager()
+                    .requestTaskInventoryUpdate(localID);
+            userManager.getInventoryManager()
+                    .requestFolderUpdate(folder);
+        }
+        return true;
     }
 
     public final void StartUploadingNotecardContents(final SLInventoryEntry sLInventoryEntry, final UUID uuid, final boolean z, final byte[] bArr, final OnNotecardUpdatedListener onNotecardUpdatedListener) {
@@ -551,34 +673,66 @@ public class SLInventory extends SLModule {
                             Debug.Log("upload reply: " + parseXML.serializeToXML());
                             String asString2 = parseXML.byKey("state").asString();
                             UUID asUUID = parseXML.byKey("new_asset").asUUID();
-                            if (Intrinsics.areEqual(asString2, "complete")) {
+                            /* BUILD 9.182 save-revert fix:
+                             * only state "complete" is a
+                             * saved upload (Firestorm
+                             * llviewerassetupload.cpp).
+                             * Any other state used to fall
+                             * through with str == null,
+                             * which the editor reads as
+                             * success, so a sim-side
+                             * refusal looked saved and
+                             * reverted on reopen. Report
+                             * it as the failure it is. */
+                            if (!com.lumiyaviewer.lumiya.render.Perf9182.uploadComplete9182(asString2)) {
+                                com.lumiyaviewer.lumiya.render.Perf9182.saveStateFail9182++;
+                                Debug.Log("Notecard upload request: upload state not complete: " + asString2);
+                                execute.close();
+                                return "Failed to save contents (upload state: "
+                                        + (asString2 != null ? asString2 : "none") + ")";
+                            }
+                            {
+                                /* BUILD 9.182: adopt the new
+                                 * asset id in memory for task
+                                 * items too (Firestorm
+                                 * finishTaskUpload setAssetId);
+                                 * without it, reopening fetched
+                                 * the old asset and showed the
+                                 * unedited text. */
+                                if (asUUID != null) {
+                                    sLInventoryEntry.assetUUID = asUUID;
+                                }
                                 if (uuid == null) {
                                     InventoryDB inventoryDB = this.db;
-                                    Intrinsics.checkNotNull(inventoryDB);
                                     UUID uuid3 = sLInventoryEntry.uuid;
-                                    Intrinsics.checkNotNull(uuid3);
-                                    SLInventoryEntry findEntry = inventoryDB.findEntry(uuid3);
-                                    if (findEntry != null) {
-                                        findEntry.assetUUID = asUUID;
-                                        this.db.saveEntry(findEntry);
+                                    if (inventoryDB != null && uuid3 != null) {
+                                        SLInventoryEntry findEntry = inventoryDB.findEntry(uuid3);
+                                        if (findEntry != null) {
+                                            findEntry.assetUUID = asUUID;
+                                            this.db.saveEntry(findEntry);
+                                        }
                                     }
                                     UserManager userManager = this.userManager;
-                                    Intrinsics.checkNotNull(userManager);
-                                    InventoryManager inventoryManager = userManager.getInventoryManager();
                                     UUID uuid4 = sLInventoryEntry.parentUUID;
-                                    Intrinsics.checkNotNull(uuid4);
-                                    inventoryManager.requestFolderUpdate(uuid4);
-                                }
-                                if (parseXML.keyExists("compiled") && !parseXML.byKey("compiled").asBoolean() && parseXML.keyExists("errors")) {
-                                    LLSDNode byKey = parseXML.byKey("errors");
-                                    String result = "";
-                                    for (int i = 0; i < byKey.getCount(); i++) {
-                                        if (i != 0) {
-                                            result = result + "; ";
-                                        }
-                                        result = result + byKey.byIndex(i).asString();
+                                    if (userManager != null && uuid4 != null) {
+                                        userManager.getInventoryManager().requestFolderUpdate(uuid4);
                                     }
-                                    str = result;
+                                }
+                                if (parseXML.keyExists("compiled") && !parseXML.byKey("compiled").asBoolean()) {
+                                    if (parseXML.keyExists("errors")) {
+                                        LLSDNode byKey = parseXML.byKey("errors");
+                                        String result = "";
+                                        for (int i = 0; i < byKey.getCount(); i++) {
+                                            if (i != 0) {
+                                                result = result + "; ";
+                                            }
+                                            result = result + byKey.byIndex(i).asString();
+                                        }
+                                        str = result.isEmpty()
+                                                ? "Script failed to compile" : result;
+                                    } else {
+                                        str = "Script failed to compile";
+                                    }
                                 }
                             }
                             execute.close();
@@ -1771,8 +1925,40 @@ public class SLInventory extends SLModule {
             contentsChanged = true;
         }
         if (uuid2 != null) {
+            /* BUILD 9.182 save-revert fix: after a
+             * completed task upload, refresh the
+             * object's contents so the list carries
+             * the new assetUUID; reopening the item
+             * then fetches the saved text instead of
+             * the stale cached asset (Firestorm
+             * finishTaskUpload refreshFromInventory).
+             * Failures pass straight through to the
+             * editor's error line, edits intact. */
+            final OnNotecardUpdatedListener taskListener9182 =
+                    new OnNotecardUpdatedListener() {
+                        @Override
+                        public void onNotecardUpdated(
+                                SLInventoryEntry entry9182,
+                                String error9182) {
+                            if (error9182 == null) {
+                                com.lumiyaviewer.lumiya.render
+                                        .Perf9182.saveRefresh9182++;
+                                UserManager userManager =
+                                        SLInventory.this.userManager;
+                                if (userManager != null && i != 0) {
+                                    userManager.getObjectsManager()
+                                            .requestTaskInventoryUpdate(i);
+                                }
+                            }
+                            if (onNotecardUpdatedListener != null) {
+                                onNotecardUpdatedListener
+                                        .onNotecardUpdated(
+                                                entry9182, error9182);
+                            }
+                        }
+                    };
             if (!contentsChanged || sLInventoryEntry == null) {
-                StartUploadingNotecardContents(sLInventoryEntry, uuid2, z, bArr, onNotecardUpdatedListener);
+                StartUploadingNotecardContents(sLInventoryEntry, uuid2, z, bArr, taskListener9182);
                 return;
             }
             sLInventoryEntry.name = str;
@@ -1782,9 +1968,10 @@ public class SLInventory extends SLModule {
                 public void onMessageAcknowledged(SLMessage sLMessage) {
                     Intrinsics.checkNotNullParameter(sLMessage, "sLMessage");
                     UserManager userManager = SLInventory.this.userManager;
-                    Intrinsics.checkNotNull(userManager);
-                    userManager.getObjectsManager().requestTaskInventoryUpdate(i);
-                    SLInventory.this.StartUploadingNotecardContents(sLInventoryEntry, uuid2, z, bArr, onNotecardUpdatedListener);
+                    if (userManager != null) {
+                        userManager.getObjectsManager().requestTaskInventoryUpdate(i);
+                    }
+                    SLInventory.this.StartUploadingNotecardContents(sLInventoryEntry, uuid2, z, bArr, taskListener9182);
                 }
             });
             return;
@@ -2064,4 +2251,89 @@ public class SLInventory extends SLModule {
         Intrinsics.checkNotNullParameter(uuid, "$uuid");
         this$0.onFetchCompleteInternal($j, uuid, $z, $z2);
     }
+    /* BUILD 9.182 PBR material apply (Firestorm
+     * LLGLTFMaterialList::queueApply +
+     * modifyMaterialCoro): POST the
+     * ModifyMaterialParams capability an LLSD
+     * array of {object_id, side, asset_id,
+     * gltf_json:""} -- empty gltf_json clears any
+     * override so the material asset shows as
+     * authored. One request per side so a side
+     * the prim does not have cannot reject the
+     * faces it does; sides -1 means all of
+     * 0..8. Blocking: call off the UI thread.
+     * Returns how many sides the sim accepted. */
+    public final int applyPbrMaterial9182(
+            UUID objectID, int side,
+            UUID materialAssetID) {
+        if (objectID == null
+                || materialAssetID == null) {
+            return 0;
+        }
+        String cap;
+        try {
+            cap = getCaps().getCapabilityOrThrow(
+                    SLCaps.SLCapability
+                            .ModifyMaterialParams);
+        } catch (Exception e) {
+            return 0;
+        }
+        int first = side < 0 ? 0 : side;
+        int last = side < 0 ? 8 : side;
+        int ok = 0;
+        for (int s = first; s <= last; s++) {
+            try {
+                LLSDArray body = new LLSDArray();
+                body.add(new LLSDMap(
+                        new LLSDMap.LLSDMapEntry(
+                                "object_id",
+                                new LLSDUUID(objectID)),
+                        new LLSDMap.LLSDMapEntry(
+                                "side",
+                                new LLSDInt(s)),
+                        new LLSDMap.LLSDMapEntry(
+                                "asset_id",
+                                new LLSDUUID(
+                                        materialAssetID)),
+                        new LLSDMap.LLSDMapEntry(
+                                "gltf_json",
+                                new LLSDString(""))));
+                /* BUILD 9.183: count only a reply
+                 * that says success (Firestorm
+                 * modifyMaterialCoro checks
+                 * result["success"]); 9.182 counted
+                 * any HTTP reply, so a sim refusal
+                 * still toasted "applied". A reply
+                 * with no success key keeps the old
+                 * count (some regions omit it). */
+                com.lumiyaviewer.lumiya.slproto.llsd
+                        .LLSDNode reply =
+                        new LLSDXMLRequest()
+                                .PerformRequest(
+                                        cap, body);
+                boolean accepted = true;
+                try {
+                    if (reply != null
+                            && reply.keyExists(
+                                    "success")) {
+                        accepted = reply.byKey(
+                                "success")
+                                .asBoolean();
+                    }
+                } catch (Exception ignored) {
+                }
+                if (accepted) {
+                    ok++;
+                }
+            } catch (Exception e) {
+                Debug.Warning(e);
+            }
+        }
+        if (ok > 0) {
+            com.lumiyaviewer.lumiya.render.Perf9182
+                    .pbrApply9182++;
+        }
+        return ok;
+    }
+
 }

@@ -2676,6 +2676,106 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         return this.primDrawParams;
     }
 
+    /* BUILD 9.182: the raw (pre-material-override)
+     * draw params, for colour/texture editing --
+     * editing from the effective params would bake
+     * PBR tint into the legacy texture entry. */
+    public final PrimDrawParams
+            getRawDrawParams9182() {
+        return this.rawDrawParams != null
+                ? this.rawDrawParams
+                : this.primDrawParams;
+    }
+
+    /* BUILD 9.183: every prim in this linkset
+     * (root first, then descendants, avatars
+     * excluded). Colour/texture/PBR act on the
+     * whole linkset like Firestorm's selection;
+     * 9.182 acted on the root only, which is
+     * invisible when the visible prims are
+     * children. */
+    public final java.util.List<SLObjectInfo>
+            linksetPrims9183() {
+        java.util.List<SLObjectInfo> out =
+                new java.util.ArrayList<>();
+        out.add(this);
+        try {
+            java.util.ArrayDeque<SLObjectInfo> queue =
+                    new java.util.ArrayDeque<>();
+            queue.add(this);
+            while (!queue.isEmpty()) {
+                SLObjectInfo cur = queue.poll();
+                for (SLObjectInfo child
+                        : cur.treeNode) {
+                    if (child == null
+                            || child.isAvatar()
+                            || out.contains(child)) {
+                        continue;
+                    }
+                    out.add(child);
+                    queue.add(child);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /* BUILD 9.183: local prediction for a
+     * colour/texture edit (Firestorm setTE
+     * locally, then sendTEUpdate): parse the
+     * exact bytes being sent and deliver them
+     * through the same materials path a sim
+     * echo takes, so the change is visible at
+     * once and the echo lands as a no-op.
+     * Cancel re-applies the original bytes the
+     * same way. Fail-open: false leaves the
+     * current appearance untouched. */
+    public final boolean
+            applyLocalTextureEntry9183(
+                    byte[] textureEntry) {
+        try {
+            if (textureEntry == null
+                    || textureEntry.length == 0) {
+                return false;
+            }
+            PrimDrawParams current =
+                    getRawDrawParams9182();
+            if (current == null) {
+                return false;
+            }
+            java.nio.ByteBuffer buf =
+                    java.nio.ByteBuffer.wrap(
+                            textureEntry);
+            com.lumiyaviewer.lumiya.slproto
+                    .textures.SLTextureEntry te =
+                    parseTextureEntry9135(buf,
+                            textureEntry.length);
+            if (te == null) {
+                return false;
+            }
+            PrimDrawParams raw =
+                    PrimParamsPool.INSTANCE.get(
+                            new PrimDrawParams(
+                                    current
+                                            .getVolumeParams(),
+                                    te));
+            onTexturesUpdate(te);
+            PrimDrawParams effective =
+                    withMaterials(raw, false, true);
+            deliverPrimDrawParams(effective,
+                    "local9183");
+            this.primDrawParams =
+                    canonicalPrimDrawParams(
+                            effective);
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .localPredict9183++;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     // BUILD 7.6 (F1, build7.5-draw-audit.md): material-aware
     // delivery. PrimDrawParams.equals/hashCode ignore the
     // faceMaterials array, so every delivery gate that keyed on

@@ -229,6 +229,11 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     private boolean teleportRequestSent;
     private final Set<UUID> typingUsers;
     private final UserManager userManager;
+    /* BUILD 9.183: identical sim alert dedupe
+     * (a refused Create repeated the same
+     * FailedToPlaceObject line). */
+    private String lastAlertText9183;
+    private long lastAlertMs9183;
     /* BUILD 9.51 (item 3): friends already shown the
      * "X is offline." line in this offline episode. Seeded
      * when item 2's logout line lands in their IM, cleared
@@ -1804,7 +1809,26 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         SLMessage.Companion companion2 = SLMessage.INSTANCE;
         byte[] bArr = alertMessage.AlertData_Field.Message;
         Intrinsics.checkNotNull(bArr);
-        HandleChatEvent(chatterID, new SLChatSystemMessageEvent(companion, uuid, companion2.stringFromVariableOEM(bArr)), true);
+        String alertText9183 =
+                companion2.stringFromVariableOEM(bArr);
+        /* BUILD 9.183: the same refusal repeated
+         * (9.182 Create: "failed to place" over
+         * and over) shows once; a different alert
+         * or the same after the window shows
+         * normally. */
+        long now9183 = System.currentTimeMillis();
+        if (com.lumiyaviewer.lumiya.render.Perf9183
+                .alertIsRepeat9183(
+                        this.lastAlertText9183,
+                        this.lastAlertMs9183,
+                        alertText9183, now9183)) {
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .alertDeduped9183++;
+            return;
+        }
+        this.lastAlertText9183 = alertText9183;
+        this.lastAlertMs9183 = now9183;
+        HandleChatEvent(chatterID, new SLChatSystemMessageEvent(companion, uuid, alertText9183), true);
     }
 
     @Override // com.lumiyaviewer.lumiya.slproto.messages.SLMessageHandler
@@ -4821,4 +4845,445 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         } catch (Throwable ignored) {
         }
     }
+    /* BUILD 9.182 Create: rez a basic prim in
+     * front of the avatar (Firestorm
+     * lltoolplacer.cpp addObject: reliable
+     * ObjectAdd, PCode volume, wood material,
+     * FLAGS_CREATE_SELECTED, 0.5 m scale; sphere/
+     * torus/ring rotated 90 degrees about Y).
+     * BypassRaycast places it at RayEnd exactly
+     * (Firestorm bypasses when the pick hit land;
+     * here the point is computed in front of the
+     * avatar, so there is nothing to raycast).
+     * Fail-open: false on any problem, sim alert
+     * explains a no-build refusal. */
+    public final boolean createPrim9182(int type,
+            float startX, float startY, float startZ,
+            float endX, float endY, float endZ) {
+        try {
+            if (type < 0 || type >= com.lumiyaviewer
+                    .lumiya.render.Perf9182
+                    .PRIM_NAMES9182.length
+                    || !com.lumiyaviewer.lumiya.render
+                            .Perf9183
+                            .finitePoint9183(
+                                    startX, startY,
+                                    startZ)
+                    || !com.lumiyaviewer.lumiya.render
+                            .Perf9183
+                            .finitePoint9183(
+                                    endX, endY,
+                                    endZ)) {
+                return false;
+            }
+            endX = com.lumiyaviewer.lumiya.render
+                    .Perf9183.clampRezCoord9183(endX);
+            endY = com.lumiyaviewer.lumiya.render
+                    .Perf9183.clampRezCoord9183(endY);
+            endZ = com.lumiyaviewer.lumiya.render
+                    .Perf9183.clampRezZ9183(endZ);
+            com.lumiyaviewer.lumiya.slproto.messages
+                    .ObjectAdd msg =
+                    new com.lumiyaviewer.lumiya.slproto
+                            .messages.ObjectAdd();
+            msg.AgentData_Field.AgentID =
+                    getCircuitInfo().agentID;
+            msg.AgentData_Field.SessionID =
+                    getCircuitInfo().sessionID;
+            /* BUILD 9.183: group choice mirrors the
+             * working inventory rez (RezObject
+             * above), not the active group
+             * unconditionally: on group-owned land
+             * the prim must be set to the parcel
+             * group (when a member) or the sim
+             * refuses placement every time -- the
+             * 9.182 repeated FailedToPlaceObject. */
+            msg.AgentData_Field.GroupID =
+                    rezGroupID9183();
+            com.lumiyaviewer.lumiya.slproto.messages
+                    .ObjectAdd.ObjectData o =
+                    msg.ObjectData_Field;
+            o.PCode = 9; /* LL_PCODE_VOLUME */
+            o.Material = 0; /* LL_MCODE_WOOD */
+            o.AddFlags = 2; /* CREATE_SELECTED */
+            o.PathCurve = com.lumiyaviewer.lumiya
+                    .render.Perf9182
+                    .PRIM_PATH9182[type];
+            o.ProfileCurve = com.lumiyaviewer.lumiya
+                    .render.Perf9182
+                    .PRIM_PROFILE9182[type];
+            o.PathBegin = 0;
+            o.PathEnd = 0;
+            o.PathScaleX = com.lumiyaviewer.lumiya
+                    .render.Perf9182.pathScaleByte9182(
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9182
+                                    .PRIM_RATIO_X9182
+                                            [type]);
+            o.PathScaleY = com.lumiyaviewer.lumiya
+                    .render.Perf9182.pathScaleByte9182(
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9182
+                                    .PRIM_RATIO_Y9182
+                                            [type]);
+            o.PathShearX = com.lumiyaviewer.lumiya
+                    .render.Perf9182.shearByte9182(
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9182
+                                    .PRIM_SHEAR_X9182
+                                            [type]);
+            o.PathShearY = 0;
+            o.PathTwist = 0;
+            o.PathTwistBegin = 0;
+            o.PathRadiusOffset = 0;
+            o.PathTaperX = 0;
+            o.PathTaperY = 0;
+            o.PathRevolutions = 0;
+            o.PathSkew = 0;
+            o.ProfileBegin = 0;
+            o.ProfileEnd = 0;
+            o.ProfileHollow = com.lumiyaviewer.lumiya
+                    .render.Perf9182.hollowShort9182(
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9182
+                                    .PRIM_HOLLOW9182
+                                            [type]);
+            o.BypassRaycast = 1;
+            o.RayStart = new com.lumiyaviewer.lumiya
+                    .slproto.types.LLVector3(
+                            startX, startY, startZ);
+            o.RayEnd = new com.lumiyaviewer.lumiya
+                    .slproto.types.LLVector3(
+                            endX, endY, endZ);
+            o.RayTargetID = com.lumiyaviewer.lumiya
+                    .utils.UUIDPool.ZeroUUID;
+            /* BUILD 9.184: Firestorm ObjectAdd
+             * parity (lltoolplacer addObject and
+             * chatbar rezplat both send
+             * RayEndIsIntersection=false even
+             * with BypassRaycast=1). 9.183 copied
+             * true from the inventory RezObject
+             * message, a different handler; the
+             * 9.183 scan then showed 4 creates,
+             * 4 watcher timeouts and no sim alert
+             * at all. */
+            o.RayEndIsIntersection =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9184
+                            .RAY_END_IS_INTERSECTION_9184;
+            o.Scale = new com.lumiyaviewer.lumiya
+                    .slproto.types.LLVector3(
+                            0.5f, 0.5f, 0.5f);
+            o.Rotation = com.lumiyaviewer.lumiya
+                    .render.Perf9182
+                    .PRIM_ROT_Y9182[type]
+                    ? new com.lumiyaviewer.lumiya
+                            .slproto.types
+                            .LLQuaternion(
+                                    0f, 0.7071068f, 0f,
+                                    0.7071068f)
+                    : new com.lumiyaviewer.lumiya
+                            .slproto.types
+                            .LLQuaternion(
+                                    0f, 0f, 0f, 1f);
+            o.State = 0;
+            msg.setReliable(true);
+            SendMessage(msg);
+            com.lumiyaviewer.lumiya.render.Perf9182
+                    .createRez9182++;
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .createSent9183++;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /* BUILD 9.182: snapshot of known object local
+     * IDs before a Create, so the watcher can
+     * recognise the newly rezzed prim. */
+    public final java.util.Set<Integer>
+            objectLocalIDs9182() {
+        java.util.Set<Integer> out =
+                new java.util.HashSet<>();
+        try {
+            for (com.lumiyaviewer.lumiya.slproto
+                    .objects.SLObjectInfo o
+                    : getGridConn().parcelInfo
+                            .allObjectsNearby
+                            .values()) {
+                if (o != null) {
+                    out.add(o.getLocalID());
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /* BUILD 9.182: the prim a Create just rezzed:
+     * new since the snapshot, owned by the agent,
+     * a rezzed root near the rez point. Null
+     * until it arrives (or if the sim refused).
+     * BUILD 9.184: owner may still be unknown
+     * when the prim is first seen and the sim
+     * may snap placement beyond the old 3 m
+     * radius, so accept owner me-or-unknown
+     * within 5 m and count rejection reasons
+     * (Perf9184) -- a watcher timeout alone
+     * never proved sim refusal. */
+    public final com.lumiyaviewer.lumiya.slproto
+            .objects.SLObjectInfo findCreatedPrim9182(
+                    java.util.Set<Integer> known,
+                    float x, float y, float z) {
+        try {
+            UUID me = getCircuitInfo().agentID;
+            com.lumiyaviewer.lumiya.slproto.objects
+                    .SLObjectInfo best = null;
+            float bestDist = com.lumiyaviewer
+                    .lumiya.render.Perf9184
+                    .WATCHER_RADIUS_SQ_9184;
+            boolean bestUnknown = false;
+            for (com.lumiyaviewer.lumiya.slproto
+                    .objects.SLObjectInfo o
+                    : getGridConn().parcelInfo
+                            .allObjectsNearby
+                            .values()) {
+                if (o == null || o.isAvatar()
+                        || o.getParentID() != 0
+                        || o.getIsAttachment()
+                        || (known != null && known
+                                .contains(
+                                        o.getLocalID()))) {
+                    continue;
+                }
+                boolean firstSeen9184 =
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9184
+                                .firstSeen9184(
+                                        o.getLocalID());
+                if (firstSeen9184) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9184
+                            .watcherSeenNew9184++;
+                }
+                UUID owner = o.getOwnerUUID();
+                boolean ownerUnknown = owner == null
+                        || owner.equals(
+                                UUIDPool.ZeroUUID);
+                boolean ownerIsMe = me != null
+                        && me.equals(owner);
+                com.lumiyaviewer.lumiya.slproto.types
+                        .LLVector3 pos =
+                        o.getAbsolutePosition();
+                if (pos == null) {
+                    continue;
+                }
+                float dx = pos.getX() - x;
+                float dy = pos.getY() - y;
+                float dz = pos.getZ() - z;
+                float d = dx * dx + dy * dy
+                        + dz * dz;
+                if (!com.lumiyaviewer.lumiya.render
+                        .Perf9184.watcherAccept9184(
+                                ownerIsMe,
+                                ownerUnknown, d)) {
+                    if (!firstSeen9184) {
+                        continue;
+                    }
+                    if (!ownerIsMe
+                            && !ownerUnknown) {
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9184
+                                .watcherRejectedOwner9184++;
+                    } else {
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9184
+                                .watcherRejectedFar9184++;
+                    }
+                    continue;
+                }
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = o;
+                    bestUnknown = ownerUnknown;
+                }
+            }
+            if (best != null) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9184
+                        .watcherAccepted9184++;
+                if (bestUnknown) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9184
+                            .watcherAcceptedUnknownOwner9184++;
+                }
+            }
+            return best;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /* BUILD 9.183: group to rez a prim under,
+     * same decision as the working inventory
+     * rez (RezObject): parcel group on
+     * group-owned land when a member, no group
+     * when the parcel group is not ours, else
+     * the active group. Zero UUID for none. */
+    private UUID rezGroupID9183() {
+        try {
+            CurrentLocationInfo info =
+                    this.userManager != null
+                    ? this.userManager
+                            .getCurrentLocationInfoSnapshot()
+                    : null;
+            ParcelData parcel = info != null
+                    ? info.getParcelDataValue()
+                    : null;
+            UUID parcelGroup = parcel != null
+                    && parcel.getIsGroupOwnedField()
+                    ? parcel.getOwnerID() : null;
+            boolean parcelKnown = parcelGroup != null
+                    && !parcelGroup.equals(
+                            UUIDPool.ZeroUUID);
+            boolean member = false;
+            if (parcelKnown && this.userManager != null
+                    && this.userManager.getChatterList()
+                            != null
+                    && this.userManager.getChatterList()
+                            .getGroupManager() != null) {
+                AvatarGroupList groups =
+                        this.userManager
+                                .getChatterList()
+                                .getGroupManager()
+                                .getAvatarGroupList();
+                member = groups != null
+                        && groups.Groups
+                                .containsKey(
+                                        parcelGroup);
+            }
+            UUID active = getActiveGroupID();
+            int choice = com.lumiyaviewer.lumiya
+                    .render.Perf9183
+                    .rezGroupChoice9183(
+                            parcelGroup != null,
+                            parcelKnown, member,
+                            active != null);
+            com.lumiyaviewer.lumiya.render
+                    .Perf9184.lastGroupChoice9184 =
+                    choice;
+            com.lumiyaviewer.lumiya.render
+                    .Perf9184
+                    .lastParcelGroupOwned9184 =
+                    parcelGroup != null ? 1 : 0;
+            com.lumiyaviewer.lumiya.render
+                    .Perf9184.lastParcelMember9184 =
+                    member ? 1 : 0;
+            com.lumiyaviewer.lumiya.render
+                    .Perf9184.lastActiveGroup9184 =
+                    active != null ? 1 : 0;
+            if (choice == 1) {
+                return parcelGroup;
+            }
+            if (choice == 2) {
+                return active;
+            }
+        } catch (Throwable ignored) {
+        }
+        return UUIDPool.ZeroUUID;
+    }
+
+    /* BUILD 9.183: (re)select the whole linkset
+     * immediately before a colour/texture
+     * ObjectImage. The sim acts on the agent's
+     * selection (Firestorm holds the selection
+     * for the whole Texture-tab session); a pick
+     * change since Edit opened could have
+     * dropped the root, and the children were
+     * never selected at all in 9.182. Root stays
+     * the held pick so transient name-batch
+     * deselect cannot drop it. */
+    public final void selectPrims9183(
+            java.util.List<Integer> localIDs,
+            int rootLocalID) {
+        try {
+            if (localIDs == null
+                    || localIDs.isEmpty()) {
+                return;
+            }
+            if (rootLocalID != 0) {
+                noteUserPickedLocalID(rootLocalID);
+            }
+            ObjectSelect select = new ObjectSelect();
+            select.AgentData_Field.AgentID =
+                    getCircuitInfo().agentID;
+            select.AgentData_Field.SessionID =
+                    getCircuitInfo().sessionID;
+            for (Integer id : localIDs) {
+                if (id == null
+                        || id.intValue() == 0) {
+                    continue;
+                }
+                ObjectSelect.ObjectData data =
+                        new ObjectSelect.ObjectData();
+                data.ObjectLocalID = id.intValue();
+                select.ObjectData_Fields.add(data);
+                this.simSelectedLocalIDs.add(id);
+            }
+            if (select.ObjectData_Fields.isEmpty()) {
+                return;
+            }
+            select.setReliable(true);
+            SendMessage(select);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /* BUILD 9.182 colour/texture: one reliable
+     * ObjectImage for the edit root prim, media
+     * URL preserved by the caller. Firestorm
+     * llpaneltexture sendTexture parity.
+     * BUILD 9.183: MediaURL is the
+     * NUL-terminated variable string every
+     * other Phoenix sender uses
+     * (stringToVariableUTF); 9.182 sent raw
+     * bytes, length 0 when empty. */
+    public final boolean applyObjectImage9182(
+            int localID, String mediaURL,
+            byte[] textureEntry) {
+        try {
+            if (localID == 0 || textureEntry == null
+                    || textureEntry.length == 0) {
+                return false;
+            }
+            com.lumiyaviewer.lumiya.slproto.messages
+                    .ObjectImage msg =
+                    new com.lumiyaviewer.lumiya.slproto
+                            .messages.ObjectImage();
+            msg.AgentData_Field.AgentID =
+                    getCircuitInfo().agentID;
+            msg.AgentData_Field.SessionID =
+                    getCircuitInfo().sessionID;
+            com.lumiyaviewer.lumiya.slproto.messages
+                    .ObjectImage.ObjectData o =
+                    new com.lumiyaviewer.lumiya.slproto
+                            .messages.ObjectImage
+                            .ObjectData();
+            o.ObjectLocalID = localID;
+            o.MediaURL = com.lumiyaviewer.lumiya
+                    .slproto.SLMessage.INSTANCE
+                    .stringToVariableUTF(
+                            mediaURL != null
+                                    ? mediaURL : "");
+            o.TextureEntry = textureEntry;
+            msg.ObjectData_Fields.add(o);
+            msg.setReliable(true);
+            SendMessage(msg);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
 }

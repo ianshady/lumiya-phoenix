@@ -351,6 +351,14 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * target (linkset root) + predicted transform. */
     private android.widget.Button editObjectButton9158;
     private ObjectEditPanel9158 editPanel9158;
+    /* BUILD 9.182 Create button (left centre);
+     * 9.183 circular themed icon button. */
+    private android.widget.ImageButton
+            createButton9182;
+    /* BUILD 9.183: one Create in flight, so
+     * repeated taps cannot stack ObjectAdds
+     * (and repeated refusal alerts). */
+    private boolean createInFlight9183;
     private SLObjectInfo editTarget9158;
     private final com.lumiyaviewer.lumiya.slproto
             .types.LLVector3 editPos9158 =
@@ -1734,6 +1742,7 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         setupResetSkeletonButton();
         setupHoverPanel();
         setupObjectEdit9158();
+        setupCreateButton9182();
         setupMediaOverlay();
     }
 
@@ -2623,6 +2632,30 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                                     onEditReset9163() {
                                 resetObjectEdit9163();
                             }
+
+                            @Override
+                            public void
+                                    onEditDelete9181() {
+                                confirmDeleteObject9181();
+                            }
+
+                            @Override
+                            public void
+                                    onEditContents9181() {
+                                showContents9182();
+                            }
+
+                            @Override
+                            public void
+                                    onEditColour9182() {
+                                showColour9182();
+                            }
+
+                            @Override
+                            public void
+                                    onEditTexture9182() {
+                                showTexture9182();
+                            }
                         });
         android.widget.FrameLayout.LayoutParams lp =
                 new android.widget.FrameLayout
@@ -2727,6 +2760,2915 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
          * if the take succeeds; on refusal it stays
          * and can be re-edited. */
         endObjectEdit9158(true);
+    }
+
+    /* BUILD 9.181 Delete rezzed object: same
+     * shape as Take (9.160) -- confirmation first,
+     * cancel keeps the edit session untouched,
+     * confirm flushes the resting transform, sends
+     * one reliable DeRezObject with DRD_TRASH for
+     * the linkset root (the destination the object
+     * derez dialog already uses), then releases
+     * edit/HUD. Nothing is deleted locally; on sim
+     * refusal the object stays and its alert says
+     * why. */
+    private void confirmDeleteObject9181() {
+        final SLObjectInfo root = this.editTarget9158;
+        final SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        String name = root.getName();
+        String message = getString(
+                com.lumiyaviewer.lumiya.phoenix.R
+                        .string.derez_confirm_delete)
+                + (name != null && !name.isEmpty()
+                        ? "\n\n" + name : "")
+                + "\n\nIt will move to your Trash folder.";
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(message)
+                .setCancelable(true)
+                .setPositiveButton("Delete",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                dialog.dismiss();
+                                deleteObject9181(root,
+                                        circuit);
+                            }
+                        })
+                .setNegativeButton("Cancel",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                dialog.cancel();
+                            }
+                        })
+                .create().show();
+    }
+
+    private void deleteObject9181(SLObjectInfo root,
+            SLAgentCircuit circuit) {
+        if (root == null || circuit == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        flushObjectEdit9158();
+        circuit.DerezObject(root.getLocalID(),
+                com.lumiyaviewer.lumiya.slproto.types
+                        .EDeRezDestination.DRD_TRASH);
+        com.lumiyaviewer.lumiya.render.Perf9181
+                .objectDelete9181++;
+        endObjectEdit9158(true);
+    }
+
+    /* BUILD 9.182 Contents dialog: Contents in
+     * the edit panel now opens a box listing what
+     * is inside the rezzed object (name, type,
+     * permissions), with a + button opening the
+     * 9.181 Add-to-contents search, a Take button
+     * per item, Take all, and Refresh. Tapping a
+     * notecard/script offers Edit, opening the
+     * existing editor on the task item; other
+     * items offer Take. The list subscribes to
+     * the same task-inventory pool the existing
+     * contents view uses and requests a fresh
+     * copy on open, so adds/takes/saves refresh
+     * it in place. The edit session stays open
+     * throughout; nothing is removed locally. */
+    private void showContents9182() {
+        final SLObjectInfo root = this.editTarget9158;
+        final SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || circuit.getModules() == null
+                || circuit.getModules().getInventory() == null
+                || this.userManager == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9182
+                .contentsOpen9182++;
+        final int localID = root.getLocalID();
+        final java.util.List<com.lumiyaviewer.lumiya
+                .slproto.inventory.SLInventoryEntry>
+                entries = new java.util.ArrayList<>();
+        final android.widget.LinearLayout body =
+                new android.widget.LinearLayout(this);
+        body.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        int pad = (int) TypedValue.applyDimension(1,
+                12.0f, getResources()
+                        .getDisplayMetrics());
+        body.setPadding(pad, pad, pad, 0);
+        final android.widget.TextView status =
+                new android.widget.TextView(this);
+        status.setText("Loading contents…");
+        body.addView(status);
+        final android.widget.LinearLayout rows =
+                new android.widget.LinearLayout(this);
+        rows.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        final android.widget.ScrollView scroll =
+                new android.widget.ScrollView(this);
+        scroll.addView(rows);
+        body.addView(scroll, new android.widget
+                .LinearLayout.LayoutParams(
+                android.widget.LinearLayout
+                        .LayoutParams.MATCH_PARENT,
+                (int) TypedValue.applyDimension(1,
+                        340.0f, getResources()
+                                .getDisplayMetrics())));
+        final android.widget.LinearLayout buttons =
+                new android.widget.LinearLayout(this);
+        buttons.setOrientation(
+                android.widget.LinearLayout.HORIZONTAL);
+        final android.widget.Button addButton =
+                new android.widget.Button(this);
+        addButton.setText("+ Add");
+        addButton.setContentDescription(
+                "Add item to contents");
+        final android.widget.Button takeAllButton =
+                new android.widget.Button(this);
+        takeAllButton.setText("Take all");
+        takeAllButton.setEnabled(false);
+        final android.widget.Button refreshButton =
+                new android.widget.Button(this);
+        refreshButton.setText("Refresh");
+        android.widget.LinearLayout.LayoutParams blp =
+                new android.widget.LinearLayout
+                        .LayoutParams(0,
+                        android.widget.LinearLayout
+                                .LayoutParams
+                                .WRAP_CONTENT, 1.0f);
+        buttons.addView(addButton, blp);
+        buttons.addView(takeAllButton,
+                new android.widget.LinearLayout
+                        .LayoutParams(0,
+                        android.widget.LinearLayout
+                                .LayoutParams
+                                .WRAP_CONTENT, 1.0f));
+        buttons.addView(refreshButton,
+                new android.widget.LinearLayout
+                        .LayoutParams(0,
+                        android.widget.LinearLayout
+                                .LayoutParams
+                                .WRAP_CONTENT, 1.0f));
+        body.addView(buttons);
+        String objectName = root.getName();
+        final android.app.AlertDialog dialog =
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Contents"
+                                + (objectName != null
+                                        && !objectName
+                                                .isEmpty()
+                                        ? " — " + objectName
+                                        : ""))
+                        .setView(body)
+                        .setNegativeButton("Close", null)
+                        .create();
+        final Runnable rebuild = new Runnable() {
+            @Override
+            public void run() {
+                rows.removeAllViews();
+                if (entries.isEmpty()) {
+                    status.setText(
+                            "This object is empty.");
+                } else {
+                    status.setText(entries.size()
+                            + (entries.size() == 1
+                                    ? " item" : " items")
+                            + " — tap a notecard or"
+                            + " script to edit it");
+                }
+                takeAllButton.setEnabled(
+                        !entries.isEmpty());
+                for (final com.lumiyaviewer.lumiya
+                        .slproto.inventory
+                        .SLInventoryEntry entry
+                        : entries) {
+                    android.widget.LinearLayout row =
+                            new android.widget
+                                    .LinearLayout(
+                                    WorldViewActivity
+                                            .this);
+                    row.setOrientation(android.widget
+                            .LinearLayout.HORIZONTAL);
+                    row.setGravity(android.view
+                            .Gravity.CENTER_VERTICAL);
+                    android.widget.TextView label =
+                            new android.widget
+                                    .TextView(
+                                    WorldViewActivity
+                                            .this);
+                    label.setText((entry.name != null
+                            ? entry.name : "")
+                            + "\n"
+                            + contentsTypeLabel9182(
+                                    entry)
+                            + " · "
+                            + com.lumiyaviewer.lumiya
+                                    .render.Perf9182
+                                    .permLabel9182(
+                                            entry.ownerMask,
+                                            entry.baseMask));
+                    label.setPadding(0, pad / 2, pad,
+                            pad / 2);
+                    row.addView(label,
+                            new android.widget
+                                    .LinearLayout
+                                    .LayoutParams(0,
+                                    android.widget
+                                            .LinearLayout
+                                            .LayoutParams
+                                            .WRAP_CONTENT,
+                                    1.0f));
+                    android.widget.Button take =
+                            new android.widget.Button(
+                                    WorldViewActivity
+                                            .this);
+                    take.setText("Take");
+                    take.setOnClickListener(
+                            new View.OnClickListener() {
+                                @Override
+                                public void onClick(
+                                        View v) {
+                                    confirmTakeContents9182(
+                                            root, entry);
+                                }
+                            });
+                    row.addView(take);
+                    row.setOnClickListener(
+                            new View.OnClickListener() {
+                                @Override
+                                public void onClick(
+                                        View v) {
+                                    showContentsItem9182(
+                                            root, entry);
+                                }
+                            });
+                    rows.addView(row);
+                }
+            }
+        };
+        final Subscription<Integer,
+                com.lumiyaviewer.lumiya.slproto
+                        .inventory.SLTaskInventory>[]
+                subscription = new Subscription[1];
+        subscription[0] = this.userManager
+                .getObjectsManager()
+                .getObjectTaskInventory()
+                .subscribe(Integer.valueOf(localID),
+                        UIThreadExecutor.INSTANCE
+                                .getInstance(),
+                        new Subscription.OnData<
+                                com.lumiyaviewer.lumiya
+                                        .slproto.inventory
+                                        .SLTaskInventory>() {
+                            @Override
+                            public void onData(
+                                    com.lumiyaviewer
+                                            .lumiya.slproto
+                                            .inventory
+                                            .SLTaskInventory
+                                            taskInventory) {
+                                if (!dialog.isShowing()) {
+                                    return;
+                                }
+                                entries.clear();
+                                if (taskInventory != null
+                                        && taskInventory
+                                                .entries
+                                                != null) {
+                                    entries.addAll(
+                                            taskInventory
+                                                    .entries);
+                                }
+                                rebuild.run();
+                            }
+                        });
+        dialog.setOnDismissListener(
+                new android.content.DialogInterface
+                        .OnDismissListener() {
+                    @Override
+                    public void onDismiss(
+                            android.content
+                                    .DialogInterface d) {
+                        if (subscription[0] != null) {
+                            subscription[0]
+                                    .unsubscribe();
+                            subscription[0] = null;
+                        }
+                    }
+                });
+        addButton.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        /* + opens the 9.181 search;
+                         * this dialog stays open
+                         * underneath and refreshes
+                         * when the add lands. */
+                        showContentsAdd9181();
+                    }
+                });
+        takeAllButton.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        confirmTakeAllContents9182(
+                                root,
+                                new java.util
+                                        .ArrayList<>(
+                                        entries));
+                    }
+                });
+        refreshButton.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        status.setText(
+                                "Loading contents…");
+                        userManager.getObjectsManager()
+                                .requestTaskInventoryUpdate(
+                                        localID);
+                    }
+                });
+        dialog.show();
+        this.userManager.getObjectsManager()
+                .requestTaskInventoryUpdate(localID);
+    }
+
+    private String contentsTypeLabel9182(
+            com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        try {
+            int res = com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLAssetType.INSTANCE
+                    .getByType(entry.assetType)
+                    .getTypeDescription();
+            if (res > 0) {
+                return getString(res);
+            }
+        } catch (Exception e9182) {
+            /* Fall through to the generic label. */
+        }
+        return "Item";
+    }
+
+    /* Tap on a contents row: notecards/scripts
+     * offer Edit (existing editor, task save
+     * path) plus Take; everything else offers
+     * Take. */
+    private void showContentsItem9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        if (root == null || entry == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        boolean editable = com.lumiyaviewer.lumiya
+                .render.Perf9182.isEditable9182(
+                        entry.assetType);
+        android.app.AlertDialog.Builder builder =
+                new android.app.AlertDialog
+                        .Builder(this)
+                        .setTitle(entry.name != null
+                                ? entry.name : "Item")
+                        .setMessage(
+                                contentsTypeLabel9182(
+                                        entry)
+                                + " · "
+                                + com.lumiyaviewer
+                                        .lumiya.render
+                                        .Perf9182
+                                        .permLabel9182(
+                                                entry.ownerMask,
+                                                entry.baseMask))
+                        .setNegativeButton("Cancel", null);
+        if (editable) {
+            builder.setPositiveButton("Edit",
+                    new android.content
+                            .DialogInterface
+                            .OnClickListener() {
+                        @Override
+                        public void onClick(
+                                android.content
+                                        .DialogInterface d,
+                                int which) {
+                            openContentsEditor9182(
+                                    root, entry);
+                        }
+                    });
+            builder.setNeutralButton("Take",
+                    new android.content
+                            .DialogInterface
+                            .OnClickListener() {
+                        @Override
+                        public void onClick(
+                                android.content
+                                        .DialogInterface d,
+                                int which) {
+                            confirmTakeContents9182(
+                                    root, entry);
+                        }
+                    });
+        } else {
+            builder.setPositiveButton("Take",
+                    new android.content
+                            .DialogInterface
+                            .OnClickListener() {
+                        @Override
+                        public void onClick(
+                                android.content
+                                        .DialogInterface d,
+                                        int which) {
+                            confirmTakeContents9182(
+                                    root, entry);
+                        }
+                    });
+        }
+        builder.create().show();
+    }
+
+    private void openContentsEditor9182(
+            SLObjectInfo root,
+            com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        if (root == null || entry == null
+                || this.userManager == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        try {
+            com.lumiyaviewer.lumiya.render.Perf9182
+                    .contentsEditOpen9182++;
+            startActivity(com.lumiyaviewer.lumiya.ui
+                    .inventory.NotecardEditActivity
+                    .createIntent(this,
+                            this.userManager
+                                    .getUserID(),
+                            null, entry,
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9182
+                                    .isScript9182(
+                                            entry.assetType),
+                            root.getId(),
+                            root.getLocalID()));
+        } catch (Exception e9182) {
+            Toast.makeText(this,
+                    "Could not open editor",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void confirmTakeContents9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        if (root == null || entry == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        boolean moves = com.lumiyaviewer.lumiya
+                .render.Perf9182.takeMoves9182(
+                        entry.isCopyable());
+        String message = "Take \"" + entry.name
+                + "\" into your inventory?"
+                + (moves
+                        ? "\n\nThis item is no-copy: it"
+                                + " will move out of the"
+                                + " object."
+                        : "\n\nA copy will go to your"
+                                + " inventory; the item"
+                                + " stays in the object.");
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(message)
+                .setCancelable(true)
+                .setPositiveButton("Take",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface d,
+                                    int which) {
+                                d.dismiss();
+                                SLAgentCircuit circuit =
+                                        agentCircuit
+                                                .getData();
+                                if (circuit == null
+                                        || circuit
+                                                .getModules()
+                                                == null
+                                        || circuit
+                                                .getModules()
+                                                .getInventory()
+                                                == null
+                                        || editTarget9158
+                                                != root) {
+                                    return;
+                                }
+                                boolean sent = circuit
+                                        .getModules()
+                                        .getInventory()
+                                        .TakeFromTaskInventory9182(
+                                                entry,
+                                                root.getLocalID());
+                                Toast.makeText(
+                                        WorldViewActivity
+                                                .this,
+                                        sent ? "Taking item"
+                                                : "Inventory"
+                                                        + " folder"
+                                                        + " not"
+                                                        + " ready"
+                                                        + " yet",
+                                        Toast.LENGTH_SHORT)
+                                        .show();
+                                if (sent
+                                        && userManager
+                                                != null) {
+                                    /* The sim copy/move
+                                     * lands async; refresh
+                                     * again shortly so the
+                                     * list settles. */
+                                    mHandler.postDelayed(
+                                            new Runnable() {
+                                                @Override
+                                                public void
+                                                        run() {
+                                                    if (userManager
+                                                            != null) {
+                                                        userManager
+                                                                .getObjectsManager()
+                                                                .requestTaskInventoryUpdate(
+                                                                        root.getLocalID());
+                                                    }
+                                                }
+                                            }, 1200L);
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    private void confirmTakeAllContents9182(
+            final SLObjectInfo root,
+            final java.util.List<com.lumiyaviewer
+                    .lumiya.slproto.inventory
+                    .SLInventoryEntry> entries) {
+        if (root == null || entries == null
+                || entries.isEmpty()
+                || this.editTarget9158 != root) {
+            return;
+        }
+        int noCopy = 0;
+        for (com.lumiyaviewer.lumiya.slproto
+                .inventory.SLInventoryEntry entry
+                : entries) {
+            if (!entry.isCopyable()) {
+                noCopy++;
+            }
+        }
+        String objectName = root.getName();
+        String message = "Take all " + entries.size()
+                + (entries.size() == 1 ? " item"
+                        : " items")
+                + " from \""
+                + (objectName != null
+                        && !objectName.isEmpty()
+                        ? objectName : "this object")
+                + "\" into a new inventory folder?"
+                + (noCopy > 0
+                        ? "\n\n" + noCopy
+                                + (noCopy == 1
+                                        ? " item is"
+                                        : " items are")
+                                + " no-copy and will"
+                                + " move out of the"
+                                + " object."
+                        : "\n\nCopies will be taken;"
+                                + " the items stay in"
+                                + " the object.");
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(message)
+                .setCancelable(true)
+                .setPositiveButton("Take all",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface d,
+                                    int which) {
+                                d.dismiss();
+                                SLAgentCircuit circuit =
+                                        agentCircuit
+                                                .getData();
+                                if (circuit == null
+                                        || circuit
+                                                .getModules()
+                                                == null
+                                        || circuit
+                                                .getModules()
+                                                .getInventory()
+                                                == null
+                                        || editTarget9158
+                                                != root) {
+                                    return;
+                                }
+                                java.util.HashSet<
+                                        java.util.UUID>
+                                        ids = new java
+                                                .util
+                                                .HashSet<>();
+                                for (com.lumiyaviewer
+                                        .lumiya.slproto
+                                        .inventory
+                                        .SLInventoryEntry e
+                                        : entries) {
+                                    if (e.uuid != null) {
+                                        ids.add(e.uuid);
+                                    }
+                                }
+                                String folderName = root
+                                        .getName();
+                                if (folderName == null
+                                        || folderName
+                                                .isEmpty()) {
+                                    folderName =
+                                            "Object contents";
+                                }
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9182
+                                        .contentsTakeAll9182++;
+                                circuit.getModules()
+                                        .getInventory()
+                                        .CopyObjectContents(
+                                                folderName,
+                                                root.getLocalID(),
+                                                ids,
+                                                new com.google
+                                                        .common
+                                                        .base
+                                                        .Function<
+                                                        java.util
+                                                                .UUID,
+                                                        Void>() {
+                                                    @Override
+                                                    public Void
+                                                            apply(
+                                                            java.util
+                                                                    .UUID
+                                                                    folder) {
+                                                        runOnUiThread(
+                                                                new Runnable() {
+                                                                    @Override
+                                                                    public void
+                                                                            run() {
+                                                                        if (userManager
+                                                                                != null) {
+                                                                            userManager
+                                                                                    .getObjectsManager()
+                                                                                    .requestTaskInventoryUpdate(
+                                                                                            root.getLocalID());
+                                                                        }
+                                                                        Toast.makeText(
+                                                                                WorldViewActivity
+                                                                                        .this,
+                                                                                "Contents taken to inventory",
+                                                                                Toast.LENGTH_SHORT)
+                                                                                .show();
+                                                                    }
+                                                                });
+                                                        return null;
+                                                    }
+                                                });
+                                Toast.makeText(
+                                        WorldViewActivity
+                                                .this,
+                                        "Taking all contents",
+                                        Toast.LENGTH_SHORT)
+                                        .show();
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    /* BUILD 9.181 Contents: pick an item from your
+     * own inventory and add it into the rezzed
+     * object being edited -- the mobile form of
+     * Firestorm's Contents-tab drag-drop. Search
+     * box filters your cached inventory by name
+     * (items only: no folders, links or calling
+     * cards, Firestorm willObjectAcceptInventory);
+     * tapping a result asks for confirmation,
+     * warning that a no-copy item moves out of
+     * your inventory into the object while a
+     * copyable item stays and a copy is added.
+     * The edit session stays open throughout. */
+    private void showContentsAdd9181() {
+        final SLObjectInfo root = this.editTarget9158;
+        final SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || circuit.getModules() == null
+                || circuit.getModules().getInventory() == null
+                || this.userManager == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        final android.widget.LinearLayout body =
+                new android.widget.LinearLayout(this);
+        body.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        final android.widget.EditText search =
+                new android.widget.EditText(this);
+        search.setHint("Search your inventory");
+        search.setSingleLine(true);
+        body.addView(search);
+        final android.widget.ListView list =
+                new android.widget.ListView(this);
+        body.addView(list, new android.widget
+                .LinearLayout.LayoutParams(
+                android.widget.LinearLayout
+                        .LayoutParams.MATCH_PARENT,
+                (int) TypedValue.applyDimension(1,
+                        320.0f, getResources()
+                                .getDisplayMetrics())));
+        final java.util.List<com.lumiyaviewer.lumiya
+                .slproto.inventory.SLInventoryEntry>
+                results = new java.util.ArrayList<>();
+        final ArrayAdapter<String> adapter =
+                new ArrayAdapter<>(this,
+                        android.R.layout
+                                .simple_list_item_1,
+                        new java.util.ArrayList<String>());
+        list.setAdapter(adapter);
+        final android.app.AlertDialog dialog =
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Add to contents")
+                        .setView(body)
+                        .setNegativeButton("Cancel", null)
+                        .create();
+        final Runnable[] query = new Runnable[1];
+        query[0] = new Runnable() {
+            @Override
+            public void run() {
+                final String text = search.getText()
+                        .toString().trim();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final java.util.List<com
+                                .lumiyaviewer.lumiya
+                                .slproto.inventory
+                                .SLInventoryEntry> found =
+                                queryContentsCandidates9181(
+                                        text);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!dialog.isShowing()) {
+                                    return;
+                                }
+                                results.clear();
+                                results.addAll(found);
+                                adapter.clear();
+                                for (com.lumiyaviewer
+                                        .lumiya.slproto
+                                        .inventory
+                                        .SLInventoryEntry e
+                                        : found) {
+                                    adapter.add((e.name
+                                            != null
+                                            ? e.name : "")
+                                            + (e.isCopyable()
+                                            ? "" : " (no copy)"));
+                                }
+                                adapter.notifyDataSetChanged();
+                            }
+                        });
+                    }
+                }).start();
+            }
+        };
+        search.addTextChangedListener(
+                new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(
+                            CharSequence s, int start,
+                            int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(
+                            CharSequence s, int start,
+                            int before, int count) {
+                    }
+
+                    @Override
+                    public void afterTextChanged(
+                            android.text.Editable s) {
+                        query[0].run();
+                    }
+                });
+        list.setOnItemClickListener(
+                new android.widget.AdapterView
+                        .OnItemClickListener() {
+                    @Override
+                    public void onItemClick(
+                            android.widget.AdapterView<?>
+                                    parent, View view,
+                            int position, long id) {
+                        if (position < 0
+                                || position >= results
+                                        .size()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        confirmContentsAdd9181(root,
+                                results.get(position));
+                    }
+                });
+        dialog.show();
+        query[0].run();
+    }
+
+    /* Cached-inventory name search for the contents
+     * picker, off the UI thread. Items only, capped
+     * at 100, alphabetical. */
+    private java.util.List<com.lumiyaviewer.lumiya
+            .slproto.inventory.SLInventoryEntry>
+            queryContentsCandidates9181(String text) {
+        java.util.List<com.lumiyaviewer.lumiya.slproto
+                .inventory.SLInventoryEntry> out =
+                new java.util.ArrayList<>();
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    this.userManager.getInventoryManager()
+                            .getDatabase();
+            if (db == null || db.getDb() == null) {
+                return out;
+            }
+            String like = "%" + text.replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_") + "%";
+            android.database.Cursor cursor = com
+                    .lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry.query(db.getDb(),
+                            "NOT isFolder AND name LIKE ?"
+                                    + " ESCAPE '\\'",
+                            new String[]{like},
+                            "name COLLATE NOCASE LIMIT 100");
+            try {
+                while (cursor.moveToNext()) {
+                    com.lumiyaviewer.lumiya.slproto
+                            .inventory.SLInventoryEntry e =
+                            new com.lumiyaviewer.lumiya
+                                    .slproto.inventory
+                                    .SLInventoryEntry(cursor);
+                    if (com.lumiyaviewer.lumiya.render
+                            .Perf9181.contentsEligible9181(
+                                    e.isFolder,
+                                    e.assetType)) {
+                        out.add(e);
+                    }
+                }
+            } finally {
+                cursor.close();
+            }
+        } catch (Exception e) {
+            /* Picker shows empty; never crash edit. */
+        }
+        return out;
+    }
+
+    private void confirmContentsAdd9181(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        if (root == null || entry == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        boolean moves = com.lumiyaviewer.lumiya.render
+                .Perf9181.contentsMoves9181(
+                        entry.isCopyable());
+        String objectName = root.getName();
+        String message = "Add \"" + entry.name
+                + "\" to the contents of \""
+                + (objectName != null
+                        && !objectName.isEmpty()
+                        ? objectName : "this object")
+                + "\"?"
+                + (moves
+                        ? "\n\nThis item is no-copy: it will"
+                                + " move out of your inventory"
+                                + " into the object."
+                        : "\n\nA copy will be added; the"
+                                + " original stays in your"
+                                + " inventory.");
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(message)
+                .setCancelable(true)
+                .setPositiveButton("Add",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                dialog.dismiss();
+                                SLAgentCircuit circuit =
+                                        agentCircuit
+                                                .getData();
+                                if (circuit == null
+                                        || circuit.getModules()
+                                                == null
+                                        || circuit.getModules()
+                                                .getInventory()
+                                                == null
+                                        || editTarget9158
+                                                != root) {
+                                    return;
+                                }
+                                circuit.getModules()
+                                        .getInventory()
+                                        .AddToTaskInventory9181(
+                                                entry,
+                                                root.getLocalID(),
+                                                root.getId());
+                                Toast.makeText(
+                                        WorldViewActivity
+                                                .this,
+                                        "Adding to contents",
+                                        Toast.LENGTH_SHORT)
+                                        .show();
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    /* BUILD 9.182 Create button: left screen edge,
+     * vertically centred just above the photo
+     * button's spot. BUILD 9.183 (Nessa: "doesn't
+     * match theme, make it a circle with icon of
+     * building blocks or something"): the same
+     * circular themed control as the other round
+     * buttons -- 56dp fab diameter, theme
+     * buttonShapeMoveControl background (the
+     * photo/deselect idiom), 14dp padding,
+     * fitCenter -- with a drawn building-blocks
+     * icon instead of the unthemed rectangular
+     * "Create" text button. Position preserved. */
+    private void setupCreateButton9182() {
+        WorldViewBinding b = this.binding;
+        if (b == null) {
+            return;
+        }
+        android.widget.ImageButton create =
+                new android.widget.ImageButton(this);
+        android.util.TypedValue themeValue =
+                new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                R.attr.buttonShapeMoveControl,
+                themeValue, true)
+                && themeValue.resourceId != 0) {
+            create.setBackgroundResource(
+                    themeValue.resourceId);
+        }
+        create.setImageDrawable(
+                buildingBlocksIcon9183());
+        create.setScaleType(
+                android.widget.ImageView.ScaleType
+                        .FIT_CENTER);
+        int pad = (int) TypedValue.applyDimension(
+                1, 14.0f, getResources()
+                        .getDisplayMetrics());
+        create.setPadding(pad, pad, pad, pad);
+        create.setContentDescription(
+                "Create a prim");
+        create.setFocusable(false);
+        create.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showCreate9182();
+                    }
+                });
+        int size = (int) TypedValue.applyDimension(
+                1, 56.0f, getResources()
+                        .getDisplayMetrics());
+        android.widget.FrameLayout.LayoutParams lp =
+                new android.widget.FrameLayout
+                        .LayoutParams(size, size);
+        lp.gravity = android.view.Gravity.LEFT
+                | android.view.Gravity
+                        .CENTER_VERTICAL;
+        /* BUILD 9.184: align with the other
+         * left-column buttons (anim-sync stack,
+         * gestures/volume/chat sit flush at
+         * 0 dp left margin; Create used 8 dp). */
+        lp.leftMargin = (int) TypedValue
+                .applyDimension(1,
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9184
+                                .CREATE_LEFT_MARGIN_DP_9184,
+                        getResources()
+                                .getDisplayMetrics());
+        lp.bottomMargin = (int) TypedValue
+                .applyDimension(1, 128.0f,
+                        getResources()
+                                .getDisplayMetrics());
+        create.setLayoutParams(lp);
+        b.worldOverlaysContainer.addView(create);
+        this.createButton9182 = create;
+    }
+
+    /* BUILD 9.183 building-blocks icon, drawn
+     * (no emoji, no new resource): three stacked
+     * isometric cubes in the round buttons'
+     * white-on-theme idiom. */
+    private android.graphics.drawable.Drawable
+            buildingBlocksIcon9183() {
+        return new android.graphics.drawable
+                .Drawable() {
+            private int alpha9183 = 255;
+
+            @Override
+            public void draw(
+                    android.graphics.Canvas canvas) {
+                android.graphics.Rect bounds =
+                        getBounds();
+                float w = bounds.width();
+                float h = bounds.height();
+                if (w <= 0 || h <= 0) {
+                    return;
+                }
+                android.graphics.Paint fill =
+                        new android.graphics.Paint(
+                                android.graphics.Paint
+                                        .ANTI_ALIAS_FLAG);
+                fill.setStyle(
+                        android.graphics.Paint.Style
+                                .FILL);
+                android.graphics.Paint line =
+                        new android.graphics.Paint(
+                                android.graphics.Paint
+                                        .ANTI_ALIAS_FLAG);
+                line.setStyle(
+                        android.graphics.Paint.Style
+                                .STROKE);
+                line.setStrokeWidth(
+                        Math.max(1.5f, w * 0.045f));
+                line.setStrokeJoin(
+                        android.graphics.Paint.Join
+                                .ROUND);
+                /* Two cubes along the bottom, one
+                 * centred on top. Each cube: top
+                 * rhombus, left and right faces. */
+                drawCube9183(canvas, fill, line,
+                        w * 0.30f, h * 0.66f,
+                        w * 0.30f);
+                drawCube9183(canvas, fill, line,
+                        w * 0.70f, h * 0.66f,
+                        w * 0.30f);
+                drawCube9183(canvas, fill, line,
+                        w * 0.50f, h * 0.36f,
+                        w * 0.30f);
+            }
+
+            private void drawCube9183(
+                    android.graphics.Canvas canvas,
+                    android.graphics.Paint fill,
+                    android.graphics.Paint line,
+                    float cx, float cy, float s) {
+                float hw = s * 0.5f;
+                float hh = s * 0.28f;
+                float drop = s * 0.52f;
+                android.graphics.Path top =
+                        new android.graphics.Path();
+                top.moveTo(cx, cy - hh);
+                top.lineTo(cx + hw, cy);
+                top.lineTo(cx, cy + hh);
+                top.lineTo(cx - hw, cy);
+                top.close();
+                android.graphics.Path left =
+                        new android.graphics.Path();
+                left.moveTo(cx - hw, cy);
+                left.lineTo(cx, cy + hh);
+                left.lineTo(cx, cy + hh + drop);
+                left.lineTo(cx - hw, cy + drop);
+                left.close();
+                android.graphics.Path right =
+                        new android.graphics.Path();
+                right.moveTo(cx + hw, cy);
+                right.lineTo(cx, cy + hh);
+                right.lineTo(cx, cy + hh + drop);
+                right.lineTo(cx + hw, cy + drop);
+                right.close();
+                fill.setColor(Color.argb(
+                        alpha9183, 255, 255, 255));
+                canvas.drawPath(top, fill);
+                fill.setColor(Color.argb(
+                        alpha9183 * 3 / 4,
+                        255, 255, 255));
+                canvas.drawPath(left, fill);
+                fill.setColor(Color.argb(
+                        alpha9183 / 2,
+                        255, 255, 255));
+                canvas.drawPath(right, fill);
+                line.setColor(Color.argb(
+                        alpha9183, 255, 255, 255));
+                canvas.drawPath(top, line);
+                canvas.drawPath(left, line);
+                canvas.drawPath(right, line);
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                alpha9183 = alpha;
+                invalidateSelf();
+            }
+
+            @Override
+            public void setColorFilter(
+                    android.graphics.ColorFilter
+                            filter) {
+            }
+
+            @Override
+            public int getOpacity() {
+                return android.graphics
+                        .PixelFormat.TRANSLUCENT;
+            }
+        };
+    }
+
+    private void toast9182(String text) {
+        Toast.makeText(this, text,
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void showCreate9182() {
+        if (com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.active9158) {
+            toast9182("Finish editing first "
+                    + "(Done), then Create");
+            return;
+        }
+        if (this.agentCircuit.getData() == null) {
+            toast9182("Not connected yet");
+            return;
+        }
+        if (this.createInFlight9183) {
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .createBusy9183++;
+            toast9182("Still creating the last "
+                    + "prim…");
+            return;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9182
+                .createOpen9182++;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Create prim")
+                .setItems(com.lumiyaviewer.lumiya
+                        .render.Perf9182
+                        .PRIM_NAMES9182,
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                rezPrim9182(which);
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    /* Rez 2 m in front of the avatar at avatar
+     * height, then watch for the new prim and
+     * open the existing edit panel on it. */
+    private void rezPrim9182(final int type) {
+        final SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (circuit == null || circuit.getModules()
+                == null || circuit.getModules()
+                        .getAvatarControl() == null) {
+            toast9182("Not connected yet");
+            return;
+        }
+        com.lumiyaviewer.lumiya.slproto.types
+                .ImmutableVector pos = circuit
+                .getModules().getAvatarControl()
+                .getAgentPosition()
+                .getImmutablePosition();
+        if (pos == null) {
+            toast9182("Avatar position not known yet");
+            return;
+        }
+        float headingDeg = circuit.getModules()
+                .getAvatarControl()
+                .getAgentHeading();
+        if (!com.lumiyaviewer.lumiya.render
+                .Perf9183.finitePoint9183(
+                        pos.x, pos.y, pos.z)
+                || !Float.isFinite(headingDeg)) {
+            toast9182("Avatar position not known yet");
+            return;
+        }
+        float heading = headingDeg * 0.017453292f;
+        /* BUILD 9.183: clamp the rez point inside
+         * the region (past the edge the sim
+         * refuses placement), RayStart is the
+         * avatar position exactly, matching the
+         * working inventory rez. */
+        final float endX = com.lumiyaviewer.lumiya
+                .render.Perf9183.clampRezCoord9183(
+                        pos.x + (float) Math.cos(
+                                heading) * 2.0f);
+        final float endY = com.lumiyaviewer.lumiya
+                .render.Perf9183.clampRezCoord9183(
+                        pos.y + (float) Math.sin(
+                                heading) * 2.0f);
+        final float endZ = com.lumiyaviewer.lumiya
+                .render.Perf9183.clampRezZ9183(pos.z);
+        final java.util.Set<Integer> known =
+                circuit.objectLocalIDs9182();
+        boolean sent = circuit.createPrim9182(type,
+                pos.x, pos.y, pos.z,
+                endX, endY, endZ);
+        if (!sent) {
+            toast9182("Could not create prim");
+            return;
+        }
+        this.createInFlight9183 = true;
+        toast9182("Creating "
+                + com.lumiyaviewer.lumiya.render
+                        .Perf9182.PRIM_NAMES9182[type]
+                + "…");
+        final long deadline =
+                SystemClock.uptimeMillis() + 10000L;
+        final Runnable[] watch = new Runnable[1];
+        watch[0] = new Runnable() {
+            @Override
+            public void run() {
+                if (com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+                    createInFlight9183 = false;
+                    return;
+                }
+                SLObjectInfo found = circuit
+                        .findCreatedPrim9182(known,
+                                endX, endY, endZ);
+                if (found != null) {
+                    createInFlight9183 = false;
+                    pickedObject = found;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9182
+                            .createEditOpen9182++;
+                    beginObjectEdit9158();
+                    toast9182("Prim created — "
+                            + "editing it");
+                    return;
+                }
+                if (SystemClock.uptimeMillis()
+                        < deadline) {
+                    mHandler.postDelayed(watch[0],
+                            500L);
+                } else {
+                    createInFlight9183 = false;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9183
+                            .createRefused9183++;
+                    toast9182("Prim did not rez. "
+                            + "Check build is allowed "
+                            + "here, then try again");
+                }
+            }
+        };
+        mHandler.postDelayed(watch[0], 500L);
+    }
+
+    /* Colour/texture edit target: the edit root,
+     * own objects only (fail-open message;
+     * group-modify of others' objects is not
+     * attempted). Null + toast when refused. */
+    private SLObjectInfo appearanceRoot9182() {
+        SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return null;
+        }
+        java.util.UUID owner = root.getOwnerUUID();
+        java.util.UUID me = this.userManager != null
+                ? this.userManager.getUserID() : null;
+        if (owner != null && me != null
+                && !owner.equals(me)) {
+            toast9182("Colour and texture can only "
+                    + "be edited on your own objects");
+            return null;
+        }
+        return root;
+    }
+
+    private com.lumiyaviewer.lumiya.slproto
+            .textures.SLTextureEntry currentTE9182(
+                    SLObjectInfo root) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimDrawParams params = root
+                    .getRawDrawParams9182();
+            return params != null
+                    ? params.getTextures() : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private String mediaURL9182(SLObjectInfo root) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimDrawParams params = root
+                    .getRawDrawParams9182();
+            if (params != null
+                    && params.getFaceMedia() != null) {
+                for (com.lumiyaviewer.lumiya.slproto
+                        .prims.FaceMedia fm
+                        : params.getFaceMedia()) {
+                    if (fm != null && fm.entry != null
+                            && fm.entry.currentURL
+                                    != null
+                            && !fm.entry.currentURL
+                                    .isEmpty()) {
+                        return fm.entry.currentURL;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    /* Rebuild the root prim's texture entry with
+     * one aspect overridden (colour, or texture +
+     * transform), every other face attribute
+     * preserved from the raw TE. face -1 = all
+     * faces (default + every per-face override),
+     * otherwise just that face. Null on failure. */
+    private byte[] buildTE9182(SLObjectInfo root,
+            int face, Integer colourStored,
+            java.util.UUID texture,
+            Float repeatU, Float repeatV,
+            Float offsetU, Float offsetV,
+            Float rotation) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.textures
+                    .SLTextureEntry te =
+                    currentTE9182(root);
+            if (te == null) {
+                return null;
+            }
+            com.lumiyaviewer.lumiya.slproto.textures
+                    .SLTextureEntryFace def =
+                    te.getDefaultTexture();
+            long mask = te.getFaceMask();
+            int size = 0;
+            for (int i = 0; i < 45; i++) {
+                if ((mask & (1L << i)) != 0) {
+                    size = i + 1;
+                }
+            }
+            if (face >= size) {
+                size = face + 1;
+            }
+            com.lumiyaviewer.lumiya.slproto.textures
+                    .SLTextureEntryFace[] faces =
+                    new com.lumiyaviewer.lumiya
+                            .slproto.textures
+                            .SLTextureEntryFace[size];
+            for (int i = 0; i < size; i++) {
+                if ((mask & (1L << i)) == 0
+                        && i != face) {
+                    continue;
+                }
+                com.lumiyaviewer.lumiya.slproto
+                        .textures
+                        .MutableSLTextureEntryFace m =
+                        copyFace9182(te.GetFace(i),
+                                def);
+                if (face < 0 || i == face) {
+                    overrideFace9182(m, colourStored,
+                            texture, repeatU, repeatV,
+                            offsetU, offsetV,
+                            rotation);
+                }
+                faces[i] = com.lumiyaviewer.lumiya
+                        .slproto.textures
+                        .SLTextureEntryFace.INSTANCE
+                        .create(m);
+            }
+            com.lumiyaviewer.lumiya.slproto.textures
+                    .MutableSLTextureEntryFace md =
+                    copyFace9182(def, def);
+            if (face < 0) {
+                overrideFace9182(md, colourStored,
+                        texture, repeatU, repeatV,
+                        offsetU, offsetV, rotation);
+            }
+            com.lumiyaviewer.lumiya.slproto.textures
+                    .SLTextureEntryFace newDef =
+                    com.lumiyaviewer.lumiya.slproto
+                            .textures
+                            .SLTextureEntryFace.INSTANCE
+                            .create(md);
+            return com.lumiyaviewer.lumiya.slproto
+                    .textures.SLTextureEntry.INSTANCE
+                    .create(newDef, faces)
+                    .packByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private com.lumiyaviewer.lumiya.slproto
+            .textures.MutableSLTextureEntryFace
+            copyFace9182(
+                    com.lumiyaviewer.lumiya.slproto
+                            .textures
+                            .SLTextureEntryFace src,
+                    com.lumiyaviewer.lumiya.slproto
+                            .textures
+                            .SLTextureEntryFace def) {
+        com.lumiyaviewer.lumiya.slproto.textures
+                .MutableSLTextureEntryFace m =
+                new com.lumiyaviewer.lumiya.slproto
+                        .textures
+                        .MutableSLTextureEntryFace(-1);
+        m.setTextureID(src.getTextureID(def));
+        m.setRGBA(src.getRGBA(def));
+        m.setRepeatU(src.getRepeatU(def));
+        m.setRepeatV(src.getRepeatV(def));
+        m.setOffsetU(src.getOffsetU(def));
+        m.setOffsetV(src.getOffsetV(def));
+        m.setRotation(src.getRotation(def));
+        m.setGlow(src.getGlow(def));
+        m.setMaterial(src.getMaterial(def));
+        m.setMedia(src.getMedia(def));
+        java.util.UUID mid = src.getMaterialID(def);
+        if (mid != null) {
+            m.setMaterialID(mid);
+        }
+        return m;
+    }
+
+    private void overrideFace9182(
+            com.lumiyaviewer.lumiya.slproto.textures
+                    .MutableSLTextureEntryFace m,
+            Integer colourStored,
+            java.util.UUID texture,
+            Float repeatU, Float repeatV,
+            Float offsetU, Float offsetV,
+            Float rotation) {
+        if (colourStored != null) {
+            m.setRGBA(colourStored.intValue());
+        }
+        if (texture != null) {
+            m.setTextureID(texture);
+        }
+        if (repeatU != null) {
+            m.setRepeatU(repeatU.floatValue());
+        }
+        if (repeatV != null) {
+            m.setRepeatV(repeatV.floatValue());
+        }
+        if (offsetU != null) {
+            m.setOffsetU(offsetU.floatValue());
+        }
+        if (offsetV != null) {
+            m.setOffsetV(offsetV.floatValue());
+        }
+        if (rotation != null) {
+            m.setRotation(rotation.floatValue());
+        }
+    }
+
+    /* BUILD 9.183: colour/texture act on the
+     * whole linkset (Firestorm selection
+     * parity), not the root only -- on a
+     * linkset whose visible prims are children,
+     * root-only was invisible ("apply
+     * nothing"). Each prim's entry is rebuilt
+     * from its own texture entry, the linkset
+     * is re-selected immediately before the
+     * sends, and each prim predicts locally so
+     * the change shows at once. Returns how
+     * many prims were sent. */
+    private int applyAppearance9183(
+            SLObjectInfo root, int face,
+            Integer colourStored,
+            java.util.UUID texture,
+            Float repeatU, Float repeatV,
+            Float offsetU, Float offsetV,
+            Float rotation) {
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (circuit == null || root == null) {
+            return 0;
+        }
+        java.util.List<SLObjectInfo> prims =
+                root.linksetPrims9183();
+        java.util.List<Integer> ids =
+                new java.util.ArrayList<>();
+        for (SLObjectInfo prim : prims) {
+            ids.add(Integer.valueOf(
+                    prim.getLocalID()));
+        }
+        circuit.selectPrims9183(ids,
+                root.getLocalID());
+        int sent = 0;
+        for (SLObjectInfo prim : prims) {
+            byte[] teBytes = buildTE9182(prim,
+                    face, colourStored, texture,
+                    repeatU, repeatV, offsetU,
+                    offsetV, rotation);
+            if (teBytes == null) {
+                continue;
+            }
+            if (circuit.applyObjectImage9182(
+                    prim.getLocalID(),
+                    mediaURL9182(prim), teBytes)) {
+                prim.applyLocalTextureEntry9183(
+                        teBytes);
+                sent++;
+            }
+        }
+        if (colourStored != null) {
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .colourPrims9183 += sent;
+        }
+        if (texture != null) {
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .texturePrims9183 += sent;
+        }
+        return sent;
+    }
+
+    /* BUILD 9.184: final colour/texture Apply.
+     * Sends now, then re-sends the same final
+     * entry once after a short delay with a
+     * fresh selection. 9.183 Apply could land
+     * while its re-selection was still in
+     * flight (or after a pick change dropped
+     * it); the sim then silently drops the
+     * ObjectImage and the local prediction
+     * reverts on the next echo -- "changed,
+     * reverted once finished". The re-send is
+     * idempotent (same TE rebuilt from the
+     * predicted entry) and counted. Live
+     * preview and Cancel restore do not use
+     * this path. */
+    private int applyAppearanceFinal9184(
+            final SLObjectInfo root,
+            final int face,
+            final Integer colourStored,
+            final java.util.UUID texture,
+            final Float repeatU,
+            final Float repeatV,
+            final Float offsetU,
+            final Float offsetV,
+            final Float rotation) {
+        int sent = applyAppearance9183(root,
+                face, colourStored, texture,
+                repeatU, repeatV, offsetU,
+                offsetV, rotation);
+        if (sent > 0 && this.mHandler != null) {
+            this.mHandler.postDelayed(
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            int again =
+                                    applyAppearance9183(
+                                            root, face,
+                                            colourStored,
+                                            texture,
+                                            repeatU,
+                                            repeatV,
+                                            offsetU,
+                                            offsetV,
+                                            rotation);
+                            if (again > 0) {
+                                if (colourStored
+                                        != null) {
+                                    com.lumiyaviewer
+                                            .lumiya
+                                            .render
+                                            .Perf9184
+                                            .colourResend9184++;
+                                }
+                                if (texture
+                                        != null) {
+                                    com.lumiyaviewer
+                                            .lumiya
+                                            .render
+                                            .Perf9184
+                                            .textureResend9184++;
+                                }
+                            }
+                        }
+                    },
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9184
+                            .APPLY_RESEND_DELAY_MS_9184);
+        }
+        return sent;
+    }
+
+    /* BUILD 9.183: original entry of every
+     * prim in the linkset, for Cancel. */
+    private java.util.Map<SLObjectInfo, byte[]>
+            captureOriginalTEs9183(
+                    SLObjectInfo root) {
+        java.util.Map<SLObjectInfo, byte[]> out =
+                new java.util.LinkedHashMap<>();
+        for (SLObjectInfo prim
+                : root.linksetPrims9183()) {
+            byte[] te = buildTE9182(prim, -1,
+                    null, null, null, null, null,
+                    null, null);
+            if (te != null) {
+                out.put(prim, te);
+            }
+        }
+        return out;
+    }
+
+    private void restoreAppearance9183(
+            SLObjectInfo root,
+            java.util.Map<SLObjectInfo, byte[]>
+                    originals) {
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (circuit == null || root == null
+                || originals == null) {
+            return;
+        }
+        java.util.List<Integer> ids =
+                new java.util.ArrayList<>();
+        for (SLObjectInfo prim
+                : originals.keySet()) {
+            ids.add(Integer.valueOf(
+                    prim.getLocalID()));
+        }
+        circuit.selectPrims9183(ids,
+                root.getLocalID());
+        for (java.util.Map.Entry<SLObjectInfo,
+                byte[]> e : originals.entrySet()) {
+            if (circuit.applyObjectImage9182(
+                    e.getKey().getLocalID(),
+                    mediaURL9182(e.getKey()),
+                    e.getValue())) {
+                e.getKey()
+                        .applyLocalTextureEntry9183(
+                                e.getValue());
+            }
+        }
+    }
+
+    private String faceLabel9182(int face) {
+        return face < 0 ? "All faces"
+                : "Face " + face;
+    }
+
+    /* Face cycle button shared by the colour,
+     * texture and PBR dialogs: All, 0..8. */
+    private android.widget.Button faceButton9182(
+            final int[] face) {
+        final android.widget.Button b =
+                new android.widget.Button(this);
+        b.setText("Faces: " + faceLabel9182(face[0])
+                + " (tap to change)");
+        b.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        face[0] = face[0] >= 8
+                                ? -1 : face[0] + 1;
+                        b.setText("Faces: "
+                                + faceLabel9182(
+                                        face[0])
+                                + " (tap to change)");
+                    }
+                });
+        return b;
+    }
+
+    /* BUILD 9.182 colour picker, Firestorm
+     * llfloatercolorpicker parity adapted to
+     * mobile: saturation/value area + hue slider,
+     * RGB + alpha sliders, hex entry, recent
+     * swatches, old/new preview. Live preview
+     * sends throttled ObjectImage updates to the
+     * prim; Cancel (or back) restores the exact
+     * original texture entry; Apply confirms. */
+    private void showColour9182() {
+        final SLObjectInfo root =
+                appearanceRoot9182();
+        if (root == null) {
+            return;
+        }
+        com.lumiyaviewer.lumiya.slproto.textures
+                .SLTextureEntry te =
+                currentTE9182(root);
+        if (te == null) {
+            toast9182("Object colour not known yet");
+            return;
+        }
+        final java.util.Map<SLObjectInfo,
+                byte[]> originalTEs =
+                captureOriginalTEs9183(root);
+        int stored = te.getDefaultTexture().getRgba();
+        final int[] rgba = {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9182.decodeChannel9182(
+                                stored, 0),
+                com.lumiyaviewer.lumiya.render
+                        .Perf9182.decodeChannel9182(
+                                stored, 8),
+                com.lumiyaviewer.lumiya.render
+                        .Perf9182.decodeChannel9182(
+                                stored, 16),
+                com.lumiyaviewer.lumiya.render
+                        .Perf9182.decodeChannel9182(
+                                stored, 24)};
+        final float[] hsv = new float[3];
+        Color.RGBToHSV(rgba[0], rgba[1], rgba[2],
+                hsv);
+        final int[] face = {-1};
+        final boolean[] confirmed = {false};
+        final boolean[] liveSent = {false};
+        final long[] lastSend = {0L};
+        final boolean[] syncing = {false};
+
+        android.widget.LinearLayout body =
+                new android.widget.LinearLayout(this);
+        body.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        int pad = (int) TypedValue.applyDimension(1,
+                12.0f, getResources()
+                        .getDisplayMetrics());
+        body.setPadding(pad, pad, pad, pad);
+
+        final View previewOld = new View(this);
+        final View previewNew = new View(this);
+        android.widget.LinearLayout previewRow =
+                new android.widget.LinearLayout(this);
+        previewRow.setOrientation(
+                android.widget.LinearLayout
+                        .HORIZONTAL);
+        int prevH = (int) TypedValue.applyDimension(
+                1, 36.0f, getResources()
+                        .getDisplayMetrics());
+        previewRow.addView(previewOld,
+                new android.widget.LinearLayout
+                        .LayoutParams(0, prevH, 1f));
+        previewRow.addView(previewNew,
+                new android.widget.LinearLayout
+                        .LayoutParams(0, prevH, 1f));
+        previewOld.setBackgroundColor(Color.argb(
+                rgba[3], rgba[0], rgba[1], rgba[2]));
+        body.addView(previewRow);
+        body.addView(faceButton9182(face));
+
+        /* Saturation (x) / value (y) area. */
+        final View sv = new View(this) {
+            @Override
+            protected void onDraw(
+                    android.graphics.Canvas canvas) {
+                super.onDraw(canvas);
+                int w = getWidth();
+                int h = getHeight();
+                android.graphics.Paint p =
+                        new android.graphics.Paint();
+                int steps = 24;
+                for (int ix = 0; ix < steps; ix++) {
+                    for (int iy = 0; iy < steps;
+                            iy++) {
+                        float[] c = {hsv[0],
+                                (ix + 0.5f) / steps,
+                                1f - (iy + 0.5f)
+                                        / steps};
+                        p.setColor(Color.HSVToColor(c));
+                        canvas.drawRect(
+                                w * ix / steps,
+                                h * iy / steps,
+                                w * (ix + 1) / steps
+                                        + 1,
+                                h * (iy + 1) / steps
+                                        + 1, p);
+                    }
+                }
+                p.setColor(Color.WHITE);
+                p.setStyle(android.graphics.Paint
+                        .Style.STROKE);
+                p.setStrokeWidth(3f);
+                canvas.drawCircle(hsv[1] * w,
+                        (1f - hsv[2]) * h, 12f, p);
+            }
+
+            @Override
+            public boolean onTouchEvent(
+                    MotionEvent e) {
+                if (e.getAction()
+                        == MotionEvent.ACTION_DOWN
+                        && getParent() != null) {
+                    /* BUILD 9.183: the dialog
+                     * ScrollView must not steal the
+                     * drag. */
+                    getParent()
+                            .requestDisallowInterceptTouchEvent(
+                                    true);
+                }
+                if (e.getAction()
+                        == MotionEvent.ACTION_UP) {
+                    refreshColour9182(root, face,
+                            rgba, hsv, previewNew,
+                            null, null, syncing,
+                            liveSent, lastSend,
+                            false, true);
+                    return true;
+                }
+                if (e.getAction()
+                        == MotionEvent.ACTION_DOWN
+                        || e.getAction()
+                                == MotionEvent
+                                        .ACTION_MOVE) {
+                    hsv[1] = Math.max(0f, Math.min(
+                            1f, e.getX()
+                                    / Math.max(1,
+                                            getWidth())));
+                    hsv[2] = Math.max(0f, Math.min(
+                            1f, 1f - e.getY()
+                                    / Math.max(1,
+                                            getHeight())));
+                    invalidate();
+                    colourFromHsv9182(rgba, hsv);
+                    refreshColour9182(root, face,
+                            rgba, hsv, previewNew,
+                            null, null, syncing,
+                            liveSent, lastSend,
+                            false, false);
+                    return true;
+                }
+                return super.onTouchEvent(e);
+            }
+        };
+        body.addView(sv, new android.widget
+                .LinearLayout.LayoutParams(
+                android.widget.LinearLayout
+                        .LayoutParams.MATCH_PARENT,
+                (int) TypedValue.applyDimension(1,
+                        180.0f, getResources()
+                                .getDisplayMetrics())));
+
+        final android.widget.SeekBar[] sliders =
+                new android.widget.SeekBar[5];
+        String[] labels = {"Hue", "Red", "Green",
+                "Blue", "Alpha"};
+        final android.widget.EditText hex =
+                new android.widget.EditText(this);
+        hex.setSingleLine(true);
+        hex.setHint("Hex RRGGBB");
+        for (int i = 0; i < 5; i++) {
+            android.widget.LinearLayout row =
+                    new android.widget.LinearLayout(
+                            this);
+            row.setOrientation(android.widget
+                    .LinearLayout.HORIZONTAL);
+            android.widget.TextView label =
+                    new android.widget.TextView(
+                            this);
+            label.setText(labels[i]);
+            label.setWidth((int) TypedValue
+                    .applyDimension(1, 56.0f,
+                            getResources()
+                                    .getDisplayMetrics()));
+            row.addView(label);
+            final android.widget.SeekBar bar =
+                    new android.widget.SeekBar(this);
+            bar.setMax(i == 0 ? 360 : 255);
+            sliders[i] = bar;
+            row.addView(bar, new android.widget
+                    .LinearLayout.LayoutParams(0,
+                    android.widget.LinearLayout
+                            .LayoutParams
+                            .WRAP_CONTENT, 1f));
+            body.addView(row);
+            final int idx = i;
+            /* BUILD 9.183: keep the dialog
+             * ScrollView from stealing slider
+             * drags (hue included). */
+            bar.setOnTouchListener(
+                    new View.OnTouchListener() {
+                        @Override
+                        public boolean onTouch(
+                                View v,
+                                MotionEvent e) {
+                            if (e.getAction()
+                                    == MotionEvent
+                                            .ACTION_DOWN
+                                    && v.getParent()
+                                            != null) {
+                                v.getParent()
+                                        .requestDisallowInterceptTouchEvent(
+                                                true);
+                            }
+                            return false;
+                        }
+                    });
+            bar.setOnSeekBarChangeListener(
+                    new android.widget.SeekBar
+                            .OnSeekBarChangeListener() {
+                        @Override
+                        public void onProgressChanged(
+                                android.widget.SeekBar s,
+                                int progress,
+                                boolean fromUser) {
+                            if (!fromUser
+                                    || syncing[0]) {
+                                return;
+                            }
+                            if (idx == 0) {
+                                /* BUILD 9.183 hue
+                                 * fix: from a
+                                 * white/grey/black
+                                 * tint, hue alone
+                                 * changes no RGB;
+                                 * raise saturation/
+                                 * value so the hue
+                                 * shows in preview
+                                 * and on the prim. */
+                                com.lumiyaviewer
+                                        .lumiya.render
+                                        .Perf9183
+                                        .applyHue9183(
+                                                hsv,
+                                                progress);
+                                colourFromHsv9182(
+                                        rgba, hsv);
+                                sv.invalidate();
+                            } else {
+                                rgba[idx - 1] =
+                                        progress;
+                                Color.RGBToHSV(
+                                        rgba[0],
+                                        rgba[1],
+                                        rgba[2], hsv);
+                                sv.invalidate();
+                            }
+                            refreshColour9182(root,
+                                    face, rgba, hsv,
+                                    previewNew,
+                                    sliders, hex,
+                                    syncing, liveSent,
+                                    lastSend, false,
+                                    false);
+                        }
+
+                        @Override
+                        public void
+                                onStartTrackingTouch(
+                                        android.widget
+                                                .SeekBar s) {
+                        }
+
+                        @Override
+                        public void
+                                onStopTrackingTouch(
+                                        android.widget
+                                                .SeekBar s) {
+                            /* BUILD 9.183: send
+                             * the final value even
+                             * inside the live
+                             * throttle window. */
+                            refreshColour9182(root,
+                                    face, rgba, hsv,
+                                    previewNew,
+                                    sliders, hex,
+                                    syncing, liveSent,
+                                    lastSend, false,
+                                    true);
+                        }
+                    });
+        }
+        android.widget.LinearLayout hexRow =
+                new android.widget.LinearLayout(this);
+        hexRow.setOrientation(
+                android.widget.LinearLayout
+                        .HORIZONTAL);
+        hexRow.addView(hex, new android.widget
+                .LinearLayout.LayoutParams(0,
+                android.widget.LinearLayout
+                        .LayoutParams.WRAP_CONTENT,
+                1f));
+        android.widget.Button hexApply =
+                new android.widget.Button(this);
+        hexApply.setText("Set hex");
+        hexApply.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        String t = hex.getText()
+                                .toString().trim()
+                                .replace("#", "");
+                        try {
+                            int val = Integer.parseInt(
+                                    t, 16);
+                            if (t.length() == 6) {
+                                rgba[0] = (val >> 16)
+                                        & 255;
+                                rgba[1] = (val >> 8)
+                                        & 255;
+                                rgba[2] = val & 255;
+                            } else if (t.length()
+                                    == 8) {
+                                rgba[3] = (val >> 24)
+                                        & 255;
+                                rgba[0] = (val >> 16)
+                                        & 255;
+                                rgba[1] = (val >> 8)
+                                        & 255;
+                                rgba[2] = val & 255;
+                            } else {
+                                throw new
+                                        NumberFormatException();
+                            }
+                            Color.RGBToHSV(rgba[0],
+                                    rgba[1], rgba[2],
+                                    hsv);
+                            sv.invalidate();
+                            refreshColour9182(root,
+                                    face, rgba, hsv,
+                                    previewNew,
+                                    sliders, hex,
+                                    syncing, liveSent,
+                                    lastSend, false,
+                                    false);
+                        } catch (Exception e) {
+                            toast9182("Hex must be "
+                                    + "RRGGBB");
+                        }
+                    }
+                });
+        hexRow.addView(hexApply);
+        body.addView(hexRow);
+
+        /* Recent swatches. */
+        android.widget.LinearLayout swatches =
+                new android.widget.LinearLayout(this);
+        swatches.setOrientation(
+                android.widget.LinearLayout
+                        .HORIZONTAL);
+        for (final int recent
+                : recentColours9182()) {
+            View sw = new View(this);
+            sw.setBackgroundColor(recent);
+            int sz = (int) TypedValue
+                    .applyDimension(1, 36.0f,
+                            getResources()
+                                    .getDisplayMetrics());
+            android.widget.LinearLayout.LayoutParams
+                    swLp = new android.widget
+                    .LinearLayout.LayoutParams(
+                            sz, sz);
+            swLp.rightMargin = 6;
+            sw.setLayoutParams(swLp);
+            sw.setOnClickListener(
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            rgba[0] = Color.red(
+                                    recent);
+                            rgba[1] = Color.green(
+                                    recent);
+                            rgba[2] = Color.blue(
+                                    recent);
+                            rgba[3] = Color.alpha(
+                                    recent);
+                            Color.RGBToHSV(rgba[0],
+                                    rgba[1], rgba[2],
+                                    hsv);
+                            sv.invalidate();
+                            refreshColour9182(root,
+                                    face, rgba, hsv,
+                                    previewNew,
+                                    sliders, hex,
+                                    syncing, liveSent,
+                                    lastSend, false,
+                                    false);
+                        }
+                    });
+            swatches.addView(sw);
+        }
+        body.addView(swatches);
+
+        android.widget.ScrollView scroll =
+                new android.widget.ScrollView(this);
+        scroll.addView(body);
+        refreshColour9182(root, face, rgba, hsv,
+                previewNew, sliders, hex, syncing,
+                liveSent, lastSend, true, false);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Colour")
+                .setView(scroll)
+                .setPositiveButton("Apply",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                confirmed[0] = true;
+                                int sent9183 =
+                                        applyAppearanceFinal9184(
+                                                root,
+                                                face[0],
+                                                Integer.valueOf(
+                                                com.lumiyaviewer
+                                                .lumiya.render
+                                                .Perf9182
+                                                .encodeColour9182(
+                                                rgba[0],
+                                                rgba[1],
+                                                rgba[2],
+                                                rgba[3])),
+                                                null, null,
+                                                null, null,
+                                                null, null);
+                                if (sent9183 > 0) {
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9182
+                                            .colourApply9182++;
+                                    saveRecentColour9182(
+                                            Color.argb(
+                                                    rgba[3],
+                                                    rgba[0],
+                                                    rgba[1],
+                                                    rgba[2]));
+                                    toast9182("Colour "
+                                            + "applied to "
+                                            + faceLabel9182(
+                                                    face[0])
+                                                    .toLowerCase()
+                                            + " ("
+                                            + sent9183
+                                            + (sent9183 == 1
+                                                    ? " prim)"
+                                                    : " prims)"));
+                                } else {
+                                    toast9182("Could "
+                                            + "not apply "
+                                            + "colour");
+                                }
+                            }
+                        })
+.setNegativeButton("Cancel",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                dialog.cancel();
+                            }
+                        })
+                .setOnCancelListener(
+                        new android.content
+                                .DialogInterface
+                                .OnCancelListener() {
+                            @Override
+                            public void onCancel(
+                                    android.content
+                                            .DialogInterface
+                                            dialog) {
+                                if (!confirmed[0]
+                                        && liveSent[0]) {
+                                    restoreAppearance9183(
+                                            root,
+                                            originalTEs);
+                                    toast9182("Colour "
+                                            + "restored");
+                                }
+                            }
+                        })
+                .create().show();
+    }
+
+    private void colourFromHsv9182(int[] rgba,
+            float[] hsv) {
+        int c = Color.HSVToColor(hsv);
+        rgba[0] = Color.red(c);
+        rgba[1] = Color.green(c);
+        rgba[2] = Color.blue(c);
+    }
+
+    /* Sync preview/sliders/hex and live-preview
+     * the linkset (throttled, never on first
+     * open; force sends the final drag value).
+     * BUILD 9.183: hsv is the source of truth
+     * for the hue slider -- re-deriving hue
+     * from RGB snapped it to 0 at zero
+     * saturation while dragging. */
+    private void refreshColour9182(
+            SLObjectInfo root, int[] face,
+            int[] rgba, float[] hsv,
+            View previewNew,
+            android.widget.SeekBar[] sliders,
+            android.widget.EditText hex,
+            boolean[] syncing, boolean[] liveSent,
+            long[] lastSend, boolean initial,
+            boolean force) {
+        previewNew.setBackgroundColor(Color.argb(
+                rgba[3], rgba[0], rgba[1], rgba[2]));
+        if (sliders != null) {
+            syncing[0] = true;
+            sliders[0].setProgress(
+                    Math.round(hsv[0]));
+            sliders[1].setProgress(rgba[0]);
+            sliders[2].setProgress(rgba[1]);
+            sliders[3].setProgress(rgba[2]);
+            sliders[4].setProgress(rgba[3]);
+            syncing[0] = false;
+        }
+        if (hex != null) {
+            hex.setText(String.format("%02X%02X%02X",
+                    rgba[0], rgba[1], rgba[2]));
+        }
+        if (initial) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (!force && now - lastSend[0] < 500L) {
+            return;
+        }
+        lastSend[0] = now;
+        int sent = applyAppearance9183(root,
+                face[0],
+                Integer.valueOf(com.lumiyaviewer
+                        .lumiya.render.Perf9182
+                        .encodeColour9182(rgba[0],
+                                rgba[1], rgba[2],
+                                rgba[3])),
+                null, null, null, null, null, null);
+        if (sent > 0) {
+            liveSent[0] = true;
+        }
+    }
+
+    private java.util.List<Integer>
+            recentColours9182() {
+        java.util.List<Integer> out =
+                new java.util.ArrayList<>();
+        try {
+            String saved = getSharedPreferences(
+                    "lumiya9182", MODE_PRIVATE)
+                    .getString("colourRecent9182",
+                            "");
+            for (String part : saved.split(",")) {
+                if (!part.trim().isEmpty()) {
+                    out.add(Integer.parseInt(
+                            part.trim()));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private void saveRecentColour9182(int colour) {
+        try {
+            java.util.List<Integer> list =
+                    recentColours9182();
+            list.remove(Integer.valueOf(colour));
+            list.add(0, colour);
+            while (list.size() > 8) {
+                list.remove(list.size() - 1);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int c : list) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(c);
+            }
+            getSharedPreferences("lumiya9182",
+                    MODE_PRIVATE).edit()
+                    .putString("colourRecent9182",
+                            sb.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /* BUILD 9.182 texture edit: pick from cached
+     * inventory (textures + PBR material assets),
+     * then choose Normal (legacy diffuse TE) or
+     * PBR (glTF material via ModifyMaterialParams,
+     * Firestorm llgltfmateriallist parity). A
+     * mismatched choice fails open with the
+     * correct path offered; the existing texture
+     * is never touched by a refused pick. */
+    private void showTexture9182() {
+        final SLObjectInfo root =
+                appearanceRoot9182();
+        if (root == null) {
+            return;
+        }
+        if (this.userManager == null) {
+            toast9182("Inventory not ready yet");
+            return;
+        }
+        android.widget.LinearLayout body =
+                new android.widget.LinearLayout(this);
+        body.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        final android.widget.EditText search =
+                new android.widget.EditText(this);
+        search.setHint("Search textures and "
+                + "PBR materials");
+        search.setSingleLine(true);
+        body.addView(search);
+        final android.widget.ListView list =
+                new android.widget.ListView(this);
+        body.addView(list, new android.widget
+                .LinearLayout.LayoutParams(
+                android.widget.LinearLayout
+                        .LayoutParams.MATCH_PARENT,
+                (int) TypedValue.applyDimension(1,
+                        320.0f, getResources()
+                                .getDisplayMetrics())));
+        final java.util.List<com.lumiyaviewer.lumiya
+                .slproto.inventory.SLInventoryEntry>
+                results = new java.util.ArrayList<>();
+        final ArrayAdapter<String> adapter =
+                new ArrayAdapter<>(this,
+                        android.R.layout
+                                .simple_list_item_1,
+                        new java.util.ArrayList<String>());
+        list.setAdapter(adapter);
+        final android.app.AlertDialog dialog =
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Texture")
+                        .setView(body)
+                        .setNegativeButton("Cancel", null)
+                        .create();
+        final Runnable[] query = new Runnable[1];
+        query[0] = new Runnable() {
+            @Override
+            public void run() {
+                final String text = search.getText()
+                        .toString().trim();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final java.util.List<com
+                                .lumiyaviewer.lumiya
+                                .slproto.inventory
+                                .SLInventoryEntry> found =
+                                queryTextureCandidates9182(
+                                        text);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!dialog
+                                        .isShowing()) {
+                                    return;
+                                }
+                                results.clear();
+                                results.addAll(found);
+                                adapter.clear();
+                                for (com.lumiyaviewer
+                                        .lumiya.slproto
+                                        .inventory
+                                        .SLInventoryEntry e
+                                        : found) {
+                                    adapter.add(
+                                            (e.name != null
+                                                    ? e.name
+                                                    : "")
+                                            + (com.lumiyaviewer
+                                                    .lumiya
+                                                    .render
+                                                    .Perf9182
+                                                    .isPbrMaterial9182(
+                                                            e.assetType)
+                                                    ? " (PBR material)"
+                                                    : " (texture)"));
+                                }
+                                adapter
+                                        .notifyDataSetChanged();
+                            }
+                        });
+                    }
+                }).start();
+            }
+        };
+        search.addTextChangedListener(
+                new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(
+                            CharSequence s, int start,
+                            int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(
+                            CharSequence s, int start,
+                            int before, int count) {
+                    }
+
+                    @Override
+                    public void afterTextChanged(
+                            android.text.Editable s) {
+                        query[0].run();
+                    }
+                });
+        list.setOnItemClickListener(
+                new android.widget.AdapterView
+                        .OnItemClickListener() {
+                    @Override
+                    public void onItemClick(
+                            android.widget.AdapterView<?>
+                                    parent, View view,
+                            int position, long id) {
+                        if (position < 0
+                                || position >= results
+                                        .size()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        chooseTextureKind9182(root,
+                                results.get(position));
+                    }
+                });
+        dialog.show();
+        query[0].run();
+    }
+
+    private java.util.List<com.lumiyaviewer.lumiya
+            .slproto.inventory.SLInventoryEntry>
+            queryTextureCandidates9182(String text) {
+        java.util.List<com.lumiyaviewer.lumiya
+                .slproto.inventory.SLInventoryEntry>
+                out = new java.util.ArrayList<>();
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    this.userManager
+                            .getInventoryManager()
+                            .getDatabase();
+            if (db == null || db.getDb() == null) {
+                return out;
+            }
+            String like = "%" + text.replace("\\",
+                    "\\\\").replace("%", "\\%")
+                    .replace("_", "\\_") + "%";
+            android.database.Cursor cursor = com
+                    .lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry.query(
+                            db.getDb(),
+                            "NOT isFolder AND name LIKE ?"
+                                    + " ESCAPE '\\'",
+                            new String[]{like},
+                            "name COLLATE NOCASE LIMIT 100");
+            try {
+                while (cursor.moveToNext()) {
+                    com.lumiyaviewer.lumiya.slproto
+                            .inventory.SLInventoryEntry e =
+                            new com.lumiyaviewer.lumiya
+                                    .slproto.inventory
+                                    .SLInventoryEntry(cursor);
+                    if (com.lumiyaviewer.lumiya.render
+                            .Perf9182
+                            .texturePickEligible9182(
+                                    e.isFolder,
+                                    e.assetType)) {
+                        out.add(e);
+                    }
+                }
+            } finally {
+                cursor.close();
+            }
+        } catch (Exception e) {
+            /* Picker shows empty; never crash edit. */
+        }
+        return out;
+    }
+
+    private void chooseTextureKind9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        if (root == null || entry == null
+                || this.editTarget9158 != root) {
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(entry.name != null
+                        ? entry.name : "Texture")
+                .setMessage("Apply as a normal "
+                        + "texture (legacy diffuse) or "
+                        + "as a PBR material?")
+                .setPositiveButton("Normal texture",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                if (com.lumiyaviewer
+                                        .lumiya.render
+                                        .Perf9182
+                                        .isPbrMaterial9182(
+                                                entry.assetType)) {
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9182
+                                            .pbrReject9182++;
+                                    mismatch9182(root,
+                                            entry, true);
+                                } else {
+                                    showTextureTransform9182(
+                                            root, entry);
+                                }
+                            }
+                        })
+                .setNeutralButton("PBR material",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                if (!com.lumiyaviewer
+                                        .lumiya.render
+                                        .Perf9182
+                                        .isPbrMaterial9182(
+                                                entry.assetType)) {
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9182
+                                            .pbrReject9182++;
+                                    mismatch9182(root,
+                                            entry, false);
+                                } else {
+                                    showPbrApply9182(
+                                            root, entry);
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    /* Fail-open mismatch: nothing applied, the
+     * correct path offered instead. */
+    private void mismatch9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry,
+            final boolean isMaterial) {
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(isMaterial
+                        ? "That item is a PBR material "
+                                + "asset, so it cannot "
+                                + "be applied as a "
+                                + "normal texture. "
+                                + "Nothing was changed."
+                        : "That item is a normal "
+                                + "texture, not a PBR "
+                                + "material asset. "
+                                + "Nothing was changed.")
+                .setPositiveButton(isMaterial
+                                ? "Apply as PBR"
+                                : "Apply as normal",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                if (isMaterial) {
+                                    showPbrApply9182(
+                                            root, entry);
+                                } else {
+                                    showTextureTransform9182(
+                                            root, entry);
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    private void showTextureTransform9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        com.lumiyaviewer.lumiya.slproto.textures
+                .SLTextureEntry te =
+                currentTE9182(root);
+        com.lumiyaviewer.lumiya.slproto.textures
+                .SLTextureEntryFace def = te != null
+                ? te.getDefaultTexture() : null;
+        final int[] face = {-1};
+        android.widget.LinearLayout body =
+                new android.widget.LinearLayout(this);
+        body.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        int pad = (int) TypedValue.applyDimension(1,
+                12.0f, getResources()
+                        .getDisplayMetrics());
+        body.setPadding(pad, pad, pad, pad);
+        body.addView(faceButton9182(face));
+        String[] labels = {"Repeat U", "Repeat V",
+                "Offset U", "Offset V",
+                "Rotation (degrees)"};
+        float[] values = {
+                def != null ? def.getRepeatU() : 1f,
+                def != null ? def.getRepeatV() : 1f,
+                def != null ? def.getOffsetU() : 0f,
+                def != null ? def.getOffsetV() : 0f,
+                def != null ? (float) Math.toDegrees(
+                        def.getRotation()) : 0f};
+        final android.widget.EditText[] fields =
+                new android.widget.EditText[5];
+        for (int i = 0; i < 5; i++) {
+            android.widget.LinearLayout row =
+                    new android.widget.LinearLayout(
+                            this);
+            row.setOrientation(android.widget
+                    .LinearLayout.HORIZONTAL);
+            android.widget.TextView label =
+                    new android.widget.TextView(
+                            this);
+            label.setText(labels[i]);
+            label.setWidth((int) TypedValue
+                    .applyDimension(1, 150.0f,
+                            getResources()
+                                    .getDisplayMetrics()));
+            row.addView(label);
+            android.widget.EditText field =
+                    new android.widget.EditText(this);
+            field.setSingleLine(true);
+            field.setText(String.valueOf(values[i]));
+            fields[i] = field;
+            row.addView(field, new android.widget
+                    .LinearLayout.LayoutParams(0,
+                    android.widget.LinearLayout
+                            .LayoutParams
+                            .WRAP_CONTENT, 1f));
+            body.addView(row);
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Normal texture")
+                .setView(body)
+                .setPositiveButton("Apply",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                try {
+                                    float repU = clamp9182(
+                                            parse9182(fields[0]),
+                                            -100f, 100f);
+                                    float repV = clamp9182(
+                                            parse9182(fields[1]),
+                                            -100f, 100f);
+                                    float offU = clamp9182(
+                                            parse9182(fields[2]),
+                                            -1f, 1f);
+                                    float offV = clamp9182(
+                                            parse9182(fields[3]),
+                                            -1f, 1f);
+                                    float rot = (float)
+                                            Math.toRadians(
+                                                    parse9182(
+                                                            fields[4]));
+                                    int sent9183 =
+                                            applyAppearanceFinal9184(
+                                                    root,
+                                                    face[0],
+                                                    null,
+                                                    entry.assetUUID,
+                                                    repU, repV,
+                                                    offU, offV,
+                                                    rot);
+                                    if (sent9183 > 0) {
+                                        com.lumiyaviewer
+                                                .lumiya.render
+                                                .Perf9182
+                                                .textureApply9182++;
+                                        toast9182("Texture "
+                                                + "applied to "
+                                                + faceLabel9182(
+                                                        face[0])
+                                                        .toLowerCase()
+                                                + " ("
+                                                + sent9183
+                                                + (sent9183 == 1
+                                                        ? " prim)"
+                                                        : " prims)"));
+                                    } else {
+                                        toast9182("Could "
+                                                + "not apply "
+                                                + "texture");
+                                    }
+                                } catch (Exception e) {
+                                    toast9182("Check the "
+                                            + "numbers and "
+                                            + "try again");
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    private float parse9182(
+            android.widget.EditText field) {
+        return Float.parseFloat(field.getText()
+                .toString().trim());
+    }
+
+    private float clamp9182(float v, float lo,
+            float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private void showPbrApply9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry) {
+        final int[] face = {-1};
+        android.widget.LinearLayout body =
+                new android.widget.LinearLayout(this);
+        body.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        int pad = (int) TypedValue.applyDimension(1,
+                12.0f, getResources()
+                        .getDisplayMetrics());
+        body.setPadding(pad, pad, pad, pad);
+        android.widget.TextView note =
+                new android.widget.TextView(this);
+        note.setText("Applies the PBR material "
+                + "asset to the chosen faces. It "
+                + "shows when Materials rendering is "
+                + "on for the session.");
+        body.addView(note);
+        body.addView(faceButton9182(face));
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("PBR material")
+                .setView(body)
+                .setPositiveButton("Apply",
+                        new android.content
+                                .DialogInterface
+                                .OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content
+                                            .DialogInterface
+                                            dialog,
+                                    int which) {
+                                applyPbr9182(root, entry,
+                                        face[0]);
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .create().show();
+    }
+
+    private void applyPbr9182(
+            final SLObjectInfo root,
+            final com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry entry,
+            final int face) {
+        final SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (circuit == null || circuit.getModules()
+                == null || circuit.getModules()
+                        .getInventory() == null
+                || root.getId() == null
+                || entry.assetUUID == null) {
+            toast9182("Could not apply PBR material");
+            return;
+        }
+        toast9182("Applying PBR material…");
+        /* BUILD 9.183: whole linkset, like
+         * colour/texture (root-only was
+         * invisible on child-prim linksets), and
+         * select it first. */
+        final java.util.List<SLObjectInfo> prims =
+                root.linksetPrims9183();
+        java.util.List<Integer> ids =
+                new java.util.ArrayList<>();
+        for (SLObjectInfo prim : prims) {
+            ids.add(Integer.valueOf(
+                    prim.getLocalID()));
+        }
+        circuit.selectPrims9183(ids,
+                root.getLocalID());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int total = 0;
+                for (SLObjectInfo prim : prims) {
+                    if (prim.getId() == null) {
+                        continue;
+                    }
+                    total += circuit.getModules()
+                            .getInventory()
+                            .applyPbrMaterial9182(
+                                    prim.getId(),
+                                    face,
+                                    entry.assetUUID);
+                }
+                if (total > 0) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9183.pbrPrims9183 +=
+                            prims.size();
+                }
+                final int ok = total;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast9182(ok > 0
+                                ? "PBR material "
+                                        + "applied to "
+                                        + faceLabel9182(
+                                                face)
+                                                .toLowerCase()
+                                : "PBR material was "
+                                        + "not applied");
+                    }
+                });
+            }
+        }).start();
     }
 
     private void beginObjectEdit9158() {

@@ -405,6 +405,17 @@ public class NotecardEditActivity extends ThemedActivity implements SLNotecard.O
         this.lastErrorMessage = str;
         this.isSaving = false;
         updateButtonsForMode();
+        /* BUILD 9.182: a failed save must not look
+         * saved. saveChanges already swapped in the
+         * edited text, so re-entering edit mode
+         * shows the edits intact beside the error,
+         * ready to save again -- never a silent
+         * revert to the unedited file. */
+        if (str != null && this.noteEntry != null
+                && !this.editMode && this.notecard != null) {
+            startEditing();
+            updateButtonsForMode();
+        }
     }
 
     @Override // androidx.fragment.app.FragmentActivity, androidx.activity.ComponentActivity, android.app.Activity

@@ -1,11 +1,20 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.180** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.184** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
+
+> **⚠️ Caution — build 9.184 is untested.** It is published without an
+> on-device verdict. The new Create/rez, colour and texture editing,
+> contents, and delete paths in particular may not work as described
+> below; on the previous build, rezzing a prim and keeping a colour
+> change both failed on device, and the fixes for those in 9.184 have
+> not been checked on a phone yet. Try them first on throwaway objects
+> and copyable items you do not care about, not on anything important.
+> Build 9.180 remains the last release before this untested round.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.180** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.184** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -413,6 +422,30 @@ object shows position arrows or rotation circles depending on mode:
 - **Done** — Releases the object and returns the HUD to normal.
 - **Take** — Takes the object back into your inventory, after a
   confirmation naming the object; cancelling keeps editing.
+- **Delete** — Deletes the rezzed object to your Trash folder, after a
+  confirmation; cancelling keeps editing.
+- **Contents** — Lists what is inside the object, with **+ Add** to add
+  items from your inventory (copyable items copy, no-copy items move,
+  with a warning first), per-item **Take** and **Take all** to take
+  items back out, and **Edit** for notecards and scripts. Saving an
+  edited notecard or script is meant to persist instead of reverting.
+- **Colour** — A Firestorm-style colour picker (saturation/value area,
+  hue slider, RGB and alpha, hex entry, recent colours, per-face or
+  all faces) with live preview; **Apply** confirms and **Cancel**
+  restores the original.
+- **Texture** — Search your textures and PBR material assets, then
+  choose **Normal texture** or **PBR material**; a mismatched choice
+  changes nothing and offers the correct path. PBR shows when
+  Materials rendering is on.
+
+The round **Create** button on the left edge of the world view (building
+blocks icon, centred with the other left buttons) is meant to rez a new
+Second Life primitive — box, cylinder, prism, sphere, torus, cone,
+pyramid, tube or ring — in front of you and open it in the edit panel
+above. All of the Create, colour, texture, contents and delete paths in
+this section are new in 9.184 and **untested on device** (see the
+caution at the top); rezzing and keeping a colour change failed on
+device on the previous build.
 
 Edits are sent coalesced, Firestorm-style — the resting transform is
 sent once when you release, rather than streaming updates while you
@@ -426,12 +459,19 @@ verdict: editing works without disconnecting.
   dialog. Under a filter, folders containing matches are listed
   Firestorm-style — tap to drill in, Up to return — instead of a flat list
   of every matching item. (Device-confirmed.)
-- **Multi-select wear/add/detach** — Long-press to select multiple items, then
-  **Wear exactly this**, **Add to outfit**, or **Detach** (for worn items)
-  applies the whole selection in one operation. Folder, search, filter,
+- **Multi-select wear/add/detach/delete** — Long-press to select multiple
+  items, then **Wear exactly this**, **Add to outfit**, **Detach** (for
+  worn items), or **Delete** applies the whole selection in one
+  operation. The selection bar is tidied so its buttons no longer wrap
+  or overlap. Delete asks first, stating what moves to the Trash folder
+  and what (links, items already in Trash) deletes permanently;
+  cancelling sends nothing. Long-pressing a folder also offers
+  **Delete** for the folder and its contents, with the same
+  confirmation; system folders refuse. Folder, search, filter,
   selection, and scroll state are preserved across wear/add/detach, detail
   views, Back navigation, and leaving and re-entering inventory.
-  (Built and rig-verified; device verdict pending.)
+  (Delete paths are new in 9.184 and untested on device; test with
+  throwaway items first.)
 
 ### Avatar controls
 
@@ -552,7 +592,8 @@ verdict: editing works without disconnecting.
 | Conference chat | Add people to a chat, roster, invite cards, picker with search | 1:1 and group IM only; invites dropped |
 | Chat links | SLURLs and profile web links are tappable | Plain text |
 | Touch | Single tap interacts at the tapped point; outline selection; deselect button | Touch-hold to interact |
-| Inventory | Composable filters, folder pruning, multi-select wear/add/detach, state preserved | Name search and basic filtering |
+| Inventory | Composable filters, folder pruning, multi-select wear/add/detach/delete to Trash, folder delete, state preserved | Name search and basic filtering |
+| Building | Create button rezzing SL primitives, edit panel with contents, colour picker, Normal/PBR texture choice (all untested in 9.184) | No prim creation or colour/texture editing |
 | Appearance | Seven low-glare themes, chat font size, GUI fade delay | Single legacy blue theme |
 | Windlight/EEP | Region/parcel environment, altitude tracks, day clock, 64 Firestorm presets, editing | Fixed sky |
 | Profiles | Hero headers, full-screen images, scrollable full-length text, pick thumbnails | Small images, truncated About |
@@ -636,7 +677,28 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.180** is the current release. Since 9.178:
+**Build 9.184** is the current release. **⚠️ Caution: this build is
+untested** — it is published without an on-device verdict, and the
+new paths below may not work. On the previous build, rezzing a prim
+with Create and keeping a colour change both failed on device; the
+9.184 fixes for those have not been checked on a phone yet. Test with
+throwaway objects and copyable items first. Since 9.180:
+the inventory multi-select bar is tidied and gains **Delete** to the
+Trash folder with a confirmation (links and items already in Trash
+delete permanently, stated in the confirmation), long-pressing a
+folder offers Delete for the folder and its contents, and the edit
+panel gains **Delete** for a rezzed object (confirmation, to Trash).
+**Contents** in the edit panel lists what is inside an object, with
+**+ Add** from inventory, per-item **Take**, **Take all**, and
+**Edit** for notecards and scripts, whose saves are meant to persist
+instead of reverting. A round **Create** button on the left edge is
+meant to rez Second Life primitives (box, cylinder, prism, sphere,
+torus, cone, pyramid, tube, ring) into the edit panel, which gains a
+Firestorm-style **Colour** picker (hue, RGB/alpha, hex, recents,
+per-face, live preview, Cancel restores) and a **Texture** choice
+that asks **Normal texture** or **PBR material**. Hover text no
+longer turns into solid blocks after a theme change.
+Build 9.180 before it, since 9.178:
 hover text shows on worn attachments, displays the full string
 without clipping either end, and renders unicode symbols such
 as ♥ correctly. A HUD whose section selection cannot be

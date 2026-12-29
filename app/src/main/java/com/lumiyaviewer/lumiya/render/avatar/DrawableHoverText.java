@@ -23,7 +23,11 @@ public final class DrawableHoverText implements ResourceConsumer, GLCleanable {
     private final int backgroundColor;
     private final String hoverText;
     private volatile GLLoadedTextTexture hoverTextTexture;
-    private final GLTextTextureCache textTextureCache;
+    /* BUILD 9.183: not final -- rebinds to the
+     * current context's cache after recreation
+     * (theme change), see GLDraw. */
+    private volatile GLTextTextureCache textTextureCache;
+    private volatile RenderContext lastContext9183;
     private boolean textureRequested;
     /* BUILD 9.140: projection scratch (draw is
      * synchronous; the array never escapes).
@@ -93,6 +97,31 @@ public final class DrawableHoverText implements ResourceConsumer, GLCleanable {
 
     public final void GLDraw(RenderContext renderContext, float x, float y, float z, boolean colorize, int color) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.183: theme change recreates the
+         * activity/surface/GL context. If this
+         * drawable survived (retained draw-list
+         * entry, worn attachment, name tag), its
+         * texture handle belongs to the dead
+         * context and samples as a solid block,
+         * and textureRequested stayed true so it
+         * never re-requested. Rebind to the new
+         * context's text cache and re-request;
+         * the bitmap is re-rasterised (unicode
+         * preserved) and re-uploaded in the new
+         * context, no relog needed. */
+        if (com.lumiyaviewer.lumiya.render.Perf9183
+                .hoverNeedsRebind9183(
+                        this.lastContext9183,
+                        renderContext)) {
+            this.textTextureCache.CancelRequest(this);
+            this.textTextureCache = renderContext
+                    .getDrawableStore().textTextureCache;
+            this.hoverTextTexture = null;
+            this.textureRequested = false;
+            com.lumiyaviewer.lumiya.render.Perf9183
+                    .hoverRebind9183++;
+        }
+        this.lastContext9183 = renderContext;
         if (!this.textureRequested) {
             this.textureRequested = true;
             this.textTextureCache.RequestResource(DrawableTextParams.INSTANCE.create(this.hoverText, this.backgroundColor), this);
