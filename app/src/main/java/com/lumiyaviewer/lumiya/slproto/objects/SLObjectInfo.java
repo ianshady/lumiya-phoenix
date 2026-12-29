@@ -2760,6 +2760,16 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                                     current
                                             .getVolumeParams(),
                                     te));
+            /* BUILD 9.185: store the predicted
+             * raw params explicitly. The next
+             * colour/texture build reads
+             * getRawDrawParams9182(); it must
+             * start from this latest predicted
+             * entry, never a pre-edit one, or
+             * the other change is clobbered. */
+            this.rawDrawParams = raw;
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .tePredictRaw9185++;
             onTexturesUpdate(te);
             PrimDrawParams effective =
                     withMaterials(raw, false, true);
@@ -3062,6 +3072,32 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
      * to request with) BEFORE delivering, so the request
      * rebuilds from the material-carrying params. */
     private final boolean deliverPrimDrawParams(PrimDrawParams next, String callerTag) {
+        /* BUILD 9.187 ring: every TE delivery
+         * for the watched edit prim, with its
+         * route (full/compressed/terse/local
+         * prediction), so a revert names who
+         * overwrote the applied entry. */
+        if (this.localID == com.lumiyaviewer
+                .lumiya.render.Perf9187
+                .watchLocalID9187
+                && this.localID != 0
+                && next != null
+                && next.getTextures() != null
+                && (this.primDrawParams == null
+                        || this.primDrawParams
+                                .getTextures() == null
+                        || !next.getTextures().equals(
+                                this.primDrawParams
+                                        .getTextures()))) {
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .ring9187("teDeliver",
+                            this.localID,
+                            callerTag + " "
+                            + com.lumiyaviewer.lumiya
+                                    .render.Perf9187
+                                    .teSummary9187(next
+                                            .getTextures()));
+        }
         boolean materialChanged = deliveryRecordsChanged(this.primDrawParams, next);
         boolean equal = Objects.equal(this.primDrawParams, next);
         if (!materialChanged && equal) {

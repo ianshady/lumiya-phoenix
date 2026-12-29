@@ -266,6 +266,32 @@ public abstract class ResourceMemoryCache<ResourceParams, ResourceType>
         }
     }
 
+    /** BUILD 9.186 manual/auto Clear memory:
+     * drop every registered reclaimable cache
+     * regardless of strong-cache mode. Holders
+     * keep drawing what they hold; entries
+     * reload/re-fetch on next request. Nothing
+     * on disk is touched. Fail-open per cache;
+     * returns caches cleared. */
+    public static int clearAllRegistered9186() {
+        java.util.List<ResourceMemoryCache<?, ?>> snapshot;
+        synchronized (REGISTRY) {
+            snapshot = new java.util.ArrayList<ResourceMemoryCache<?, ?>>(
+                    REGISTRY);
+        }
+        int cleared = 0;
+        for (ResourceMemoryCache<?, ?> cache : snapshot) {
+            try {
+                cache.clearAll();
+                cleared++;
+            } catch (Throwable t) {
+                // Fail-open: one cache must not
+                // block freeing the rest.
+            }
+        }
+        return cleared;
+    }
+
     @Override
     protected void collectReferences() {
         super.collectReferences();

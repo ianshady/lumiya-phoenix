@@ -4,6 +4,14 @@
      dependency below is unchanged from 9.170. -->
 <PreferenceScreen android:title="@string/prefs9171_storage_cache"
   xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- BUILD 9.186: memory (RAM) is separate from the
+         storage caches below; clearing memory deletes
+         nothing from disk. -->
+    <PreferenceCategory android:title="Memory (RAM)">
+        <com.lumiyaviewer.lumiya.ui.settings.ClearCachePreference android:title="Clear memory now" android:key="clear_memory_now" android:summary="Frees RAM only; deletes nothing, stays signed in" />
+        <CheckBoxPreference android:title="Auto-clear memory" android:key="auto_clear_memory9186" android:summary="Periodically free RAM while in-world; textures may reload briefly" android:defaultValue="false" />
+        <ListPreference android:entries="@array/pref9186_auto_clear_interval" android:title="Auto-clear every" android:key="auto_clear_memory_interval9186" android:summary="%s (longer is smoother)" android:defaultValue="15" android:dependency="auto_clear_memory9186" android:entryValues="@array/pref9186_auto_clear_interval_values" />
+    </PreferenceCategory>
     <PreferenceCategory android:title="Cache location">
         <com.lumiyaviewer.lumiya.ui.settings.CacheLocationPreference android:title="Cache location" android:key="cache_location" />
     </PreferenceCategory>

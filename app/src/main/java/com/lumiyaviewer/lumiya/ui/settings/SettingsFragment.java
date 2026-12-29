@@ -268,6 +268,11 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
        own category; backup exports chat/IM read-only. */
     private final void handleClearCachePreference(String key) {
         final CacheClearer.Kind kind = CacheClearer.kindForKey(key);
+        /* BUILD 9.186: Clear memory now (RAM only). */
+        if (kind == CacheClearer.Kind.MEMORY) {
+            confirmClearMemory9186();
+            return;
+        }
         if (kind == CacheClearer.Kind.BACKUP) {
             confirmChatBackup();
             return;
@@ -315,6 +320,57 @@ public class SettingsFragment extends PreferenceFragmentCompat implements Fragme
             @Override public void onClick(DialogInterface d, int i) {
                 d.dismiss();
                 runCacheClear(kind);
+            }
+        });
+        builder.create().show();
+    }
+
+    /* BUILD 9.186: manual Clear memory. RAM only:
+     * reclaimable in-memory caches are dropped and
+     * reload as needed; settings, credentials,
+     * inventory, chat and the disk caches below are
+     * untouched, and you stay signed in / in-world. */
+    private void confirmClearMemory9186() {
+        AlertDialog.Builder builder =
+                new AlertDialog.Builder(getContext());
+        builder.setMessage("Clear memory now? This frees "
+                + "RAM only: downloaded textures and other "
+                + "reclaimable in-memory caches are dropped "
+                + "and reload as needed, so textures may "
+                + "briefly reload. Nothing is deleted: "
+                + "settings, saved logins, inventory, chat "
+                + "history and the storage caches below all "
+                + "stay, and you stay signed in and in-world.");
+        builder.setCancelable(true);
+        builder.setNegativeButton("No",
+                new DialogInterface.OnClickListener() {
+            @Override public void onClick(
+                    DialogInterface d, int i) {
+                d.cancel();
+            }
+        });
+        builder.setPositiveButton("Clear memory",
+                new DialogInterface.OnClickListener() {
+            @Override public void onClick(
+                    DialogInterface d, int i) {
+                d.dismiss();
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        long[] r = com.lumiyaviewer.lumiya
+                                .render.Perf9186
+                                .clearMemory9186(false);
+                        if (r == null) {
+                            postToast("Memory clear already "
+                                    + "running");
+                        } else {
+                            postToast("Memory cleared: heap "
+                                    + (r[0] / 1048576L)
+                                    + " MB -> "
+                                    + (r[1] / 1048576L)
+                                    + " MB");
+                        }
+                    }
+                }, "clear-memory-9186").start();
             }
         });
         builder.create().show();

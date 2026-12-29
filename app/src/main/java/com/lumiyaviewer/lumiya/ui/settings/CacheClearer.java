@@ -19,7 +19,7 @@ import java.util.UUID;
  * Pure/testable helpers; SettingsFragment owns dialogs,
  * executors and Android storage. */
 public final class CacheClearer {
-    public enum Kind { TEXTURE, CHAT, INVENTORY, BACKUP, LEGACY }
+    public enum Kind { TEXTURE, CHAT, INVENTORY, BACKUP, LEGACY, MEMORY }
 
     private CacheClearer() {}
 
@@ -28,6 +28,7 @@ public final class CacheClearer {
         if ("clear_cache_chat".equals(key)) return Kind.CHAT;
         if ("clear_cache_inventory".equals(key)) return Kind.INVENTORY;
         if ("backup_chat".equals(key)) return Kind.BACKUP;
+        if ("clear_memory_now".equals(key)) return Kind.MEMORY;
         return Kind.LEGACY;
     }
 

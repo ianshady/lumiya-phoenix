@@ -73,6 +73,22 @@ public final class LumiyaApp extends Application {
         com.lumiyaviewer.lumiya.res.ResourceMemoryCache.trimAll(level);
     }
 
+    /* BUILD 9.186: last-resort pressure guard.
+     * COMPLETE-level trim (clear reclaimable
+     * caches) + GC hint; RAM only, fail-open,
+     * no toggle. */
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        try {
+            com.lumiyaviewer.lumiya.res
+                    .ResourceMemoryCache.trimAll(80);
+            System.gc();
+        } catch (Throwable t) {
+            // Fail-open.
+        }
+    }
+
     @Override // android.app.Application
     public void onCreate() {
         super.onCreate();
@@ -82,6 +98,10 @@ public final class LumiyaApp extends Application {
         com.lumiyaviewer.lumiya.ui.accounts
                 .AccountCredentialStore.migrate(this);
         GlobalOptions.INSTANCE.getInstance().initialize();
+        /* BUILD 9.186: opt-in auto-clear memory
+         * scheduler (default OFF). */
+        com.lumiyaviewer.lumiya.ui.settings
+                .AutoMemoryClear9186.init9186(this);
         /* BUILD 9.67: track the foreground activity so
          * the Privacy alarm popup can show wherever the
          * user is in the app. */
@@ -93,12 +113,18 @@ public final class LumiyaApp extends Application {
                 com.lumiyaviewer.lumiya.ui.settings
                         .PrivacyAlarm
                         .setForegroundActivity(activity);
+                com.lumiyaviewer.lumiya.ui.settings
+                        .AutoMemoryClear9186
+                        .setForeground9186(true);
             }
             @Override public void onActivityPaused(
                     android.app.Activity activity) {
                 com.lumiyaviewer.lumiya.ui.settings
                         .PrivacyAlarm
                         .clearForegroundActivity(activity);
+                com.lumiyaviewer.lumiya.ui.settings
+                        .AutoMemoryClear9186
+                        .setForeground9186(false);
             }
             @Override public void onActivityCreated(
                     android.app.Activity a,

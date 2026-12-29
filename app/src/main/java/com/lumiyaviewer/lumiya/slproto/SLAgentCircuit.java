@@ -325,6 +325,25 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             simSelectedLocalIDs =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile int pickedLocalID;
+    /* BUILD 9.186: edit-selection hold. Firestorm
+     * holds the edit selection for the whole
+     * Texture session; Phoenix let name-batch
+     * transient deselects, renderer pick changes
+     * and Done deselect the edit prim between
+     * colour/texture applies, and the sim's
+     * authoritative TE stayed plywood/white
+     * while local prediction showed the change
+     * (scan 49). Held prims cannot be deselected
+     * by any Phoenix path until the hold is
+     * released (Done + re-send window). */
+    private final java.util.Set<Integer>
+            heldSelection9186 =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /* BUILD 9.186: Firestorm
+     * mLastSpecialChatChannel for "//text"
+     * repeat sends, negative channels
+     * included. */
+    private volatile int lastSpecialChatChannel9186;
     private final java.util.concurrent.atomic.AtomicLong
             objectDeselects =
             new java.util.concurrent.atomic.AtomicLong();
@@ -1811,6 +1830,17 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         Intrinsics.checkNotNull(bArr);
         String alertText9183 =
                 companion2.stringFromVariableOEM(bArr);
+        /* BUILD 9.185: record every sim alert
+         * (text + time) before display dedupe,
+         * so the Create watcher can end/retry
+         * an attempt the sim refused and the
+         * dev scan can print the actual text
+         * instead of a redacted length. */
+        com.lumiyaviewer.lumiya.render.Perf9185
+                .lastAlertText9185 = alertText9183;
+        com.lumiyaviewer.lumiya.render.Perf9185
+                .lastAlertMs9185 =
+                System.currentTimeMillis();
         /* BUILD 9.183: the same refusal repeated
          * (9.182 Create: "failed to place" over
          * and over) shows once; a different alert
@@ -2681,6 +2711,9 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
          * sim-side selection is gone with it; forget
          * locally without sending. */
         this.simSelectedLocalIDs.clear();
+        this.heldSelection9186.clear();
+        com.lumiyaviewer.lumiya.render.Perf9186
+                .heldNow9186 = 0;
         this.pickedLocalID = 0;
         this.objectDeselects.set(0L);
     }
@@ -2710,11 +2743,36 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
      * unfiltered. Returns how many were deselected. */
     private int sendObjectDeselect(
             java.util.Collection<Integer> localIDs) {
+        return sendObjectDeselect9186(localIDs, false);
+    }
+
+    /* BUILD 9.186: force=true is only the hold
+     * release itself; every other caller is
+     * blocked from deselecting a held edit prim
+     * (counted, so the scan proves the churn
+     * existed and was stopped). */
+    private int sendObjectDeselect9186(
+            java.util.Collection<Integer> localIDs,
+            boolean force) {
         java.util.List<Integer> todo =
                 new java.util.ArrayList<>();
         for (Integer id : localIDs) {
-            if (id != null && id.intValue() != 0
-                    && this.simSelectedLocalIDs.remove(id)) {
+            if (id == null || id.intValue() == 0) {
+                continue;
+            }
+            if (!force
+                    && this.heldSelection9186
+                            .contains(id)) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9186
+                        .deselectBlocked9186++;
+                com.lumiyaviewer.lumiya.render
+                        .Perf9187.ring9187(
+                                "deselectBlocked",
+                                id.intValue(), "");
+                continue;
+            }
+            if (this.simSelectedLocalIDs.remove(id)) {
                 todo.add(id);
             }
         }
@@ -2734,6 +2792,13 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             }
             deselect.setReliable(true);
             SendMessage(deselect);
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .deselectSends9187 += to - from;
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .ring9187("deselect",
+                            todo.get(from).intValue(),
+                            "count=" + (to - from)
+                            + " force=" + force);
             this.objectDeselects.addAndGet(to - from);
         }
         return todo.size();
@@ -2778,6 +2843,57 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         }
     }
 
+    /* BUILD 9.186: hold these prims sim-selected
+     * (edit linkset). Idempotent. */
+    public final void holdSelection9186(
+            java.util.Collection<Integer> localIDs) {
+        try {
+            if (localIDs == null) {
+                return;
+            }
+            for (Integer id : localIDs) {
+                if (id != null && id.intValue() != 0
+                        && this.heldSelection9186
+                                .add(id)) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9186.holds9186++;
+                }
+            }
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .heldNow9186 =
+                    this.heldSelection9186.size();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /* BUILD 9.186: release the hold and deselect
+     * (Done + re-send window elapsed, Firestorm
+     * selection-clear shape). */
+    public final void releaseSelectionHold9186(
+            java.util.Collection<Integer> localIDs) {
+        try {
+            if (localIDs == null) {
+                return;
+            }
+            java.util.List<Integer> todo =
+                    new java.util.ArrayList<>();
+            for (Integer id : localIDs) {
+                if (id != null
+                        && this.heldSelection9186
+                                .remove(id)) {
+                    todo.add(id);
+                }
+            }
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .heldNow9186 =
+                    this.heldSelection9186.size();
+            if (!todo.isEmpty()) {
+                sendObjectDeselect9186(todo, true);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     /* BUILD 9.158 rezzed-object edit controls:
      * begin editing the linkset root -- send the
      * Firestorm-shaped single-prim ObjectSelect so the
@@ -2802,6 +2918,11 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         SendMessage(select);
         this.simSelectedLocalIDs.add(
                 Integer.valueOf(localID));
+        /* BUILD 9.186: hold from Edit open, like
+         * Firestorm's selection session. */
+        holdSelection9186(java.util.Collections
+                .singletonList(
+                        Integer.valueOf(localID)));
     }
 
     /* BUILD 9.159: one edit send, Firestorm shape.
@@ -4312,24 +4433,30 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
 
     public final void SendLocalChatMessage(String strIn, boolean checkTriggers) {
         Intrinsics.checkNotNullParameter(strIn, "strIn");
-        String str = strIn;
-        int i = 0;
-        if (KtTextDefaults.startsWith$default(str, "/", false, 2, (Object) null)) {
-            int i2 = 0;
-            for (int i3 = 1; i3 < str.length() && Character.isDigit(str.charAt(i3)); i3++) {
-                i2++;
-            }
-            if (i2 >= 0) {
-                try {
-                    String strSubstring = str.substring(1, i2 + 1);
-                    Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
-                    i = Integer.parseInt(strSubstring);
-                    String strSubstring2 = str.substring(i2 + 1);
-                    Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
-                    str = StringsKt.trim((CharSequence) strSubstring2).toString();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
+        /* BUILD 9.186: Firestorm
+         * stripChannelNumber parity. The old
+         * digits-only parse sent "/-123 foo"
+         * as public chat text on channel 0;
+         * negative S32 channels, "/-123foo"
+         * and "//foo" repeat now parse like
+         * llchatbar.cpp. Normal chat and
+         * positive channels unchanged. */
+        Object[] parsed9186 = com.lumiyaviewer
+                .lumiya.render.Perf9186
+                .parseChatChannel9186(strIn,
+                        this.lastSpecialChatChannel9186);
+        int i = ((Integer) parsed9186[0]).intValue();
+        String str = (String) parsed9186[1];
+        if (i != 0) {
+            this.lastSpecialChatChannel9186 = i;
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .lastChatChannel9186 = i;
+            if (i < 0) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9186.negChannelSends9186++;
+            } else {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9186.posChannelSends9186++;
             }
         }
         if (checkTriggers && i == 0) {
@@ -4949,9 +5076,22 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                                     .PRIM_HOLLOW9182
                                             [type]);
             o.BypassRaycast = 1;
+            /* BUILD 9.185: RayStart == RayEnd ==
+             * placement point (Firestorm chatbar
+             * rezplat shape). 9.184 started the
+             * ray at the avatar centre; that
+             * segment passes through the avatar
+             * and its worn linksets and can hit
+             * skybox furniture/walls, and the
+             * sim refused placement (alert len
+             * 64 = FailedToPlaceObject, watcher
+             * seenNew=0). Firestorm's placer
+             * starts at the camera, never inside
+             * the avatar. startX/Y/Z are kept in
+             * the signature for the caller. */
             o.RayStart = new com.lumiyaviewer.lumiya
                     .slproto.types.LLVector3(
-                            startX, startY, startZ);
+                            endX, endY, endZ);
             o.RayEnd = new com.lumiyaviewer.lumiya
                     .slproto.types.LLVector3(
                             endX, endY, endZ);
@@ -4989,6 +5129,21 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             o.State = 0;
             msg.setReliable(true);
             SendMessage(msg);
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .attempts9185++;
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastType9185 = type;
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastEndXMilli9185 =
+                    Math.round(endX * 1000f);
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastEndYMilli9185 =
+                    Math.round(endY * 1000f);
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastEndZMilli9185 =
+                    Math.round(endZ * 1000f);
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastOutcome9185 = 1;
             com.lumiyaviewer.lumiya.render.Perf9182
                     .createRez9182++;
             com.lumiyaviewer.lumiya.render.Perf9183
@@ -5040,9 +5195,11 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             UUID me = getCircuitInfo().agentID;
             com.lumiyaviewer.lumiya.slproto.objects
                     .SLObjectInfo best = null;
-            float bestDist = com.lumiyaviewer
-                    .lumiya.render.Perf9184
-                    .WATCHER_RADIUS_SQ_9184;
+            /* BUILD 9.185: own prim accepted
+             * within 10 m (snap/physics push),
+             * unknown owner within 5 m;
+             * supersedes watcherAccept9184. */
+            float bestDist = 100f;
             boolean bestUnknown = false;
             for (com.lumiyaviewer.lumiya.slproto
                     .objects.SLObjectInfo o
@@ -5085,7 +5242,7 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 float d = dx * dx + dy * dy
                         + dz * dz;
                 if (!com.lumiyaviewer.lumiya.render
-                        .Perf9184.watcherAccept9184(
+                        .Perf9185.watcherAccept9185(
                                 ownerIsMe,
                                 ownerUnknown, d)) {
                     if (!firstSeen9184) {
@@ -5236,6 +5393,17 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             }
             select.setReliable(true);
             SendMessage(select);
+            /* BUILD 9.187 ring. */
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .selectSends9187++;
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .watchLocalID9187 = rootLocalID;
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .ring9187("select", rootLocalID,
+                            "ids=" + localIDs);
+            /* BUILD 9.186: hold the whole linkset,
+             * not just the picked root. */
+            holdSelection9186(localIDs);
         } catch (Throwable ignored) {
         }
     }
@@ -5271,15 +5439,82 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                             .messages.ObjectImage
                             .ObjectData();
             o.ObjectLocalID = localID;
+            /* BUILD 9.186: Firestorm sendTEUpdate
+             * packs MediaURL NULL (zero-length
+             * variable) when the prim has no
+             * media; Phoenix sent a one-byte NUL
+             * string. A real URL stays
+             * NUL-terminated. */
             o.MediaURL = com.lumiyaviewer.lumiya
-                    .slproto.SLMessage.INSTANCE
-                    .stringToVariableUTF(
-                            mediaURL != null
-                                    ? mediaURL : "");
+                    .render.Perf9186
+                    .mediaURLBytes9186(mediaURL);
             o.TextureEntry = textureEntry;
             msg.ObjectData_Fields.add(o);
             msg.setReliable(true);
+            /* BUILD 9.187: ack/timeout evidence
+             * -- an acked ObjectImage reached
+             * and parsed at the sim, so a revert
+             * after ack is a semantic reject,
+             * not a lost packet. */
+            final int imageLocalID9187 = localID;
+            final int imageTeLen9187 =
+                    textureEntry.length;
+            msg.setEventListener(
+                    new SLMessageEventListener() {
+                @Override
+                public void onMessageAcknowledged(
+                        SLMessage message) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187
+                            .imageAcks9187++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187.ring9187(
+                                    "imageAck",
+                                    imageLocalID9187,
+                                    "teLen="
+                                    + imageTeLen9187);
+                }
+
+                @Override
+                public void onMessageTimeout(
+                        SLMessage message) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187
+                            .imageTimeouts9187++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187.ring9187(
+                                    "imageTimeout",
+                                    imageLocalID9187,
+                                    "teLen="
+                                    + imageTeLen9187);
+                }
+            });
             SendMessage(msg);
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .watchLocalID9187 = localID;
+            com.lumiyaviewer.lumiya.render.Perf9187
+                    .ring9187("image", localID,
+                            "teLen="
+                            + textureEntry.length
+                            + " mediaLen="
+                            + o.MediaURL.length);
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .packets9186++;
+            if (o.MediaURL.length == 0) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9186.mediaEmpty9186++;
+            } else {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9186.mediaPresent9186++;
+            }
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .lastLocalID9186 = localID;
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .lastTeLen9186 =
+                    textureEntry.length;
+            com.lumiyaviewer.lumiya.render.Perf9186
+                    .lastMediaLen9186 =
+                    o.MediaURL.length;
             return true;
         } catch (Throwable t) {
             return false;

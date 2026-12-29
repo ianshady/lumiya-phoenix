@@ -359,6 +359,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * repeated taps cannot stack ObjectAdds
      * (and repeated refusal alerts). */
     private boolean createInFlight9183;
+    /* BUILD 9.185: exact TE bytes of the last
+     * colour/texture apply, per prim, for the
+     * idempotent re-send (never rebuilt). */
+    private java.util.Map<SLObjectInfo, byte[]>
+            lastTeBytes9185;
     private SLObjectInfo editTarget9158;
     private final com.lumiyaviewer.lumiya.slproto
             .types.LLVector3 editPos9158 =
@@ -4040,8 +4045,27 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 + com.lumiyaviewer.lumiya.render
                         .Perf9182.PRIM_NAMES9182[type]
                 + "…");
-        final long deadline =
-                SystemClock.uptimeMillis() + 10000L;
+        /* BUILD 9.185: watcher ends on the
+         * sim's own refusal instead of waiting
+         * out the deadline (scan 46 busy=2),
+         * retries once at a nearer/higher
+         * point, and otherwise waits 20 s so
+         * a late object update is not read as
+         * refusal. */
+        final float[] curEnd9185 = {endX, endY,
+                endZ};
+        final int[] attempt9185 = {0};
+        final long[] sendMs9185 = {
+                System.currentTimeMillis()};
+        final long[] deadline9185 = {
+                SystemClock.uptimeMillis()
+                        + com.lumiyaviewer.lumiya
+                                .render.Perf9185
+                                .WATCHER_DEADLINE_MS9185};
+        final float heading9185 = heading;
+        final float posX9185 = pos.x;
+        final float posY9185 = pos.y;
+        final float posZ9185 = pos.z;
         final Runnable[] watch = new Runnable[1];
         watch[0] = new Runnable() {
             @Override
@@ -4053,36 +4077,147 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 }
                 SLObjectInfo found = circuit
                         .findCreatedPrim9182(known,
-                                endX, endY, endZ);
+                                curEnd9185[0],
+                                curEnd9185[1],
+                                curEnd9185[2]);
                 if (found != null) {
                     createInFlight9183 = false;
                     pickedObject = found;
                     com.lumiyaviewer.lumiya.render
                             .Perf9182
                             .createEditOpen9182++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185.found9185++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185.lastOutcome9185 = 4;
                     beginObjectEdit9158();
                     toast9182("Prim created — "
                             + "editing it");
                     return;
                 }
-                if (SystemClock.uptimeMillis()
-                        < deadline) {
+                boolean refused9185 = com
+                        .lumiyaviewer.lumiya.render
+                        .Perf9185
+                        .failedPlaceAlert9185(com
+                                .lumiyaviewer.lumiya
+                                .render.Perf9185
+                                .lastAlertText9185)
+                        && com.lumiyaviewer.lumiya
+                                .render.Perf9185
+                                .lastAlertMs9185
+                                >= sendMs9185[0];
+                if (refused9185
+                        && attempt9185[0] == 0) {
+                    attempt9185[0] = 1;
+                    float rx = com.lumiyaviewer
+                            .lumiya.render.Perf9183
+                            .clampRezCoord9183(posX9185
+                                    + (float) Math.cos(
+                                            heading9185)
+                                            * com
+                                            .lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9185
+                                            .RETRY_DIST_M9185);
+                    float ry = com.lumiyaviewer
+                            .lumiya.render.Perf9183
+                            .clampRezCoord9183(posY9185
+                                    + (float) Math.sin(
+                                            heading9185)
+                                            * com
+                                            .lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9185
+                                            .RETRY_DIST_M9185);
+                    float rz = com.lumiyaviewer
+                            .lumiya.render.Perf9183
+                            .clampRezZ9183(posZ9185
+                                    + com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9185
+                                            .RETRY_Z_LIFT_M9185);
+                    curEnd9185[0] = rx;
+                    curEnd9185[1] = ry;
+                    curEnd9185[2] = rz;
+                    sendMs9185[0] = System
+                            .currentTimeMillis();
+                    deadline9185[0] = SystemClock
+                            .uptimeMillis()
+                            + com.lumiyaviewer.lumiya
+                                    .render.Perf9185
+                                    .WATCHER_DEADLINE_MS9185;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185.retries9185++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185.lastOutcome9185 = 3;
+                    toast9182("Placement refused, "
+                            + "retrying nearer…");
+                    circuit.createPrim9182(type,
+                            posX9185, posY9185,
+                            posZ9185, rx, ry, rz);
                     mHandler.postDelayed(watch[0],
-                            500L);
+                            400L);
+                    return;
+                }
+                if (refused9185) {
+                    createInFlight9183 = false;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9183
+                            .createRefused9183++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185
+                            .alertRefusals9185++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185.lastOutcome9185 = 2;
+                    /* BUILD 9.185: scan 48 later
+                     * attempts were on group-owned
+                     * land with parcelMember=0 and
+                     * group choice none -- say so
+                     * plainly instead of a bare
+                     * refusal. */
+                    toast9182("Prim did not rez: "
+                            + com.lumiyaviewer.lumiya
+                                    .render.Perf9185
+                                    .lastAlertText9185
+                            + (com.lumiyaviewer.lumiya
+                                            .render.Perf9184
+                                            .lastParcelGroupOwned9184
+                                            == 1
+                                    && com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9184
+                                            .lastParcelMember9184
+                                            == 0
+                                    ? " This land is "
+                                            + "group-owned "
+                                            + "and you may "
+                                            + "not be in "
+                                            + "that group."
+                                    : ""));
+                    return;
+                }
+                if (SystemClock.uptimeMillis()
+                        < deadline9185[0]) {
+                    mHandler.postDelayed(watch[0],
+                            400L);
                 } else {
                     createInFlight9183 = false;
                     com.lumiyaviewer.lumiya.render
                             .Perf9183
                             .createRefused9183++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185
+                            .watcherTimeouts9185++;
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185.lastOutcome9185 = 5;
                     toast9182("Prim did not rez. "
                             + "Check build is allowed "
                             + "here, then try again");
                 }
             }
         };
-        mHandler.postDelayed(watch[0], 500L);
+        mHandler.postDelayed(watch[0], 400L);
     }
-
     /* Colour/texture edit target: the edit root,
      * own objects only (fail-open message;
      * group-modify of others' objects is not
@@ -4218,10 +4353,17 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             .textures
                             .SLTextureEntryFace.INSTANCE
                             .create(md);
-            return com.lumiyaviewer.lumiya.slproto
-                    .textures.SLTextureEntry.INSTANCE
-                    .create(newDef, faces)
-                    .packByteArray();
+            /* BUILD 9.187: explicit-form TE
+             * (default + grouped per-face
+             * entries + field 11 always), the
+             * form the sim itself sent for the
+             * scan-51 prim -- not the collapsed
+             * 47-byte default-only entry the
+             * sim never retained. Avatar
+             * packByteArray is untouched. */
+            return com.lumiyaviewer.lumiya.render
+                    .Perf9187.packExplicitTE9187(
+                            newDef, faces);
         } catch (Throwable t) {
             return null;
         }
@@ -4312,6 +4454,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (circuit == null || root == null) {
             return 0;
         }
+        /* BUILD 9.185: every newer apply
+         * cancels any pending re-send of an
+         * older one. */
+        com.lumiyaviewer.lumiya.render.Perf9185
+                .teSeq9185.incrementAndGet();
         java.util.List<SLObjectInfo> prims =
                 root.linksetPrims9183();
         java.util.List<Integer> ids =
@@ -4323,6 +4470,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         circuit.selectPrims9183(ids,
                 root.getLocalID());
         int sent = 0;
+        java.util.Map<SLObjectInfo, byte[]>
+                sentBytes9185 =
+                new java.util.LinkedHashMap<>();
         for (SLObjectInfo prim : prims) {
             byte[] teBytes = buildTE9182(prim,
                     face, colourStored, texture,
@@ -4336,7 +4486,30 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                     mediaURL9182(prim), teBytes)) {
                 prim.applyLocalTextureEntry9183(
                         teBytes);
+                sentBytes9185.put(prim, teBytes);
                 sent++;
+            }
+        }
+        if (sent > 0) {
+            this.lastTeBytes9185 = sentBytes9185;
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastTeKind9185 =
+                    texture != null ? 2 : 1;
+            byte[] first9185 = sentBytes9185
+                    .values().iterator().next();
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastTeBytes9185 =
+                    first9185.length;
+            com.lumiyaviewer.lumiya.render.Perf9185
+                    .lastTeHash9185 = java.util
+                            .Arrays.hashCode(
+                                    first9185);
+            if (texture != null) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9185.teTexture9185++;
+            } else if (colourStored != null) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9185.teColour9185++;
             }
         }
         if (colourStored != null) {
@@ -4378,46 +4551,506 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 face, colourStored, texture,
                 repeatU, repeatV, offsetU,
                 offsetV, rotation);
-        if (sent > 0 && this.mHandler != null) {
-            this.mHandler.postDelayed(
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            int again =
-                                    applyAppearance9183(
-                                            root, face,
-                                            colourStored,
-                                            texture,
-                                            repeatU,
-                                            repeatV,
-                                            offsetU,
-                                            offsetV,
-                                            rotation);
-                            if (again > 0) {
-                                if (colourStored
-                                        != null) {
-                                    com.lumiyaviewer
-                                            .lumiya
-                                            .render
-                                            .Perf9184
-                                            .colourResend9184++;
-                                }
-                                if (texture
-                                        != null) {
-                                    com.lumiyaviewer
-                                            .lumiya
-                                            .render
-                                            .Perf9184
-                                            .textureResend9184++;
-                                }
-                            }
+        /* BUILD 9.185: re-send the EXACT bytes
+         * of this apply (9.184 rebuilt from the
+         * then-current raw TE, so a colour
+         * re-send could carry the pre-texture
+         * entry and vanish the texture, and
+         * vice versa). A newer apply or Cancel
+         * cancels the pending re-send by token.
+         * Two exact re-sends (1.5 s, 4.5 s)
+         * cover selection-in-flight and a slow
+         * stale echo; both are idempotent. */
+        final java.util.Map<SLObjectInfo, byte[]>
+                exact9185 = this.lastTeBytes9185;
+        final long token9185 = com.lumiyaviewer
+                .lumiya.render.Perf9185.teSeq9185
+                .get();
+        if (sent > 0 && exact9185 != null
+                && this.mHandler != null) {
+            Runnable resend9185 = new Runnable() {
+                @Override
+                public void run() {
+                    if (!com.lumiyaviewer.lumiya
+                            .render.Perf9185
+                            .teTokenCurrent9185(
+                                    token9185)) {
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9185
+                                .teResendCancelled9185++;
+                        return;
+                    }
+                    SLAgentCircuit circuit =
+                            agentCircuit.getData();
+                    if (circuit == null) {
+                        return;
+                    }
+                    java.util.List<Integer> ids =
+                            new java.util
+                                    .ArrayList<>();
+                    for (SLObjectInfo prim
+                            : exact9185.keySet()) {
+                        ids.add(Integer.valueOf(
+                                prim.getLocalID()));
+                    }
+                    circuit.selectPrims9183(ids,
+                            root.getLocalID());
+                    int again = 0;
+                    for (java.util.Map.Entry<
+                            SLObjectInfo, byte[]> e
+                            : exact9185.entrySet()) {
+                        if (circuit
+                                .applyObjectImage9182(
+                                        e.getKey()
+                                                .getLocalID(),
+                                        mediaURL9182(
+                                                e.getKey()),
+                                        e.getValue())) {
+                            e.getKey()
+                                    .applyLocalTextureEntry9183(
+                                            e.getValue());
+                            again++;
                         }
-                    },
+                    }
+                    if (again > 0) {
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9185
+                                .teExactResends9185++;
+                        if (colourStored != null) {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9184
+                                    .colourResend9184++;
+                        }
+                        if (texture != null) {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9184
+                                    .textureResend9184++;
+                        }
+                    }
+                }
+            };
+            this.mHandler.postDelayed(resend9185,
                     com.lumiyaviewer.lumiya.render
                             .Perf9184
                             .APPLY_RESEND_DELAY_MS_9184);
+            this.mHandler.postDelayed(resend9185,
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9185
+                            .TE_RESEND2_DELAY_MS9185);
+            /* BUILD 9.186 echo check: after both
+             * exact re-sends, compare the prim's
+             * current raw TE with the sent entry.
+             * Only an authoritative revert (echo
+             * mismatch) fires one exact re-apply
+             * with a fresh held selection; a match
+             * is counted and left alone. */
+            this.mHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!com.lumiyaviewer.lumiya
+                            .render.Perf9185
+                            .teTokenCurrent9185(
+                                    token9185)) {
+                        return;
+                    }
+                    try {
+                        java.util.Map.Entry<
+                                SLObjectInfo, byte[]>
+                                first = exact9185
+                                .entrySet().iterator()
+                                .next();
+                        com.lumiyaviewer.lumiya
+                                .slproto.textures
+                                .SLTextureEntry sentTe =
+                                com.lumiyaviewer
+                                .lumiya.slproto
+                                .textures
+                                .SLTextureEntry
+                                .create(java.nio
+                                        .ByteBuffer
+                                        .wrap(first
+                                                .getValue()),
+                                        first.getValue()
+                                                .length);
+                        com.lumiyaviewer.lumiya
+                                .slproto.textures
+                                .SLTextureEntry curTe =
+                                currentTE9182(
+                                        first.getKey());
+                        if (sentTe == null
+                                || curTe == null) {
+                            return;
+                        }
+                        int f = face < 0 ? 0 : face;
+                        com.lumiyaviewer.lumiya
+                                .slproto.textures
+                                .SLTextureEntryFace
+                                sentFace = sentTe
+                                .GetFace(f);
+                        com.lumiyaviewer.lumiya
+                                .slproto.textures
+                                .SLTextureEntryFace
+                                curFace = curTe
+                                .GetFace(f);
+                        boolean match =
+                                com.lumiyaviewer
+                                .lumiya.render
+                                .Perf9186
+                                .teEchoMatches9186(
+                                        sentFace
+                                        .getTextureID(
+                                                sentTe
+                                                .getDefaultTexture()),
+                                        sentFace.getRGBA(
+                                                sentTe
+                                                .getDefaultTexture()),
+                                        curFace
+                                        .getTextureID(
+                                                curTe
+                                                .getDefaultTexture()),
+                                        curFace.getRGBA(
+                                                curTe
+                                                .getDefaultTexture()));
+                        if (match) {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9186
+                                    .echoMatch9186++;
+                            return;
+                        }
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9186
+                                .echoMismatch9186++;
+                        SLAgentCircuit circuit =
+                                agentCircuit.getData();
+                        if (circuit == null) {
+                            return;
+                        }
+                        java.util.List<Integer> ids =
+                                new java.util
+                                        .ArrayList<>();
+                        for (SLObjectInfo prim
+                                : exact9185.keySet()) {
+                            ids.add(Integer.valueOf(
+                                    prim.getLocalID()));
+                        }
+                        circuit.selectPrims9183(ids,
+                                root.getLocalID());
+                        int again = 0;
+                        for (java.util.Map.Entry<
+                                SLObjectInfo, byte[]> e
+                                : exact9185
+                                        .entrySet()) {
+                            if (circuit
+                                    .applyObjectImage9182(
+                                            e.getKey()
+                                                    .getLocalID(),
+                                            mediaURL9182(
+                                                    e.getKey()),
+                                            e.getValue())) {
+                                e.getKey()
+                                        .applyLocalTextureEntry9183(
+                                                e.getValue());
+                                again++;
+                            }
+                        }
+                        if (again > 0) {
+                            com.lumiyaviewer.lumiya
+                                    .render.Perf9186
+                                    .echoRetry9186++;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, com.lumiyaviewer.lumiya.render
+                    .Perf9186
+                    .ECHO_CHECK_DELAY_MS9186);
+            /* BUILD 9.187: authoritative
+             * verify-and-repair probes. */
+            scheduleAuthProbe9187(root, face,
+                    exact9185, token9185,
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187
+                            .AUTH_PROBE1_MS9187,
+                    false);
+            scheduleAuthProbe9187(root, face,
+                    exact9185, token9185,
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187
+                            .AUTH_PROBE2_MS9187,
+                    true);
         }
         return sent;
+    }
+
+    /* BUILD 9.187 verify-and-repair: the
+     * 9.186 echo check compared against the
+     * local prediction and could never see
+     * the revert (echoMatch=3, mismatch=0 in
+     * scan 51 while the sim kept the old
+     * entry). Re-selecting the linkset
+     * elicits the sim's authoritative
+     * compressed update (the PBR-recovery
+     * selection probe proved that reply on
+     * device); after the reply window the
+     * authoritative entry is compared with
+     * the sent one and a mismatch re-sends
+     * the exact bytes once per check. */
+    private void scheduleAuthProbe9187(
+            final SLObjectInfo root,
+            final int face,
+            final java.util.Map<SLObjectInfo,
+                    byte[]> exact9187,
+            final long token9187,
+            long delayMs9187,
+            final boolean last9187) {
+        if (this.mHandler == null) {
+            return;
+        }
+        this.mHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!com.lumiyaviewer.lumiya.render
+                        .Perf9185.teTokenCurrent9185(
+                                token9187)) {
+                    return;
+                }
+                /* BUILD 9.187: never steal the
+                 * pick from a newer edit session
+                 * on a different prim. */
+                if (com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158
+                        && editTarget9158 != null
+                        && editTarget9158 != root) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9187.ring9187(
+                                    "authProbeSkip",
+                                    root.getLocalID(),
+                                    "editingOther");
+                    return;
+                }
+                SLAgentCircuit circuit =
+                        agentCircuit.getData();
+                if (circuit == null) {
+                    return;
+                }
+                final java.util.List<Integer> ids =
+                        new java.util.ArrayList<>();
+                for (SLObjectInfo prim
+                        : exact9187.keySet()) {
+                    ids.add(Integer.valueOf(
+                            prim.getLocalID()));
+                }
+                com.lumiyaviewer.lumiya.render
+                        .Perf9187.authProbes9187++;
+                com.lumiyaviewer.lumiya.render
+                        .Perf9187.ring9187("authProbe",
+                                root.getLocalID(),
+                                "last=" + last9187);
+                circuit.selectPrims9183(ids,
+                        root.getLocalID());
+                mHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!com.lumiyaviewer.lumiya
+                                .render.Perf9185
+                                .teTokenCurrent9185(
+                                        token9187)) {
+                            return;
+                        }
+                        try {
+                            /* BUILD 9.187: check
+                             * EVERY prim in the
+                             * linkset, not just the
+                             * root -- a reverted
+                             * child must also
+                             * trigger repair. */
+                            boolean match9187 = true;
+                            boolean checked9187 =
+                                    false;
+                            String authSummary9187 =
+                                    "";
+                            String sentSummary9187 =
+                                    "";
+                            for (java.util.Map.Entry<
+                                    SLObjectInfo,
+                                    byte[]> first
+                                    : exact9187
+                                            .entrySet()) {
+                            com.lumiyaviewer.lumiya
+                                    .slproto.textures
+                                    .SLTextureEntry
+                                    sentTe =
+                                    com.lumiyaviewer
+                                    .lumiya.slproto
+                                    .textures
+                                    .SLTextureEntry
+                                    .create(java.nio
+                                            .ByteBuffer
+                                            .wrap(first
+                                                    .getValue()),
+                                            first.getValue()
+                                                    .length);
+                            com.lumiyaviewer.lumiya
+                                    .slproto.textures
+                                    .SLTextureEntry
+                                    curTe =
+                                    currentTE9182(
+                                            first.getKey());
+                            if (sentTe != null
+                                    && curTe != null) {
+                                int f = face < 0
+                                        ? 0 : face;
+                                com.lumiyaviewer
+                                        .lumiya.slproto
+                                        .textures
+                                        .SLTextureEntryFace
+                                        sentFace = sentTe
+                                        .GetFace(f);
+                                com.lumiyaviewer
+                                        .lumiya.slproto
+                                        .textures
+                                        .SLTextureEntryFace
+                                        curFace = curTe
+                                        .GetFace(f);
+                                checked9187 = true;
+                                boolean match =
+                                        com.lumiyaviewer
+                                        .lumiya.render
+                                        .Perf9186
+                                        .teEchoMatches9186(
+                                                sentFace
+                                                .getTextureID(
+                                                        sentTe
+                                                        .getDefaultTexture()),
+                                                sentFace
+                                                .getRGBA(
+                                                        sentTe
+                                                        .getDefaultTexture()),
+                                                curFace
+                                                .getTextureID(
+                                                        curTe
+                                                        .getDefaultTexture()),
+                                                curFace
+                                                .getRGBA(
+                                                        curTe
+                                                        .getDefaultTexture()));
+                                if (!match) {
+                                    match9187 = false;
+                                    authSummary9187 =
+                                            com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9187
+                                            .teSummary9187(
+                                                    curTe);
+                                    sentSummary9187 =
+                                            com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9187
+                                            .teSummary9187(
+                                                    sentTe);
+                                }
+                                }
+                            }
+                            if (checked9187) {
+                                if (match9187) {
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9187
+                                            .authMatch9187++;
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9187
+                                            .ring9187(
+                                                    "authMatch",
+                                                    root
+                                                    .getLocalID(),
+                                                    authSummary9187
+                                                            .isEmpty()
+                                                    ? "allMatch"
+                                                    : authSummary9187);
+                                } else {
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9187
+                                            .authMismatch9187++;
+                                    com.lumiyaviewer
+                                            .lumiya.render
+                                            .Perf9187
+                                            .ring9187(
+                                                    "authMismatch",
+                                                    root
+                                                    .getLocalID(),
+                                                    "auth="
+                                                    + authSummary9187
+                                                    + " sent="
+                                                    + sentSummary9187);
+                                    SLAgentCircuit c2 =
+                                            agentCircuit
+                                                    .getData();
+                                    if (c2 != null) {
+                                        c2.selectPrims9183(
+                                                ids, root
+                                                .getLocalID());
+                                        int again = 0;
+                                        for (java.util
+                                                .Map.Entry<
+                                                SLObjectInfo,
+                                                byte[]> e
+                                                : exact9187
+                                                .entrySet()) {
+                                            if (c2.applyObjectImage9182(
+                                                    e.getKey()
+                                                    .getLocalID(),
+                                                    mediaURL9182(
+                                                            e.getKey()),
+                                                    e.getValue())) {
+                                                e.getKey()
+                                                .applyLocalTextureEntry9183(
+                                                        e.getValue());
+                                                again++;
+                                            }
+                                        }
+                                        if (again > 0) {
+                                            com.lumiyaviewer
+                                                    .lumiya
+                                                    .render
+                                                    .Perf9187
+                                                    .authRepairs9187++;
+                                            com.lumiyaviewer
+                                                    .lumiya
+                                                    .render
+                                                    .Perf9187
+                                                    .ring9187(
+                                                            "authRepair",
+                                                            root
+                                                            .getLocalID(),
+                                                            "prims="
+                                                            + again);
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        if (last9187
+                                && !com.lumiyaviewer
+                                        .lumiya.render
+                                        .ObjectEdit9158
+                                        .active9158) {
+                            SLAgentCircuit c3 =
+                                    agentCircuit
+                                            .getData();
+                            if (c3 != null) {
+                                c3.releaseSelectionHold9186(
+                                        ids);
+                            }
+                        }
+                    }
+                }, com.lumiyaviewer.lumiya.render
+                        .Perf9187
+                        .AUTH_REPLY_WAIT_MS9187);
+            }
+        }, delayMs9187);
     }
 
     /* BUILD 9.183: original entry of every
@@ -4449,6 +5082,11 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 || originals == null) {
             return;
         }
+        /* BUILD 9.185: Cancel is newer intent;
+         * a pending final-apply re-send must
+         * not resurrect the cancelled change. */
+        com.lumiyaviewer.lumiya.render.Perf9185
+                .teSeq9185.incrementAndGet();
         java.util.List<Integer> ids =
                 new java.util.ArrayList<>();
         for (SLObjectInfo prim
@@ -5494,6 +6132,28 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                                             dialog,
                                     int which) {
                                 try {
+                                    if (entry.assetUUID
+                                            == null
+                                            || entry.assetUUID
+                                                    .equals(com
+                                                            .lumiyaviewer
+                                                            .lumiya
+                                                            .utils
+                                                            .UUIDPool
+                                                            .ZeroUUID)) {
+                                        com.lumiyaviewer
+                                                .lumiya.render
+                                                .Perf9185
+                                                .teAssetMissing9185++;
+                                        toast9182("That "
+                                                + "texture has "
+                                                + "no asset id "
+                                                + "yet; try "
+                                                + "again after "
+                                                + "inventory "
+                                                + "loads");
+                                        return;
+                                    }
                                     float repU = clamp9182(
                                             parse9182(fields[0]),
                                             -100f, 100f);
@@ -6041,6 +6701,52 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             return;
         }
         flushObjectEdit9158();
+        /* BUILD 9.187 ring: Done timing. */
+        if (this.editTarget9158 != null) {
+            com.lumiyaviewer.lumiya.render
+                    .Perf9187.ring9187("done",
+                            this.editTarget9158
+                                    .getLocalID(),
+                            "release=" + release);
+        }
+        /* BUILD 9.186: keep the edit selection
+         * held through the colour/texture
+         * re-send + echo window after Done
+         * (Firestorm holds until selection
+         * clear); release + deselect after it,
+         * unless a new edit session started. */
+        final SLObjectInfo heldRoot9186 =
+                this.editTarget9158;
+        if (heldRoot9186 != null
+                && this.mHandler != null) {
+            final java.util.List<Integer>
+                    heldIds9186 =
+                    new java.util.ArrayList<>();
+            for (SLObjectInfo prim : heldRoot9186
+                    .linksetPrims9183()) {
+                heldIds9186.add(Integer.valueOf(
+                        prim.getLocalID()));
+            }
+            this.mHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (com.lumiyaviewer.lumiya
+                            .render.ObjectEdit9158
+                            .active9158) {
+                        return;
+                    }
+                    SLAgentCircuit circuit =
+                            agentCircuit.getData();
+                    if (circuit != null) {
+                        circuit
+                                .releaseSelectionHold9186(
+                                        heldIds9186);
+                    }
+                }
+            }, com.lumiyaviewer.lumiya.render
+                    .Perf9186
+                    .HOLD_RELEASE_DELAY_MS9186);
+        }
         if (this.editPanel9158 != null) {
             this.editPanel9158.hide9158();
         }
