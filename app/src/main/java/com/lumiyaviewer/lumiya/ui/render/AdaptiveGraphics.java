@@ -209,14 +209,40 @@ public final class AdaptiveGraphics {
 
     /** Graded profile helpers (relative to user settings). */
     public static int renderScaleFor(int userScale, int level) {
-        double[] f = {1.0, 0.85, 0.72, 0.60, 0.50};
+        /* BUILD 9.177 Adaptive audit (scan _32: Adaptive
+         * OFF there, level 0; her report is it "doesn't
+         * make much difference not like used to"). At
+         * her settings (scale 100, draw 64, texture 256,
+         * avatars 3, shadows/dynamic lighting already
+         * OFF) most levers were already at their floor:
+         * textureCapFor floored at 256 = no change at
+         * any level, avatarLimitFor at the 3 minimum =
+         * no change, shadow/dynamic caps already 0, and
+         * render scale is GPU-only while the frame is
+         * CPU staging bound (avatar 11-14 ms + opaque
+         * 6-14 ms of ~20-31 ms CPU in scan _32; 100->50%
+         * scale gave no FPS change in 9.168). Mesh LOD
+         * and texture cap sheds are also load-time only:
+         * already-loaded meshes/textures keep their
+         * tier, so a loaded scene barely changes. The
+         * levels that can still bite are steepened:
+         * scale L3 60->55, L4 50->40 (the existing 40
+         * floor); draw L3 0.50->0.42, L4 0.35->0.28
+         * (64 m -> 27/18 m, live frustum cull of opaque
+         * staging); texture floor 128 from L3 (256 ->
+         * 128 for new decodes). L1/L2 unchanged (9.117
+         * moderate-shed lesson); avatars stay 3-16 with
+         * the 3 minimum, LOD untouched, thermal extras
+         * still ride the FPS level only so thermal can
+         * never shed mesh/Materials. */
+        double[] f = {1.0, 0.85, 0.72, 0.55, 0.40};
         int v = (int) Math.round(userScale * f[clamp(level)]);
         return Math.max(40, Math.min(userScale, v));
     }
     public static final int MIN_DRAW_DISTANCE = 10;
     public static final int MAX_DRAW_DISTANCE = 512;
     public static int drawDistanceFor(int userDraw, int level) {
-        double[] f = {1.0, 0.80, 0.65, 0.50, 0.35};
+        double[] f = {1.0, 0.80, 0.65, 0.42, 0.28}; // 9.177 L3/L4 steepened
         int v = (int) Math.round(userDraw * f[clamp(level)]);
         /* BUILD 9.92: effective Adaptive draw distance is
          * capped to [10, 512] m at every level. */
@@ -224,9 +250,12 @@ public final class AdaptiveGraphics {
                 Math.min(MAX_DRAW_DISTANCE, v));
     }
     public static int textureCapFor(int userCap, int level) {
+        /* BUILD 9.177: floor 128 from level 3 (was 256
+         * at every level, a no-op for a 256 user cap). */
+        int floor = clamp(level) >= 3 ? 128 : 256;
         int cap = userCap;
-        for (int i = 0; i < clamp(level) && cap > 256; i++) {
-            cap = Math.max(256, cap / 2);
+        for (int i = 0; i < clamp(level) && cap > floor; i++) {
+            cap = Math.max(floor, cap / 2);
         }
         return cap;
     }

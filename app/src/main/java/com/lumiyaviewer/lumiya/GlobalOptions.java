@@ -156,6 +156,36 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * PlayModeUISndTyping parity). Read live. */
     public boolean typingAnimationEnabled = true;
     public boolean typingSoundEnabled = true;
+    /* BUILD 9.172: Change-gated impostor capture
+     * (key gl_impostor_change_gate, default ON,
+     * Graphics and performance -> Performance
+     * optimisations). ON skips a due impostor
+     * recapture only when pose/camera/extents/
+     * appearance are provably unchanged since
+     * the snapshot (Perf9172); OFF is exact
+     * 9.171 capture behaviour. Read live. */
+    public boolean impostorChangeGateEnabled = true;
+    /* BUILD 9.173: Grouped rigged draw (key
+     * gl_rigged_group_draw, default ON, Graphics
+     * and performance -> Performance optimisations).
+     * ON submits same-state faces of a rigged worn
+     * prim as one draw over combined geometry in
+     * scene pass 1 (main avatar pass + impostor
+     * capture alike; Perf9173); OFF is exact 9.172
+     * per-face submission. Read live. */
+    public boolean riggedGroupDrawEnabled = true;
+    /* BUILD 9.174: Face verdict cache (key
+     * gl_face_verdict_cache, default OFF since
+     * 9.178 (scan _35: ON cost +1.2-1.4 ms CPU,
+     * -6 FPS same scene), Graphics
+     * and performance -> Performance optimisations
+     * -> Fast draw). ON memoises per-face
+     * classification / auto-mask / cutoff / solidity
+     * / batch verification keyed by texture epoch +
+     * settings epoch, fail-open on unknown
+     * (Perf9174); OFF is exact 9.173 classification.
+     * Read live. */
+    public boolean faceVerdictCacheEnabled = false;
     /* Adaptive-graded effective values: shadow map size
      * (0 = off) and local-light cap. Recomputed from the
      * toggles on every pref read; Adaptive lowers them. */
@@ -1018,6 +1048,26 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.fastAvatarImpostorDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_avatar_impostor_draw", true);
         this.typingAnimationEnabled = safePrefBoolean(sharedPreferences, "typing_animation", true);
         this.typingSoundEnabled = safePrefBoolean(sharedPreferences, "typing_sound", true);
+        this.impostorChangeGateEnabled = safePrefBoolean(sharedPreferences, "gl_impostor_change_gate", true);
+        this.riggedGroupDrawEnabled = safePrefBoolean(sharedPreferences, "gl_rigged_group_draw", true);
+        /* BUILD 9.178: one-time migration to the
+         * new OFF default. Installs that inherited
+         * the 9.174 ON default have it stored, so a
+         * plain default change would never reach
+         * them. Flip once, mark it, and a later
+         * deliberate ON in Settings sticks. */
+        if (!safePrefBoolean(sharedPreferences,
+                "gl_face_verdict_cache_off_9178",
+                false)) {
+            sharedPreferences.edit()
+                    .putBoolean("gl_face_verdict_cache",
+                            false)
+                    .putBoolean(
+                            "gl_face_verdict_cache_off_9178",
+                            true)
+                    .apply();
+        }
+        this.faceVerdictCacheEnabled = safePrefBoolean(sharedPreferences, "gl_face_verdict_cache", false);
         this.dynamicLightCap = this.dynamicLightingEnabled ? 6 : 0;
         this.shadowMapSize = this.shadowsEnabled ? 1024 : 0;
         this.glowStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapGlowStrength(

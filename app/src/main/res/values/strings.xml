@@ -796,8 +796,8 @@ Second Life® is a registered trademark or Linden Research, Inc."</string>
     <string name="save_changes_question">Save changes?</string>
     <string name="save_permissions_button">Save changes</string>
     <string name="saved_password">(Saved password)</string>
-    <string name="screenshot_taken_lumiya">Screenshot taken with Lumiya Viewer (http://lumiyaviewer.com/)</string>
-    <string name="screenshot_taken_slurl">Screenshot taken at %s with Lumiya Viewer (http://lumiyaviewer.com/)</string>
+    <string name="screenshot_taken_lumiya">Screenshot taken with Lumiya Phoenix</string>
+    <string name="screenshot_taken_slurl">Screenshot taken at %s with Lumiya Phoenix</string>
     <string name="script_edit_title">LSL Script</string>
     <string name="script_textbox_reply_button">Reply</string>
     <string name="scroll_to_the_bottom">Scroll to the bottom</string>

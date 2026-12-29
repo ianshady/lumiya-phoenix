@@ -59,6 +59,43 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
      * that refresh and is dropped on the next draw
      * (dropStaleLoadedTexture), however the refresh raced
      * the render frame. */
+    /* BUILD 9.174: texture epoch for the per-face
+     * verdict cache (Perf9174). Bumped on every
+     * change to the classification inputs this
+     * holder owns: alpha verdicts, everLoaded, and
+     * loaded-null-ness (placeholder suppression /
+     * material-map loaded agreement). Live media
+     * substitutes outside this epoch, so
+     * media-eligible holders fail open instead. */
+    private volatile long verdictEpoch9174;
+    public final long verdictEpoch9174() {
+        return this.verdictEpoch9174;
+    }
+    /* BUILD 9.175: verdict-cache media bypass,
+     * narrowed. 9.174 failed open for every
+     * TextureClass.Prim holder with no avatar UUID
+     * (mediaEligible9174) -- scan failOpen
+     * ~8,480/frame, only ~3% served, because that
+     * is nearly every ordinary prim face. Only a
+     * face a live media surface is substituting
+     * for right now can classify outside the
+     * holder epoch (isAlphaMask / isAlphaOpaque /
+     * isProvablyOpaque9134 all key on the same
+     * hasLiveSurface check), so only that face
+     * fails open. The check runs on every cache
+     * lookup, so a surface starting after a verdict
+     * was stored bypasses it from the next lookup,
+     * and a surface stopping returns to the stored
+     * verdict, whose key (colour/glow/material/
+     * epochs) still has to match exactly. Ordinary
+     * prim and HUD faces now cache; HUD section
+     * alpha is in the key, so a script toggle
+     * misses and reclassifies. hasLiveSurface
+     * fast-rejects on the bindings map for faces
+     * with no media binding. */
+    public final boolean liveMedia9175() {
+        return isLiveMediaFace();
+    }
     private volatile long requestedEpoch;
     private volatile long loadedRefreshEpoch;
     private volatile boolean textureRequested; // BUILD 9.96: cross-thread
@@ -197,6 +234,9 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         this.textureRequested = false;
         this.requestedAtMs = 0L;
         this.nextRetryMs = 0L;
+        if (this.loadedTexture != null) {
+            this.verdictEpoch9174++;
+        }
         this.loadedTexture = null;
         this.loadedIntermediate = false;
         /* BUILD 9.36: alpha verdicts and everLoaded are
@@ -434,6 +474,12 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
          * despite the historical name. */
         boolean intermediate = success;
         if (resource instanceof GLLoadedTexture) {
+            boolean wasLoaded9174 =
+                    this.loadedTexture != null;
+            boolean oldAlpha9174 = this.hasAlphaLayer;
+            boolean oldMask9174 = this.alphaMask;
+            boolean oldOpaque9174 = this.alphaOpaque;
+            boolean oldEver9174 = this.everLoaded;
             this.loadedTexture = (GLLoadedTexture) resource;
             this.loadedIntermediate = intermediate;
             if (!intermediate) {
@@ -457,6 +503,13 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                 this.verdictDimension = landedDimension;
             }
             this.everLoaded = true;
+            if (!wasLoaded9174
+                    || oldAlpha9174 != this.hasAlphaLayer
+                    || oldMask9174 != this.alphaMask
+                    || oldOpaque9174 != this.alphaOpaque
+                    || oldEver9174 != this.everLoaded) {
+                this.verdictEpoch9174++;
+            }
             UUID uuid = this.drawableTextureParams.getUuid();
             if (uuid != null && (uuid.getMostSignificantBits() != 0
                     || uuid.getLeastSignificantBits() != 0)) {
@@ -481,6 +534,9 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
              * the whole re-request); backoff bounds retry. */
             if (!(this.loadedTexture != null
                     && this.loadedIntermediate)) {
+                if (this.loadedTexture != null) {
+                    this.verdictEpoch9174++;
+                }
                 this.loadedTexture = null;
                 this.loadedIntermediate = false;
             }
@@ -660,6 +716,9 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
             }
             this.everLoaded = true;
             inherited = true;
+        }
+        if (inherited) {
+            this.verdictEpoch9174++;
         }
         return inherited;
     }

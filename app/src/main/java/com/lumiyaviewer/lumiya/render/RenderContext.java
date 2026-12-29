@@ -844,6 +844,13 @@ public final class RenderContext {
     }
 
     public final void bindFaceTexture(DrawableFaceTexture drawableFaceTexture) {
+        /* BUILD 9.174 census (dev only): bind calls
+         * per frame (actual rebinds below). */
+        if (Perf9174.censusEnabled9174
+                && this.boundFaceTexture
+                        != drawableFaceTexture) {
+            Perf9174.noteCensusBind9174();
+        }
         if (this.boundFaceTexture != drawableFaceTexture) {
             this.boundFaceTexture = drawableFaceTexture;
             boolean glDraw = drawableFaceTexture != null ? drawableFaceTexture.GLDraw(this) : false;

@@ -55,6 +55,37 @@ public final class AnimationSkeletonData {
         }
         avatarAnimationList.animate(avatarSkeleton, this.animPriorityRotArray, this.animPriorityPosArray, this.animRotArray, this.animPosArray);
         for (int j = 0; j < 133; j++) {
+            /* BUILD 9.176 tilt: blended joint
+             * quaternions are weighted sums (turn +
+             * stand/AO during sustained rotation);
+             * magnitude < 1 fed straight into the
+             * matrix formula is a non-orthogonal
+             * shear -- the slight body tilt. Normalise
+             * first (zero quat -> identity, same
+             * matrix as before; unit quat unchanged). */
+            float mag9176 = this.animRotArray[j]
+                    .normalize();
+            if (mag9176 > 0.01f
+                    && Math.abs(mag9176 - 1.0f) > 0.01f) {
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .tiltNorm9176++;
+                long dev9176 = (long) (Math.abs(
+                        mag9176 - 1.0f) * 1000.0f);
+                if (dev9176 > com.lumiyaviewer.lumiya
+                        .render.Perf9176
+                        .tiltMaxDevMilli9176) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9176.tiltMaxDevMilli9176 =
+                            dev9176;
+                }
+            }
+            if (j == 0) {
+                /* BUILD 9.177 lean evidence: pelvis
+                 * (animated index 0) blended tilt. */
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .notePelvis9177(
+                                this.animRotArray[j]);
+            }
             this.animRotArray[j].getInverseMatrix(this.animMatrixSwap, j * 16);
             this.animOffsetsSwap[(j * 4) + 0] = this.animPosArray[j].getX();
             this.animOffsetsSwap[(j * 4) + 1] = this.animPosArray[j].getY();
@@ -95,6 +126,37 @@ public final class AnimationSkeletonData {
             }
         }
         for (int j = 0; j < 133; j++) {
+            /* BUILD 9.176 tilt: blended joint
+             * quaternions are weighted sums (turn +
+             * stand/AO during sustained rotation);
+             * magnitude < 1 fed straight into the
+             * matrix formula is a non-orthogonal
+             * shear -- the slight body tilt. Normalise
+             * first (zero quat -> identity, same
+             * matrix as before; unit quat unchanged). */
+            float mag9176 = this.animRotArray[j]
+                    .normalize();
+            if (mag9176 > 0.01f
+                    && Math.abs(mag9176 - 1.0f) > 0.01f) {
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .tiltNorm9176++;
+                long dev9176 = (long) (Math.abs(
+                        mag9176 - 1.0f) * 1000.0f);
+                if (dev9176 > com.lumiyaviewer.lumiya
+                        .render.Perf9176
+                        .tiltMaxDevMilli9176) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9176.tiltMaxDevMilli9176 =
+                            dev9176;
+                }
+            }
+            if (j == 0) {
+                /* BUILD 9.177 lean evidence: pelvis
+                 * (animated index 0) blended tilt. */
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .notePelvis9177(
+                                this.animRotArray[j]);
+            }
             this.animRotArray[j].getInverseMatrix(this.animMatrixSwap, j * 16);
             this.animOffsetsSwap[(j * 4) + 0] = this.animPosArray[j].getX();
             this.animOffsetsSwap[(j * 4) + 1] = this.animPosArray[j].getY();

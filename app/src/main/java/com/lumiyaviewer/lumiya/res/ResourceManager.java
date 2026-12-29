@@ -239,13 +239,61 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         return true;
     }
 
+    /* BUILD 9.175: detach synchronously. Cancel
+     * used to only invalidate consumerMap and rely
+     * on its Guava removal listener to remove the
+     * consumer from the pending request's consumer
+     * set; removal notifications are queued for
+     * cache maintenance, so a superseded request
+     * could still complete into a consumer that had
+     * already re-requested newer params and land
+     * stale state over it (HUD section prims: a
+     * script toggles alpha rapidly, the older
+     * visible DrawablePrim lands after the newer
+     * hidden one and the section stays showing).
+     * Remove the consumer from the pending request
+     * here, under the same lock RequestResource
+     * joins under, and stale-cancel the request
+     * exactly as the removal listener would; the
+     * listener then finds nothing to do. */
     public final void CancelRequest(ResourceConsumer consumer) {
         if (consumer != null) {
             synchronized (this.lock) {
+                ResourceRequest<ResourceParams, ResourceType> pending =
+                        (ResourceRequest<ResourceParams, ResourceType>)
+                                this.consumerMap.getIfPresent(consumer);
                 this.consumerMap.invalidate(consumer);
+                detachConsumer9175(consumer, pending);
                 Unit unit = Unit.INSTANCE;
             }
             collectReferences();
+        }
+    }
+
+    /* Caller holds lock. */
+    private void detachConsumer9175(ResourceConsumer consumer,
+            ResourceRequest<ResourceParams, ResourceType> pending) {
+        if (pending == null) {
+            return;
+        }
+        pending.removeConsumer(consumer);
+        if (pending.getIsCompleted()
+                || pending.getIsCancelled()) {
+            return;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9175
+                .supersededDetach9175++;
+        if (pending.isStale()) {
+            pending.setCancelled(true);
+            this.cancelledRequests.add(pending);
+            ResourceRequest<ResourceParams, ResourceType> ifPresent =
+                    (ResourceRequest<ResourceParams, ResourceType>)
+                            this.requestMap.getIfPresent(
+                                    pending.getParams$app_debug());
+            if (ifPresent == pending) {
+                this.requestMap.invalidate(
+                        pending.getParams$app_debug());
+            }
         }
     }
 
@@ -290,6 +338,20 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
             this.requestMap.invalidate(params);
             arrayList = new ArrayList(consumers.size());
             for (ResourceConsumer consumer : consumers) {
+                /* BUILD 9.175: never deliver a superseded
+                 * completion over a newer request, and
+                 * never invalidate the newer request's
+                 * consumer mapping doing it. A consumer
+                 * now mapped to different params has
+                 * moved on; skip it here. */
+                ResourceRequest<ResourceParams, ResourceType> mapped9175 =
+                        (ResourceRequest<ResourceParams, ResourceType>)
+                                this.consumerMap.getIfPresent(consumer);
+                if (mapped9175 != null
+                        && !java.util.Objects.equals(params,
+                                mapped9175.getParams$app_debug())) {
+                    continue;
+                }
                 arrayList.add(consumer);
                 this.consumerMap.invalidate(consumer);
             }
@@ -309,6 +371,14 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         synchronized (this.lock) {
             arrayList = new ArrayList(consumers.size());
             for (ResourceConsumer consumer : consumers) {
+                ResourceRequest<ResourceParams, ResourceType> mapped9175 =
+                        (ResourceRequest<ResourceParams, ResourceType>)
+                                this.consumerMap.getIfPresent(consumer);
+                if (mapped9175 != null
+                        && !java.util.Objects.equals(params,
+                                mapped9175.getParams$app_debug())) {
+                    continue;
+                }
                 arrayList.add(consumer);
             }
             Unit unit = Unit.INSTANCE;
@@ -327,7 +397,35 @@ public abstract class ResourceManager<ResourceParams, ResourceType> {
         synchronized (this.lock) {
             unchecked = this.requestMap.getUnchecked(params);
             Intrinsics.checkNotNullExpressionValue(unchecked, "getUnchecked(...)");
-            this.consumerMap.put(consumer, unchecked);
+            /* BUILD 9.175: a re-request for different
+             * params detaches from the superseded
+             * request synchronously (see CancelRequest);
+             * joining the same request is unchanged. */
+            ResourceRequest<ResourceParams, ResourceType> previous9175 =
+                    (ResourceRequest<ResourceParams, ResourceType>)
+                            this.consumerMap.getIfPresent(consumer);
+            if (previous9175 != null
+                    && previous9175 != unchecked) {
+                detachConsumer9175(consumer, previous9175);
+            }
+            /* BUILD 9.175: joining the same in-flight
+             * request must not re-put the consumer.
+             * Guava fires the removal listener
+             * synchronously for the REPLACED entry,
+             * and that listener removes the consumer
+             * from -- and stale-cancels -- the very
+             * request being joined, invalidating
+             * requestMap; the consumer is then re-added
+             * to a cancelled request whose producer
+             * (PrimCompute/geometry for a HUD section
+             * prim) may never complete, so the previous
+             * prim stays on screen. Rig-proven:
+             * request A, re-request A, request B left
+             * A cancelled with the consumer still in
+             * its set. Only put on a genuine change. */
+            if (previous9175 != unchecked) {
+                this.consumerMap.put(consumer, unchecked);
+            }
             unchecked.addConsumer(consumer);
             willStart = unchecked.willStart();
             if (willStart) {

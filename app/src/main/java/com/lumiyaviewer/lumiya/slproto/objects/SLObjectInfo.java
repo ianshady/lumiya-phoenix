@@ -1677,7 +1677,14 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         }
         this.hoverText = hoverText;
         DrawableObject drawableObject = getDrawableObject();
-        if (drawableObject != null && hoverText != null) {
+        /* BUILD 9.174: forward clears too. A null
+         * hoverText (llSetText("") / empty Text in a
+         * full or compressed update) was dropped here,
+         * so the drawable kept drawing the previous
+         * text live; Firestorm applies the latest
+         * text including empty. setHoverText(null)
+         * already clears the drawable text. */
+        if (drawableObject != null) {
             drawableObject.setHoverText(hoverText);
         }
     }

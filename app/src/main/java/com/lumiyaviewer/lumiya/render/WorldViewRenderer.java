@@ -603,19 +603,12 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
         paint.setDither(true);
         canvas.drawBitmap(raw, matrix, paint);
         raw.recycle();
-        paint.setTextSize(this.fontSize);
-        paint.setSubpixelText(true);
-        paint.setTextAlign(Paint.Align.LEFT);
-        paint.setColor(-1);
-        float y = this.fontSize * 2.0f;
-        String[] strArr = {"Lumiya Viewer", "http://lumiyaviewer.com"};
-        int i = 0;
-        for (int i2 = 2; i < i2; i2 = 2) {
-            String str = strArr[i];
-            canvas.drawText(str, this.fontSize, y, paint);
-            y += (paint.descent() - paint.ascent()) + (this.fontSize * 0.5f);
-            i++;
-        }
+        /* BUILD 9.174: no watermark. The captured
+         * bitmap previously had the viewer name and
+         * the old website stamped into the top-left,
+         * so every screenshot HUD save, upload and
+         * share carried it. The image is now exactly
+         * the rendered frame. */
         handler.sendMessage(handler.obtainMessage(5, bitmap));
     }
 
@@ -2342,6 +2335,18 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
              * counters. */
             com.lumiyaviewer.lumiya.render.Perf9171
                     .beginFrame9171();
+            /* BUILD 9.172: rotate impostor-gate
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9172
+                    .beginFrame9172();
+            /* BUILD 9.173: rotate grouped-rigged
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9173
+                    .beginFrame9173();
+            /* BUILD 9.174: rotate census counters
+             * (dev probe; no-op fold when off). */
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .beginFrame9174();
             /* BUILD 9.126: rotate occlusion counters. */
             com.lumiyaviewer.lumiya.render.spatial
                     .OcclusionCull.beginFrame();

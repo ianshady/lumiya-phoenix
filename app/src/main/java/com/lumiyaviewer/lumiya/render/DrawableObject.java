@@ -52,6 +52,29 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     private volatile DrawablePrim foldNotifiedPrim;
     private volatile DrawableHoverText drawableHoverText;
     private volatile DrawablePrim drawablePrim;
+    /* BUILD 9.175: params of the latest prim
+     * request (bakes-applied, exactly the PrimCache
+     * key form). A landing DrawablePrim built from
+     * superseded params -- an older TE/alpha state
+     * completing after a newer one, the HUD
+     * sections-stacked shape -- is dropped instead
+     * of overwriting the current prim. Material /
+     * media records are excluded from
+     * PrimDrawParams.equals, so a material-only
+     * redelivery still lands (its params equal the
+     * latest request); only a genuinely older
+     * volume/TE/bakes state is rejected. */
+    private volatile PrimDrawParams latestPrimParams9175;
+    private volatile long stalePrimLandings9175;
+    public final long stalePrimLandings9175() {
+        return this.stalePrimLandings9175;
+    }
+    public static boolean primLandingCurrent9175(
+            PrimDrawParams latest, PrimDrawParams landed) {
+        return latest == null || landed == null
+                || latest == landed
+                || latest.equals(landed);
+    }
     private final DrawableStore drawableStore;
     private volatile PrimFlexibleInfo flexibleInfo;
     private volatile HoverText hoverText;
@@ -551,6 +574,15 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         float f4;
         float f;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.174: live hover sync. If the
+         * object's current hover text differs from
+         * the drawable's copy (change/clear delivered
+         * while this drawable was absent or reused),
+         * adopt it now; setHoverText equality-guards,
+         * so the steady state is one identity check. */
+        if (this.hoverText != this.objInfo.getHoverText()) {
+            setHoverText(this.objInfo.getHoverText());
+        }
         DrawableHoverText drawableHoverText = this.drawableHoverText;
         HoverText hoverText = this.hoverText;
         float[] worldMatrix = this.objInfo.getWorldMatrix();
@@ -706,6 +738,19 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     @Override // com.lumiyaviewer.lumiya.res.ResourceConsumer
     public void OnResourceReady(Object obj, boolean z) {
         if (obj instanceof DrawablePrim) {
+            /* BUILD 9.175: drop a superseded landing
+             * (see latestPrimParams9175). The prim
+             * carries the params it was built from;
+             * a null params stamp (rig-built prims)
+             * always lands. */
+            if (!primLandingCurrent9175(
+                    this.latestPrimParams9175,
+                    ((DrawablePrim) obj)
+                            .primParams9175())) {
+                this.stalePrimLandings9175++;
+                Perf9175.stalePrimLandings9175++;
+                return;
+            }
             /* BUILD 9.109: holder continuity -- the new
              * prim inherits loaded textures + alpha
              * verdicts (equal params) from the prim it
@@ -989,6 +1034,7 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
                 this.lodState.forceFull();
             }
         }
+        this.latestPrimParams9175 = params;
         primCache.RequestResource(new PrimCache.Key(params, tier), this);
         PrimVolumeParams volumeParams = params.getVolumeParams();
         Intrinsics.checkNotNull(volumeParams);

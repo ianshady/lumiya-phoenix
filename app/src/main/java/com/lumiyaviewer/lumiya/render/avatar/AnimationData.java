@@ -149,6 +149,17 @@ public final class AnimationData {
             if (!(this.rotKeyframes.length == 0)) {
                 float rotFactor = floats[index] * factor;
                 INSTANCE.animateArray(animLength, time, quaternion, this.rotKeyframes);
+                /* BUILD 9.177 lean: hemisphere-align
+                 * this contribution to the accumulator
+                 * before the weighted sum (Linden
+                 * nlerp negates on dot<0). setLerp can
+                 * sample w<0 quats; summing opposite
+                 * hemispheres rotates the wrong way
+                 * -- a real lean normalise cannot fix. */
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .alignSign9177(
+                                quaternions[index],
+                                quaternion);
                 quaternions[index].addMul(quaternion, rotFactor);
                 floats[index] = floats[index] - rotFactor;
             }
@@ -215,7 +226,21 @@ public final class AnimationData {
                         return true;
                     }
                 }
-                return false;
+                /* BUILD 9.177 lean: sample time past
+                 * the last keyframe. Pre-9.177 this
+                 * returned false and both callers
+                 * ignored it, blending the stale
+                 * scratch target (previous joint or
+                 * animation) at full weight -- a
+                 * wrong-joint rotation injected for
+                 * the tail of the track. Hold the
+                 * last keyframe instead, symmetric
+                 * with the before-first-key hold. */
+                keyframes[length - 1]
+                        .setTransform(target);
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .keyClamp9177++;
+                return true;
             }
 
             public final float uint16ToFloat(int i, float min, float max) {

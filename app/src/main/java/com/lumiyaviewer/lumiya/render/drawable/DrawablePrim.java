@@ -147,6 +147,481 @@ public final class DrawablePrim {
     private float classicGlow9170;
     private int[] faceMask9170;
     private int faceMaskFrame9170 = -1;
+    /* BUILD 9.174: per-face verdict cache
+     * (Perf9174). Four context slots per face
+     * (scene pass 1 / scene pass 2 / pass 3 /
+     * other: shadow, glow, highlight, ES1), each
+     * storing mask + auto-mask + pass-1
+     * classification cutoff keyed by holder
+     * texture epoch + settings epoch + packed
+     * context plus the exact face colour, glow
+     * bits and material class/cutoff key: script
+     * section toggles (llSetLinkAlpha on HUD
+     * panels) and live material resolution change
+     * classification without touching the holder
+     * epoch, and a stale mask kept hidden HUD
+     * sections showing full. Every classification
+     * input is in the key;
+     * live-media holders and unknown face
+     * indices fail open to exact 9.173
+     * classification. Read once per prim draw
+     * like fast9170; solid/verify entry points
+     * outside a draw read the toggle live. */
+    private boolean verdictCacheOn9174;
+    private long verdictSettings9174;
+    private long[] verdictTexEpoch9174;
+    private long[] verdictSetEpoch9174;
+    private int[] verdictContext9174;
+    private int[] verdictMask9174;
+    private boolean[] verdictAuto9174;
+    private float[] verdictCutoff9174;
+    private int[] verdictColor9174;
+    private int[] verdictGlow9174;
+    private long[] verdictMat9174;
+    /* BUILD 9.174: batch-group verification cache:
+     * exact per-group epoch snapshot (diffuse +
+     * material-map holder epochs per face) plus
+     * settings epoch and path/context flags. */
+    private long[][] groupEpochs9174;
+    private long[] groupSettings9174;
+    private int[] groupFlags9174;
+    private boolean[] groupGood9174;
+    private int[] groupOrMask9174;
+    private int[] groupHeadMask9174;
+    /* BUILD 9.174: solidity cache (exact epoch
+     * snapshot over every face holder). */
+    private boolean solidValid9174;
+    private int solidReason9174;
+    private long solidSettings9174;
+    private long[] solidEpochs9174;
+    private long[] solidFaceKeys9174;
+
+    private void verdictSnapshot9174() {
+        this.verdictCacheOn9174 =
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .enabled9174();
+        this.verdictSettings9174 =
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .settingsEpoch9174();
+    }
+
+    private static int verdictSlot9174(int passMask,
+            boolean gl20, boolean highlight,
+            boolean glowSource, boolean shadowCaster) {
+        if (gl20 && !highlight && !glowSource
+                && !shadowCaster) {
+            if (passMask == 1) return 0;
+            if (passMask == 2) return 1;
+            if (passMask == 3) return 2;
+        }
+        return 3;
+    }
+
+    /* Resolve face index to a cache slot base, or
+     * -1 fail-open. Single-face prims use face 0;
+     * the far-proxy merged call (face -1 on a
+     * multi-face prim) and live-media holders
+     * recompute exactly as 9.173. */
+    private int verdictBase9174(int face,
+            DrawableFaceTexture tex) {
+        if (!this.verdictCacheOn9174) {
+            return -1;
+        }
+        int f = face;
+        if (f < 0) {
+            if (!this.isSingleFace) {
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .verdictFailOpen9174++;
+                return -1;
+            }
+            f = 0;
+        }
+        int faces = this.isSingleFace
+                ? 1 : this.FaceCount;
+        if (f >= faces) {
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .verdictFailOpen9174++;
+            return -1;
+        }
+        if (tex != null && tex.liveMedia9175()) {
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .verdictFailOpen9174++;
+            com.lumiyaviewer.lumiya.render.Perf9175
+                    .liveMediaFailOpen9175++;
+            return -1;
+        }
+        if (this.verdictTexEpoch9174 == null
+                || this.verdictTexEpoch9174.length
+                        < faces * 4) {
+            int slots = Math.max(4, faces * 4);
+            this.verdictTexEpoch9174 = new long[slots];
+            java.util.Arrays.fill(
+                    this.verdictTexEpoch9174, -2L);
+            this.verdictSetEpoch9174 = new long[slots];
+            this.verdictContext9174 = new int[slots];
+            java.util.Arrays.fill(
+                    this.verdictContext9174, -1);
+            this.verdictMask9174 = new int[slots];
+            this.verdictAuto9174 = new boolean[slots];
+            this.verdictCutoff9174 = new float[slots];
+            this.verdictColor9174 = new int[slots];
+            this.verdictGlow9174 = new int[slots];
+            this.verdictMat9174 = new long[slots];
+            java.util.Arrays.fill(
+                    this.verdictMat9174, Long.MIN_VALUE);
+        }
+        return f * 4;
+    }
+
+    /* Exact material classification key: the only
+     * FaceMaterial fields getFaceRenderMask /
+     * isAutoMaskFace / classificationCutoff read. */
+    private static long verdictMatKey9174(
+            FaceMaterialDraw mat) {
+        if (mat == null || mat.material == null) {
+            return -1L;
+        }
+        long k = mat.material.alphaMode & 0xffL;
+        if (mat.material.pbr) k |= 0x100L;
+        if (mat.material.fromLegacy) k |= 0x200L;
+        k |= ((long) Float.floatToIntBits(
+                mat.material.alphaCutoff)) << 16;
+        return k;
+    }
+
+    /* Fill/validate one slot; returns slot index
+     * or -1 fail-open (caller computes directly). */
+    private int verdictSlotFill9174(int face,
+            int color, DrawableFaceTexture tex,
+            FaceMaterialDraw mat, float glow,
+            int passMask, boolean gl20,
+            boolean highlight, boolean glowSource,
+            boolean shadowCaster) {
+        int base = verdictBase9174(face, tex);
+        if (base < 0) {
+            return -1;
+        }
+        int slot = base + verdictSlot9174(passMask,
+                gl20, highlight, glowSource,
+                shadowCaster);
+        int context = com.lumiyaviewer.lumiya.render
+                .Perf9174.verdictContext9174(passMask,
+                        gl20, highlight, glowSource,
+                        shadowCaster);
+        long texEpoch = tex == null ? -1L
+                : tex.verdictEpoch9174();
+        long matKey = verdictMatKey9174(mat);
+        int glowBits = Float.floatToIntBits(glow);
+        if (this.verdictColor9174[slot] == color
+                && this.verdictGlow9174[slot] == glowBits
+                && this.verdictMat9174[slot] == matKey
+                && com.lumiyaviewer.lumiya.render.Perf9174
+                .verdictReuse9174(true, true, false,
+                        this.verdictTexEpoch9174[slot],
+                        texEpoch,
+                        this.verdictSetEpoch9174[slot],
+                        this.verdictSettings9174,
+                        this.verdictContext9174[slot],
+                        context)) {
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .verdictHits9174++;
+            return slot;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9174
+                .verdictMisses9174++;
+        this.verdictMask9174[slot] = getFaceRenderMask(
+                color, tex, mat, glow, passMask, gl20,
+                highlight, glowSource, shadowCaster);
+        this.verdictAuto9174[slot] = isAutoMaskFace(
+                color, tex, mat, glow, passMask, gl20);
+        this.verdictCutoff9174[slot] =
+                classificationCutoff(mat, 1);
+        this.verdictTexEpoch9174[slot] = texEpoch;
+        this.verdictSetEpoch9174[slot] =
+                this.verdictSettings9174;
+        this.verdictContext9174[slot] = context;
+        this.verdictColor9174[slot] = color;
+        this.verdictGlow9174[slot] = glowBits;
+        this.verdictMat9174[slot] = matKey;
+        return slot;
+    }
+
+    private int faceMask9174(int face, int color,
+            DrawableFaceTexture tex,
+            FaceMaterialDraw mat, float glow,
+            int passMask, boolean gl20,
+            boolean highlight, boolean glowSource,
+            boolean shadowCaster) {
+        int slot = verdictSlotFill9174(face, color,
+                tex, mat, glow, passMask, gl20,
+                highlight, glowSource, shadowCaster);
+        if (slot < 0) {
+            return getFaceRenderMask(color, tex, mat,
+                    glow, passMask, gl20, highlight,
+                    glowSource, shadowCaster);
+        }
+        return this.verdictMask9174[slot];
+    }
+
+    private boolean faceAuto9174(int face, int color,
+            DrawableFaceTexture tex,
+            FaceMaterialDraw mat, float glow,
+            int passMask, boolean gl20) {
+        int slot = verdictSlotFill9174(face, color,
+                tex, mat, glow, passMask, gl20,
+                false, false, false);
+        if (slot < 0) {
+            return isAutoMaskFace(color, tex, mat,
+                    glow, passMask, gl20);
+        }
+        return this.verdictAuto9174[slot];
+    }
+
+    /* Classification cutoff: -1 outside pass 1
+     * exactly as classificationCutoff; pass 1
+     * reads the memoised bundle. */
+    private float faceCutoff9174(int face, int color,
+            DrawableFaceTexture tex,
+            FaceMaterialDraw mat, float glow,
+            int passMask) {
+        if (passMask != 1) {
+            return -1.0f;
+        }
+        int slot = verdictSlotFill9174(face, color,
+                tex, mat, glow, 1, true,
+                false, false, false);
+        if (slot < 0) {
+            return classificationCutoff(mat, 1);
+        }
+        return this.verdictCutoff9174[slot];
+    }
+
+    /* BUILD 9.174 batch-verify cache helpers.
+     * flags: path/context bits chosen by caller
+     * (wide, shadow, glow, grouped-rigged path).
+     * Returns true on an exact epoch-snapshot hit;
+     * groupGood9174/groupOrMask9174/
+     * groupHeadMask9174 then hold the verdict. */
+    private boolean groupVerifyHit9174(int gi,
+            int[] g, int flags) {
+        if (!this.verdictCacheOn9174
+                || this.groupEpochs9174 == null
+                || gi >= this.groupEpochs9174.length
+                || this.groupEpochs9174[gi] == null
+                || this.groupSettings9174[gi]
+                        != this.verdictSettings9174
+                || this.groupFlags9174[gi] != flags) {
+            return false;
+        }
+        long[] snap = this.groupEpochs9174[gi];
+        if (snap.length != g.length * 7) {
+            return false;
+        }
+        for (int i = 0; i < g.length; i++) {
+            DrawableFaceTexture tex =
+                    this.FaceTextures[g[i]];
+            if (tex != null
+                    && tex.liveMedia9175()) {
+                return false;
+            }
+            if (snap[i * 7] != (tex == null ? -1L
+                    : tex.verdictEpoch9174())) {
+                return false;
+            }
+            FaceMaterialDraw mat = matDrawAt9164(g[i]);
+            if (snap[i * 7 + 1] != holderEpoch9174(
+                    mat == null ? null : mat.mapUnit1)
+                    || snap[i * 7 + 2]
+                            != holderEpoch9174(
+                                    mat == null ? null
+                                            : mat.normalMap)
+                    || snap[i * 7 + 3]
+                            != holderEpoch9174(
+                                    mat == null ? null
+                                            : mat.emissiveMap)
+                    || this.FaceColorsIDs == null
+                    || snap[i * 7 + 4]
+                            != this.FaceColorsIDs[g[i] * 2]
+                    || snap[i * 7 + 5]
+                            != this.FaceColorsIDs[g[i] * 2 + 1]
+                    || snap[i * 7 + 6]
+                            != verdictMatKey9174(mat)) {
+                return false;
+            }
+        }
+        com.lumiyaviewer.lumiya.render.Perf9174
+                .batchVerifyHits9174++;
+        return true;
+    }
+
+    private static long holderEpoch9174(
+            DrawableFaceTexture tex) {
+        return tex == null ? -1L
+                : tex.verdictEpoch9174();
+    }
+
+    private void groupVerifyStore9174(int gi,
+            int[] g, int flags, boolean good,
+            int orMask, int headMask) {
+        if (!this.verdictCacheOn9174) {
+            return;
+        }
+        for (int f : g) {
+            DrawableFaceTexture tex =
+                    this.FaceTextures[f];
+            if (tex != null
+                    && tex.liveMedia9175()) {
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .verdictFailOpen9174++;
+                return;
+            }
+        }
+        com.lumiyaviewer.lumiya.render.Perf9174
+                .batchVerifyMisses9174++;
+        if (this.groupEpochs9174 == null
+                || this.groupEpochs9174.length
+                        < this.batchGroups.length) {
+            int n = this.batchGroups.length;
+            this.groupEpochs9174 = new long[n][];
+            this.groupSettings9174 = new long[n];
+            this.groupFlags9174 = new int[n];
+            this.groupGood9174 = new boolean[n];
+            this.groupOrMask9174 = new int[n];
+            this.groupHeadMask9174 = new int[n];
+        }
+        long[] snap = new long[g.length * 7];
+        for (int i = 0; i < g.length; i++) {
+            DrawableFaceTexture tex =
+                    this.FaceTextures[g[i]];
+            FaceMaterialDraw mat = matDrawAt9164(g[i]);
+            snap[i * 7] = holderEpoch9174(tex);
+            snap[i * 7 + 1] = holderEpoch9174(
+                    mat == null ? null : mat.mapUnit1);
+            snap[i * 7 + 2] = holderEpoch9174(
+                    mat == null ? null : mat.normalMap);
+            snap[i * 7 + 3] = holderEpoch9174(
+                    mat == null ? null : mat.emissiveMap);
+            snap[i * 7 + 4] = this.FaceColorsIDs == null
+                    ? 0 : this.FaceColorsIDs[g[i] * 2];
+            snap[i * 7 + 5] = this.FaceColorsIDs == null
+                    ? 0 : this.FaceColorsIDs[g[i] * 2 + 1];
+            snap[i * 7 + 6] = verdictMatKey9174(mat);
+        }
+        this.groupEpochs9174[gi] = snap;
+        this.groupSettings9174[gi] =
+                this.verdictSettings9174;
+        this.groupFlags9174[gi] = flags;
+        this.groupGood9174[gi] = good;
+        this.groupOrMask9174[gi] = orMask;
+        this.groupHeadMask9174[gi] = headMask;
+    }
+
+    /* BUILD 9.174 census probe (dev only, see
+     * Perf9174): one scene pass-1 prim draw.
+     * Static-eligible faces feed a Firestorm-style
+     * merge key (diffuse params, colour, glow,
+     * fullbright, UV matrix, material class,
+     * rigged bit). Counts only; no decision reads
+     * them. Capture redraws also pass through
+     * here; shadow/glow passes are excluded by
+     * the caller. */
+    private void censusProbe9174(boolean eligible) {
+        if (this.isSingleFace) {
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .noteCensusPrim9174(1,
+                            this.isRiggedMesh,
+                            eligible ? 1 : 0);
+            if (eligible) {
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .noteCensusKey9174(
+                                censusKey9174(
+                                        this.singleFaceTexture,
+                                        this.singleFaceColor,
+                                        this.singleFaceGlow,
+                                        this.singleFaceFullbright,
+                                        this.singleFaceMatrix,
+                                        0,
+                                        this.singleFaceMaterialDraw));
+            }
+            return;
+        }
+        int n = Math.max(0, this.FaceCount);
+        boolean canKey = eligible
+                && this.FaceTextures != null
+                && this.FaceColorsIDs != null
+                && this.FaceUVMatrices != null;
+        com.lumiyaviewer.lumiya.render.Perf9174
+                .noteCensusPrim9174(n,
+                        this.isRiggedMesh,
+                        canKey ? n : 0);
+        if (!canKey) {
+            return;
+        }
+        for (int f = 0; f < n; f++) {
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .noteCensusKey9174(censusKey9174(
+                            this.FaceTextures[f],
+                            this.FaceColorsIDs[f * 2],
+                            Float.intBitsToFloat(
+                                    this.FaceColorsIDs
+                                            [f * 2 + 1]),
+                            this.faceFullbright != null
+                                    && this.faceFullbright[f],
+                            this.FaceUVMatrices, f * 16,
+                            matDrawAt9164(f)));
+        }
+    }
+
+    private long censusKey9174(
+            DrawableFaceTexture tex, int color,
+            float glow, boolean fullbright,
+            float[] uv, int uvOff,
+            FaceMaterialDraw mat) {
+        long h = 1469598103934665603L;
+        h = (h ^ (tex == null ? 0
+                : tex.getDrawableTextureParams()
+                        .hashCode())) * 1099511628211L;
+        h = (h ^ color) * 1099511628211L;
+        h = (h ^ Float.floatToIntBits(glow))
+                * 1099511628211L;
+        h = (h ^ (fullbright ? 1 : 0))
+                * 1099511628211L;
+        h = (h ^ (this.isRiggedMesh ? 1 : 0))
+                * 1099511628211L;
+        if (uv != null) {
+            for (int k = 0; k < 16
+                    && uvOff + k < uv.length; k++) {
+                h = (h ^ Float.floatToIntBits(
+                        uv[uvOff + k]))
+                        * 1099511628211L;
+            }
+        }
+        if (mat != null) {
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .FaceMaterial m = mat.material;
+            h = (h ^ (m.pbr ? 1 : 0))
+                    * 1099511628211L;
+            h = (h ^ (m.fromLegacy ? 1 : 0))
+                    * 1099511628211L;
+            h = (h ^ m.alphaMode) * 1099511628211L;
+            h = (h ^ Float.floatToIntBits(
+                    m.alphaCutoff)) * 1099511628211L;
+            h = (h ^ holderKey9174(mat.mapUnit1))
+                    * 1099511628211L;
+            h = (h ^ holderKey9174(mat.normalMap))
+                    * 1099511628211L;
+            h = (h ^ holderKey9174(mat.emissiveMap))
+                    * 1099511628211L;
+        }
+        return h;
+    }
+
+    private static int holderKey9174(
+            DrawableFaceTexture tex) {
+        return tex == null ? 0
+                : tex.getDrawableTextureParams()
+                        .hashCode();
+    }
     /* BUILD 9.125 draw-call batching plan, built lazily
      * on the first eligible pass-1 draw and immutable
      * for this prim instance (face state is constructor
@@ -232,7 +707,16 @@ public final class DrawablePrim {
         return INSTANCE.faceTextureParams(uuid, avatarBakes);
     }
 
+    /* BUILD 9.175: params this prim was built
+     * from, for DrawableObject's stale-landing
+     * guard. */
+    private final PrimDrawParams primParams9175;
+    public final PrimDrawParams primParams9175() {
+        return this.primParams9175;
+    }
+
     public DrawablePrim(PrimDrawParams primDrawParams, DrawableGeometry drawableGeometry) {
+        this.primParams9175 = primDrawParams;
         DrawableFaceTexture drawableFaceTexture;
         Intrinsics.checkNotNullParameter(primDrawParams, "primDrawParams");
         Intrinsics.checkNotNullParameter(drawableGeometry, "drawableGeometry");
@@ -633,6 +1117,92 @@ public final class DrawablePrim {
      * (2) provably-opaque material records no longer
      * disqualify the whole prim. */
     public final int solidRejectReason9134() {
+        /* BUILD 9.174: solidity memoised on an exact
+         * holder-epoch snapshot + settings epoch;
+         * live-media holders fail open (live
+         * media decides isProvablyOpaque9134 outside
+         * the epoch). Toggle read live: this entry
+         * point runs outside a prim draw. */
+        verdictSnapshot9174();
+        if (this.verdictCacheOn9174
+                && !this.isRiggedMesh) {
+            int faces = this.isSingleFace
+                    ? 1 : this.FaceCount;
+            boolean media = false;
+            long[] epochs = new long[Math.max(1, faces)];
+            /* Colour/glow/material keys: solidity
+             * reads tint alpha + glow + material
+             * opacity, none of which move the holder
+             * epoch (HUD section alpha toggles). */
+            long[] faceKeys =
+                    new long[Math.max(1, faces) * 3];
+            if (this.isSingleFace) {
+                DrawableFaceTexture t =
+                        this.singleFaceTexture;
+                media = t != null
+                        && t.liveMedia9175();
+                epochs[0] = holderEpoch9174(t);
+                faceKeys[0] = this.singleFaceColor;
+                faceKeys[1] = Float.floatToIntBits(
+                        this.singleFaceGlow);
+                faceKeys[2] = verdictMatKey9174(
+                        this.singleFaceMaterialDraw);
+            } else if (this.FaceTextures != null) {
+                for (int f = 0; f < faces
+                        && f < this.FaceTextures.length;
+                        f++) {
+                    DrawableFaceTexture t =
+                            this.FaceTextures[f];
+                    if (t != null
+                            && t.liveMedia9175()) {
+                        media = true;
+                    }
+                    epochs[f] = holderEpoch9174(t);
+                    if (this.FaceColorsIDs != null
+                            && f * 2 + 1
+                            < this.FaceColorsIDs.length) {
+                        faceKeys[f * 3] =
+                                this.FaceColorsIDs[f * 2];
+                        faceKeys[f * 3 + 1] =
+                                this.FaceColorsIDs[f * 2 + 1];
+                    }
+                    faceKeys[f * 3 + 2] =
+                            verdictMatKey9174(
+                                    matDrawAt9164(f));
+                }
+            }
+            if (!media && this.solidValid9174
+                    && this.solidSettings9174
+                            == this.verdictSettings9174
+                    && java.util.Arrays.equals(
+                            this.solidEpochs9174,
+                            epochs)
+                    && java.util.Arrays.equals(
+                            this.solidFaceKeys9174,
+                            faceKeys)) {
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .solidHits9174++;
+                return this.solidReason9174;
+            }
+            if (!media) {
+                com.lumiyaviewer.lumiya.render.Perf9174
+                        .solidMisses9174++;
+                int reason = solidRejectReason9174();
+                this.solidValid9174 = true;
+                this.solidReason9174 = reason;
+                this.solidSettings9174 =
+                        this.verdictSettings9174;
+                this.solidEpochs9174 = epochs;
+                this.solidFaceKeys9174 = faceKeys;
+                return reason;
+            }
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .verdictFailOpen9174++;
+        }
+        return solidRejectReason9174();
+    }
+
+    private final int solidRejectReason9174() {
         if (this.isRiggedMesh) {
             return SOLID_RIGGED_9134;
         }
@@ -1035,6 +1605,13 @@ public final class DrawablePrim {
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
         }
+        /* BUILD 9.175 counter: a HUD face the script
+         * hid with TE alpha 0 must never classify
+         * drawable in pass 3. */
+        if (i4 == 3 && (i2 & 0xff000000) == 0xff000000) {
+            com.lumiyaviewer.lumiya.render.Perf9175
+                    .hudAlphaZeroDrawn9175++;
+        }
         boolean z2 = false;
         if (!z) {
             if (renderContext.getHasGL20()) {
@@ -1425,7 +2002,10 @@ public final class DrawablePrim {
                     .noteGlowNonGlowSkipped9170();
             return 0;
         }
-        int faceRenderMask = getFaceRenderMask(i2, drawableFaceTexture, matDraw, glow, i4, true, false, renderContext.glowSourcePass, renderContext.shadowCasterPass);
+        int faceRenderMask = faceMask9174(i, i2,
+                drawableFaceTexture, matDraw, glow, i4,
+                true, false, renderContext.glowSourcePass,
+                renderContext.shadowCasterPass);
         /* BUILD 9.170: record rigged scene pass-1
          * masks for pass-2 reuse (Perf9170). */
         if (this.fast9170 && this.isRiggedMesh
@@ -1437,6 +2017,10 @@ public final class DrawablePrim {
         }
         if ((faceRenderMask & i4) == 0) {
             return faceRenderMask;
+        }
+        if (i4 == 3 && (i2 & 0xff000000) == 0xff000000) {
+            com.lumiyaviewer.lumiya.render.Perf9175
+                    .hudAlphaZeroDrawn9175++;
         }
         /* BUILD 9.167: depth-only caster face/group
          * run -- stage mode 6 + cutoff -1 only, skip
@@ -1468,12 +2052,13 @@ public final class DrawablePrim {
                     && com.lumiyaviewer.lumiya.render
                             .Perf9166.enabled9166()) {
                 if (this.fastOpaque9169) {
-                    float cut9169 = isAutoMaskFace(i2,
+                    float cut9169 = faceAuto9174(i, i2,
                             drawableFaceTexture, matDraw,
                             glow, 1, true)
                             ? AlphaMaskPolicy.CUTOFF
-                            : classificationCutoff(
-                                    matDraw, 1);
+                            : faceCutoff9174(i, i2,
+                                    drawableFaceTexture,
+                                    matDraw, glow, 1);
                     masked9169 = com.lumiyaviewer.lumiya
                             .render.Perf9169
                             .maskedCaster9169(
@@ -1525,7 +2110,9 @@ public final class DrawablePrim {
             System.arraycopy(floats, i3, this.cachedTexMatrix, 0, 16);
             this.cachedTexMatrixValid = true;
         }
-        boolean autoMask = isAutoMaskFace(i2, drawableFaceTexture, matDraw, glow, i4, true);
+        boolean autoMask = faceAuto9174(i, i2,
+                drawableFaceTexture, matDraw, glow, i4,
+                true);
         /* Classic staging (no material record) uploads only
          * uMatMode=0 and the auto-mask/classification cutoff;
          * with matDraw null the cutoff is decided by autoMask
@@ -1553,7 +2140,9 @@ public final class DrawablePrim {
                 || !renderContext.materialsEnabled;
         float outcomeCutoff9170 = autoMask
                 ? AlphaMaskPolicy.CUTOFF
-                : classificationCutoff(matDraw, i4);
+                : faceCutoff9174(i, i2,
+                        drawableFaceTexture, matDraw,
+                        glow, i4);
         boolean outcomeFb9170 =
                 AlphaMaskPolicy.fullbrightStaged(
                         renderContext.fullbrightEnabled,
@@ -1923,10 +2512,16 @@ public final class DrawablePrim {
         float glowA = Float.intBitsToFloat(colors[a * 2 + 1]);
         float glowB = Float.intBitsToFloat(colors[b * 2 + 1]);
         FaceMaterialDraw matB = matDrawAt9164(b);
-        return getFaceRenderMask(colorA, texA, matA, glowA, passMask, true, false, false, false)
-                == getFaceRenderMask(colorB, texB, matB, glowB, passMask, true, false, false, false)
-                && isAutoMaskFace(colorA, texA, matA, glowA, passMask, true)
-                == isAutoMaskFace(colorB, texB, matB, glowB, passMask, true)
+        return faceMask9174(a, colorA, texA, matA,
+                        glowA, passMask, true, false,
+                        false, false)
+                == faceMask9174(b, colorB, texB, matB,
+                        glowB, passMask, true, false,
+                        false, false)
+                && faceAuto9174(a, colorA, texA, matA,
+                        glowA, passMask, true)
+                == faceAuto9174(b, colorB, texB, matB,
+                        glowB, passMask, true)
                 && legacyEmissive(matA, colorA, passMask, false)
                         == legacyEmissive(matB, colorB,
                                 passMask, false)
@@ -2130,6 +2725,7 @@ public final class DrawablePrim {
      * so one verdict covers the group. False =
      * exact per-object fallback. */
     public final boolean verifyInstanceFrame() {
+        verdictSnapshot9174();
         if (!this.instancePlanBuilt) {
             buildInstancePlan();
         }
@@ -2139,7 +2735,7 @@ public final class DrawablePrim {
         if (this.isSingleFace) {
             DrawableFaceTexture tex =
                     this.singleFaceTexture;
-            return getFaceRenderMask(
+            return faceMask9174(0,
                     this.singleFaceColor, tex,
                     this.singleFaceMaterialDraw,
                     this.singleFaceGlow, 1, true, false,
@@ -2151,7 +2747,7 @@ public final class DrawablePrim {
             int head = unit[0];
             FaceMaterialDraw headMat =
                     matDrawAt9164(head);
-            boolean headAuto = isAutoMaskFace(
+            boolean headAuto = faceAuto9174(head,
                     this.FaceColorsIDs[head * 2],
                     this.FaceTextures[head], headMat,
                     Float.intBitsToFloat(
@@ -2164,10 +2760,10 @@ public final class DrawablePrim {
                 DrawableFaceTexture tex =
                         this.FaceTextures[f];
                 FaceMaterialDraw mat = matDrawAt9164(f);
-                if (getFaceRenderMask(color, tex, mat,
+                if (faceMask9174(f, color, tex, mat,
                         glow, 1, true, false, false,
                         false) != 1
-                        || isAutoMaskFace(color, tex, mat,
+                        || faceAuto9174(f, color, tex, mat,
                                 glow, 1, true) != headAuto
                         || !mapLoadedAgree9164(head, f)
                         || (tex != null
@@ -2192,6 +2788,7 @@ public final class DrawablePrim {
     public final void drawInstancedUnit(
             RenderContext renderContext, int unit,
             int instanceBufferId, int instanceCount) {
+        verdictSnapshot9174();
         com.lumiyaviewer.lumiya.render.shaders
                 .InstancedPrimProgram prog =
                 renderContext.getInstancedPrimProgram();
@@ -2232,8 +2829,8 @@ public final class DrawablePrim {
             GLES20.glUniformMatrix4fv(prog.uTexMatrix,
                     1, false, uv, uvOff);
         }
-        boolean autoMask = isAutoMaskFace(color, tex,
-                matDraw9164, glow, 1, true);
+        boolean autoMask = faceAuto9174(head, color,
+                tex, matDraw9164, glow, 1, true);
         /* BUILD 9.164: stage the unit head's material
          * record in full on the instanced program
          * (same prim_opaque fragment stage); verified
@@ -2313,6 +2910,12 @@ public final class DrawablePrim {
                 : new boolean[n];
         boolean[] groupGood = new boolean[
                 this.batchGroups.length];
+        /* BUILD 9.173: per-group classification mask
+         * (rigged grouped faces record it for the
+         * 9.170 pass-2 reuse, exactly as the per-face
+         * loop records each face). */
+        int[] groupMask9173 = new int[
+                this.batchGroups.length];
         int goodGroups = 0;
         int mask = 0;
         for (int gi = 0; gi < this.batchGroups.length;
@@ -2322,6 +2925,38 @@ public final class DrawablePrim {
                     && this.batchGroupMaterial9164[gi]) {
                 continue;
             }
+            /* BUILD 9.174: batch-verification verdict
+             * cache (Perf9174). Exact epoch snapshot;
+             * hit replicates the verified outcome and
+             * its fallback counters, miss verifies
+             * exactly as 9.173 and stores. */
+            int flags9174 = (wide9164 ? 1 : 0)
+                    | (renderContext.shadowCasterPass
+                            ? 2 : 0)
+                    | (renderContext.glowSourcePass
+                            ? 4 : 0);
+            if (groupVerifyHit9174(gi, g, flags9174)) {
+                mask |= this.groupOrMask9174[gi];
+                if (this.groupGood9174[gi]) {
+                    groupGood[gi] = true;
+                    groupMask9173[gi] =
+                            this.groupHeadMask9174[gi];
+                    goodGroups++;
+                    for (int f : g) {
+                        grouped[f] = true;
+                    }
+                } else if (!wide9164) {
+                    DrawBatching.noteFallback();
+                    return -1;
+                } else {
+                    DrawBatching.noteFallback();
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9164
+                            .groupFallbacks9164++;
+                }
+                continue;
+            }
+            int groupOr9174 = 0;
             int head = g[0];
             int headColor = this.FaceColorsIDs[head * 2];
             float headGlow = Float.intBitsToFloat(
@@ -2330,8 +2965,9 @@ public final class DrawablePrim {
                     this.FaceTextures[head];
             FaceMaterialDraw headMat =
                     matDrawAt9164(head);
-            boolean headAuto = isAutoMaskFace(headColor,
-                    headTex, headMat, headGlow, 1, true);
+            boolean headAuto = faceAuto9174(head,
+                    headColor, headTex, headMat,
+                    headGlow, 1, true);
             /* BUILD 9.169: verification verdict reuse
              * (Perf9169). Grouped faces share static
              * state by plan construction; equal holder
@@ -2340,9 +2976,9 @@ public final class DrawablePrim {
              * exactly as 9.168. */
             boolean verify9169 = this.fastOpaque9169;
             int headMask9169 = verify9169
-                    ? getFaceRenderMask(headColor, headTex,
-                            headMat, headGlow, 1, true,
-                            false,
+                    ? faceMask9174(head, headColor,
+                            headTex, headMat, headGlow,
+                            1, true, false,
                             renderContext.glowSourcePass,
                             renderContext.shadowCasterPass)
                     : 0;
@@ -2398,12 +3034,13 @@ public final class DrawablePrim {
                      * never group-submit into the map.
                      * Scene pass values are unchanged
                      * (both flags false there). */
-                    faceMask = getFaceRenderMask(color, tex,
-                            mat, glow, 1, true, false,
+                    faceMask = faceMask9174(f, color,
+                            tex, mat, glow, 1, true,
+                            false,
                             renderContext.glowSourcePass,
                             renderContext.shadowCasterPass);
-                    autoF9169 = isAutoMaskFace(color, tex,
-                            mat, glow, 1, true);
+                    autoF9169 = faceAuto9174(f, color,
+                            tex, mat, glow, 1, true);
                     badTex9169 = tex != null
                             && (tex.suppressPlaceholderDraw()
                                     || tex.isLiveMediaFace());
@@ -2414,12 +3051,17 @@ public final class DrawablePrim {
                     }
                 }
                 mask |= faceMask;
+                groupOr9174 |= faceMask;
                 if ((faceMask & 1) == 0
                         || autoF9169 != headAuto
                         || !mapLoadedAgree9164(head, f)
                         || badTex9169) {
                     good = false;
                     if (!wide9164) {
+                        groupVerifyStore9174(gi, g,
+                                flags9174, false,
+                                groupOr9174,
+                                headMask9169);
                         DrawBatching.noteFallback();
                         return -1;
                     }
@@ -2427,11 +3069,27 @@ public final class DrawablePrim {
             }
             if (good) {
                 groupGood[gi] = true;
+                groupMask9173[gi] = headMask9169 != 0
+                        || verify9169 ? headMask9169
+                        : faceMask9174(head, headColor,
+                                headTex, headMat,
+                                headGlow, 1, true,
+                                false,
+                                renderContext
+                                        .glowSourcePass,
+                                renderContext
+                                        .shadowCasterPass);
                 goodGroups++;
                 for (int f : g) {
                     grouped[f] = true;
                 }
+                groupVerifyStore9174(gi, g, flags9174,
+                        true, groupOr9174,
+                        groupMask9173[gi]);
             } else {
+                groupVerifyStore9174(gi, g, flags9174,
+                        false, groupOr9174,
+                        headMask9169);
                 DrawBatching.noteFallback();
                 com.lumiyaviewer.lumiya.render.Perf9164
                         .groupFallbacks9164++;
@@ -2490,9 +3148,27 @@ public final class DrawablePrim {
                     GLES20.glEnable(2884);
                 }
             }
-            this.fastGeometryBound = true;
+            /* BUILD 9.173: the auxiliary element
+             * buffer is bound, not the geometry's;
+             * the next ungrouped face must rebind
+             * geometry (GL20 has no VAO to restore
+             * the captured element buffer). */
+            this.fastGeometryBound = false;
             DrawBatching.noteGroup(
                     this.batchGroups[gi].length);
+            if (this.isRiggedMesh) {
+                com.lumiyaviewer.lumiya.render.Perf9173
+                        .noteGroup9173(
+                                this.batchGroups[gi]
+                                        .length);
+                if (this.fast9170) {
+                    for (int gf : this.batchGroups[gi]) {
+                        recordFaceMask9170(
+                                renderContext, gf,
+                                groupMask9173[gi]);
+                    }
+                }
+            }
             if (renderContext.shadowCasterPass) {
                 com.lumiyaviewer.lumiya.render.Perf9166
                         .noteShadowBatch9166(
@@ -2506,6 +3182,10 @@ public final class DrawablePrim {
                         .matGroupFaces9164 +=
                         this.batchGroups[gi].length;
             }
+        }
+        if (this.isRiggedMesh) {
+            com.lumiyaviewer.lumiya.render.Perf9173
+                    .noteGroupedPrim9173();
         }
         for (int f = 0; f < n; f++) {
             if (grouped[f]) {
@@ -2588,15 +3268,16 @@ public final class DrawablePrim {
         boolean fullbright = this.faceFullbright != null
                 && this.faceFullbright[head];
         FaceMaterialDraw mat = matDrawAt9164(head);
-        boolean autoMask = isAutoMaskFace(color, tex, mat,
-                glow, 1, true);
+        boolean autoMask = faceAuto9174(head, color,
+                tex, mat, glow, 1, true);
         /* BUILD 9.169 (Perf9169): masked-cheap group
          * staging, then repeat-staging skip; OFF is
          * the exact 9.168 classic/apply staging. */
         float casterCutoff9169 =
                 renderContext.shadowCasterPass
                 ? (autoMask ? AlphaMaskPolicy.CUTOFF
-                        : classificationCutoff(mat, 1))
+                        : faceCutoff9174(head, color,
+                                tex, mat, glow, 1))
                 : -1.0f;
         boolean legacy9169 = legacyEmissive(mat,
                 color, 1, false);
@@ -2731,6 +3412,13 @@ public final class DrawablePrim {
                                         boolean highlight,
                                         boolean glowSource,
                                         boolean shadowCaster) {
+        /* BUILD 9.174 census (dev only): count
+         * classification calls per pass. */
+        if (com.lumiyaviewer.lumiya.render.Perf9174
+                .censusEnabled9174) {
+            com.lumiyaviewer.lumiya.render.Perf9174
+                    .noteCensusClassify9174(passMask);
+        }
         if ((i & ViewCompat.MEASURED_STATE_MASK) == -16777216) {
             /* BUILD 9.105: tint alpha 0. Authored-hidden
              * faces (seat faces 0,2,3,4,5; HUD alpha cuts)
@@ -3208,6 +3896,16 @@ public final class DrawablePrim {
         this.fast9170 = com.lumiyaviewer.lumiya
                 .render.Perf9170.enabled9170();
         this.classicOutcomeValid9170 = false;
+        /* BUILD 9.174: verdict-cache snapshot +
+         * dev census (scene pass 1 only). */
+        verdictSnapshot9174();
+        if (i == 1 && !renderContext.shadowCasterPass
+                && !renderContext.glowSourcePass
+                && com.lumiyaviewer.lumiya.render
+                        .Perf9174.censusEnabled9174) {
+            censusProbe9174(matrices == null
+                    && (anim == null || !anim.isOn()));
+        }
         if (this.isSingleFace) {
             int i2 = this.singleFaceColor;
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
@@ -3276,6 +3974,44 @@ public final class DrawablePrim {
                     -1,
                     this.faceFullbright != null
                             && this.faceFullbright[0]);
+        }
+        /* BUILD 9.173: grouped rigged draw, GL20
+         * tier (Perf9173). Same batch plan and
+         * per-group verification as 9.125 scene
+         * batching; GLDrawGrouped20 binds the
+         * joint/weight influences at offset 0.
+         * Scene pass 1 only -- pass 2 alpha order /
+         * LEQUAL, shadow, glow and pass 3/HUD keep
+         * exact per-face submission. -1 (no verified
+         * group) falls back to the exact loop below;
+         * nothing was submitted. */
+        if (matrices == null
+                && this.riggingFitsGL20
+                && !renderContext.getHasGL30()
+                && drawableGeometry
+                        .hasInfluenceBuffers9173()
+                && com.lumiyaviewer.lumiya.render
+                        .Perf9173.groupedRigged9173(
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9173
+                                        .enabled9173(),
+                                i, this.isRiggedMesh,
+                                this.isSingleFace,
+                                this.FaceCount,
+                                anim != null
+                                        && anim.isOn(),
+                                renderContext
+                                        .glowSourcePass,
+                                renderContext
+                                        .shadowCasterPass,
+                                false,
+                                drawableGeometry
+                                        .getVertexCount())) {
+            int grouped9173 =
+                    drawBatchedFast20(renderContext);
+            if (grouped9173 >= 0) {
+                return grouped9173;
+            }
         }
         /* BUILD 9.125 draw-call batching (see
          * DrawBatching): pass 1 classic-face groups as
@@ -3408,6 +4144,316 @@ public final class DrawablePrim {
         return drawFaceFast;
     }
 
+
+    /* BUILD 9.173: grouped rigged pass-1 submission
+     * (GL30; Perf9173). Returns the OR of every
+     * face's render mask (the value the per-face
+     * loop returns, so pass-2 scheduling is
+     * identical), or -1 to fall back to the exact
+     * per-face loop with nothing submitted.
+     * Verification is decided BEFORE any GL
+     * submission, per group: every grouped face
+     * must classify into pass 1 with the head's
+     * mask, no placeholder suppression, no live
+     * media, material maps loaded-agreeing;
+     * material groups follow the 9.164 wide toggle
+     * exactly as scene batching. A group that
+     * disagrees submits per-face below; verified
+     * groups stage the head's state once (full
+     * applyFaceMaterial staging -- the same GL
+     * state the per-face loop stages, without its
+     * repeat-skip caches) and draw once over the
+     * combined VAO slot. Ungrouped faces stage and
+     * draw per-face in full. Pass 1 is
+     * depth-tested opaque/masked, so intra-prim
+     * submission order is state-safe (the 9.125
+     * argument); pass 2 never enters here. */
+    private final int drawGroupedRigged30(
+            RenderContext renderContext) {
+        if (!this.batchPlanBuilt) {
+            buildBatchPlan();
+        }
+        if (this.batchGroups == null
+                || this.batchGroups.length == 0
+                || this.FaceColorsIDs == null
+                || this.FaceTextures == null
+                || this.FaceUVMatrices == null) {
+            return -1;
+        }
+        boolean wide9164 = com.lumiyaviewer.lumiya
+                .render.Perf9164.enabled9164();
+        boolean verify9169 = com.lumiyaviewer.lumiya
+                .render.Perf9169.enabled9169();
+        int n = this.FaceCount;
+        boolean[] grouped = com.lumiyaviewer.lumiya
+                .render.Perf9131.gcEnabled()
+                ? groupedScratch9140(n)
+                : new boolean[n];
+        boolean[] groupGood = new boolean[
+                this.batchGroups.length];
+        int[] groupMask = new int[
+                this.batchGroups.length];
+        int goodGroups = 0;
+        int mask = 0;
+        for (int gi = 0; gi < this.batchGroups.length;
+                gi++) {
+            int[] g = this.batchGroups[gi];
+            /* BUILD 9.174: batch-verification cache,
+             * grouped-rigged path flag 8. */
+            int flags9174 = 8 | (wide9164 ? 1 : 0);
+            if (groupVerifyHit9174(gi, g, flags9174)) {
+                mask |= this.groupOrMask9174[gi];
+                if (this.groupGood9174[gi]) {
+                    groupGood[gi] = true;
+                    groupMask[gi] =
+                            this.groupHeadMask9174[gi];
+                    goodGroups++;
+                    for (int f : g) {
+                        grouped[f] = true;
+                    }
+                } else {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9173
+                            .noteFallbackGroup9173();
+                    DrawBatching.noteFallback();
+                }
+                continue;
+            }
+            int groupOr9174 = 0;
+            int head = g[0];
+            int headColor = this.FaceColorsIDs[head * 2];
+            float headGlow = Float.intBitsToFloat(
+                    this.FaceColorsIDs[head * 2 + 1]);
+            DrawableFaceTexture headTex =
+                    this.FaceTextures[head];
+            FaceMaterialDraw headMat =
+                    matDrawAt9164(head);
+            int headMask = faceMask9174(head, headColor,
+                    headTex, headMat, headGlow, 1, true,
+                    false, false, false);
+            boolean allPass1 = (headMask & 1) != 0;
+            boolean masksAgree = true;
+            boolean anySuppressed = headTex != null
+                    && headTex.suppressPlaceholderDraw();
+            boolean anyLiveMedia = headTex != null
+                    && headTex.isLiveMediaFace();
+            boolean mapsAgree = true;
+            for (int f : g) {
+                if (f == head) {
+                    mask |= headMask;
+                    groupOr9174 |= headMask;
+                    continue;
+                }
+                int color = this.FaceColorsIDs[f * 2];
+                float glow = Float.intBitsToFloat(
+                        this.FaceColorsIDs[f * 2 + 1]);
+                DrawableFaceTexture tex =
+                        this.FaceTextures[f];
+                /* 9.169 verdict reuse: grouped faces
+                 * share static state by plan
+                 * construction; equal holder verdicts
+                 * make the head's classification this
+                 * face's. */
+                boolean reuse = verify9169
+                        && ((headTex == null
+                                && tex == null)
+                            || (headTex != null
+                                && headTex
+                                    .sameVerdictAs9169(
+                                            tex)));
+                int faceMask = reuse ? headMask
+                        : faceMask9174(f, color, tex,
+                                matDrawAt9164(f), glow,
+                                1, true, false, false,
+                                false);
+                mask |= faceMask;
+                groupOr9174 |= faceMask;
+                if ((faceMask & 1) == 0) {
+                    allPass1 = false;
+                }
+                if (faceMask != headMask) {
+                    masksAgree = false;
+                }
+                if (tex != null
+                        && tex.suppressPlaceholderDraw()) {
+                    anySuppressed = true;
+                }
+                if (tex != null
+                        && tex.isLiveMediaFace()) {
+                    anyLiveMedia = true;
+                }
+                if (!mapLoadedAgree9164(head, f)) {
+                    mapsAgree = false;
+                }
+            }
+            if (com.lumiyaviewer.lumiya.render.Perf9173
+                    .groupSubmits9173(
+                            this.batchGroupMaterial9164[gi],
+                            wide9164, allPass1, masksAgree,
+                            anySuppressed, anyLiveMedia,
+                            mapsAgree)) {
+                groupGood[gi] = true;
+                groupMask[gi] = headMask;
+                goodGroups++;
+                for (int f : g) {
+                    grouped[f] = true;
+                }
+                groupVerifyStore9174(gi, g, flags9174,
+                        true, groupOr9174, headMask);
+            } else {
+                groupVerifyStore9174(gi, g, flags9174,
+                        false, groupOr9174, headMask);
+                com.lumiyaviewer.lumiya.render.Perf9173
+                        .noteFallbackGroup9173();
+                DrawBatching.noteFallback();
+            }
+        }
+        if (goodGroups == 0) {
+            return -1;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9173
+                .noteGroupedPrim9173();
+        DrawableGeometry geometry = this.volumeGeometry;
+        geometry.GLBindBuffersRigged30(renderContext);
+        PrimProgram prog = renderContext.getCurPrimProgram();
+        Intrinsics.checkNotNull(prog);
+        for (int gi = 0; gi < this.batchGroups.length;
+                gi++) {
+            if (!groupGood[gi]) {
+                continue;
+            }
+            int head = this.batchGroups[gi][0];
+            stageRiggedFaceState9173(renderContext,
+                    prog, head);
+            boolean cullOff = cullOffFace(
+                    matDrawAt9164(head));
+            boolean cullWasOn = cullOff
+                    && GLES20.glIsEnabled(2884);
+            if (cullWasOn) {
+                GLES20.glDisable(2884);
+            }
+            try {
+                geometry.GLDrawGroupedRigged30(
+                        renderContext,
+                        this.batchBuffers[gi],
+                        this.batchIndexCounts[gi],
+                        this.batchIndexType9164);
+            } finally {
+                if (cullWasOn) {
+                    GLES20.glEnable(2884);
+                }
+            }
+            DrawBatching.noteGroup(
+                    this.batchGroups[gi].length);
+            com.lumiyaviewer.lumiya.render.Perf9173
+                    .noteGroup9173(
+                            this.batchGroups[gi].length);
+            if (this.fast9170) {
+                for (int gf : this.batchGroups[gi]) {
+                    recordFaceMask9170(renderContext,
+                            gf, groupMask[gi]);
+                }
+            }
+        }
+        for (int f = 0; f < n; f++) {
+            if (grouped[f]) {
+                continue;
+            }
+            int color = this.FaceColorsIDs[f * 2];
+            float glow = Float.intBitsToFloat(
+                    this.FaceColorsIDs[f * 2 + 1]);
+            DrawableFaceTexture tex = this.FaceTextures[f];
+            int faceMask = faceMask9174(f, color, tex,
+                    matDrawAt9164(f), glow, 1, true,
+                    false, false, false);
+            mask |= faceMask;
+            if (this.fast9170) {
+                recordFaceMask9170(renderContext, f,
+                        faceMask);
+            }
+            if ((faceMask & 1) == 0) {
+                continue;
+            }
+            if (stageRiggedFaceState9173(
+                    renderContext, prog, f)) {
+                continue;
+            }
+            boolean cullOff = cullOffFace(
+                    matDrawAt9164(f));
+            boolean cullWasOn = cullOff
+                    && GLES20.glIsEnabled(2884);
+            if (cullWasOn) {
+                GLES20.glDisable(2884);
+            }
+            try {
+                geometry.GLDrawRiggedFace30(
+                        renderContext, f);
+            } finally {
+                if (cullWasOn) {
+                    GLES20.glEnable(2884);
+                }
+            }
+        }
+        return mask;
+    }
+
+    /* BUILD 9.173: stage one rigged face's full
+     * pass-1 state exactly as the DrawRigged30
+     * per-face loop stages it (vColor through the
+     * staged cache, diffuse bind, UV matrix,
+     * applyFaceMaterial in full). The loop's
+     * 9.168/9.170 repeat-skip caches only ever skip
+     * restaging identical values, so full staging
+     * lands the identical GL state. */
+    private final boolean stageRiggedFaceState9173(
+            RenderContext renderContext,
+            PrimProgram prog, int face) {
+        int color = this.FaceColorsIDs[face * 2];
+        float glow = Float.intBitsToFloat(
+                this.FaceColorsIDs[face * 2 + 1]);
+        if (renderContext.stagedMaterialCache
+                .beginVColor(prog,
+                        renderContext.frameCount,
+                        (255 - (color & 255)) / 255.0f,
+                        (255 - ((color >> 8) & 255))
+                                / 255.0f,
+                        (255 - ((color >> 16) & 255))
+                                / 255.0f,
+                        (255 - ((color >> 24) & 255))
+                                / 255.0f)) {
+            GLES20.glUniform4f(prog.vColor,
+                    (255 - (color & 255)) / 255.0f,
+                    (255 - ((color >> 8) & 255)) / 255.0f,
+                    (255 - ((color >> 16) & 255))
+                            / 255.0f,
+                    (255 - ((color >> 24) & 255))
+                            / 255.0f);
+        }
+        DrawableFaceTexture tex = this.FaceTextures[face];
+        renderContext.bindFaceTexture(tex);
+        /* Placeholder suppression in the loop's
+         * exact position: after the diffuse bind,
+         * before UV/material staging (9.36 LaraX
+         * sheer must never draw as a solid shell).
+         * Group heads are verified unsuppressed. */
+        if (tex != null
+                && tex.suppressPlaceholderDraw()) {
+            return true;
+        }
+        stageMatrix(renderContext, prog.uTexMatrix,
+                StagedMaterialCache.M_TEX,
+                this.FaceUVMatrices, face * 16, true);
+        FaceMaterialDraw mat = matDrawAt9164(face);
+        boolean fullbright = this.faceFullbright != null
+                && this.faceFullbright[face];
+        applyFaceMaterial(renderContext, mat, false,
+                faceAuto9174(face, color, tex, mat,
+                        glow, 1, true),
+                1, legacyEmissive(mat, color, 1, false),
+                fullbright, glow);
+        return false;
+    }
+
     public final int DrawRigged30(RenderContext renderContext, int i) {
         return DrawRigged30(renderContext, i, null);
     }
@@ -3466,6 +4512,46 @@ public final class DrawablePrim {
         this.fast9170 = com.lumiyaviewer.lumiya
                 .render.Perf9170.enabled9170();
         this.classicOutcomeValid9170 = false;
+        verdictSnapshot9174();
+        if (i == 1 && !renderContext.shadowCasterPass
+                && !renderContext.glowSourcePass
+                && com.lumiyaviewer.lumiya.render
+                        .Perf9174.censusEnabled9174) {
+            censusProbe9174(anim == null || !anim.isOn());
+        }
+        /* BUILD 9.173: grouped rigged draw, GL30
+         * tier (Perf9173) -- same-state faces as one
+         * draw over the combined VAO slot. Scene
+         * pass 1 only; pass 2 alpha order / LEQUAL,
+         * shadow, glow, TextureAnim and toggle OFF
+         * keep the exact per-face loop below. -1
+         * (no verified group) submits nothing and
+         * falls through to that loop. */
+        if (com.lumiyaviewer.lumiya.render.Perf9173
+                        .groupedRigged9173(
+                                com.lumiyaviewer.lumiya
+                                        .render.Perf9173
+                                        .enabled9173(),
+                                i, this.isRiggedMesh,
+                                this.isSingleFace,
+                                this.FaceCount,
+                                anim != null
+                                        && anim.isOn(),
+                                renderContext
+                                        .glowSourcePass,
+                                renderContext
+                                        .shadowCasterPass,
+                                true,
+                                drawableGeometry
+                                        .getVertexCount())
+                && drawableGeometry
+                        .hasInfluenceBuffers9173()) {
+            int grouped9173 =
+                    drawGroupedRigged30(renderContext);
+            if (grouped9173 >= 0) {
+                return grouped9173;
+            }
+        }
         Object lastMat9168 = null;
         boolean lastMatValid9168 = false;
         boolean lastFullbright9168 = false;
@@ -3523,7 +4609,16 @@ public final class DrawablePrim {
             DrawableFaceTexture[] drawableFaceTextureArr = this.FaceTextures;
             Intrinsics.checkNotNull(drawableFaceTextureArr);
             DrawableFaceTexture drawableFaceTexture = drawableFaceTextureArr[j];
-            int faceRenderMask = getFaceRenderMask(i4, drawableFaceTexture, this.faceMaterialDraws != null ? this.faceMaterialDraws[j] : null, Float.intBitsToFloat(iArr[j * 2 + 1]), i, true, false, renderContext.glowSourcePass, renderContext.shadowCasterPass);
+            int faceRenderMask = faceMask9174(j, i4,
+                    drawableFaceTexture,
+                    this.faceMaterialDraws != null
+                            ? this.faceMaterialDraws[j]
+                            : null,
+                    Float.intBitsToFloat(
+                            iArr[j * 2 + 1]),
+                    i, true, false,
+                    renderContext.glowSourcePass,
+                    renderContext.shadowCasterPass);
             /* BUILD 9.170: record scene pass-1 masks
              * for pass-2 reuse (Perf9170). */
             if (this.fast9170 && i == 1
@@ -3590,7 +4685,9 @@ public final class DrawablePrim {
                         || !renderContext
                                 .materialsEnabled;
                 float outcomeCutoff9170 =
-                        classificationCutoff(mat9168, i);
+                        faceCutoff9174(j, i4,
+                                drawableFaceTexture,
+                                mat9168, glow9168, i);
                 boolean outcomeFb9170 =
                         AlphaMaskPolicy.fullbrightStaged(
                                 renderContext

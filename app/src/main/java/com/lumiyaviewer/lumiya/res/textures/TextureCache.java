@@ -1780,6 +1780,42 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 + " rawGateActive=" + this.rawLoadExecutor.activeCount()
                 + " decodeThreads=" + decodeThreadsForCores(Runtime.getRuntime().availableProcessors()) + " phaseSplit=approximate-overlap";
     }
+    /* BUILD 9.174: deferred-fetch bookkeeping
+     * peaks (identity index + one snapshot per
+     * drain in StartingExecutor; admission
+     * identical). Dev scan check line reads this. */
+    public final String fetchQueueSummary9174() {
+        return "decodePeakWaiting="
+                + this.memoryAwareExecutor
+                        .peakWaiting9174()
+                + " decodePeakActive="
+                + this.memoryAwareExecutor
+                        .peakActive9174()
+                + " decodeQueued="
+                + this.memoryAwareExecutor
+                        .totalQueued9174()
+                + " decodeAdmitted="
+                + this.memoryAwareExecutor
+                        .totalAdmitted9174()
+                + " decodeDrainScans="
+                + this.memoryAwareExecutor
+                        .drainScans9174()
+                + " rawPeakWaiting="
+                + this.rawLoadExecutor
+                        .peakWaiting9174()
+                + " rawPeakActive="
+                + this.rawLoadExecutor
+                        .peakActive9174()
+                + " rawQueued="
+                + this.rawLoadExecutor
+                        .totalQueued9174()
+                + " rawAdmitted="
+                + this.rawLoadExecutor
+                        .totalAdmitted9174()
+                + " rawDrainScans="
+                + this.rawLoadExecutor
+                        .drainScans9174();
+    }
     public final String oldestPendingSummary(int cap) {
         StringBuilder sb = new StringBuilder(
                 "oldestDecodedPending:");

@@ -834,6 +834,15 @@ public class MeshData {
         }
     }
 
+    /* BUILD 9.173: are the joint/weight influence
+     * buffers built? Grouped rigged draw binds them
+     * at offset 0 over the whole prim; without them
+     * it falls back to the exact per-face path. */
+    public final boolean hasInfluenceBuffers9173() {
+        return this.glJointIndexBuffer != null
+                && this.glWeightsBuffer != null;
+    }
+
     public final void SetupBuffers30(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         renderContext.bindRiggingMeshData(this.riggingData);

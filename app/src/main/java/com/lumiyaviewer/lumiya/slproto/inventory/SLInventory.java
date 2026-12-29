@@ -509,7 +509,7 @@ public class SLInventory extends SLModule {
                 if (isScript) {
                     builder.put(TypedValues.AttributesType.S_TARGET, new LLSDString("mono"));
                     if (uuid != null) {
-                        builder.put("is_script_running", new LLSDInt(1));
+                        builder.put("is_script_running", new com.lumiyaviewer.lumiya.slproto.llsd.types.LLSDBoolean(true)); /* BUILD 9.174: Firestorm sends a boolean; an integer is a type error server-side. */
                     }
                 }
                 ImmutableMap immutableMapBuild = builder.build();
@@ -521,6 +521,16 @@ public class SLInventory extends SLModule {
                 String asString = performRequest.byKey("uploader").asString();
                 if (asString != null) {
                     asString = SLCaps.INSTANCE.repairURL(capabilityOrThrow, asString);
+                }
+                /* BUILD 9.174: an error reply carries no
+                 * uploader. Posting to "" made OkHttp
+                 * throw IllegalArgumentException past
+                 * every catch below, killing the upload
+                 * thread with the editor stuck saving.
+                 * Report the upload failure instead. */
+                if (asString == null || asString.isEmpty()) {
+                    Debug.Log("Notecard upload request: no uploader in reply");
+                    return "Failed to upload inventory asset";
                 }
                 OkHttpClient okHttpClient = SLHTTPSConnection.INSTANCE.getOkHttpClient();
                 Request.Builder builder2 = new Request.Builder();
@@ -1945,11 +1955,24 @@ public class SLInventory extends SLModule {
     public final void onStartUploadingNotecardContents(SLInventoryEntry sLInventoryEntry, byte[] bArr, UUID uuid, boolean z, OnNotecardUpdatedListener onNotecardUpdatedListener) throws Throwable {
         String uploadResult;
         Debug.Printf("Notecard: Starting to upload contents for entry %s", sLInventoryEntry != null ? sLInventoryEntry.uuid : null);
-        if (bArr != null) {
-            Intrinsics.checkNotNull(sLInventoryEntry);
-            uploadResult = UploadNotecardContents(sLInventoryEntry, uuid, z, bArr);
-        } else {
-            uploadResult = null;
+        /* BUILD 9.174: a save must always complete
+         * through the listener. Any unexpected
+         * throwable from the upload (parse, HTTP,
+         * DB) previously escaped on the executor
+         * thread: no callback, editor stuck in its
+         * saving state, and the failure looked like
+         * a disconnect. Convert to the same failure
+         * result the caught paths return. */
+        try {
+            if (bArr != null) {
+                Intrinsics.checkNotNull(sLInventoryEntry);
+                uploadResult = UploadNotecardContents(sLInventoryEntry, uuid, z, bArr);
+            } else {
+                uploadResult = null;
+            }
+        } catch (Throwable th9174) {
+            Debug.Warning(th9174);
+            uploadResult = "Failed to upload inventory asset";
         }
         Debug.Printf("Notecard: Notecard entry %s updated", sLInventoryEntry != null ? sLInventoryEntry.uuid : null);
         if (onNotecardUpdatedListener != null) {

@@ -222,6 +222,8 @@ public final class Perf9166 {
         }
         passTotalNs9166[pass] += dt;
         passCount9166[pass]++;
+        /* BUILD 9.176: recent-window FPS counters. */
+        Perf9176.notePass9176(pass, dt);
         passLastNs9166[pass] = dt;
         if (dt > passMaxNs9166[pass]) {
             passMaxNs9166[pass] = dt;

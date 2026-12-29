@@ -534,7 +534,14 @@ public final class DrawableGeometry implements GLCleanable {
         if (this.vertexArrayObject != null) {
             return;
         }
-        this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), this.FaceCount);
+        /* BUILD 9.173: +1 combined slot (index
+         * FaceCount) for grouped rigged draw, the
+         * same slot index the scene batch layout
+         * uses; the layout guard drops/recaptures
+         * the whole set on any layout change, so
+         * the slot can never be consumed under a
+         * foreign layout. */
+        this.vertexArrayObject = new GLVertexArrayObject(renderContext.getGlResourceManager(), this.FaceCount + 1);
         renderContext.getGlResourceManager().addCleanable(this);
         for (int i2 = 0; i2 < this.FaceCount; i2++) {
             GLVertexArrayObject gLVertexArrayObject = this.vertexArrayObject;
@@ -771,6 +778,17 @@ public final class DrawableGeometry implements GLCleanable {
             this.VertexBuffer.Bind20(renderContext, prog.vPosition, 3, 5126, 24, 0);
             this.VertexBuffer.Bind20(renderContext, prog.vNormal, 3, 5126, 24, 12);
             this.TexCoordsBuffer.Bind20(renderContext, prog.vTexCoord, 2, 5126, 8, 0);
+            /* BUILD 9.173: grouped rigged draw on the
+             * GL20 tier -- joint/weight influences at
+             * offset 0 over the whole prim (the
+             * influence buffers are face-order
+             * concatenated, aligned with the vertex
+             * starts; auxiliary indices are rebased
+             * to match). Caller verified the buffers
+             * exist (hasInfluenceBuffers9173). */
+            if (this.isRiggedMesh && this.meshData != null) {
+                this.meshData.PrepareInfluencesForFace(renderContext, 0);
+            }
             auxIndexBuffer.BindElements20(renderContext);
             auxIndexBuffer.DrawElements20(4, indexCount, indexType, 0);
             return;
@@ -924,6 +942,63 @@ public final class DrawableGeometry implements GLCleanable {
             gLVertexArrayObject.Bind(i);
             this.IndexBuffer.DrawElements20(4, this.FaceIndexStartsCounts[i2 + 2], 5123, this.FaceIndexStartsCounts[i2 + 1] * 2);
         }
+    }
+
+    /* BUILD 9.173: grouped rigged submission is
+     * only offered when the influence buffers the
+     * combined attribute set binds actually exist;
+     * otherwise the caller keeps the exact
+     * per-face path (fail-open). */
+    public final boolean hasInfluenceBuffers9173() {
+        return this.meshData != null
+                && this.meshData.hasInfluenceBuffers9173();
+    }
+
+    /* BUILD 9.173: submit one same-state rigged
+     * face group as ONE draw. Combined attributes
+     * (position/normal/texcoord + integer joint /
+     * weight influences) bind at offset 0 over the
+     * whole prim in the extra VAO slot (index
+     * FaceCount, captured lazily under the rigged
+     * layout GLBindBuffersRigged30 just ensured);
+     * the auxiliary buffer carries the group's
+     * indices rebased by each face's first vertex
+     * (groupedIndexData / groupedIndexData32).
+     * Binding the auxiliary element buffer while
+     * the combined slot is bound rewrites only that
+     * slot; per-face slots keep their captured
+     * element buffer untouched, exactly as the
+     * 9.125 scene batch slot behaves. */
+    public final void GLDrawGroupedRigged30(
+            RenderContext renderContext,
+            GLLoadableBuffer auxIndexBuffer,
+            int indexCount, int indexType) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (indexCount <= 0) {
+            return;
+        }
+        GLBindBuffersRigged30(renderContext);
+        if (this.vertexArrayObject == null
+                || this.meshData == null) {
+            return;
+        }
+        int slot = this.FaceCount;
+        if (!this.combinedVaoCaptured) {
+            PrimProgram prog = renderContext.getCurPrimProgram();
+            Intrinsics.checkNotNull(prog);
+            this.vertexArrayObject.Bind(slot);
+            this.VertexBuffer.Bind20(renderContext, prog.vPosition, 3, 5126, 24, 0);
+            this.VertexBuffer.Bind20(renderContext, prog.vNormal, 3, 5126, 24, 12);
+            this.TexCoordsBuffer.Bind20(renderContext, prog.vTexCoord, 2, 5126, 8, 0);
+            this.meshData.SetupFace30(renderContext, 0);
+            this.IndexBuffer.BindElements20(renderContext);
+            this.vertexArrayObject.Unbind();
+            this.combinedVaoCaptured = true;
+        }
+        this.vertexArrayObject.Bind(slot);
+        auxIndexBuffer.BindElements20(renderContext);
+        auxIndexBuffer.DrawElements20(4, indexCount, indexType, 0);
+        this.vertexArrayObject.Unbind();
     }
 
     /* JADX WARN: Code duplicated, block: B:23:0x00bd  */

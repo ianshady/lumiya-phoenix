@@ -228,9 +228,19 @@ public final class AlphaMaskPolicy {
     public static boolean legacyEmissiveEligible(boolean hasDraw, boolean pbr,
             boolean fromLegacy, int alphaMode, boolean tintAlphaIsOne,
             int passMask, boolean highlight) {
+        /* BUILD 9.175: pass 3 (HUD) excluded. The
+         * emissive arm forces fragment alpha 1 and
+         * mixes by max(texel alpha, fullbright);
+         * HUD staging forces fullbright 1 (9.142),
+         * so a HUD section hidden by a transparent
+         * texture drew solid. Classic HUD staging
+         * (fullbright, alpha floor) already draws
+         * visible HUD faces, Maitreya white pieces
+         * included, and discards transparent texels.
+         * Worn emissive skin is pass 1, unchanged. */
         return hasDraw && !pbr && fromLegacy && alphaMode == 3
                 && tintAlphaIsOne && !highlight
-                && (passMask == 1 || passMask == 3);
+                && passMask == 1;
     }
 
     /**
@@ -319,6 +329,22 @@ public final class AlphaMaskPolicy {
         if (shadowCaster || glowSource) {
             return tintAlphaZeroMask(glow, passMask, gl20,
                     glowSource, highlight, shadowCaster);
+        }
+        /* BUILD 9.175: HUD pass 3 keeps the
+         * authored-hidden answer. A script hiding a
+         * HUD section sets TE alpha 0; with Materials
+         * off that raw alpha reaches classification
+         * here and the PBR exception drew the section
+         * (shader discard saved it only while the
+         * classic arm staged the raw tint), and a
+         * factor-alpha-0 BLEND/MASK record drew in
+         * every mode. World passes 1/2 keep the
+         * 9.110 hide-the-legacy-diffuse exception
+         * exactly (Yoshidino tail); pass 3 is HUD /
+         * highlight only and highlight returned
+         * above. */
+        if (passMask == 3) {
+            return 0;
         }
         return alphaMode == 2 ? 2 : 1;
     }

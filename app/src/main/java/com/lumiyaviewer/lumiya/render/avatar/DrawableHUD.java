@@ -17,7 +17,9 @@ import com.lumiyaviewer.lumiya.slproto.types.LLQuaternion;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
 import com.lumiyaviewer.lumiya.slproto.types.Vector3Array;
 import com.lumiyaviewer.lumiya.utils.LinkedTreeNode;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import kotlin.Metadata;
@@ -31,6 +33,14 @@ public final class DrawableHUD {
     private final SLAttachmentPoint attachmentPoint;
     private final DrawableStore drawableStore;
     private final Set<DrawableObject> hudObjects;
+    /* BUILD 9.176: aligned root-first prim list for
+     * live visible-cluster extents (see Perf9176). */
+    private final List<SLObjectInfo> hudInfos9176 =
+            new ArrayList<>();
+    private final List<DrawableObject> hudDrawables9176 =
+            new ArrayList<>();
+    private long lastDumpMs9176;
+    private long lastDumpMs9177;
     private final LLVector3 maxPos;
     private final LLVector3 minPos;
 
@@ -61,9 +71,13 @@ public final class DrawableHUD {
         DrawListObjectEntry drawListEntry = objectInfo.getDrawListEntry();
         Intrinsics.checkNotNull(drawListEntry);
         drawEntryList.addEntry(drawListEntry);
+        DrawableObject drawable9176 = null;
         if (drawListEntry instanceof DrawListPrimEntry) {
-            this.hudObjects.add(((DrawListPrimEntry) drawListEntry).getDrawableAttachment(this.drawableStore, this.attachedTo));
+            drawable9176 = ((DrawListPrimEntry) drawListEntry).getDrawableAttachment(this.drawableStore, this.attachedTo);
+            this.hudObjects.add(drawable9176);
         }
+        this.hudInfos9176.add(objectInfo);
+        this.hudDrawables9176.add(drawable9176);
         for (LinkedTreeNode<SLObjectInfo> firstChild = objectInfo.getTreeNode().getFirstChild(); firstChild != null; firstChild = firstChild.getNextChild()) {
             SLObjectInfo dataObject = firstChild.getDataObject();
             if (dataObject != null) {
@@ -118,36 +132,298 @@ public final class DrawableHUD {
         long t9166 = com.lumiyaviewer.lumiya.render
                 .Perf9166.now9166();
         ObjectIntersectInfo result = null;
+        /* BUILD 9.176: live visible-cluster extents.
+         * Pre-9.176 extents were the whole linkset
+         * (hidden sections included), frozen at
+         * construction, normalised to fit: sections
+         * hidden by position were shrunk back
+         * on-screen stacked. Now: per-prim AABB from
+         * the live world matrix + scale, alpha-visible
+         * test from live TE, root-cluster selection
+         * (Perf9176), extents from cluster prims
+         * only, non-cluster prims neither drawn nor
+         * picked. Fail-open to the old extents on any
+         * degenerate data. */
+        int n9176 = this.hudInfos9176.size();
+        float[] minY9176 = new float[n9176];
+        float[] maxY9176 = new float[n9176];
+        float[] minZ9176 = new float[n9176];
+        float[] maxZ9176 = new float[n9176];
+        float[] minX9176 = new float[n9176];
+        boolean[] visible9176 = new boolean[n9176];
+        int[] alphaByte9176 = new int[n9176];
+        boolean ok9176 = n9176 > 0;
+        for (int i = 0; i < n9176 && ok9176; i++) {
+            SLObjectInfo info = this.hudInfos9176.get(i);
+            float[] wm = info.getWorldMatrix();
+            Vector3Array coords = info.getObjectCoords();
+            if (wm == null || wm.length < 16
+                    || coords == null) {
+                ok9176 = false;
+                break;
+            }
+            int so = coords.getElementOffset(1);
+            float[] data = coords.getData();
+            float hx = Math.abs(data[so]) / 2.0f;
+            float hy = Math.abs(data[so + 1]) / 2.0f;
+            float hz = Math.abs(data[so + 2]) / 2.0f;
+            float loX = Float.MAX_VALUE, loY = Float.MAX_VALUE;
+            float loZ = Float.MAX_VALUE;
+            float hiY = -Float.MAX_VALUE;
+            float hiZ = -Float.MAX_VALUE;
+            float[] corner = new float[8];
+            for (int c = 0; c < 8; c++) {
+                corner[0] = (c & 1) == 0 ? -hx : hx;
+                corner[1] = (c & 2) == 0 ? -hy : hy;
+                corner[2] = (c & 4) == 0 ? -hz : hz;
+                corner[3] = 1.0f;
+                Matrix.multiplyMV(corner, 4, wm, 0,
+                        corner, 0);
+                loX = Math.min(loX, corner[4]);
+                loY = Math.min(loY, corner[5]);
+                hiY = Math.max(hiY, corner[5]);
+                loZ = Math.min(loZ, corner[6]);
+                hiZ = Math.max(hiZ, corner[6]);
+            }
+            minX9176[i] = loX;
+            minY9176[i] = loY;
+            maxY9176[i] = hiY;
+            minZ9176[i] = loZ;
+            maxZ9176[i] = hiZ;
+            visible9176[i] = true;
+            alphaByte9176[i] = -1;
+            try {
+                com.lumiyaviewer.lumiya.slproto.prims
+                        .PrimDrawParams params =
+                        info.getPrimDrawParams();
+                com.lumiyaviewer.lumiya.slproto.textures
+                        .SLTextureEntry te = params == null
+                        ? null : params.getTextures();
+                if (te != null
+                        && te.getDefaultTexture() != null) {
+                    com.lumiyaviewer.lumiya.slproto
+                            .textures.SLTextureEntryFace def =
+                            te.getDefaultTexture();
+                    boolean anyVisible = false;
+                    int minAlpha = 255;
+                    for (int f = 0; f < 9; f++) {
+                        com.lumiyaviewer.lumiya.slproto
+                                .textures
+                                .SLTextureEntryFace face =
+                                f == 0 ? def : te.GetFace(f - 1);
+                        if (face == null) {
+                            continue;
+                        }
+                        int rgba = face.getRGBA(def);
+                        int ab = (rgba >>> 24) & 255;
+                        minAlpha = Math.min(minAlpha, ab);
+                        if (ab != 255
+                                || face.getGlow(def) > 0.0f) {
+                            anyVisible = true;
+                        }
+                    }
+                    visible9176[i] = anyVisible;
+                    alphaByte9176[i] = minAlpha;
+                }
+            } catch (Throwable ignored9176) {
+                visible9176[i] = true;
+            }
+        }
+        /* BUILD 9.177: select the cluster the script
+         * placed in the Firestorm HUD viewport
+         * (attachment-point joint offset + local
+         * position inside the ortho rect), not the
+         * root prim's cluster. 9.176 root-cluster
+         * re-centring undid every script move:
+         * scan _32 linkset shifted -2 m in Z on a
+         * tap while Skin/Base stayed on screen.
+         * No viewport overlap: fall back to the
+         * 9.176 root cluster unchanged. */
+        boolean[] cluster9176 = null;
+        boolean viewport9177 = false;
+        if (ok9176) {
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 joint9177 =
+                    this.attachmentPoint.getPosition();
+            cluster9176 = com.lumiyaviewer.lumiya
+                    .render.Perf9177
+                    .selectViewportCluster9177(
+                            minY9176, maxY9176,
+                            minZ9176, maxZ9176,
+                            visible9176,
+                            joint9177 == null ? 0.0f
+                                    : joint9177.getY(),
+                            joint9177 == null ? 0.0f
+                                    : joint9177.getZ(),
+                            renderContext.aspectRatio);
+            viewport9177 = cluster9176 != null;
+            if (cluster9176 == null) {
+                cluster9176 = com.lumiyaviewer.lumiya
+                        .render.Perf9176
+                        .selectCluster9176(minY9176,
+                                maxY9176, minZ9176,
+                                maxZ9176, visible9176, 0);
+            }
+        }
+        float useMinX = this.minPos.getX();
+        float useMinY = this.minPos.getY();
+        float useMaxY = this.maxPos.getY();
+        float useMinZ = this.minPos.getZ();
+        float useMaxZ = this.maxPos.getZ();
+        if (cluster9176 != null) {
+            boolean first = true;
+            int clusterCount = 0;
+            int excludedVisible = 0;
+            int alphaHidden = 0;
+            for (int i = 0; i < n9176; i++) {
+                if (!visible9176[i]) {
+                    alphaHidden++;
+                }
+                if (cluster9176[i]) {
+                    clusterCount++;
+                    if (first) {
+                        useMinX = minX9176[i];
+                        useMinY = minY9176[i];
+                        useMaxY = maxY9176[i];
+                        useMinZ = minZ9176[i];
+                        useMaxZ = maxZ9176[i];
+                        first = false;
+                    } else {
+                        useMinX = Math.min(useMinX,
+                                minX9176[i]);
+                        useMinY = Math.min(useMinY,
+                                minY9176[i]);
+                        useMaxY = Math.max(useMaxY,
+                                maxY9176[i]);
+                        useMinZ = Math.min(useMinZ,
+                                minZ9176[i]);
+                        useMaxZ = Math.max(useMaxZ,
+                                maxZ9176[i]);
+                    }
+                } else if (visible9176[i]) {
+                    excludedVisible++;
+                }
+            }
+            if (first) {
+                cluster9176 = null;
+            } else if (!drawHoverText) {
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .hudDraws9176++;
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .hudClusterPrims9176 = clusterCount;
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .hudTotalPrims9176 = n9176;
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .hudExcludedVisible9176 +=
+                        excludedVisible;
+                com.lumiyaviewer.lumiya.render.Perf9176
+                        .hudAlphaHidden9176 += alphaHidden;
+                maybeDump9176(minY9176, maxY9176,
+                        minZ9176, maxZ9176, visible9176,
+                        cluster9176, alphaByte9176);
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .hudDraws9177++;
+                if (viewport9177) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9177
+                            .viewportChosen9177++;
+                } else {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9177
+                            .fallbackRoot9177++;
+                }
+                maybeDump9177(viewport9177,
+                        clusterCount, n9176);
+            }
+        }
         renderContext.glModelPushMatrix();
-        float centerY = (this.minPos.getY() + this.maxPos.getY()) / 2.0f;
-        float centerZ = (this.minPos.getZ() + this.maxPos.getZ()) / 2.0f;
-        float maxExtent = Math.max(this.maxPos.getY() - this.minPos.getY(), this.maxPos.getZ() - this.minPos.getZ());
+        float centerY = (useMinY + useMaxY) / 2.0f;
+        float centerZ = (useMinZ + useMaxZ) / 2.0f;
+        float maxExtent = Math.max(useMaxY - useMinY, useMaxZ - useMinZ);
         if (maxExtent > 0.001f) {
             float scaleFactor = (1.0f / maxExtent) * scale;
             renderContext.glModelScalef(1.0f, scaleFactor, scaleFactor);
         }
-        renderContext.glModelTranslatef(-this.minPos.getX(), (-centerY) + offsetY, (-centerZ) + offsetZ);
-        /* BUILD 9.142: mark the genuine HUD
-         * attachment draw so DrawablePrim can
-         * suppress lit legacy material shading /
-         * stage PBR HUD fullbright-to-base
-         * (Perf9142, Firestorm parity). Hover text
-         * is not a prim draw and stays unmarked;
-         * the previous value is restored exactly
-         * so no later pass inherits the flag. */
+        renderContext.glModelTranslatef(-useMinX, (-centerY) + offsetY, (-centerZ) + offsetZ);
         boolean prevHud9142 =
                 renderContext.hudAttachmentPass9142;
         if (!drawHoverText) {
             renderContext.hudAttachmentPass9142 = true;
         }
         try {
-            for (DrawableObject drawableObject : this.hudObjects) {
+            for (int idx9176 = 0; idx9176 < n9176;
+                    idx9176++) {
+                if (cluster9176 != null
+                        && !cluster9176[idx9176]) {
+                    continue;
+                }
+                DrawableObject drawableObject =
+                        this.hudDrawables9176.get(idx9176);
+                if (drawableObject == null) {
+                    continue;
+                }
                 if (drawHoverText) {
                     drawableObject.DrawHoverText(renderContext, true);
                 } else {
                     drawableObject.Draw(renderContext, 3);
-                    if (touchHUDEvent != null && (intersect = drawableObject.PickObject(renderContext, touchHUDEvent.x, touchHUDEvent.y, Float.NEGATIVE_INFINITY)) != null && (result == null || intersect.pickDepth < result.pickDepth)) {
+                }
+            }
+            /* BUILD 9.178: pick candidates are the
+             * drawn cluster plus any prim overlapping
+             * the chosen section extents, alpha
+             * regardless (invisible touch overlays;
+             * see Perf9178). Drawing above is
+             * unchanged. Frontmost wins. */
+            if (!drawHoverText && touchHUDEvent != null) {
+                boolean[] cand9178 = com.lumiyaviewer
+                        .lumiya.render.Perf9178
+                        .pickCandidates9178(cluster9176,
+                                minY9176, maxY9176,
+                                minZ9176, maxZ9176,
+                                useMinY, useMaxY,
+                                useMinZ, useMaxZ);
+                com.lumiyaviewer.lumiya.render.Perf9178
+                        .pickEvents9178++;
+                boolean extraHit9178 = false;
+                for (int i9178 = 0; i9178 < n9176;
+                        i9178++) {
+                    if (i9178 >= cand9178.length
+                            || !cand9178[i9178]) {
+                        continue;
+                    }
+                    boolean extra9178 = cluster9176 != null
+                            && !cluster9176[i9178];
+                    if (extra9178) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9178
+                                .pickExtraCandidates9178++;
+                    }
+                    DrawableObject d9178 =
+                            this.hudDrawables9176
+                                    .get(i9178);
+                    if (d9178 == null) {
+                        continue;
+                    }
+                    intersect = d9178.PickObject(
+                            renderContext,
+                            touchHUDEvent.x,
+                            touchHUDEvent.y,
+                            Float.NEGATIVE_INFINITY);
+                    if (intersect != null
+                            && (result == null
+                            || intersect.pickDepth
+                                    < result.pickDepth)) {
                         result = intersect;
+                        extraHit9178 = extra9178;
+                    }
+                }
+                if (result != null) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9178.pickHits9178++;
+                    if (extraHit9178) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9178
+                                .pickExtraHits9178++;
                     }
                 }
             }
@@ -169,4 +445,90 @@ public final class DrawableHUD {
         return result;
     }
 
+
+    /* BUILD 9.176 dev dump (dumpEnabled9176 set only
+     * by the dev Dev-button setup; clean never
+     * enables it): per-prim HUD local AABB, TE alpha
+     * byte, visible/cluster verdict, throttled 1/s,
+     * capped 40 prims. This is the evidence that
+     * convicts position- vs alpha-hiding next scan. */
+    private final void maybeDump9176(float[] minY,
+            float[] maxY, float[] minZ, float[] maxZ,
+            boolean[] visible, boolean[] cluster,
+            int[] alphaByte) {
+        if (!com.lumiyaviewer.lumiya.render.Perf9176
+                .dumpEnabled9176) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - this.lastDumpMs9176 < 1000L) {
+            return;
+        }
+        this.lastDumpMs9176 = now;
+        StringBuilder sb = new StringBuilder();
+        sb.append("prims=").append(minY.length);
+        int cap = Math.min(minY.length, 40);
+        for (int i = 0; i < cap; i++) {
+            SLObjectInfo info = this.hudInfos9176.get(i);
+            sb.append(" [").append(i)
+                    .append(" id=").append(info.getLocalID())
+                    .append(" y=").append(String.format(
+                            java.util.Locale.US, "%.2f..%.2f",
+                            minY[i], maxY[i]))
+                    .append(" z=").append(String.format(
+                            java.util.Locale.US, "%.2f..%.2f",
+                            minZ[i], maxZ[i]))
+                    .append(" a=").append(alphaByte[i])
+                    .append(visible[i] ? " vis" : " hid")
+                    .append(cluster[i] ? " in" : " OUT")
+                    .append(']');
+        }
+        com.lumiyaviewer.lumiya.render.Perf9176
+                .hudDump9176 = sb.toString();
+    }
+
+    /* BUILD 9.177 dev dump (dumpEnabled9177 set
+     * only by the dev Dev-button setup): which
+     * selection path ran, attachment point, and
+     * the chosen cluster centre (Perf9177 seam
+     * fields). Screenshot logo state + each tab,
+     * rescan: chosenCentreZ must move with the
+     * script section, viewportChosen must grow. */
+    private final void maybeDump9177(
+            boolean viewport, int clusterCount,
+            int totalPrims) {
+        if (!com.lumiyaviewer.lumiya.render.Perf9177
+                .dumpEnabled9177) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - this.lastDumpMs9177 < 1000L) {
+            return;
+        }
+        this.lastDumpMs9177 = now;
+        com.lumiyaviewer.lumiya.slproto.types
+                .LLVector3 joint =
+                this.attachmentPoint.getPosition();
+        com.lumiyaviewer.lumiya.render.Perf9177
+                .hudDump9177 = String.format(
+                java.util.Locale.US,
+                "attach=%d %s jointY=%.2f jointZ=%.2f"
+                + " viewport=%s clusterPrims=%d/%d"
+                + " chosenCentreY=%.3f"
+                + " chosenCentreZ=%.3f overlap=%.3f",
+                this.attachmentPoint.getId(),
+                this.attachmentPoint.getName(),
+                joint == null ? 0.0f : joint.getY(),
+                joint == null ? 0.0f : joint.getZ(),
+                viewport, clusterCount, totalPrims,
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .chosenCentreYMilli9177
+                        / 1000.0f,
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .chosenCentreZMilli9177
+                        / 1000.0f,
+                com.lumiyaviewer.lumiya.render.Perf9177
+                        .chosenOverlapMilli9177
+                        / 1000.0f);
+    }
 }

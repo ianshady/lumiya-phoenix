@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.171** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.178** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.171** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.178** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -113,8 +113,17 @@ like stock.
   draw**, **Fast opaque draw**, **Fast glow and avatar draw**, and
   **Fast avatar and impostor draw** skip identical per-face and
   per-avatar state repeats in the avatar, opaque, glow and
-  impostor-capture passes. Turning any of them off restores the
-  previous submission for that pass exactly. **Shadow culling**
+  impostor-capture passes. **Grouped rigged draw** (default on)
+  submits same-state faces of a rigged prim as one draw, in the
+  main avatar pass and in impostor captures alike, so producing a
+  snapshot costs less with the same cadence and quality.
+  **Change-gated impostor capture** (default on) skips a due
+  snapshot recapture only when pose, camera, extents and
+  appearance are provably unchanged; animating avatars are never
+  skipped. **Face verdict cache** sits in the same Fast draw list
+  but defaults **off**: on device its per-face lookup cost more
+  frame rate than the classification it saved. Turning any of
+  them off restores the previous submission for that pass exactly. **Shadow culling**
   (Settings → Graphics and performance → Scene → Lighting and
   shadows, default on) batches shadow casters like the main pass,
   skips casters too small for the shadow map to resolve beyond a
@@ -137,7 +146,11 @@ like stock.
   effects, dynamic lighting/shadows, and visible avatars (16 down to a
   minimum of 3, your own avatar counting toward the limit) graded by
   current FPS; it does not control the LOD setting. Settings it controls
-  are greyed while it is on. Built and rig-verified;
+  are greyed while it is on. Its highest levels step harder —
+  lower render scale and draw distance, and a lower texture floor
+  — so it still makes a visible difference when most settings are
+  already near their floors; it still does not control LOD.
+  Built and rig-verified;
   device verdicts on smoothness, shimmer, heat, and Adaptive feel are
   pending (see Known issues). Incapable devices keep the current renderer.
 - **Dynamic lighting and shadows** — Settings → Graphics and performance →
@@ -190,6 +203,18 @@ like stock.
   media, glowing and alpha prims always draw in full. Multi-texture
   prims look simplified at distance (first-face texture); changes
   apply live.
+- **Multi-section HUDs** — HUDs with several sections (for example
+  body HUDs with Alpha / Layers / Skin-Base / Hands-Feet / Misc
+  tabs) now show only the section the script has open, at full
+  size, instead of every section stacked on screen; the compact
+  logo button opens to its first page as authored, and invisible
+  touch-overlay prims over button graphics receive taps, so
+  section buttons work. Hover text updates live, including
+  clearing. Saving notecards and scripts (in inventory or inside
+  an object) completes through the editor instead of hanging.
+  Screenshots no longer carry a watermark or website stamp.
+  Avatar animation blending no longer leaves a slight lean after
+  sustained rotation.
 - **Full-screen world view** — The 3D view and in-world media use the full
   screen in both portrait and landscape, with no letterbox bands. The top bar
   is compact (75% height) across the whole app, and the system navigation bar is hidden in the 3D
@@ -601,7 +626,25 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.171** is the current release. Since 9.165: settings
+**Build 9.178** is the current release. Since 9.171:
+multi-section HUDs show only the open section at full size
+instead of every section stacked, the compact logo button opens
+to its first page, and invisible touch overlays over button
+graphics receive taps so section buttons work in every section.
+Grouped rigged draw submits same-state rigged faces as one draw
+in the avatar pass and impostor captures, and change-gated
+impostor capture skips recaptures only when nothing tracked has
+changed (animating avatars never skip); both default on in
+Settings → Graphics and performance → Performance →
+Performance optimisations → Fast draw. Face verdict cache is in
+the same list but defaults off, as its lookup cost more frame
+rate on device than it saved. Adaptive's highest levels step
+harder so it still helps when settings are already near their
+floors. Hover text updates and clears live, notecard and script
+saves complete instead of hanging, screenshots carry no
+watermark, and avatar blending no longer leaves a slight lean
+after sustained rotation.
+Build 9.171 before it, since 9.165: settings
 are tidied into clear grouped sub-menus (Graphics and
 performance, Sound and media, Storage and cache and friends),
 with duplicates removed and every stored value and default

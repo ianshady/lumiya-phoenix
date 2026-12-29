@@ -30,8 +30,59 @@ public class StartingExecutor {
      * refs while waiting (bounded by pending count;
      * cancel/stale-expiry remove) -- a weak drop silently
      * stranded the request forever. */
-    private final List<Waiting> waitingRequests =
-            new ArrayList<>();
+    /* BUILD 9.174: deferred-fetch bookkeeping.
+     * Waiting room is an insertion-ordered set plus
+     * an identity index (queue dedup and cancel are
+     * O(1), was a linear scan each); runQueue takes
+     * one priority snapshot per drain and picks from
+     * it in (effective priority, FIFO) order instead
+     * of rescanning every waiting entry for every
+     * admission (O(n) per drain, was O(n^2) under
+     * saturation). Admission arithmetic is the
+     * exact 9.128 policy evaluated with the same
+     * inputs; any queue/cancel/complete during a
+     * drain (re-entrant start() included) bumps
+     * modCount9174 and forces a fresh snapshot
+     * before the next pick, and the picked entry's
+     * stale demand is rechecked at pick time. Peak
+     * counters prove the queue shape in dev scans. */
+    private final java.util.LinkedHashSet<Waiting>
+            waitingRequests =
+            new java.util.LinkedHashSet<>();
+    private final java.util.IdentityHashMap<
+            Startable, Waiting> waitingIndex9174 =
+            new java.util.IdentityHashMap<>();
+    private long modCount9174;
+    private int peakWaiting9174;
+    private int peakActive9174;
+    private long totalQueued9174;
+    private long totalAdmitted9174;
+    private long drainScans9174;
+    public final int peakWaiting9174() {
+        synchronized (this.lock) {
+            return this.peakWaiting9174;
+        }
+    }
+    public final int peakActive9174() {
+        synchronized (this.lock) {
+            return this.peakActive9174;
+        }
+    }
+    public final long totalQueued9174() {
+        synchronized (this.lock) {
+            return this.totalQueued9174;
+        }
+    }
+    public final long totalAdmitted9174() {
+        synchronized (this.lock) {
+            return this.totalAdmitted9174;
+        }
+    }
+    public final long drainScans9174() {
+        synchronized (this.lock) {
+            return this.drainScans9174;
+        }
+    }
     private long nextSequence;
     private long staleExpired;
     private static final class Waiting {
@@ -180,11 +231,18 @@ public class StartingExecutor {
         boolean streaming = policy != null
                 && policy.enabled;
         while (!this.paused) {
-            Startable startablePoll;
-            int admittedKind = ADMIT_NORMAL;
+            /* BUILD 9.174: one snapshot per drain
+             * (pass 1 below), then picks from the
+             * sorted candidate list without
+             * rescanning. Any mutation during the
+             * drain breaks back here for a fresh
+             * snapshot before the next pick. */
+            List<Waiting> candidates;
             List<Startable> stale = null;
-            List<Startable> deferredNow = null;
-            List<Startable> pressureNow = null;
+            long snapshotMod;
+            int nearWaiting;
+            int lowActive;
+            int totalCap;
             synchronized (this.lock) {
                 boolean bypassFull = this.activeRequests
                         .size()
@@ -195,21 +253,16 @@ public class StartingExecutor {
                 }
                 long now = System.currentTimeMillis();
                 int active = this.activeRequests.size();
-                int totalCap = streaming
+                totalCap = streaming
                         ? Math.max(1, policy.totalCap)
                         : this.maxConcurrentRequests;
-                /* BUILD 9.128 fast path: gate at its
-                 * (explicit) total cap, no known bypass
-                 * candidate, nobody old enough for aging
-                 * promotion to bypass rank, and deferred
-                 * marking already current -- nothing can
-                 * start, do not rescan the waiting list
-                 * under the lock on every arrival. Any
-                 * arrival/completion re-arms the scan. */
+                /* BUILD 9.128 fast path (unchanged):
+                 * nothing can start, do not rescan. */
                 if (streaming && active >= totalCap
                         && this.bypassWaitingKnown == 0
                         && now - this.waitingRequests
-                                .get(0).enqueuedAtMs
+                                .iterator().next()
+                                .enqueuedAtMs
                                 < 45_000L
                         && (totalCap
                                 >= this.maxConcurrentRequests
@@ -218,8 +271,8 @@ public class StartingExecutor {
                 }
                 /* Pass 1: stale expiry + cache live
                  * priorities (one getPriority per entry
-                 * per slot decision, no hook calls). */
-                int nearWaiting = 0;
+                 * per drain, no hook calls). */
+                nearWaiting = 0;
                 int bypassKnown = 0;
                 java.util.Iterator<Waiting> it =
                         this.waitingRequests.iterator();
@@ -233,6 +286,8 @@ public class StartingExecutor {
                     }
                     if (isStale) {
                         it.remove();
+                        this.waitingIndex9174
+                                .remove(w.startable);
                         if (stale == null) {
                             stale = new ArrayList<>();
                         }
@@ -259,7 +314,7 @@ public class StartingExecutor {
                     }
                 }
                 this.bypassWaitingKnown = bypassKnown;
-                int lowActive = 0;
+                lowActive = 0;
                 if (streaming) {
                     for (Startable a
                             : this.activeRequests) {
@@ -273,109 +328,23 @@ public class StartingExecutor {
                         }
                     }
                 }
-                boolean slotFree = active < totalCap;
-                /* Pass 2: pick best eligible by effective
-                 * priority / FIFO, applying the streaming
-                 * cap only as commissioned: far beyond
-                 * cap borrows an idle slot iff no near
-                 * work waits, else one paced aged
-                 * admission may pass. Near always wins a
-                 * contested slot by effective priority. */
-                Waiting best = null;
-                int bestKind = ADMIT_NORMAL;
-                List<Waiting> heldLow = null;
-                for (Waiting w : this.waitingRequests) {
-                    boolean low = streaming && w.scanPrio
-                            >= policy.lowPriorityThreshold;
-                    int kind = ADMIT_NORMAL;
-                    if (low && (!slotFree || lowActive
-                            >= Math.max(1,
-                                    policy.lowPriorityCap))) {
-                        if (slotFree && nearWaiting == 0) {
-                            kind = ADMIT_BORROWED;
-                        } else if (slotFree
-                                && this.agedActive < 1
-                                && now - w.enqueuedAtMs
-                                        >= policy
-                                                .agedAdmitMs) {
-                            kind = ADMIT_AGED;
-                        } else {
-                            if (active
-                                    < this.maxConcurrentRequests) {
-                                if (heldLow == null) {
-                                    heldLow =
-                                            new ArrayList<>();
-                                }
-                                heldLow.add(w);
-                            }
-                            continue;
-                        }
+                candidates = new ArrayList<>(
+                        this.waitingRequests);
+                /* Sorted once per drain by the exact
+                 * 9.128 pick order (effective priority,
+                 * FIFO sequence): the first eligible
+                 * candidate is the entry the old
+                 * per-admission rescan would pick. */
+                candidates.sort((a, b) -> {
+                    if (a.scanEff != b.scanEff) {
+                        return Integer.compare(
+                                a.scanEff, b.scanEff);
                     }
-                    if (!slotFree && !bypassEligible(
-                            w.scanPrio,
-                            now - w.enqueuedAtMs)) {
-                        continue;
-                    }
-                    if (streaming && w.seenLow && !low) {
-                        kind = ADMIT_UPGRADED;
-                    }
-                    if (best == null
-                            || w.scanEff < best.scanEff
-                            || (w.scanEff == best.scanEff
-                                && w.sequence
-                                        < best.sequence)) {
-                        best = w;
-                        bestKind = kind;
-                    }
-                }
-                if (best == null) {
-                    startablePoll = null;
-                    /* A slot sits idle only because the
-                     * policy holds low work (pressure
-                     * total cap): mark each distinct held
-                     * request once. Ordinary full-gate
-                     * queueing is not "deferred". */
-                    if (streaming && heldLow != null
-                            && active
-                                    < this.maxConcurrentRequests) {
-                        boolean pressure = totalCap
-                                < this.maxConcurrentRequests;
-                        for (Waiting w : heldLow) {
-                            if (!w.deferredCounted) {
-                                w.deferredCounted = true;
-                                if (deferredNow == null) {
-                                    deferredNow =
-                                            new ArrayList<>();
-                                }
-                                deferredNow.add(w.startable);
-                            }
-                            if (pressure
-                                    && !w.pressureCounted) {
-                                w.pressureCounted = true;
-                                if (pressureNow == null) {
-                                    pressureNow =
-                                            new ArrayList<>();
-                                }
-                                pressureNow.add(w.startable);
-                            }
-                        }
-                        this.deferredMarkingCurrent = true;
-                    }
-                } else {
-                    this.waitingRequests.remove(best);
-                    startablePoll = best.startable;
-                    admittedKind = bestKind;
-                    this.activeRequests.add(startablePoll);
-                    this.activeKinds.put(startablePoll,
-                            bestKind);
-                    if (bestKind == ADMIT_AGED) {
-                        this.agedActive++;
-                    }
-                    if (best.scanPrio <= 3
-                            && this.bypassWaitingKnown > 0) {
-                        this.bypassWaitingKnown--;
-                    }
-                }
+                    return Long.compare(a.sequence,
+                            b.sequence);
+                });
+                this.drainScans9174++;
+                snapshotMod = this.modCount9174;
             }
             if (stale != null) {
                 for (Startable st : stale) {
@@ -384,52 +353,263 @@ public class StartingExecutor {
                     } catch (Throwable ignored) {
                     }
                 }
-            }
-            if (hook != null && streaming) {
-                try {
-                    if (deferredNow != null) {
-                        for (Startable d : deferredNow) {
-                            hook.onDeferred(d);
-                        }
-                    }
-                    if (pressureNow != null) {
-                        for (Startable d : pressureNow) {
-                            hook.onPressureHeld(d);
-                        }
-                    }
-                    if (startablePoll != null
-                            && admittedKind
-                                    != ADMIT_NORMAL) {
-                        hook.onAdmitted(startablePoll,
-                                admittedKind);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            if (startablePoll == null) {
-                return;
-            }
-            try {
-                startablePoll.start();
-            } catch (Throwable t) {
-                /* BUILD 9.91: never leak the gate slot.
-                 * BUILD 9.105: freeing the slot alone stranded
-                 * the request (requestMap entry + every joined
-                 * holder textureRequested forever); complete
-                 * it as the ordinary failure too. */
+                /* Stale callbacks may queue/cancel:
+                 * resnapshot before picking. */
                 synchronized (this.lock) {
-                    this.activeRequests.remove(startablePoll);
-                    Integer kind = this.activeKinds
-                            .remove(startablePoll);
-                    if (kind != null
-                            && kind == ADMIT_AGED
-                            && this.agedActive > 0) {
-                        this.agedActive--;
+                    if (this.modCount9174
+                            != snapshotMod) {
+                        continue;
                     }
                 }
+            }
+            /* Pick loop over the snapshot. */
+            while (!this.paused) {
+                Startable startablePoll;
+                int admittedKind = ADMIT_NORMAL;
+                List<Startable> deferredNow = null;
+                List<Startable> pressureNow = null;
+                List<Startable> stalePick = null;
+                boolean resnapshot = false;
+                synchronized (this.lock) {
+                    if (this.modCount9174
+                            != snapshotMod
+                            || this.waitingRequests
+                                    .isEmpty()
+                            || this.activeRequests.size()
+                                    >= this.maxConcurrentRequests
+                                            + 4) {
+                        resnapshot = true;
+                        startablePoll = null;
+                    } else {
+                        long now =
+                                System.currentTimeMillis();
+                        int active =
+                                this.activeRequests.size();
+                        boolean slotFree =
+                                active < totalCap;
+                        Waiting best = null;
+                        int bestKind = ADMIT_NORMAL;
+                        List<Waiting> heldLow = null;
+                        for (Waiting w : candidates) {
+                            if (this.waitingIndex9174
+                                    .get(w.startable)
+                                    != w) {
+                                continue;
+                            }
+                            boolean low = streaming
+                                    && w.scanPrio >= policy
+                                            .lowPriorityThreshold;
+                            int kind = ADMIT_NORMAL;
+                            if (low && (!slotFree
+                                    || lowActive >= Math
+                                            .max(1, policy
+                                                    .lowPriorityCap))) {
+                                if (slotFree
+                                        && nearWaiting
+                                                == 0) {
+                                    kind = ADMIT_BORROWED;
+                                } else if (slotFree
+                                        && this.agedActive
+                                                < 1
+                                        && now
+                                                - w.enqueuedAtMs
+                                                >= policy
+                                                        .agedAdmitMs) {
+                                    kind = ADMIT_AGED;
+                                } else {
+                                    if (active < this
+                                            .maxConcurrentRequests) {
+                                        if (heldLow
+                                                == null) {
+                                            heldLow =
+                                                    new ArrayList<>();
+                                        }
+                                        heldLow.add(w);
+                                    }
+                                    continue;
+                                }
+                            }
+                            if (!slotFree
+                                    && !bypassEligible(
+                                            w.scanPrio,
+                                            now
+                                                    - w.enqueuedAtMs)) {
+                                continue;
+                            }
+                            if (streaming && w.seenLow
+                                    && !low) {
+                                kind = ADMIT_UPGRADED;
+                            }
+                            best = w;
+                            bestKind = kind;
+                            break;
+                        }
+                        if (best == null) {
+                            startablePoll = null;
+                            if (streaming
+                                    && heldLow != null
+                                    && active < this
+                                            .maxConcurrentRequests) {
+                                boolean pressure =
+                                        totalCap < this
+                                                .maxConcurrentRequests;
+                                for (Waiting w
+                                        : heldLow) {
+                                    if (!w.deferredCounted) {
+                                        w.deferredCounted =
+                                                true;
+                                        if (deferredNow
+                                                == null) {
+                                            deferredNow =
+                                                    new ArrayList<>();
+                                        }
+                                        deferredNow.add(
+                                                w.startable);
+                                    }
+                                    if (pressure
+                                            && !w.pressureCounted) {
+                                        w.pressureCounted =
+                                                true;
+                                        if (pressureNow
+                                                == null) {
+                                            pressureNow =
+                                                    new ArrayList<>();
+                                        }
+                                        pressureNow.add(
+                                                w.startable);
+                                    }
+                                }
+                                this.deferredMarkingCurrent =
+                                        true;
+                            }
+                        } else {
+                            /* Recheck stale demand at
+                             * pick time (snapshot may
+                             * be a drain old). */
+                            boolean isStale = false;
+                            try {
+                                isStale = best.startable
+                                        .isStaleDemand();
+                            } catch (Throwable ignored) {
+                            }
+                            if (isStale) {
+                                this.waitingRequests
+                                        .remove(best);
+                                this.waitingIndex9174
+                                        .remove(best
+                                                .startable);
+                                this.staleExpired++;
+                                stalePick =
+                                        new ArrayList<>();
+                                stalePick.add(
+                                        best.startable);
+                                startablePoll = null;
+                            } else {
+                                this.waitingRequests
+                                        .remove(best);
+                                this.waitingIndex9174
+                                        .remove(best
+                                                .startable);
+                                startablePoll =
+                                        best.startable;
+                                admittedKind = bestKind;
+                                this.activeRequests
+                                        .add(startablePoll);
+                                this.activeKinds.put(
+                                        startablePoll,
+                                        bestKind);
+                                if (bestKind
+                                        == ADMIT_AGED) {
+                                    this.agedActive++;
+                                }
+                                if (best.scanPrio <= 3
+                                        && this.bypassWaitingKnown
+                                                > 0) {
+                                    this.bypassWaitingKnown--;
+                                }
+                                if (streaming) {
+                                    if (best.scanPrio
+                                            >= policy
+                                                    .lowPriorityThreshold) {
+                                        lowActive++;
+                                    } else if (nearWaiting
+                                            > 0) {
+                                        nearWaiting--;
+                                    }
+                                }
+                                this.totalAdmitted9174++;
+                                if (this.activeRequests
+                                        .size()
+                                        > this.peakActive9174) {
+                                    this.peakActive9174 =
+                                            this.activeRequests
+                                                    .size();
+                                }
+                            }
+                        }
+                    }
+                }
+                if (stalePick != null) {
+                    for (Startable st : stalePick) {
+                        try {
+                            st.onStaleDemand();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    continue;
+                }
+                if (hook != null && streaming) {
+                    try {
+                        if (deferredNow != null) {
+                            for (Startable d
+                                    : deferredNow) {
+                                hook.onDeferred(d);
+                            }
+                        }
+                        if (pressureNow != null) {
+                            for (Startable d
+                                    : pressureNow) {
+                                hook.onPressureHeld(d);
+                            }
+                        }
+                        if (startablePoll != null
+                                && admittedKind
+                                        != ADMIT_NORMAL) {
+                            hook.onAdmitted(
+                                    startablePoll,
+                                    admittedKind);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (resnapshot) {
+                    break;
+                }
+                if (startablePoll == null) {
+                    return;
+                }
                 try {
-                    startablePoll.onStartFailed(t);
-                } catch (Throwable ignored) {
+                    startablePoll.start();
+                } catch (Throwable t) {
+                    /* BUILD 9.91: never leak the gate slot.
+                     * BUILD 9.105: complete it as
+                     * the ordinary failure too. */
+                    synchronized (this.lock) {
+                        this.activeRequests
+                                .remove(startablePoll);
+                        Integer kind = this.activeKinds
+                                .remove(startablePoll);
+                        if (kind != null
+                                && kind == ADMIT_AGED
+                                && this.agedActive > 0) {
+                            this.agedActive--;
+                        }
+                        this.modCount9174++;
+                    }
+                    try {
+                        startablePoll.onStartFailed(t);
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
         }
@@ -468,13 +648,14 @@ public class StartingExecutor {
     public final void cancelRequest(Startable startable) {
         Intrinsics.checkNotNullParameter(startable, "startable");
         synchronized (this.lock) {
-            java.util.Iterator<Waiting> it =
-                    this.waitingRequests.iterator();
-            while (it.hasNext()) {
-                if (it.next().startable == startable) {
-                    it.remove();
-                }
+            Waiting waiting9174 =
+                    this.waitingIndex9174
+                            .remove(startable);
+            if (waiting9174 != null) {
+                this.waitingRequests
+                        .remove(waiting9174);
             }
+            this.modCount9174++;
             this.activeRequests.remove(startable);
             Integer kind = this.activeKinds.remove(startable);
             if (kind != null && kind == ADMIT_AGED
@@ -490,6 +671,7 @@ public class StartingExecutor {
     public final void completeRequest(Startable startable) {
         Intrinsics.checkNotNullParameter(startable, "startable");
         synchronized (this.lock) {
+            this.modCount9174++;
             this.activeRequests.remove(startable);
             Integer kind = this.activeKinds.remove(startable);
             if (kind != null && kind == ADMIT_AGED
@@ -508,10 +690,9 @@ public class StartingExecutor {
     public final void queueRequest(Startable startable) {
         Intrinsics.checkNotNullParameter(startable, "startable");
         synchronized (this.lock) {
-            for (Waiting w : this.waitingRequests) {
-                if (w.startable == startable) {
-                    return;
-                }
+            if (this.waitingIndex9174
+                    .containsKey(startable)) {
+                return;
             }
             Waiting waiting = new Waiting(startable,
                     this.nextSequence++,
@@ -528,6 +709,15 @@ public class StartingExecutor {
                 waiting.seenLow = true;
             }
             this.waitingRequests.add(waiting);
+            this.waitingIndex9174.put(startable,
+                    waiting);
+            this.modCount9174++;
+            this.totalQueued9174++;
+            if (this.waitingRequests.size()
+                    > this.peakWaiting9174) {
+                this.peakWaiting9174 =
+                        this.waitingRequests.size();
+            }
             if (this.bypassWaitingKnown >= 0
                     && startable instanceof HasPriority
                     && ((HasPriority) startable)
@@ -542,6 +732,7 @@ public class StartingExecutor {
     public final void setMaxConcurrentTasks(int max) {
         this.maxConcurrentRequests = max;
         synchronized (this.lock) {
+            this.modCount9174++;
             this.deferredMarkingCurrent = false;
         }
         /* BUILD 9.108: raising the cap (backpressure

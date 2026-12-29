@@ -137,6 +137,34 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
     public volatile long impostorCaptures;
     public volatile long impostorBillboards;
     public volatile long impostorFallbacks;
+    /* BUILD 9.172 change-gated capture state.
+     * poseVersion9172 bumps on every skeleton
+     * compose in RunAnimations (animating =
+     * version moves = never skipped). The
+     * captured* fields record every tracked
+     * snapshot input at capture time; a due
+     * recapture skips only when all still
+     * match (Perf9172.decide9172). */
+    private volatile long poseVersion9172;
+    private long capturedPoseVersion9172 = -1L;
+    private Object capturedSkeleton9172;
+    private int capturedRiggedVersion9172 =
+            Integer.MIN_VALUE;
+    private Object capturedAttachList9172;
+    private Object capturedHiddenParts9172;
+    private Object capturedPreset9172;
+    private int capturedLightCount9172 =
+            Integer.MIN_VALUE;
+    private boolean capturedShadow9172;
+    private boolean capturedUnderWater9172;
+    private float capturedRectW9172;
+    private float capturedRectH9172;
+    /* Next frame the gate re-evaluates after a
+     * counted skip (one counted skip per period
+     * window; between checks the billboard just
+     * draws, unless an angle/quality/texture
+     * trigger fires or the toggle goes OFF). */
+    private long gateNextCheck9172;
     private volatile float distanceM;
     private volatile double pixelArea;
     private volatile long complexityEstimate;
@@ -1603,24 +1631,34 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                         period9143, phase);
         /* Firestorm angle/distance refresh triggers:
          * view direction moved or distance changed
-         * >10% since capture. */
-        if (!due && this.impostorLastCaptureFrame >= 0L) {
-            float dot = dirX * this.impostorCaptureDir[0]
-                    + dirY * this.impostorCaptureDir[1]
-                    + dirZ * this.impostorCaptureDir[2];
-            if (dot < 0.985f
+         * >10% since capture. BUILD 9.172: dot is
+         * computed unconditionally (pure read) so
+         * the change gate can classify the reason;
+         * the trigger itself is exact 9.171. */
+        float dot9172 = dirX
+                * this.impostorCaptureDir[0]
+                + dirY * this.impostorCaptureDir[1]
+                + dirZ * this.impostorCaptureDir[2];
+        boolean angleDue9172 =
+                this.impostorLastCaptureFrame >= 0L
+                && (dot9172 < 0.985f
                     || Math.abs(dist
                             - this.impostorCaptureDist)
                             > 0.1f
-                                    * this.impostorCaptureDist) {
-                due = true;
-            }
+                                    * this.impostorCaptureDist);
+        if (!due && angleDue9172) {
+            due = true;
         }
         /* BUILD 9.142: quality settings changed
          * since this snapshot was captured --
          * recapture now at the new size/rule
-         * instead of waiting out the cadence. */
-        if (!due && this.impostorTex != 0) {
+         * instead of waiting out the cadence.
+         * BUILD 9.172: evaluated whenever a
+         * snapshot exists so the gate sees it as
+         * an appearance change; due outcome is
+         * exact 9.171. */
+        boolean qualityChanged9172 = false;
+        if (this.impostorTex != 0) {
             int sig9142 = com.lumiyaviewer.lumiya
                     .render.Perf9143
                     .settingsSignature9143(
@@ -1633,12 +1671,113 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                     opts9143.impostorFarDistance,
                     opts9143.impostorFarResolution,
                     opts9143.impostorFixedResolution);
-            if (sig9142 != this.impostorQualitySig9142) {
+            qualityChanged9172 =
+                    sig9142 != this.impostorQualitySig9142;
+            if (!due && qualityChanged9172) {
                 due = true;
             }
         }
-        if (due || this.impostorTexStale9141
-                || this.impostorTex == 0) {
+        /* BUILD 9.172 change gate: a due recapture
+         * (period / angle / quality / texture-
+         * stale) is skipped ONLY when pose,
+         * camera, extents and appearance are all
+         * provably unchanged since capture and
+         * the snapshot is inside the safety age
+         * bound. First capture (no texture) is
+         * never skipped; toggle OFF captures
+         * exactly as 9.171. A skip does not
+         * consume the 9.143 capture budget and
+         * does not move impostorLastCaptureFrame,
+         * so age grows to the bound and then
+         * forces a recapture. */
+        int gateReason9172 = com.lumiyaviewer.lumiya
+                .render.Perf9172.REASON_FIRST9172;
+        boolean gateSkip9172 = false;
+        /* Between counted checks (see
+         * gateNextCheck9172): keep drawing the
+         * billboard without re-counting. Any
+         * angle/quality/texture trigger, or the
+         * toggle going OFF, re-evaluates at once,
+         * so OFF stays exact 9.171 and appearance
+         * changes are never delayed. A pose-only
+         * change waits at most one period, the
+         * existing cadence staleness bound. */
+        if ((due || this.impostorTexStale9141)
+                && this.impostorTex != 0
+                && rc.frameCount < this.gateNextCheck9172
+                && !angleDue9172 && !qualityChanged9172
+                && !this.impostorTexStale9141
+                && com.lumiyaviewer.lumiya.render
+                        .Perf9172.enabled9172()) {
+            gateSkip9172 = true;
+        } else if ((due || this.impostorTexStale9141)
+                && this.impostorTex != 0) {
+            Object preset9172 = null;
+            try {
+                preset9172 = rc.getWindlightPreset();
+            } catch (Throwable ignored) {
+            }
+            boolean poseChanged9172 =
+                    this.poseVersion9172
+                            != this.capturedPoseVersion9172
+                    || this.skeleton
+                            != this.capturedSkeleton9172;
+            boolean cameraChanged9172 =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9172.cameraChanged9172(
+                                    dot9172, dist,
+                                    this.impostorCaptureDist);
+            boolean extentChanged9172 =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9172.extentChanged9172(
+                                    rect[2] - rect[0],
+                                    rect[3] - rect[1],
+                                    this.capturedRectW9172,
+                                    this.capturedRectH9172);
+            boolean appearanceChanged9172 =
+                    this.impostorTexStale9141
+                    || qualityChanged9172
+                    || this.riggedMeshesVersion.get()
+                            != this.capturedRiggedVersion9172
+                    || this.drawableAttachmentList
+                            != this.capturedAttachList9172
+                    || this.hiddenParts
+                            != this.capturedHiddenParts9172
+                    || preset9172
+                            != this.capturedPreset9172
+                    || rc.lightCount
+                            != this.capturedLightCount9172
+                    || rc.shadowEnabledThisFrame
+                            != this.capturedShadow9172
+                    || rc.underWater
+                            != this.capturedUnderWater9172;
+            gateReason9172 = com.lumiyaviewer.lumiya
+                    .render.Perf9172.decide9172(
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9172
+                                    .enabled9172(),
+                            true, poseChanged9172,
+                            cameraChanged9172,
+                            extentChanged9172,
+                            appearanceChanged9172,
+                            rc.frameCount
+                                    - this.impostorLastCaptureFrame,
+                            period9143);
+            gateSkip9172 = gateReason9172
+                    == com.lumiyaviewer.lumiya.render
+                            .Perf9172.REASON_SKIP9172;
+            if (gateSkip9172) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9172.noteSkipped9172();
+                this.gateNextCheck9172 =
+                        rc.frameCount + period9143;
+            } else {
+                this.gateNextCheck9172 = 0L;
+            }
+        }
+        if (!gateSkip9172 && (due
+                || this.impostorTexStale9141
+                || this.impostorTex == 0)) {
             /* BUILD 9.143 capture budget: at most
              * MAX_CAPTURES_PER_FRAME9143 recaptures
              * a frame, so a close crowd refreshing
@@ -1680,6 +1819,35 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             this.impostorCaptureDir[1] = dirY;
             this.impostorCaptureDir[2] = dirZ;
             this.impostorCaptureDist = dist;
+            /* BUILD 9.172: record every tracked
+             * snapshot input for the change gate,
+             * after capture (drawParts may have
+             * replaced the worn list). Counted by
+             * gate reason; a first capture counts
+             * as first. */
+            this.capturedPoseVersion9172 =
+                    this.poseVersion9172;
+            this.capturedSkeleton9172 = this.skeleton;
+            this.capturedRiggedVersion9172 =
+                    this.riggedMeshesVersion.get();
+            this.capturedAttachList9172 =
+                    this.drawableAttachmentList;
+            this.capturedHiddenParts9172 =
+                    this.hiddenParts;
+            try {
+                this.capturedPreset9172 =
+                        rc.getWindlightPreset();
+            } catch (Throwable ignored) {
+                this.capturedPreset9172 = null;
+            }
+            this.capturedLightCount9172 = rc.lightCount;
+            this.capturedShadow9172 =
+                    rc.shadowEnabledThisFrame;
+            this.capturedUnderWater9172 = rc.underWater;
+            this.capturedRectW9172 = rect[2] - rect[0];
+            this.capturedRectH9172 = rect[3] - rect[1];
+            com.lumiyaviewer.lumiya.render.Perf9172
+                    .noteCaptured9172(gateReason9172);
             }
         }
         /* Billboard quad in NDC via QuadProgram.
@@ -2024,6 +2192,9 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         AvatarSkeleton updated = this.updatedSkeleton.getAndSet(null);
         if (updated != null) {
             this.skeleton = updated;
+            /* BUILD 9.172: skeleton swap is a pose
+             * change for the impostor gate. */
+            this.poseVersion9172++;
             /* BUILD 9.77: skeleton swap resets physics. */
             this.physicsDiscontinuity = true;
         }
@@ -2086,6 +2257,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             if (animate(skel) || wasNonZero) {
                 skel.UpdateGlobalPositions(this.animationSkeletonData);
                 this.jointMatrixUpdated = true;
+                /* BUILD 9.172: composed pose moved. */
+                this.poseVersion9172++;
             }
             return;
         }
@@ -2141,6 +2314,8 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
             }
             this.physicsWake = false;
             this.jointMatrixUpdated = true;
+            /* BUILD 9.172: composed pose moved. */
+            this.poseVersion9172++;
         }
     }
 
