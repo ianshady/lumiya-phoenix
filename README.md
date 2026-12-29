@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.178** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.180** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.178** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.180** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -108,12 +108,14 @@ like stock.
   large geometry over 65,536 vertices batches with 32-bit indices.
   Turning it off restores the previous submission exactly.
   **Fast draw** options (Settings → Graphics and performance →
-  Performance → Performance optimisations, all default on, live)
+  Performance → Performance optimisations, live)
   cut repeated CPU staging the GPU never reads: **Fast avatar
-  draw**, **Fast opaque draw**, **Fast glow and avatar draw**, and
-  **Fast avatar and impostor draw** skip identical per-face and
-  per-avatar state repeats in the avatar, opaque, glow and
-  impostor-capture passes. **Grouped rigged draw** (default on)
+  draw**, **Fast glow and avatar draw**, and
+  **Fast avatar and impostor draw** (all default on) skip identical
+  per-face and per-avatar state repeats in the avatar, glow and
+  impostor-capture passes. **Fast opaque draw** sits in the same
+  list but defaults **off**: on device it settled at lower frame
+  rates than off in the same scene, with no proven gain. **Grouped rigged draw** (default on)
   submits same-state faces of a rigged prim as one draw, in the
   main avatar pass and in impostor captures alike, so producing a
   snapshot costs less with the same cadence and quality.
@@ -209,9 +211,17 @@ like stock.
   size, instead of every section stacked on screen; the compact
   logo button opens to its first page as authored, and invisible
   touch-overlay prims over button graphics receive taps, so
-  section buttons work. Hover text updates live, including
-  clearing. Saving notecards and scripts (in inventory or inside
-  an object) completes through the editor instead of hanging.
+  section buttons work. If section selection cannot be trusted
+  for a HUD, it fails open to showing its visible prims rather
+  than showing nothing on screen. Hover text updates live,
+  including clearing, shows on worn attachments as well as
+  placed objects, displays the full string (long and multi-line
+  text shrinks to fit instead of clipping), and renders unicode
+  symbols such as ♥ correctly instead of junk characters.
+  Saving notecards and scripts (in inventory or inside
+  an object) completes through the editor instead of hanging,
+  and editing an object's contents and saving items in it no
+  longer crashes.
   Screenshots no longer carry a watermark or website stamp.
   Avatar animation blending no longer leaves a slight lean after
   sustained rotation.
@@ -626,7 +636,17 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.178** is the current release. Since 9.171:
+**Build 9.180** is the current release. Since 9.178:
+hover text shows on worn attachments, displays the full string
+without clipping either end, and renders unicode symbols such
+as ♥ correctly. A HUD whose section selection cannot be
+trusted now fails open to showing its visible prims instead of
+nothing on screen. Fast opaque draw now defaults off, as it
+settled at lower frame rates than off on device, and an
+optional Static merged batches option (default off) merges
+eligible static opaque faces into fewer draws. Editing an
+object's contents and saving items in it no longer crashes.
+Build 9.178 before it, since 9.171:
 multi-section HUDs show only the open section at full size
 instead of every section stacked, the compact logo button opens
 to its first page, and invisible touch overlays over button

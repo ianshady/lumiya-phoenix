@@ -823,6 +823,42 @@ public final class DrawableGeometry implements GLCleanable {
         return this.IndexCount;
     }
 
+    /* BUILD 9.179: raw face ranges for static
+     * merged batches (StaticCellMerge9179).
+     * Vertex ranges partition the shared buffer
+     * in every constructor; facesCombined
+     * indices address the shared buffer, mesh /
+     * non-combined indices are face-relative. */
+    public final int faceVertexStart9179(int face) {
+        return this.FaceVertexStartsCounts[face * 2];
+    }
+
+    public final int faceVertexCount9179(int face) {
+        return this.FaceVertexStartsCounts[face * 2 + 1];
+    }
+
+    public final int faceIndexStart9179(int face) {
+        return this.FaceIndexStartsCounts[face * 3 + 1];
+    }
+
+    public final int faceIndexCount9179(int face) {
+        return this.FaceIndexStartsCounts[face * 3 + 2];
+    }
+
+    public final float vertexFloat9179(int index) {
+        return this.VertexBuffer.getFloat(index);
+    }
+
+    public final float texFloat9179(int index) {
+        return this.TexCoordsBuffer.getFloat(index);
+    }
+
+    public final int indexShort9179(int index) {
+        return this.IndexBuffer.getShort(index) & 0xFFFF;
+    }
+
+
+
     /* BUILD 9.129 cross-object instancing submit
      * (GL30 tier only; caller guarantees the
      * instanced program is current and instance

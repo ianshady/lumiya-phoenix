@@ -3764,6 +3764,352 @@ public final class DrawablePrim {
      * else fails open to the exact per-face path. */
     public boolean proxy9161;
 
+    /* BUILD 9.179: static merged-batch face skip
+     * (StaticCellMerge9179). Set by DrawableObject
+     * for one scene pass-1 draw only, cleared
+     * after; null = exact prior submission. */
+    public boolean[] mergedSkip9179;
+
+    private boolean mergedSkipped9179(int face) {
+        boolean[] skip = this.mergedSkip9179;
+        return skip != null && face >= 0
+                && face < skip.length && skip[face];
+    }
+
+    public final int mergeFaceCount9179() {
+        return this.isSingleFace ? 1
+                : Math.max(0, this.FaceCount);
+    }
+
+    private int mergeColor9179(int face) {
+        return this.isSingleFace ? this.singleFaceColor
+                : this.FaceColorsIDs[face * 2];
+    }
+
+    private float mergeGlow9179(int face) {
+        return this.isSingleFace ? this.singleFaceGlow
+                : Float.intBitsToFloat(
+                        this.FaceColorsIDs[face * 2 + 1]);
+    }
+
+    private boolean mergeFullbright9179(int face) {
+        return this.isSingleFace
+                ? this.singleFaceFullbright
+                : this.faceFullbright != null
+                        && this.faceFullbright[face];
+    }
+
+    private DrawableFaceTexture mergeTex9179(int face) {
+        return this.isSingleFace
+                ? this.singleFaceTexture
+                : this.FaceTextures[face];
+    }
+
+    private float[] mergeUv9179(int face) {
+        return this.isSingleFace
+                ? this.singleFaceMatrix
+                : this.FaceUVMatrices;
+    }
+
+    private int mergeUvOff9179(int face) {
+        return this.isSingleFace ? 0 : face * 16;
+    }
+
+    /* BUILD 9.179: merged eligibility + state
+     * hash for one face. Classic, glow-free,
+     * textured, no live media, not placeholder
+     * suppressed, mask exactly pass-1 only
+     * (Perf9179.faceGate9179). keyOut[0] is the
+     * grouping hash; exact equality is verified
+     * separately (sameMergeState9179), so a hash
+     * collision can only separate groups. */
+    public final boolean mergeFaceKey9179(
+            RenderContext rc, int face,
+            long[] keyOut) {
+        try {
+            if (this.isRiggedMesh
+                    || (!this.isSingleFace
+                            && (this.FaceColorsIDs == null
+                                    || this.FaceTextures == null
+                                    || this.FaceUVMatrices == null))) {
+                return false;
+            }
+            verdictSnapshot9174();
+            int color = mergeColor9179(face);
+            float glow = mergeGlow9179(face);
+            DrawableFaceTexture tex = mergeTex9179(face);
+            FaceMaterialDraw mat = this.isSingleFace
+                    ? this.singleFaceMaterialDraw
+                    : matDrawAt9164(face);
+            int mask = faceMask9174(
+                    this.isSingleFace ? -1 : face,
+                    color, tex, mat, glow, 1, true,
+                    false, false, false);
+            if (!com.lumiyaviewer.lumiya.render
+                    .Perf9179.faceGate9179(mask,
+                            mat != null, glow == 0.0f,
+                            tex == null,
+                            tex != null
+                                    && tex.liveMedia9175(),
+                            tex != null
+                                    && tex.suppressPlaceholderDraw())) {
+                return false;
+            }
+            long h = censusKey9174(tex, color, glow,
+                    mergeFullbright9179(face),
+                    mergeUv9179(face),
+                    mergeUvOff9179(face), mat);
+            boolean auto = faceAuto9174(
+                    this.isSingleFace ? -1 : face,
+                    color, tex, mat, glow, 1, true);
+            float cutoff = faceCutoff9174(
+                    this.isSingleFace ? -1 : face,
+                    color, tex, mat, glow, 1);
+            h = (h ^ (auto ? 1 : 0)) * 1099511628211L;
+            h = (h ^ Float.floatToIntBits(cutoff))
+                    * 1099511628211L;
+            keyOut[0] = h;
+            keyOut[1] = tex.verdictEpoch9174();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public final long mergeTexEpoch9179(int face) {
+        DrawableFaceTexture tex = mergeTex9179(face);
+        return tex == null ? -1L
+                : tex.verdictEpoch9174();
+    }
+
+    public final long mergeSettingsEpoch9179() {
+        verdictSnapshot9174();
+        return this.verdictSettings9174;
+    }
+
+    /* BUILD 9.179: exact merged-state equality
+     * against a group representative: same
+     * texture params and holder verdict, colour,
+     * glow, fullbright, UV matrix, auto-mask and
+     * cutoff. Both faces already passed
+     * mergeFaceKey9179 this frame. */
+    public final boolean sameMergeState9179(int face,
+            DrawablePrim other, int otherFace) {
+        try {
+            DrawableFaceTexture tex = mergeTex9179(face);
+            DrawableFaceTexture otex =
+                    other.mergeTex9179(otherFace);
+            if (tex == null || otex == null
+                    || !tex.sameTextureAs(otex)
+                    || !tex.sameVerdictAs9169(otex)
+                    || mergeColor9179(face)
+                            != other.mergeColor9179(
+                                    otherFace)
+                    || Float.floatToIntBits(
+                            mergeGlow9179(face))
+                            != Float.floatToIntBits(
+                                    other.mergeGlow9179(
+                                            otherFace))
+                    || mergeFullbright9179(face)
+                            != other.mergeFullbright9179(
+                                    otherFace)) {
+                return false;
+            }
+            float[] uv = mergeUv9179(face);
+            float[] ouv = other.mergeUv9179(otherFace);
+            int off = mergeUvOff9179(face);
+            int ooff = other.mergeUvOff9179(otherFace);
+            if (uv == null || ouv == null) {
+                return uv == ouv;
+            }
+            for (int k = 0; k < 16; k++) {
+                if (Float.floatToIntBits(uv[off + k])
+                        != Float.floatToIntBits(
+                                ouv[ooff + k])) {
+                    return false;
+                }
+            }
+            verdictSnapshot9174();
+            other.verdictSnapshot9174();
+            int color = mergeColor9179(face);
+            float glow = mergeGlow9179(face);
+            boolean auto = faceAuto9174(
+                    this.isSingleFace ? -1 : face,
+                    color, tex, null, glow, 1, true);
+            boolean oauto = other.faceAuto9174(
+                    other.isSingleFace ? -1 : otherFace,
+                    color, otex, null, glow, 1, true);
+            float cutoff = faceCutoff9174(
+                    this.isSingleFace ? -1 : face,
+                    color, tex, null, glow, 1);
+            float ocutoff = other.faceCutoff9174(
+                    other.isSingleFace ? -1 : otherFace,
+                    color, otex, null, glow, 1);
+            return auto == oauto
+                    && Float.floatToIntBits(cutoff)
+                            == Float.floatToIntBits(
+                                    ocutoff);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /* BUILD 9.179: stage the representative
+     * face's exact classic state for a merged
+     * batch (colour, diffuse bind, UV matrix,
+     * classic material staging with auto-mask /
+     * fullbright / glow). Caller staged the
+     * opaque program + identity object matrix. */
+    public final boolean stageMergedFace9179(
+            RenderContext rc, int face) {
+        try {
+            verdictSnapshot9174();
+            this.fastOpaque9169 =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9169.enabled9169();
+            this.fast9170 =
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9170.enabled9170();
+            this.uniformCacheEnabled = true;
+            this.cachedColorValid = false;
+            this.cachedTexMatrixValid = false;
+            this.cachedClassicAutoMask = -1;
+            this.cachedMatValid9169 = false;
+            this.classicOutcomeValid9170 = false;
+            PrimProgram prog = rc.getCurPrimProgram();
+            if (prog == null) {
+                return false;
+            }
+            int color = mergeColor9179(face);
+            float glow = mergeGlow9179(face);
+            DrawableFaceTexture tex = mergeTex9179(face);
+            if (rc.stagedMaterialCache.beginVColor(
+                    prog, rc.frameCount,
+                    (255 - (color & 255)) / 255.0f,
+                    (255 - ((color >> 8) & 255))
+                            / 255.0f,
+                    (255 - ((color >> 16) & 255))
+                            / 255.0f,
+                    (255 - ((color >> 24) & 255))
+                            / 255.0f)) {
+                GLES20.glUniform4f(prog.vColor,
+                        (255 - (color & 255)) / 255.0f,
+                        (255 - ((color >> 8) & 255))
+                                / 255.0f,
+                        (255 - ((color >> 16) & 255))
+                                / 255.0f,
+                        (255 - ((color >> 24) & 255))
+                                / 255.0f);
+            }
+            rc.bindFaceTexture(tex);
+            float[] uv = mergeUv9179(face);
+            if (uv != null) {
+                stageMatrix(rc, prog.uTexMatrix,
+                        StagedMaterialCache.M_TEX, uv,
+                        mergeUvOff9179(face), true);
+            }
+            boolean auto = faceAuto9174(
+                    this.isSingleFace ? -1 : face,
+                    color, tex, null, glow, 1, true);
+            applyFaceMaterial(rc, null, false, auto,
+                    1, false,
+                    mergeFullbright9179(face), glow);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /* BUILD 9.179: bake one face to world space
+     * for a merged batch. Position =
+     * worldMatrix * (v * scale); normal =
+     * normalize(worldMatrix rotation *
+     * (n / scale)) -- exactly prim.vsh under
+     * identity object matrix / unit scale.
+     * Returns vertices added, or -1 to fail the
+     * group open. */
+    public final int bakeMergedFace9179(int face,
+            float[] wm, float sx, float sy, float sz,
+            java.util.List<Float> verts,
+            java.util.List<Float> tex,
+            java.util.List<Integer> indices,
+            int baseVertex) {
+        try {
+            DrawableGeometry g = this.volumeGeometry;
+            int vs;
+            int vc;
+            int is;
+            int ic;
+            if (this.isSingleFace) {
+                vs = 0;
+                vc = g.getVertexCount();
+                is = 0;
+                ic = g.getIndexCount();
+            } else {
+                vs = g.faceVertexStart9179(face);
+                vc = g.faceVertexCount9179(face);
+                is = g.faceIndexStart9179(face);
+                ic = g.faceIndexCount9179(face);
+            }
+            if (vc <= 0 || ic <= 0) {
+                return -1;
+            }
+            for (int v = 0; v < vc; v++) {
+                int src = (vs + v) * 6;
+                float px = g.vertexFloat9179(src) * sx;
+                float py = g.vertexFloat9179(src + 1)
+                        * sy;
+                float pz = g.vertexFloat9179(src + 2)
+                        * sz;
+                verts.add(wm[0] * px + wm[4] * py
+                        + wm[8] * pz + wm[12]);
+                verts.add(wm[1] * px + wm[5] * py
+                        + wm[9] * pz + wm[13]);
+                verts.add(wm[2] * px + wm[6] * py
+                        + wm[10] * pz + wm[14]);
+                float nx = g.vertexFloat9179(src + 3)
+                        / Math.max(sx, 0.0001f);
+                float ny = g.vertexFloat9179(src + 4)
+                        / Math.max(sy, 0.0001f);
+                float nz = g.vertexFloat9179(src + 5)
+                        / Math.max(sz, 0.0001f);
+                float ox = wm[0] * nx + wm[4] * ny
+                        + wm[8] * nz;
+                float oy = wm[1] * nx + wm[5] * ny
+                        + wm[9] * nz;
+                float oz = wm[2] * nx + wm[6] * ny
+                        + wm[10] * nz;
+                float len = (float) Math.sqrt(
+                        ox * ox + oy * oy + oz * oz);
+                if (len > 1.0E-7f) {
+                    ox /= len;
+                    oy /= len;
+                    oz /= len;
+                }
+                verts.add(ox);
+                verts.add(oy);
+                verts.add(oz);
+                int tsrc = (vs + v) * 2;
+                tex.add(g.texFloat9179(tsrc));
+                tex.add(g.texFloat9179(tsrc + 1));
+            }
+            for (int k = 0; k < ic; k++) {
+                int idx = g.indexShort9179(is + k);
+                int rebased = this.isSingleFace
+                        || g.getFacesCombined()
+                        ? idx - vs : idx;
+                if (rebased < 0 || rebased >= vc) {
+                    return -1;
+                }
+                indices.add(baseVertex + rebased);
+            }
+            return vc;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+
     /* BUILD 9.167: no face needs cull disabled,
      * so a merged caster draw under the caster
      * pass's cull-on state writes exactly the
@@ -3907,6 +4253,12 @@ public final class DrawablePrim {
                     && (anim == null || !anim.isOn()));
         }
         if (this.isSingleFace) {
+            /* BUILD 9.179: merged-batch skip; the
+             * face was submitted in a static merged
+             * batch, mask 1 exactly as drawn. */
+            if (i == 1 && mergedSkipped9179(0)) {
+                return 1;
+            }
             int i2 = this.singleFaceColor;
             DrawableFaceTexture drawableFaceTexture = this.singleFaceTexture;
             float[] fArr = this.singleFaceMatrix;
@@ -3958,7 +4310,8 @@ public final class DrawablePrim {
         /* BUILD 9.161 far proxy merged submission:
          * pass 1, classic opaque multi-face only;
          * one draw for the whole geometry. */
-        if (this.proxy9161 && i == 1
+        if (this.mergedSkip9179 == null
+                && this.proxy9161 && i == 1
                 && matrices == null
                 && (anim == null || !anim.isOn())
                 && proxyEligible9161()) {
@@ -3985,7 +4338,8 @@ public final class DrawablePrim {
          * exact per-face submission. -1 (no verified
          * group) falls back to the exact loop below;
          * nothing was submitted. */
-        if (matrices == null
+        if (this.mergedSkip9179 == null
+                && matrices == null
                 && this.riggingFitsGL20
                 && !renderContext.getHasGL30()
                 && drawableGeometry
@@ -4017,7 +4371,8 @@ public final class DrawablePrim {
          * DrawBatching): pass 1 classic-face groups as
          * one draw each; -1 falls back to the exact
          * per-face loop below. */
-        if (DrawBatching.eligible9164(
+        if (this.mergedSkip9179 == null
+                && DrawBatching.eligible9164(
                 GlobalOptions.INSTANCE.getInstance()
                         .drawBatchingEnabled,
                 i, this.isRiggedMesh, matrices != null,
@@ -4074,6 +4429,14 @@ public final class DrawablePrim {
              * exact. */
             float faceGlow9170 = Float.intBitsToFloat(
                     iArr[i3 * 2 + 1]);
+            /* BUILD 9.179: merged-batch skip; OR
+             * mask 1 exactly as the submitted face
+             * would return. */
+            if (i == 1 && mergedSkipped9179(i3)) {
+                drawFaceFast |= 1;
+                i3++;
+                continue;
+            }
             if (com.lumiyaviewer.lumiya.render.Perf9170
                     .glowDiscardSkip9170(this.fast9170,
                             renderContext
@@ -4129,6 +4492,7 @@ public final class DrawablePrim {
             if (this.uniformCacheEnabled
                     && (anim == null || !anim.isOn())) {
                 while (lastFace + 1 < i4
+                        && !mergedSkipped9179(lastFace + 1)
                         && drawableGeometry.canMergeFaceRange(i3, lastFace + 1)
                         && sameFaceSubmissionState(i3, lastFace + 1, i)) {
                     lastFace++;

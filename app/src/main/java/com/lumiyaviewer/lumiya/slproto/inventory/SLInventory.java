@@ -1754,7 +1754,11 @@ public class SLInventory extends SLModule {
     public final void UpdateNotecard(final SLInventoryEntry sLInventoryEntry, UUID uuid, final boolean z, String str, String str2, final byte[] bArr, final UUID uuid2, final int i, final OnNotecardUpdatedListener onNotecardUpdatedListener) {
         boolean contentsChanged;
         boolean zEqual;
-        Intrinsics.checkNotNullParameter(uuid, "uuid");
+        /* BUILD 9.179: uuid is the parent folder,
+         * only read when creating a new inventory
+         * item. Object-contents saves pass null
+         * (task branch below); the old
+         * checkNotNull crashed them. */
         if (sLInventoryEntry != null) {
             if (Objects.equal(sLInventoryEntry.name, str)) {
                 zEqual = Objects.equal(sLInventoryEntry.description, str2);
@@ -1786,6 +1790,14 @@ public class SLInventory extends SLModule {
             return;
         }
         if (sLInventoryEntry == null) {
+            if (uuid == null) {
+                if (onNotecardUpdatedListener != null) {
+                    onNotecardUpdatedListener
+                            .onNotecardUpdated(null,
+                                    "Failed to upload inventory asset");
+                }
+                return;
+            }
             Debug.Printf("Notecard: Creating new inventory entry.", new Object[0]);
             DoCreateInventoryItem(uuid, (z ? SLAssetType.AT_LSL_TEXT : SLAssetType.AT_NOTECARD).getTypeCode(), (z ? SLInventoryType.IT_LSL : SLInventoryType.IT_NOTECARD).getTypeCode(), str, str2, new OnInventoryCallbackListener() { // from class: com.lumiyaviewer.lumiya.slproto.inventory.SLInventory.UpdateNotecard.2
                 @Override // com.lumiyaviewer.lumiya.slproto.inventory.SLInventory.OnInventoryCallbackListener

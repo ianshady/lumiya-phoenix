@@ -733,6 +733,25 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         this.drawableAttachmentList.forEachObject(action);
     }
 
+    /* BUILD 9.179: worn hover text. Worn prims
+     * live in the attachment list, never in the
+     * spatial draw list the renderer hover loop
+     * walks, so worn hover never drew. Enumerate
+     * attachment objects with live hover text;
+     * DrawableObject.DrawHoverText syncs the
+     * text and composes the drawn placement.
+     * HUD attachments are not in this list. */
+    public final void drawAttachmentHoverText9179(
+            RenderContext renderContext) {
+        this.drawableAttachmentList.forEachObject(obj -> {
+            if (obj.getObjInfo() != null
+                    && obj.getObjInfo().getHoverText()
+                            != null) {
+                obj.DrawHoverText(renderContext, false);
+            }
+        });
+    }
+
     /* BUILD 9.96: wearer world translation for worn
      * light prims / shadow-caster culling. Own avatar
      * unseated: myAviPosition (mirrors

@@ -2011,7 +2011,12 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
         LLVector3 lLVector3 = objectData.Scale;
         Intrinsics.checkNotNull(lLVector3);
         vector3Array.set(1, lLVector3);
-        String stringFromVariableOEM = SLMessage.INSTANCE.stringFromVariableOEM(objectData.Text);
+        /* BUILD 9.180: hover wire text is UTF-8;
+         * OEM/ISO-8859-1 turned hearts and
+         * other symbols into junk glyphs. */
+        String stringFromVariableOEM = SLMessage.INSTANCE.stringFromVariableUTF(objectData.Text);
+        com.lumiyaviewer.lumiya.render.Perf9180
+                .noteHoverUtf9180(stringFromVariableOEM);
         byte[] textColor = objectData.TextColor;
         if (Strings.isNullOrEmpty(stringFromVariableOEM)) {
             hover = null;
@@ -2265,7 +2270,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 byte[] bytes = new byte[i2];
                 byteBuffer.get(bytes, 0, i2);
                 try {
-                    Charset charsetForName = Charset.forName("ISO-8859-1");
+                    /* BUILD 9.180: UTF-8, see full route. */
+                    Charset charsetForName = Charset.forName("UTF-8");
                     Intrinsics.checkNotNullExpressionValue(charsetForName, "forName(...)");
                     str = new String(bytes, charsetForName);
                 } catch (RuntimeException e2) {
@@ -2289,6 +2295,8 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
                 Intrinsics.checkNotNull(str);
                 hoverTextCreate = companion2.create(str, hoverColor);
             }
+            com.lumiyaviewer.lumiya.render.Perf9180
+                    .noteHoverUtf9180(str);
             applyHoverText(hoverTextCreate);
         }
         if ((i & 512) != 0) {

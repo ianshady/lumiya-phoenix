@@ -232,15 +232,25 @@ public class NotecardEditActivity extends ThemedActivity implements SLNotecard.O
                 this.notecardTitle = editable;
                 this.notecardDescription = editable2;
                 Exception eShared = null;
+                boolean saveStarted9179 = false;
                 try {
+                    com.lumiyaviewer.lumiya.render.Perf9179
+                            .contentsSaveAttempts9179++;
                     SLModules modules = this.agentCircuit.get().getModules();
                     Intrinsics.checkNotNull(modules);
                     SLInventory sLInventory = modules.getInventory();
                     this.isSaving = true;
                     updateButtonsForMode();
                     SLInventoryEntry sLInventoryEntry4 = this.noteEntry;
+                    /* BUILD 9.179: object-contents
+                     * items have no parent folder
+                     * (TaskInventoryFragment passes
+                     * null); checkNotNull here crashed
+                     * every contents save. The task
+                     * branch of UpdateNotecard never
+                     * reads the parent folder. */
                     UUID uuid = this.parentFolderUUID;
-                    Intrinsics.checkNotNull(uuid);
+                    saveStarted9179 = true;
                     {
                         sLInventory.UpdateNotecard(sLInventoryEntry4, uuid, this.isEditingScript, editable, editable2, bArr, this.taskUUID, this.taskLocalID, new SLInventory.OnNotecardUpdatedListener() { // from class: com.lumiyaviewer.lumiya.ui.inventory.NotecardEditActivity.saveChanges.1
                             @Override // com.lumiyaviewer.lumiya.slproto.inventory.SLInventory.OnNotecardUpdatedListener
@@ -249,8 +259,23 @@ public class NotecardEditActivity extends ThemedActivity implements SLNotecard.O
                             }
                         });
                     }
-                } catch (SubscriptionData.DataNotReadyException e2) {
-                    eShared = e2;
+                } catch (Throwable e2) {
+                    /* BUILD 9.179: fail open, never
+                     * crash the editor on save. */
+                    eShared = e2 instanceof Exception
+                            ? (Exception) e2 : null;
+                    com.lumiyaviewer.lumiya.render.Perf9179
+                            .contentsSaveFailures9179++;
+                    Debug.Warning(e2);
+                    this.isSaving = false;
+                    this.lastErrorMessage =
+                            "Failed to save contents";
+                    updateButtonsForMode();
+                }
+                if (!saveStarted9179
+                        || this.lastErrorMessage != null
+                                && !this.isSaving) {
+                    return;
                 }
             }
             discardChanges();

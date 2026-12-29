@@ -1145,6 +1145,25 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                             iArr2,
                                             this.drawPickedObject)
                             : null;
+                    /* BUILD 9.179: static spatial-cell
+                     * merged batches (default OFF;
+                     * OFF returns before any grouping,
+                     * skip or GL work). After occlusion
+                     * + instancing so culled/instanced
+                     * objects never merge or double
+                     * draw; member faces skip in the
+                     * per-object loop below. */
+                    if (eyeView == null) {
+                        com.lumiyaviewer.lumiya.render
+                                .drawable
+                                .StaticCellMerge9179
+                                .frame9179(renderContext,
+                                        arrayList,
+                                        opaqueOrder,
+                                        occlusionCulled9126,
+                                        instancedDrawn9129,
+                                        this.drawPickedObject);
+                    }
                     for (int k = 0; k < size; k++) {
                         i = opaqueOrder != null
                                 && k < opaqueOrder.length
@@ -1568,6 +1587,22 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                             hi9131++) {
                                         drawList.objects.get(hi9131)
                                                 .DrawHoverText(renderContext, false);
+                                    }
+                                    /* BUILD 9.179: worn
+                                     * hover, mirroring the
+                                     * name-tag own-avatar
+                                     * rule at this site. */
+                                    for (int wi9179 = 0;
+                                            wi9179 < drawList.avatars.size();
+                                            wi9179++) {
+                                        DrawableAvatar wa9179 =
+                                                drawList.avatars.get(wi9179);
+                                        boolean hide9179 =
+                                                !(Intrinsics.areEqual(wa9179, drawList.myAvatar)
+                                                        || !this.ownAvatarHidden);
+                                        if (!hide9179) {
+                                            wa9179.drawAttachmentHoverText9179(renderContext);
+                                        }
                                     }
                                 }
                                 renderContext.getQuad().EndDrawQuads(renderContext);
@@ -1993,6 +2028,15 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                                 drawList.objects.get(hi9131)
                                         .DrawHoverText(renderContext, false);
                             }
+                            /* BUILD 9.179: worn hover;
+                             * name tags draw for every
+                             * avatar at this site. */
+                            for (int wi9179 = 0;
+                                    wi9179 < drawList.avatars.size();
+                                    wi9179++) {
+                                drawList.avatars.get(wi9179)
+                                        .drawAttachmentHoverText9179(renderContext);
+                            }
                         }
                         renderContext.getQuad().EndDrawQuads(renderContext);
                         touchHUDEventRemove = null;
@@ -2353,6 +2397,10 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
             /* BUILD 9.129: rotate instancing counters. */
             com.lumiyaviewer.lumiya.render.drawable
                     .CrossObjectInstancing.beginFrame();
+            /* BUILD 9.179: rotate merged-batch
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9179
+                    .beginFrame9179();
             /* BUILD 9.22: occlusion queries removed (see the
              * note at the former query sites) -- nothing to
              * process here any more. */

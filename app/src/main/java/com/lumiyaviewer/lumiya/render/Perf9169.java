@@ -66,7 +66,7 @@ package com.lumiyaviewer.lumiya.render;
  * still checked per face.
  *
  * Changes, all behind Fast opaque draw
- * (gl_fast_opaque_draw, default ON, 3D performance
+ * (gl_fast_opaque_draw, default OFF since 9.179, 3D performance
  * -> Scene detail, live; OFF is the exact 9.168
  * submission). The shadow pieces additionally
  * require Shadow culling on, so turning that off

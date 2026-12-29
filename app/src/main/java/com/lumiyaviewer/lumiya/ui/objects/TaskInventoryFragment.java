@@ -279,8 +279,18 @@ public class TaskInventoryFragment extends FragmentWithTitle {
 
     private final UUID getObjectUUID() {
         Bundle arguments = getArguments();
-        Intrinsics.checkNotNull(arguments);
-        return UUID.fromString(arguments.getString(OBJECT_UUID_KEY));
+        if (arguments == null) {
+            return null;
+        }
+        String str = arguments.getString(OBJECT_UUID_KEY);
+        if (str == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(str);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private final UserManager getUserManager() {
@@ -297,7 +307,7 @@ public class TaskInventoryFragment extends FragmentWithTitle {
         View viewFindViewById = currentView.findViewById(R.id.taskInventoryListView);
         Intrinsics.checkNotNull(viewFindViewById, "null cannot be cast to non-null type android.widget.ListView");
         ListAdapter adapter = ((ListView) viewFindViewById).getAdapter();
-        if ((adapter instanceof TaskInventoryListAdapter) && (item = ((TaskInventoryListAdapter) adapter).getItem(i)) != null) {
+        if ((adapter instanceof TaskInventoryListAdapter) && i >= 0 && i < adapter.getCount() && (item = ((TaskInventoryListAdapter) adapter).getItem(i)) != null) {
             switch (WhenMappings.$EnumSwitchMapping$0[SLAssetType.INSTANCE.getByType(item.assetType).ordinal()]) {
                 case 1:
                     if (canModifyObject() && canModifyObjectContents(item)) {

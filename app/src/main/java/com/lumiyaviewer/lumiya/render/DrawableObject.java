@@ -504,6 +504,110 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
     }
 
+
+    /* BUILD 9.179: static merged-batch skip mask
+     * for this object (StaticCellMerge9179).
+     * Set only for faces actually submitted in a
+     * merged batch this frame; cleared at the
+     * next grouping frame or when the toggle
+     * turns OFF. */
+    private boolean[] mergedSkip9179;
+
+    public final boolean setMergedSkip9179(int face) {
+        DrawablePrim prim = this.drawablePrim;
+        if (prim == null || face < 0) {
+            return false;
+        }
+        if (this.mergedSkip9179 == null) {
+            this.mergedSkip9179 = new boolean[
+                    Math.max(1,
+                            prim.mergeFaceCount9179())];
+        }
+        if (face >= this.mergedSkip9179.length) {
+            return false;
+        }
+        boolean first = true;
+        for (boolean b : this.mergedSkip9179) {
+            if (b) {
+                first = false;
+                break;
+            }
+        }
+        this.mergedSkip9179[face] = true;
+        return first;
+    }
+
+    public final void clearMergedSkip9179() {
+        this.mergedSkip9179 = null;
+    }
+
+    public final float[] mergeScale9179() {
+        return new float[]{
+                this.objCoordsData[this.objCoordsScale],
+                this.objCoordsData[this.objCoordsScale + 1],
+                this.objCoordsData[this.objCoordsScale + 2]};
+    }
+
+    /* BUILD 9.179: static merged-batch object
+     * candidate. Static world objects only:
+     * worn, animated linksets / true animesh,
+     * rigged, flexi, TextureAnim, live media,
+     * picked and far-proxy candidates keep the
+     * exact per-object path. Hover/particles/
+     * glow draw in separate loops/passes and do
+     * not exclude; glow faces exclude per face. */
+    public final boolean mergeCandidate9179(
+            SLObjectInfo pickedObject) {
+        try {
+            if (this.isInvisible
+                    || this.objInfo == pickedObject
+                    || this.attachedTo != null
+                    || this.objInfo.getIsAttachment()
+                    || this.objInfo.isAnimatedLinkset()
+                    || this.objInfo.hasMediaFace()
+                    || this.flexibleInfo != null) {
+                return false;
+            }
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .TextureAnimState anim =
+                    this.objInfo.getTextureAnim();
+            if (anim != null && (anim.mode
+                    & com.lumiyaviewer.lumiya.slproto
+                            .prims.TextureAnimState
+                            .MODE_ON) != 0) {
+                return false;
+            }
+            DrawablePrim prim = this.drawablePrim;
+            float[] wm = this.objInfo.getWorldMatrix();
+            if (prim == null || prim.getIsRiggedMesh()
+                    || wm == null || wm.length < 16) {
+                return false;
+            }
+            com.lumiyaviewer.lumiya.GlobalOptions o =
+                    com.lumiyaviewer.lumiya.GlobalOptions
+                            .INSTANCE.getInstance();
+            if (o.farProxyEnabled
+                    && prim.proxyEligible9161()) {
+                return false;
+            }
+            float sx = this.objCoordsData[
+                    this.objCoordsScale];
+            float sy = this.objCoordsData[
+                    this.objCoordsScale + 1];
+            float sz = this.objCoordsData[
+                    this.objCoordsScale + 2];
+            return sx > 0.0f && sy > 0.0f && sz > 0.0f
+                    && Float.isFinite(sx)
+                    && Float.isFinite(sy)
+                    && Float.isFinite(sz)
+                    && Float.isFinite(wm[12])
+                    && Float.isFinite(wm[13])
+                    && Float.isFinite(wm[14]);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public final int Draw(RenderContext renderContext, int i) {
         int DrawFast20;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
@@ -557,11 +661,20 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             Intrinsics.checkNotNull(primFlexibleParams);
             primFlexibleInfo.doFlexibleUpdate(primFlexibleParams, renderContext.objWorldMatrix.getMMatrix(), renderContext.objWorldMatrix.getMTop(), f, f2, f3);
         }
+        /* BUILD 9.179: merged-batch skip applies
+         * to the scene pass-1 draw only; shadow,
+         * glow and blended passes submit every
+         * face exactly as before. */
+        drawablePrim.mergedSkip9179 =
+                i == 1 && !renderContext.shadowCasterPass
+                        && !renderContext.glowSourcePass
+                        ? this.mergedSkip9179 : null;
         if (renderContext.getHasGL20()) {
             DrawFast20 = drawablePrim.DrawFast20(renderContext, false, primFlexibleInfo, i, this.objInfo.getTextureAnim());
         } else {
             DrawFast20 = drawablePrim.Draw(renderContext, false, primFlexibleInfo, i, this.objInfo.getTextureAnim());
         }
+        drawablePrim.mergedSkip9179 = null;
         drawablePrim.proxy9161 = false;
         renderContext.glPopObjectScale$app_debug();
         renderContext.glObjWorldPopMatrix();
@@ -592,6 +705,96 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         float f5 = worldMatrix[12];
         float f6 = worldMatrix[13];
         float f7 = worldMatrix[14];
+        /* BUILD 9.179: worn hover placement. A
+         * worn prim's worldMatrix is the local
+         * chain under the avatar (avatar parent =
+         * identity), so the raw translation sits
+         * near the region origin. Compose
+         * attachment-point world x local, the
+         * 9.41 worn-particle composition, so the
+         * text sits where the prim is drawn.
+         * HUD points stay on the HUD path;
+         * unresolved worn hover is skipped rather
+         * than drawn at the origin. World-object
+         * and HUD (z) paths are unchanged. */
+        if (!z) {
+            SLObjectInfo cur9179 = this.objInfo;
+            SLObjectInfo root9179 = null;
+            SLObjectInfo avatar9179 = null;
+            int guard9179 = 0;
+            while (cur9179 != null && guard9179 < 64) {
+                SLObjectInfo parent9179 =
+                        cur9179.getParentObject();
+                if (parent9179 == null) {
+                    break;
+                }
+                if (parent9179.isAvatar()) {
+                    avatar9179 = parent9179;
+                    root9179 = cur9179;
+                    break;
+                }
+                cur9179 = parent9179;
+                guard9179++;
+            }
+            int point9179 = root9179 == null ? -1
+                    : root9179.getAttachmentID();
+            boolean hudPoint9179 = point9179 >= 1
+                    && point9179 < 56
+                    && com.lumiyaviewer.lumiya.slproto
+                            .avatar.SLAttachmentPoint
+                            .attachmentPoints[point9179]
+                            != null
+                    && com.lumiyaviewer.lumiya.slproto
+                            .avatar.SLAttachmentPoint
+                            .attachmentPoints[point9179]
+                            .getIsHUD();
+            if (com.lumiyaviewer.lumiya.render
+                    .Perf9179.wornHover9179(z,
+                            avatar9179 != null,
+                            hudPoint9179)) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9179.wornHoverSeen9179++;
+                com.lumiyaviewer.lumiya.render.avatar
+                        .DrawableAvatar wearer9179 =
+                        this.attachedTo;
+                if (wearer9179 == null) {
+                    wearer9179 = com.lumiyaviewer.lumiya
+                            .render.spatial.SpatialIndex
+                            .INSTANCE.getInstance()
+                            .getDrawableAvatar(
+                                    avatar9179);
+                }
+                float[] base9179 = new float[16];
+                float[] out9179 = new float[3];
+                if (wearer9179 == null
+                        || !wearer9179
+                                .getAttachmentPointWorldMatrix(
+                                        point9179,
+                                        renderContext
+                                                .myAviPosition,
+                                        base9179)) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9179
+                            .wornHoverUnresolved9179++;
+                    return;
+                }
+                com.lumiyaviewer.lumiya.render
+                        .Perf9179.composeHover9179(
+                                base9179, worldMatrix,
+                                out9179);
+                f5 = out9179[0];
+                f6 = out9179[1];
+                f7 = out9179[2];
+                com.lumiyaviewer.lumiya.render
+                        .Perf9179.wornHoverDrawn9179++;
+            } else if (avatar9179 != null
+                    && hudPoint9179) {
+                /* HUD attachment hover belongs to
+                 * the HUD path, never the world
+                 * hover loop. */
+                return;
+            }
+        }
         if (z) {
             f2 = f5;
             f3 = f6;

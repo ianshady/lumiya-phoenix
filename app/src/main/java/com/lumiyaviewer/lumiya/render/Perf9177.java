@@ -68,6 +68,10 @@ public final class Perf9177 {
     public static volatile long chosenCentreYMilli9177;
     public static volatile long chosenCentreZMilli9177;
     public static volatile long chosenOverlapMilli9177;
+    /* BUILD 9.180: chosen area + low-
+     * confidence flag for HUD fail-open. */
+    public static volatile long chosenAreaMilli9177;
+    public static volatile boolean lowConfidence9177;
     public static volatile boolean dumpEnabled9177;
     public static volatile String hudDump9177 =
             "(no HUD drawn yet)";
@@ -196,7 +200,22 @@ public final class Perf9177 {
             }
         }
         hudClusterCount9177 = compCount;
+        lowConfidence9177 = false;
         if (best < 0 || bestOverlap <= 0.0f) {
+            return null;
+        }
+        /* BUILD 9.180: tiny overlap fraction with
+         * another visible cluster excluded is the
+         * nothing-on-screen scan; caller fails
+         * open to all visible prims. */
+        chosenAreaMilli9177 = Math.round(
+                area[best] * 1000.0f);
+        chosenOverlapMilli9177 = Math.round(
+                bestOverlap * 1000.0f);
+        if (Perf9180.hudLowConfidence9180(
+                bestOverlap, area[best],
+                compCount)) {
+            lowConfidence9177 = true;
             return null;
         }
         boolean[] in = new boolean[n];

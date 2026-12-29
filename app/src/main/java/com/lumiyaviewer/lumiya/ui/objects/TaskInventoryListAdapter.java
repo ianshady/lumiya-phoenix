@@ -37,7 +37,8 @@ public final class TaskInventoryListAdapter extends BaseAdapter {
     @Override // android.widget.Adapter
     public SLInventoryEntry getItem(int i) {
         SLTaskInventory taskInventory = this.taskInventory;
-        if (taskInventory != null) {
+        if (taskInventory != null && i >= 0
+                && i < taskInventory.entries.size()) {
             return taskInventory.entries.get(i);
         }
         return null;
@@ -60,7 +61,11 @@ public final class TaskInventoryListAdapter extends BaseAdapter {
             view = ((LayoutInflater) systemService).inflate(R.layout.inventory_item, viewGroup, false);
         }
         SLInventoryEntry item = getItem(i);
-        Intrinsics.checkNotNull(item);
+        if (item == null) {
+            ((TextView) view.findViewById(R.id.itemNameTextView)).setText("");
+            view.findViewById(R.id.itemWornIcon).setVisibility(8);
+            return view;
+        }
         ((TextView) view.findViewById(R.id.itemNameTextView)).setText(item.name);
         int drawableResource = item.getDrawableResource();
         if (drawableResource >= 0) {

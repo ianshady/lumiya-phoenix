@@ -257,6 +257,23 @@ public final class DrawableHUD {
                                     : joint9177.getZ(),
                             renderContext.aspectRatio);
             viewport9177 = cluster9176 != null;
+            if (cluster9176 == null
+                    && com.lumiyaviewer.lumiya.render
+                            .Perf9177
+                            .lowConfidence9177) {
+                /* BUILD 9.180 fail-open: draw and
+                 * pick every alpha-visible prim
+                 * with whole-visible extents
+                 * rather than a low-confidence
+                 * cluster that left nothing on
+                 * screen. */
+                cluster9176 = visible9176.clone();
+                if (!drawHoverText) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9180
+                            .hudFailOpen9180++;
+                }
+            }
             if (cluster9176 == null) {
                 cluster9176 = com.lumiyaviewer.lumiya
                         .render.Perf9176

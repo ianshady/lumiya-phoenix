@@ -123,14 +123,17 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * OFF is the exact 9.167 submission. Live
      * per frame. */
     public boolean fastAvatarDrawEnabled = true;
-    /* BUILD 9.169: fast opaque draw (3D
-     * performance -> Scene detail, key
-     * gl_fast_opaque_draw, default ON): masked-
-     * caster cheap staging, repeat material-
-     * staging skip, batch-verification verdict
-     * reuse (Perf9169). OFF is the exact 9.168
+    /* BUILD 9.169: fast opaque draw (Graphics
+     * and performance -> Performance
+     * optimisations -> Fast draw, key
+     * gl_fast_opaque_draw, default OFF since
+     * 9.179: ON settled lower twice same scene,
+     * no proven gain): masked-caster cheap
+     * staging, repeat material-staging skip,
+     * batch-verification verdict reuse
+     * (Perf9169). OFF is the exact 9.168
      * submission. Live per frame. */
-    public boolean fastOpaqueDrawEnabled = true;
+    public boolean fastOpaqueDrawEnabled = false;
     /* BUILD 9.170: fast glow and avatar draw (3D
      * performance -> Scene detail, key
      * gl_fast_glow_avatar_draw, default ON):
@@ -186,6 +189,18 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * (Perf9174); OFF is exact 9.173 classification.
      * Read live. */
     public boolean faceVerdictCacheEnabled = false;
+    /* BUILD 9.179: Static merged batches (key
+     * gl_static_merged_batches, default OFF,
+     * Graphics and performance -> Performance
+     * optimisations -> Fast draw). ON groups
+     * classic opaque pass-1 faces of static
+     * objects by 16 m spatial cell + exact
+     * submission state into baked merged draws
+     * (StaticCellMerge9179, Perf9179); OFF is
+     * the exact prior submission. May cost more
+     * than it saves; same-spot A/B decides.
+     * Read live. */
+    public boolean staticMergedBatchesEnabled = false;
     /* Adaptive-graded effective values: shadow map size
      * (0 = off) and local-light cap. Recomputed from the
      * toggles on every pref read; Adaptive lowers them. */
@@ -1043,7 +1058,24 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.shadowsEnabled = safePrefBoolean(sharedPreferences, "gl_shadows", false);
         this.shadowCullingEnabled = safePrefBoolean(sharedPreferences, "gl_shadow_culling", true);
         this.fastAvatarDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_avatar_draw", true);
-        this.fastOpaqueDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_opaque_draw", true);
+        /* BUILD 9.179: one-time migration to the
+         * new OFF default, same shape as the
+         * 9.178 face-verdict-cache migration.
+         * Installs that inherited the 9.169 ON
+         * default have it stored; flip once, mark
+         * it, and a later deliberate ON sticks. */
+        if (!safePrefBoolean(sharedPreferences,
+                "gl_fast_opaque_draw_off_9179",
+                false)) {
+            sharedPreferences.edit()
+                    .putBoolean("gl_fast_opaque_draw",
+                            false)
+                    .putBoolean(
+                            "gl_fast_opaque_draw_off_9179",
+                            true)
+                    .apply();
+        }
+        this.fastOpaqueDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_opaque_draw", false);
         this.fastGlowAvatarDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_glow_avatar_draw", true);
         this.fastAvatarImpostorDrawEnabled = safePrefBoolean(sharedPreferences, "gl_fast_avatar_impostor_draw", true);
         this.typingAnimationEnabled = safePrefBoolean(sharedPreferences, "typing_animation", true);
@@ -1068,6 +1100,7 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
                     .apply();
         }
         this.faceVerdictCacheEnabled = safePrefBoolean(sharedPreferences, "gl_face_verdict_cache", false);
+        this.staticMergedBatchesEnabled = safePrefBoolean(sharedPreferences, "gl_static_merged_batches", false);
         this.dynamicLightCap = this.dynamicLightingEnabled ? 6 : 0;
         this.shadowMapSize = this.shadowsEnabled ? 1024 : 0;
         this.glowStrengthLevel = com.lumiyaviewer.lumiya.ui.render.RenderSettings.snapGlowStrength(
