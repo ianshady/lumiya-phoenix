@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.198** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.199** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.198** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.199** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -21,9 +21,14 @@ handles.
 This list covers what Phoenix adds or substantially reworks compared with
 stock Lumiya 3.4.2. Where a feature's device verdict is still pending, that
 is said plainly; everything else here is either device-checked or simply
-described without a confirmation claim. Unlisted areas — the full RLV
-implementation, outfits, and the core inventory model among them — behave
-like stock.
+described without a confirmation claim. Unlisted areas — outfits and
+the core inventory model among them — behave like stock. RLV detach
+locking and the RLV toggle follow Firestorm semantics (9.199,
+device-confirmed): `@detach=n` locks only the item that sent it,
+`@detach:<point>=n` locks that attachment point, and Settings → RLV
+options → **RLV enabled** acts immediately — switching it off clears
+every RLV lock without a relog, and switching it back on re-enables
+RLV without resurrecting old locks.
 
 ### World rendering
 
@@ -665,7 +670,15 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.198** is the current release. Since 9.187: the edit
+**Build 9.199** is the current release. RLV detach locking now
+matches Firestorm: `@detach=n` locks only the worn item that sent it
+(it previously locked everything else worn instead), and
+`@detach:<point>=n` locks that attachment point, while clothing
+locks keep their meanings. Settings → RLV options → **RLV enabled**
+now acts immediately: off clears every RLV lock without a relog, on
+re-enables RLV without old locks returning until an item re-sends
+its commands. Device-confirmed working.
+Build 9.198 before it, since 9.187: the edit
 panel is compact and draggable, with a **Size** panel (tap, hold or
 type X/Y/Z, Cancel restores) and a side selector with a clear
 selected indicator shared by Colour, Texture and PBR. Settings →

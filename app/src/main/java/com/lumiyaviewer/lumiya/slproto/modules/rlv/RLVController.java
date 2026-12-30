@@ -16,6 +16,7 @@ import com.lumiyaviewer.lumiya.slproto.modules.SLModule;
 import com.lumiyaviewer.lumiya.slproto.modules.SLModules;
 import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdVersion;
 import com.lumiyaviewer.lumiya.slproto.types.LLVector3;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import kotlin.Metadata;
@@ -44,30 +45,42 @@ public class RLVController extends SLModule {
         this.RLVEnabled = GlobalOptions.INSTANCE.getInstance().getRLVEnabled();
     }
 
+    /* BUILD 9.199: one parse seam, Firestorm
+     * format <behaviour>[:<option>]=<param>.
+     * Returns {behaviour, param, option} in the
+     * order the handlers already take (option
+     * argument = param n/y/add/rem/force/channel,
+     * parameter argument = :option target).
+     * Behaviour and param are trimmed/lowercased
+     * so @Detach:Chest=N parses like @detach:chest=n;
+     * the target is trimmed only (restrictions
+     * lowercase it where it is a name). */
+    public static String[] parse9199(String strIn) {
+        String str = strIn == null ? "" : strIn.trim();
+        String param = "";
+        String option = "";
+        int eq = str.indexOf('=');
+        if (eq >= 0) {
+            param = str.substring(eq + 1).trim()
+                    .toLowerCase(Locale.ROOT);
+            str = str.substring(0, eq);
+        }
+        int colon = str.indexOf(':');
+        if (colon >= 0) {
+            option = str.substring(colon + 1).trim();
+            str = str.substring(0, colon);
+        }
+        return new String[]{
+                str.trim().toLowerCase(Locale.ROOT),
+                param, option};
+    }
+
     private final void handleRLVCommand(UUID uuid, String strIn) {
         Debug.Printf("RLV command: '%s'", strIn);
-        String str = strIn;
-        String str2 = "";
-        String str3 = "";
-        int indexOf = KtTextDefaults.indexOf$default((CharSequence) str, '=', 0, false, 6, (Object) null);
-        if (indexOf >= 0) {
-            String strSubstring = str.substring(indexOf + 1);
-            Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
-            str2 = strSubstring;
-            String strSubstring2 = str.substring(0, indexOf);
-            Intrinsics.checkNotNullExpressionValue(strSubstring2, "substring(...)");
-            str = strSubstring2;
-        }
-        int index = KtTextDefaults.indexOf$default((CharSequence) str, ':', 0, false, 6, (Object) null);
-        if (index >= 0) {
-            String strSubstring3 = str.substring(index + 1);
-            Intrinsics.checkNotNullExpressionValue(strSubstring3, "substring(...)");
-            str3 = strSubstring3;
-            String strSubstring4 = str.substring(0, index);
-            Intrinsics.checkNotNullExpressionValue(strSubstring4, "substring(...)");
-            str = strSubstring4;
-        }
-        handleRLVCommandParsed(uuid, str, str2, str3);
+        String[] parsed = parse9199(strIn);
+        Perf9199.commands9199++;
+        handleRLVCommandParsed(uuid, parsed[0],
+                parsed[1], parsed[2]);
     }
 
     private final void handleRLVCommandParsed(UUID uuid, String str, String str2, String str3) {
@@ -91,94 +104,142 @@ public class RLVController extends SLModule {
         getAgentCircuit().HandleChatEvent(getAgentCircuit().getLocalChatterID(), new SLEnableRLVOfferEvent(chatFromSimulator, getAgentCircuit().getAgentUUID()), true);
     }
 
+    /* BUILD 9.199: the Settings > RLV options >
+     * "RLV enabled" toggle (rlv_enabled) acts
+     * live. Every check re-reads the preference,
+     * so no stale cached flag can keep locks on
+     * after toggling off (or keep RLV dead after
+     * toggling on) even if an options-change
+     * event is missed or arrives out of order.
+     * Toggling off clears every restriction at
+     * once: Firestorm needs a viewer restart to
+     * toggle RestrainedLove and restrictions do
+     * not survive it, so re-enabling here never
+     * resurrects old locks -- objects re-send
+     * their commands. Toggling on replays the
+     * one command that prompted the enable offer,
+     * as before. */
+    public final synchronized boolean isEnabled9199() {
+        boolean pref = GlobalOptions.INSTANCE
+                .getInstance().getRLVEnabled();
+        if (pref != this.RLVEnabled) {
+            this.RLVEnabled = pref;
+            if (!pref) {
+                int cleared = this.restrictions
+                        .clearAll9199();
+                Perf9199.toggleOff9199++;
+                Perf9199.clearedOnToggleOff9199 += cleared;
+                this.RLVEnablingOffered = false;
+                this.RLVEnablingCommand = null;
+                this.RLVEnablingUUID = null;
+            } else {
+                Perf9199.toggleOn9199++;
+                if (this.RLVEnablingOffered
+                        && this.RLVEnablingCommand != null) {
+                    this.RLVEnablingOffered = false;
+                    Debug.Printf("Enabling accepted, "
+                            + "original command: '%s'",
+                            this.RLVEnablingCommand);
+                    UUID uuid = this.RLVEnablingUUID;
+                    String str = this.RLVEnablingCommand;
+                    this.RLVEnablingCommand = null;
+                    this.RLVEnablingUUID = null;
+                    handleRLVCommands(uuid, str);
+                }
+            }
+        }
+        Perf9199.lastEnabled9199 = pref ? 1 : 0;
+        Perf9199.lastRestrictionCount9199 =
+                this.restrictions.restrictionCount9199();
+        return pref;
+    }
+
     @Override // com.lumiyaviewer.lumiya.slproto.modules.SLModule
     public void HandleGlobalOptionsChange() {
-        boolean rlvEnabled = GlobalOptions.INSTANCE.getInstance().getRLVEnabled();
-        if (rlvEnabled && !this.RLVEnabled && this.RLVEnablingOffered && this.RLVEnablingCommand != null) {
-            this.RLVEnablingOffered = false;
-            Debug.Printf("Enabling accepted, original command: '%s'", this.RLVEnablingCommand);
-            UUID uuid = this.RLVEnablingUUID;
-            String str = this.RLVEnablingCommand;
-            Intrinsics.checkNotNull(str);
-            handleRLVCommands(uuid, str);
-        }
-        this.RLVEnabled = rlvEnabled;
+        isEnabled9199();
     }
 
     public final boolean autoAcceptTeleport(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return this.RLVEnabled && this.restrictions.isAllowed(RLVRestrictionType.accepttp, uuid.toString(), null);
+        return isEnabled9199() && this.restrictions.isAllowed(RLVRestrictionType.accepttp, uuid.toString(), null);
     }
 
     public final boolean canDetachItem(int i, UUID uuid) {
         SLAttachmentPoint attachmentPoint;
         String str = null;
-        if (!this.RLVEnabled) {
+        if (!isEnabled9199()) {
             return true;
         }
         if (i >= 0 && i < 56 && (attachmentPoint = SLAttachmentPoint.attachmentPoints[i]) != null) {
             str = attachmentPoint.getName();
         }
-        return str == null || this.restrictions.isAllowed(RLVRestrictionType.detach, str, uuid);
+        Perf9199.detachChecks9199++;
+        boolean allowed = str == null
+                || this.restrictions.isAllowed(
+                        RLVRestrictionType.detach, str, uuid);
+        if (!allowed) {
+            Perf9199.detachBlocked9199++;
+        }
+        return allowed;
     }
 
     public final boolean canRecvChat(String str, UUID uuid) {
         Intrinsics.checkNotNullParameter(str, "str");
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !this.RLVEnabled || KtTextDefaults.startsWith$default(str, "/", false, 2, (Object) null) || this.restrictions.isAllowed(RLVRestrictionType.recvchat, uuid.toString(), null);
+        return !isEnabled9199() || KtTextDefaults.startsWith$default(str, "/", false, 2, (Object) null) || this.restrictions.isAllowed(RLVRestrictionType.recvchat, uuid.toString(), null);
     }
 
     public final boolean canRecvIM(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.recvim, uuid.toString(), null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.recvim, uuid.toString(), null);
     }
 
     public final boolean canSendIM(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.sendim, uuid.toString(), null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.sendim, uuid.toString(), null);
     }
 
     public final boolean canShowInventory() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.showinv, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.showinv, "", null);
     }
 
     public final boolean canSit() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.sit, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.sit, "", null);
     }
 
     public final boolean canStandUp() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.unsit, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.unsit, "", null);
     }
 
     public final boolean canTakeItemOff(SLWearableType wearableType) {
         Intrinsics.checkNotNullParameter(wearableType, "wearableType");
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.remoutfit, wearableType.getNameValue(), null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.remoutfit, wearableType.getNameValue(), null);
     }
 
     public final boolean canTeleportBySitting() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.sittp, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.sittp, "", null);
     }
 
     public final boolean canTeleportToLandmark() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.tplm, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.tplm, "", null);
     }
 
     public final boolean canTeleportToLocation() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.tploc, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.tploc, "", null);
     }
 
     public final boolean canTeleportToLure(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.tplure, uuid.toString(), null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.tplure, uuid.toString(), null);
     }
 
     public final boolean canViewNotecard() {
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.viewnote, "", null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.viewnote, "", null);
     }
 
     public final boolean canWearItem(SLWearableType wearableType) {
         Intrinsics.checkNotNullParameter(wearableType, "wearableType");
-        return !this.RLVEnabled || this.restrictions.isAllowed(RLVRestrictionType.addoutfit, wearableType.getNameValue(), null);
+        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.addoutfit, wearableType.getNameValue(), null);
     }
 
     public final SLModules getModules() {
@@ -204,7 +265,7 @@ public class RLVController extends SLModule {
             return false;
         }
         UUID uuid = chatFromSimulator.ChatData_Field.SourceID;
-        if (this.RLVEnabled) {
+        if (isEnabled9199()) {
             String strSubstring = stringFromVariableUTF.substring(1);
             Intrinsics.checkNotNullExpressionValue(strSubstring, "substring(...)");
             handleRLVCommands(uuid, strSubstring);
@@ -221,7 +282,7 @@ public class RLVController extends SLModule {
 
     public final boolean onIncomingIM(ImprovedInstantMessage improvedInstantMessage) {
         Intrinsics.checkNotNullParameter(improvedInstantMessage, "improvedInstantMessage");
-        if (!this.RLVEnabled) {
+        if (!isEnabled9199()) {
             return false;
         }
         int i = improvedInstantMessage.MessageBlock_Field.Dialog;
@@ -246,7 +307,7 @@ public class RLVController extends SLModule {
 
     public final boolean onSendLocalChat(int i, String str) {
         Intrinsics.checkNotNullParameter(str, "str");
-        if (!this.RLVEnabled) {
+        if (!isEnabled9199()) {
             return true;
         }
         if (i == 0) {
@@ -295,7 +356,7 @@ public class RLVController extends SLModule {
     public final void teleportToGlobalPos(UUID uuid, LLVector3 vector3) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         Intrinsics.checkNotNullParameter(vector3, "vector3");
-        if (this.RLVEnabled && this.restrictions.isAllowed(RLVRestrictionType.tploc, "", null, uuid)) {
+        if (isEnabled9199() && this.restrictions.isAllowed(RLVRestrictionType.tploc, "", null, uuid)) {
             getAgentCircuit().TeleportToGlobalPosition(vector3);
         }
     }

@@ -22,11 +22,24 @@ public class RLVCmdClear implements RLVCommand {
         Intrinsics.checkNotNullParameter(objectId, "objectId");
         Intrinsics.checkNotNullParameter(commands, "commands");
         Intrinsics.checkNotNullParameter(option, "option");
+        /* BUILD 9.199: @clear, @clear:<behaviour>
+         * and @clear=<behaviour> all clear only
+         * that behaviour for this object; bare
+         * @clear clears everything it set. Other
+         * objects' restrictions are untouched. */
+        String filter = option;
+        if ((filter == null || filter.length() == 0)
+                && parameter != null) {
+            filter = parameter;
+        }
+        filter = filter == null ? ""
+                : filter.trim().toLowerCase(
+                        java.util.Locale.ROOT);
         HashSet hashSet = new HashSet();
         for (RLVRestrictionType rlvRestrictionType : RLVRestrictionType.values()) {
-            if (Intrinsics.areEqual(option, "")) {
+            if (Intrinsics.areEqual(filter, "")) {
                 hashSet.add(rlvRestrictionType);
-            } else if (KtTextDefaults.contains$default((CharSequence) rlvRestrictionType.toString(), (CharSequence) option, false, 2, (Object) null)) {
+            } else if (KtTextDefaults.contains$default((CharSequence) rlvRestrictionType.toString(), (CharSequence) filter, false, 2, (Object) null)) {
                 hashSet.add(rlvRestrictionType);
             }
         }

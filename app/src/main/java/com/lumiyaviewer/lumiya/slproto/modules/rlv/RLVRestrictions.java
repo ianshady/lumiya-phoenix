@@ -103,6 +103,25 @@ public class RLVRestrictions {
         rlvRestrictionList.addRestriction(uuid, lowerCase);
     }
 
+    /* BUILD 9.199: toggling RLV off clears every
+     * restriction (Firestorm needs a restart to
+     * toggle, and restrictions do not survive it;
+     * live toggle here matches that outcome). */
+    public final synchronized int clearAll9199() {
+        int cleared = restrictionCount9199();
+        this.restrictions.clear();
+        return cleared;
+    }
+
+    public final synchronized int restrictionCount9199() {
+        int count = 0;
+        for (RLVRestrictionList list
+                : this.restrictions.values()) {
+            count += list.getTargets().size();
+        }
+        return count;
+    }
+
     public final synchronized List<RLVRestrictionType> getRestrictionsByObject(UUID uuid) {
         LinkedList linkedList;
         linkedList = new LinkedList();
