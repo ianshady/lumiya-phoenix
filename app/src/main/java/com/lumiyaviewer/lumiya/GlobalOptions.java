@@ -201,6 +201,20 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
      * than it saves; same-spot A/B decides.
      * Read live. */
     public boolean staticMergedBatchesEnabled = false;
+    /* BUILD 9.192 Phase 4/5 measured-safe subsets
+     * (all default OFF, live, Graphics and
+     * performance -> Performance optimisations ->
+     * Avatar detail / Advanced GPU (experimental)).
+     * Avatar detail grading: other avatars beyond
+     * 20 m grade MID/LOW; LOW draws worn linksets
+     * with Materials shading off. Self/picked/
+     * inside-20 m always full; never sheds body
+     * or clothing. Attachment budget census and
+     * Advanced GPU census are counters only in
+     * 9.192 (no live shedding/compute path). */
+    public boolean avatarDetailGradingEnabled9192 = false;
+    public boolean attachmentBudgetCensusEnabled9192 = false;
+    public boolean advancedGpuCensusEnabled9192 = false;
     /* Adaptive-graded effective values: shadow map size
      * (0 = off) and local-light cap. Recomputed from the
      * toggles on every pref read; Adaptive lowers them. */
@@ -1082,6 +1096,9 @@ public final class GlobalOptions implements SharedPreferences.OnSharedPreference
         this.typingSoundEnabled = safePrefBoolean(sharedPreferences, "typing_sound", true);
         this.impostorChangeGateEnabled = safePrefBoolean(sharedPreferences, "gl_impostor_change_gate", true);
         this.riggedGroupDrawEnabled = safePrefBoolean(sharedPreferences, "gl_rigged_group_draw", true);
+        this.avatarDetailGradingEnabled9192 = safePrefBoolean(sharedPreferences, "gl_avatar_detail_grading", false);
+        this.attachmentBudgetCensusEnabled9192 = safePrefBoolean(sharedPreferences, "gl_attachment_budget_census", false);
+        this.advancedGpuCensusEnabled9192 = safePrefBoolean(sharedPreferences, "gl_advanced_gpu_census", false);
         /* BUILD 9.178: one-time migration to the
          * new OFF default. Installs that inherited
          * the 9.174 ON default have it stored, so a

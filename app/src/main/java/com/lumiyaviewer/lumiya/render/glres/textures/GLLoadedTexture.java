@@ -319,6 +319,19 @@ public class GLLoadedTexture extends GLResourceTexture {
             }
             return false;
         }
+        /* BUILD 9.196 governor: defer sidecar
+         * encode scheduling while overloaded. The
+         * texture already uploaded uncompressed
+         * and stays usable; a later load
+         * re-encodes. Not engaged = exact prior. */
+        if (!com.lumiyaviewer.lumiya.render.Perf9196
+                .sidecarAllowed9196()) {
+            if (gcOn) {
+                com.lumiyaviewer.lumiya.render.Perf9136
+                        .pixelCopyAvoidedOnDrop++;
+            }
+            return false;
+        }
         final String key = cacheFile.getAbsolutePath();
         if (!sidecarQueueAccept(SIDECAR_IN_FLIGHT.size())) {
             SIDECAR_QUEUE_DROPS.incrementAndGet();

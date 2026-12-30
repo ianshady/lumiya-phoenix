@@ -259,6 +259,34 @@ public final class AvatarDistancePolicy {
      *  rank boundaries). */
     public static final double HYSTERESIS_FACTOR = 1.25;
 
+    /** BUILD 9.198: near-impostor promotion radius
+     *  (distance to self). Scan 67 (cap 3): impostor
+     *  rank 4 at 1.579 m from self never rezzed while
+     *  full rank 3 sat at 4.488 m -- hysteresis lifts
+     *  the incumbent's score (2.217 x1.25 = 2.77)
+     *  above the nearer challenger's 2.677. After
+     *  the initial full selection, the nearest
+     *  non-full avatar inside this radius swaps with
+     *  a sufficiently farther full avatar (see
+     *  NEAR_PROMOTE_MIN_GAP_M). Swap only: cap and
+     *  fullCount unchanged, self/picked never
+     *  challenger or victim, no swap at cap 1 or
+     *  with impostors off (near overflow already
+     *  stays full then). Approaching within 4 m
+     *  therefore rezzes whenever a farther full
+     *  slot exists to trade. */
+    public static final float NEAR_PROMOTE_MAX_DIST_M
+            = 4.0f;
+
+    /** BUILD 9.198: the full avatar traded away
+     *  must be at least this much farther from self
+     *  than the promoted challenger, so avatars at
+     *  similar range never churn slots. The victim
+     *  is the lowest-ranked full avatar meeting
+     *  the gap. */
+    public static final float NEAR_PROMOTE_MIN_GAP_M
+            = 1.5f;
+
     public static final float NAMETAG_FADE_START_M = 48.0f;
     public static final float NAMETAG_CUTOFF_M = 80.0f;
     public static final float PHYSICS_MAX_DIST_M = 20.0f;
@@ -446,6 +474,22 @@ public final class AvatarDistancePolicy {
          *  reported here, not hidden. */
         public long protectedComplexitySum;
         public int budgetDemotedCount;
+        /** BUILD 9.198: near-impostor promotion.
+         *  nearChallengerIndex is the nearest
+         *  non-full non-self/non-picked candidate
+         *  within NEAR_PROMOTE_MAX_DIST_M of self
+         *  (-1: none); nearPromotedCount is 1 when
+         *  it swapped into a full slot it did not
+         *  already hold last resort, with the
+         *  promoted/demoted candidate indices and
+         *  their distances to self. Ranks are the
+         *  pixel-area ranks and do not change. */
+        public int nearChallengerIndex = -1;
+        public int nearPromotedCount;
+        public int nearPromotedIndex = -1;
+        public int nearDemotedIndex = -1;
+        public float nearPromotedDistM = -1.0f;
+        public float nearDemotedDistM = -1.0f;
 
         Result(int n) {
             this.tiers = new int[n];
@@ -680,6 +724,74 @@ public final class AvatarDistancePolicy {
             if (full[i]) continue;
             full[i] = true;
             fullUsed++;
+        }
+        /* BUILD 9.198: near-impostor promotion (scan
+         * 67). One bounded swap after the initial
+         * full selection, impostors on only: the
+         * nearest non-full avatar within
+         * NEAR_PROMOTE_MAX_DIST_M of self takes the
+         * slot of the lowest-ranked full avatar at
+         * least NEAR_PROMOTE_MIN_GAP_M farther from
+         * self. Self/picked are never challenger or
+         * victim; cap 1 never swaps (the only slot
+         * is self's). Cap/fullCount unchanged -- the
+         * demoted avatar impostors, clothed, in the
+         * materialization below. Next resort the
+         * promoted avatar carries the wasFull
+         * hysteresis boost and the demoted one does
+         * not, so the swap is stable, not a flap. */
+        if (impostorsEnabled && limit >= 2) {
+            int challenger = -1;
+            float challengerDist = Float.MAX_VALUE;
+            for (int r = 0; r < n; r++) {
+                int i = order[r];
+                if (full[i] || flag(self, i)
+                        || flag(picked, i)) {
+                    continue;
+                }
+                float d = dist(distSelfM, i);
+                if (d <= NEAR_PROMOTE_MAX_DIST_M
+                        && d < challengerDist) {
+                    challenger = i;
+                    challengerDist = d;
+                }
+            }
+            result.nearChallengerIndex = challenger;
+            if (challenger >= 0) {
+                int victim = -1;
+                for (int r = n - 1; r >= 0; r--) {
+                    int i = order[r];
+                    if (!full[i] || flag(self, i)
+                            || flag(picked, i)) {
+                        continue;
+                    }
+                    if (dist(distSelfM, i)
+                            >= challengerDist
+                                    + NEAR_PROMOTE_MIN_GAP_M) {
+                        victim = i;
+                        break;
+                    }
+                }
+                if (victim >= 0) {
+                    full[challenger] = true;
+                    full[victim] = false;
+                    /* Count only a genuine new full
+                     * entry: in a settled crowd the
+                     * initial selection can flip the
+                     * same pair each resort and the
+                     * swap restores the same final
+                     * tiers -- that is stability, not
+                     * a new promotion to count. */
+                    result.nearPromotedCount =
+                            flag(wasFull, challenger)
+                                    ? 0 : 1;
+                    result.nearPromotedIndex = challenger;
+                    result.nearDemotedIndex = victim;
+                    result.nearPromotedDistM = challengerDist;
+                    result.nearDemotedDistM =
+                            dist(distSelfM, victim);
+                }
+            }
         }
         /* Impostors off: near overflow stays full
          * (never simplified/names-only inside 20 m).

@@ -25,4 +25,11 @@
         <CheckBoxPreference android:title="Reduce garbage collection" android:key="gl_gc_reduction" android:summary="Reuse scratch memory in the render loop instead of allocating per frame, for fewer GC pauses in busy areas. Turn off if anything renders wrong" android:defaultValue="true" />
         <CheckBoxPreference android:title="Shader state cache" android:key="gl_shader_state_cache" android:summary="Skip redundant shader program binds and uniform uploads between objects, for FPS in busy areas. Turn off if anything renders wrong" android:defaultValue="true" />
     </PreferenceCategory>
+    <PreferenceCategory android:title="Avatar detail (experimental)">
+        <CheckBoxPreference android:title="Avatar detail grading" android:key="gl_avatar_detail_grading" android:summary="Grade other avatars beyond 20 m: far avatars draw worn items without material shading for FPS in crowds. You, picked avatars and anyone within 20 m always stay full detail; body and clothing are never removed. Default off: turn on only to compare in the same spot" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Attachment budget census" android:key="gl_attachment_budget_census" android:summary="Count particles, flexi and tiny accessories that a future attachment budget could shed on far avatars. Counters only in this build: nothing is removed. Default off" android:defaultValue="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Advanced GPU (experimental)">
+        <CheckBoxPreference android:title="Advanced GPU census" android:key="gl_advanced_gpu_census" android:summary="Count GPU capabilities (compute, timer query, multi-draw) and rigid-mesh candidates for future advanced paths. Counters only in this build: no rendering change. Default off" android:defaultValue="false" />
+    </PreferenceCategory>
 </PreferenceScreen>

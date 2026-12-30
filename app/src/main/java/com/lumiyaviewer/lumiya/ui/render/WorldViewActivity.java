@@ -192,6 +192,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     /* BUILD 9.46: the draggable FPS counter box (null until
      * initContentView installs it). */
     private FpsOverlay fpsOverlay;
+    /* BUILD 9.188: RAM usage overlay, like the
+     * FPS box (toggle beside Show FPS counter,
+     * default OFF). */
+    private RamOverlay ramOverlay9188;
+    private android.content.SharedPreferences
+            .OnSharedPreferenceChangeListener
+            ramPrefListener9188;
     private GestureDetectorCompat gestureDetector;
     private float hudOffsetX;
     private float hudOffsetY;
@@ -393,6 +400,30 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             .types.LLQuaternion editOrigRot9163 =
             new com.lumiyaviewer.lumiya.slproto.types
                     .LLQuaternion();
+    /* BUILD 9.188 Size: predicted root scale,
+     * the scale captured at edit start (Reset
+     * restores it), every linkset prim's
+     * captured offset+scale for Reset, and the
+     * unsent-size flag (coalesced like move). */
+    private final com.lumiyaviewer.lumiya.slproto
+            .types.LLVector3 editScale9188 =
+            new com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3(0.5f, 0.5f, 0.5f);
+    private final com.lumiyaviewer.lumiya.slproto
+            .types.LLVector3 editOrigScale9188 =
+            new com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3(0.5f, 0.5f, 0.5f);
+    private boolean editSizeDirty9188;
+    private java.util.List<SLObjectInfo>
+            editOrigPrims9188;
+    private java.util.List<float[]>
+            editOrigPrimCoords9188;
+    /* BUILD 9.189 compact draggable Size panel
+     * (was the 9.188 modal dialog) + the size it
+     * opened with, for Cancel restore. */
+    private ObjectSizePanel9189 sizePanel9189;
+    private final float[] sizeOpened9189 =
+            new float[3];
     /* BUILD 9.104 clean: dev scan tool removed; the
      * 9.103 dev build release was withdrawn at Nessa's
      * direction ("You cant release the dev build"). */
@@ -1250,12 +1281,64 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             && self.fpsOverlay.getVisibility() == android.view.View.VISIBLE) {
                         self.fpsOverlay.applyPosition();
                     }
+                    if (self.ramOverlay9188 != null
+                            && self.ramOverlay9188
+                                    .getVisibility()
+                                    == android.view.View.VISIBLE) {
+                        self.ramOverlay9188
+                                .applyPosition();
+                    }
                 }
             });
             this.fpsOverlay = overlay;
+            /* BUILD 9.188: RAM box in the same
+             * spot family, below chat like FPS. */
+            RamOverlay ram = new RamOverlay(this,
+                    PreferenceManager
+                            .getDefaultSharedPreferences(
+                                    getBaseContext()));
+            int chatIndex9188 = rootGroup
+                    .indexOfChild(
+                            binding.chatPanelView);
+            if (chatIndex9188 >= 0) {
+                rootGroup.addView(ram,
+                        chatIndex9188);
+            } else {
+                rootGroup.addView(ram);
+            }
+            this.ramOverlay9188 = ram;
+            /* Live toggle: apply the moment the
+             * preference changes, not only on
+             * resume. Registered here, removed in
+             * onPause; onResume re-reads it. */
+            this.ramPrefListener9188 =
+                    new android.content
+                            .SharedPreferences
+                            .OnSharedPreferenceChangeListener() {
+                        @Override
+                        public void
+                                onSharedPreferenceChanged(
+                                        android.content
+                                                .SharedPreferences
+                                                prefs,
+                                        String key) {
+                            if (RamOverlay.KEY_ENABLED
+                                    .equals(key)
+                                    && self
+                                            .ramOverlay9188
+                                            != null) {
+                                self.ramOverlay9188
+                                        .setEnabledVisible(
+                                                RamOverlay
+                                                        .isEnabled(
+                                                                prefs));
+                            }
+                        }
+                    };
         } catch (Throwable t) {
             Debug.Printf("FPS overlay install failed (%s)", String.valueOf(t));
             this.fpsOverlay = null;
+            this.ramOverlay9188 = null;
         }
     }
 
@@ -2660,6 +2743,18 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                             public void
                                     onEditTexture9182() {
                                 showTexture9182();
+                            }
+
+                            @Override
+                            public void
+                                    onEditSize9188() {
+                                showSize9188();
+                            }
+
+                            @Override
+                            public void onEditSide9188(
+                                    int side) {
+                                setEditSide9188(side);
                             }
                         });
         android.widget.FrameLayout.LayoutParams lp =
@@ -5114,10 +5209,32 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 : "Face " + face;
     }
 
+    /* BUILD 9.188: the panel side chips and the
+     * dialogs share Perf9188.selectedSide9188;
+     * every change refreshes the chip highlight
+     * + "Side: All / Side: N" label. */
+    private void setEditSide9188(int side) {
+        int chosen = com.lumiyaviewer.lumiya.render
+                .Perf9188.setSide9188(side);
+        if (this.editPanel9158 != null) {
+            this.editPanel9158.setSides9188(
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9188.faceCount9188,
+                    chosen);
+        }
+        beginCountingObjectDeselect();
+    }
+
     /* Face cycle button shared by the colour,
-     * texture and PBR dialogs: All, 0..8. */
+     * texture and PBR dialogs. BUILD 9.188: it
+     * starts on the panel's selected side,
+     * cycles All -> 0..faceCount-1 -> All (the
+     * prim's real face count, not a fixed 0..8),
+     * and writes back to the panel indicator. */
     private android.widget.Button faceButton9182(
             final int[] face) {
+        face[0] = com.lumiyaviewer.lumiya.render
+                .Perf9188.selectedSide9188;
         final android.widget.Button b =
                 new android.widget.Button(this);
         b.setText("Faces: " + faceLabel9182(face[0])
@@ -5126,8 +5243,16 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        face[0] = face[0] >= 8
-                                ? -1 : face[0] + 1;
+                        face[0] = com.lumiyaviewer
+                                .lumiya.render
+                                .Perf9188.nextSide9188(
+                                        face[0],
+                                        com.lumiyaviewer
+                                                .lumiya
+                                                .render
+                                                .Perf9188
+                                                .faceCount9188);
+                        setEditSide9188(face[0]);
                         b.setText("Faces: "
                                 + faceLabel9182(
                                         face[0])
@@ -6331,6 +6456,370 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         }).start();
     }
 
+    /* BUILD 9.188: the edit root's face count
+     * for the side chips. The volume's own face
+     * count is the authority for prim shapes (a
+     * box is 6 even when its sim texture entry
+     * is explicit faces 0-4 + default face 5);
+     * mesh/sculpt fall back to the texture
+     * entry mask and per-face records. */
+    private int faceCount9188(SLObjectInfo root) {
+        int volumeFaces = 0;
+        long mask = 0L;
+        int records = 0;
+        try {
+            com.lumiyaviewer.lumiya.slproto.prims
+                    .PrimDrawParams params = root
+                    .getRawDrawParams9182();
+            if (params != null) {
+                if (params.getTextures() != null) {
+                    mask = params.getTextures()
+                            .getFaceMask();
+                }
+                if (params.getFaceMaterials()
+                        != null) {
+                    records = Math.max(records,
+                            params.getFaceMaterials()
+                                    .length);
+                }
+                if (params.getFaceMedia() != null) {
+                    records = Math.max(records,
+                            params.getFaceMedia()
+                                    .length);
+                }
+                com.lumiyaviewer.lumiya.slproto
+                        .prims.PrimVolumeParams vp =
+                        params.getVolumeParams();
+                if (vp != null && !vp.isSculpt()
+                        && !vp.isMesh()) {
+                    com.lumiyaviewer.lumiya.slproto
+                            .prims.PrimVolume vol =
+                            com.lumiyaviewer.lumiya
+                                    .slproto.prims
+                                    .PrimVolume.INSTANCE
+                                    .create(vp, 1.0f,
+                                            false, false,
+                                            null);
+                    if (vol != null
+                            && vol.VolumeFaces
+                                    != null) {
+                        volumeFaces =
+                                vol.VolumeFaces.size();
+                    }
+                }
+            }
+        } catch (Throwable ignored9188) {
+        }
+        return com.lumiyaviewer.lumiya.render
+                .Perf9188.faceCount9188(volumeFaces,
+                        mask, records);
+    }
+
+    /* BUILD 9.188 Size, 9.189 compact draggable
+     * panel (Firestorm Object tab size fields,
+     * adapted): X/Y/Z numeric fields in metres
+     * with - / + steppers. Tap steps by the panel
+     * increment, hold repeats at twice it; every
+     * step is local prediction, network sends
+     * coalesce like move (at most twice a second
+     * while held, one reliable flush on
+     * release/Done). Done also applies typed
+     * values; Cancel restores the size the panel
+     * opened with. The send carries
+     * UPD_LINKED_SETS, so the whole linkset
+     * stretches, not just the root prim.
+     * 9.189 layout/drag only: the 9.188 modal
+     * dialog (nearly full-width, ~40% of screen
+     * height, hiding object + side selector) is
+     * now a floating card like the edit panel,
+     * draggable by its title, clamped on screen. */
+    private void showSize9188() {
+        final SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        if (this.sizePanel9189 == null) {
+            WorldViewBinding b = this.binding;
+            if (b == null) {
+                return;
+            }
+            ObjectSizePanel9189 panel =
+                    new ObjectSizePanel9189(this,
+                            new ObjectSizePanel9189
+                                    .Listener() {
+                        @Override
+                        public void onSizeStep9189(
+                                int axis, int dir,
+                                boolean hold) {
+                            stepSize9189(axis, dir,
+                                    hold);
+                        }
+
+                        @Override
+                        public void
+                                onSizeStepEnd9189() {
+                            flushSize9188();
+                        }
+
+                        @Override
+                        public void onSizeDone9189(
+                                String x, String y,
+                                String z) {
+                            applySize9188(
+                                    parseSize9188(x,
+                                            editScale9188
+                                                    .getX()),
+                                    parseSize9188(y,
+                                            editScale9188
+                                                    .getY()),
+                                    parseSize9188(z,
+                                            editScale9188
+                                                    .getZ()),
+                                    false);
+                            flushSize9188();
+                            hideSize9189();
+                            beginCountingObjectDeselect();
+                        }
+
+                        @Override
+                        public void
+                                onSizeCancel9189() {
+                            applySize9188(
+                                    sizeOpened9189[0],
+                                    sizeOpened9189[1],
+                                    sizeOpened9189[2],
+                                    false);
+                            flushSize9188();
+                            hideSize9189();
+                            beginCountingObjectDeselect();
+                        }
+                    });
+            android.widget.FrameLayout.LayoutParams lp =
+                    new android.widget.FrameLayout
+                            .LayoutParams(
+                            android.widget.FrameLayout
+                                    .LayoutParams
+                                    .WRAP_CONTENT,
+                            android.widget.FrameLayout
+                                    .LayoutParams
+                                    .WRAP_CONTENT);
+            lp.gravity = android.view.Gravity.BOTTOM
+                    | android.view.Gravity
+                            .CENTER_HORIZONTAL;
+            /* Sit above the edit panel (96 dp
+             * bottom margin + ~246 dp tall) so both
+             * stay visible; drag anywhere. */
+            lp.bottomMargin = (int) TypedValue
+                    .applyDimension(1, 352.0f,
+                            getResources()
+                                    .getDisplayMetrics());
+            panel.getRoot().setLayoutParams(lp);
+            b.worldOverlaysContainer.addView(
+                    panel.getRoot());
+            this.sizePanel9189 = panel;
+        }
+        this.sizeOpened9189[0] =
+                this.editScale9188.getX();
+        this.sizeOpened9189[1] =
+                this.editScale9188.getY();
+        this.sizeOpened9189[2] =
+                this.editScale9188.getZ();
+        this.sizePanel9189.show9189(
+                root.linksetPrims9183().size(),
+                sizeText9188(this.sizeOpened9189[0]),
+                sizeText9188(this.sizeOpened9189[1]),
+                sizeText9188(this.sizeOpened9189[2]));
+        beginCountingObjectDeselect();
+    }
+
+    private void hideSize9189() {
+        if (this.sizePanel9189 != null) {
+            this.sizePanel9189.hide9189();
+        }
+    }
+
+    /* One stepper step (tap or hold repeat):
+     * panel increment, hold at twice it; fields
+     * follow the predicted size. */
+    private void stepSize9189(int axis, int dir,
+            boolean hold) {
+        float increment = com.lumiyaviewer.lumiya
+                .render.ObjectEdit9158
+                .stepAmount9158(com.lumiyaviewer
+                        .lumiya.render
+                        .ObjectEdit9158.MODE_POS9158,
+                        false);
+        float[] cur = {this.editScale9188.getX(),
+                this.editScale9188.getY(),
+                this.editScale9188.getZ()};
+        cur[axis] = com.lumiyaviewer.lumiya.render
+                .Perf9188.sizeStep9188(cur[axis],
+                        dir, hold, increment);
+        applySize9188(cur[0], cur[1], cur[2], hold);
+        if (this.sizePanel9189 != null) {
+            this.sizePanel9189.setValues9189(
+                    sizeText9188(cur[0]),
+                    sizeText9188(cur[1]),
+                    sizeText9188(cur[2]));
+        }
+    }
+
+    private String sizeText9188(float v) {
+        return String.format(
+                java.util.Locale.US, "%.3f",
+                Float.valueOf(com.lumiyaviewer
+                        .lumiya.render.Perf9188
+                        .clampSize9188(v)));
+    }
+
+    private float parseSize9188(String text,
+            float fallback) {
+        try {
+            return com.lumiyaviewer.lumiya.render
+                    .Perf9188.clampSize9188(
+                            Float.parseFloat(
+                                    text.trim()));
+        } catch (Throwable t) {
+            return fallback;
+        }
+    }
+
+    /* Apply a predicted size: root scale plus,
+     * for a linkset, each child prim's offset
+     * and scale scaled by the same per-axis
+     * ratio (the wire send stretches the whole
+     * linkset sim-side; this keeps the local
+     * prediction in step until the echo).
+     * Network: coalesced like move -- hold steps
+     * send at most twice a second, the rest
+     * fold into the release/Done flush. */
+    private void applySize9188(float sx, float sy,
+            float sz, boolean hold) {
+        SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !com.lumiyaviewer.lumiya.render
+                        .ObjectEdit9158.active9158) {
+            return;
+        }
+        float nx = com.lumiyaviewer.lumiya.render
+                .Perf9188.clampSize9188(sx);
+        float ny = com.lumiyaviewer.lumiya.render
+                .Perf9188.clampSize9188(sy);
+        float nz = com.lumiyaviewer.lumiya.render
+                .Perf9188.clampSize9188(sz);
+        float ox = this.editScale9188.getX();
+        float oy = this.editScale9188.getY();
+        float oz = this.editScale9188.getZ();
+        if (Math.abs(nx - ox) < 1.0e-6f
+                && Math.abs(ny - oy) < 1.0e-6f
+                && Math.abs(nz - oz) < 1.0e-6f) {
+            return;
+        }
+        float rx = ox > 0.0f ? nx / ox : 1.0f;
+        float ry = oy > 0.0f ? ny / oy : 1.0f;
+        float rz = oz > 0.0f ? nz / oz : 1.0f;
+        this.editScale9188.setX(nx);
+        this.editScale9188.setY(ny);
+        this.editScale9188.setZ(nz);
+        for (SLObjectInfo prim
+                : root.linksetPrims9183()) {
+            if (prim == root) {
+                prim.getObjectCoords().set(1,
+                        nx, ny, nz);
+            } else {
+                com.lumiyaviewer.lumiya.slproto
+                        .types.LLVector3 pos = prim
+                        .getObjectCoords().get(0);
+                com.lumiyaviewer.lumiya.slproto
+                        .types.LLVector3 scl = prim
+                        .getObjectCoords().get(1);
+                prim.getObjectCoords().set(0,
+                        pos.getX() * rx,
+                        pos.getY() * ry,
+                        pos.getZ() * rz);
+                prim.getObjectCoords().set(1,
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9188
+                                .clampSize9188(
+                                        scl.getX()
+                                                * rx),
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9188
+                                .clampSize9188(
+                                        scl.getY()
+                                                * ry),
+                        com.lumiyaviewer.lumiya
+                                .render.Perf9188
+                                .clampSize9188(
+                                        scl.getZ()
+                                                * rz));
+            }
+            prim.updateWorldMatrix(false);
+            prim.updateSpatialIndex(false);
+        }
+        this.editMoved9158 = true;
+        this.editSizeDirty9188 = true;
+        com.lumiyaviewer.lumiya.render.Perf9188
+                .sizeSteps9188++;
+        com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.noteEditScale9188(
+                        nx, ny, nz,
+                        System.currentTimeMillis());
+        long now9188 = SystemClock.uptimeMillis();
+        if (com.lumiyaviewer.lumiya.render
+                .ObjectEdit9158.holdSendDue9159(hold,
+                        now9188,
+                        this.editLastSendMs9159)) {
+            circuit.sendObjectSize9188(
+                    root.getLocalID(),
+                    new com.lumiyaviewer.lumiya
+                            .slproto.types.LLVector3(
+                                    this.editPos9158),
+                    new com.lumiyaviewer.lumiya
+                            .slproto.types.LLVector3(
+                                    this.editScale9188),
+                    false);
+            this.editSizeDirty9188 = false;
+            this.editLastSendMs9159 = now9188;
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9188
+                    .sizeCoalesced9188++;
+        }
+        beginCountingObjectDeselect();
+    }
+
+    /* One reliable resting-size send, only when
+     * a size step since the last send changed
+     * it (button release / dialog Done / edit
+     * Done). */
+    private void flushSize9188() {
+        SLObjectInfo root = this.editTarget9158;
+        SLAgentCircuit circuit =
+                this.agentCircuit.getData();
+        if (root == null || circuit == null
+                || !this.editSizeDirty9188) {
+            return;
+        }
+        circuit.sendObjectSize9188(
+                root.getLocalID(),
+                new com.lumiyaviewer.lumiya.slproto
+                        .types.LLVector3(
+                                this.editPos9158),
+                new com.lumiyaviewer.lumiya.slproto
+                        .types.LLVector3(
+                                this.editScale9188),
+                true);
+        this.editSizeDirty9188 = false;
+        this.editLastSendMs9159 =
+                SystemClock.uptimeMillis();
+    }
+
     private void beginObjectEdit9158() {
         SLObjectInfo picked = this.pickedObject;
         SLAgentCircuit circuit =
@@ -6375,6 +6864,41 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                 this.editRot9158.getY(),
                 this.editRot9158.getZ(),
                 this.editRot9158.getW());
+        /* BUILD 9.188: capture size state for
+         * Size/Reset and the root's face count
+         * for the side chips; side resets to All
+         * for each new session. */
+        root.getObjectCoords().get(1,
+                this.editScale9188);
+        this.editOrigScale9188.setX(
+                this.editScale9188.getX());
+        this.editOrigScale9188.setY(
+                this.editScale9188.getY());
+        this.editOrigScale9188.setZ(
+                this.editScale9188.getZ());
+        this.editSizeDirty9188 = false;
+        this.editOrigPrims9188 =
+                root.linksetPrims9183();
+        this.editOrigPrimCoords9188 =
+                new java.util.ArrayList<>();
+        for (SLObjectInfo prim9188
+                : this.editOrigPrims9188) {
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 pos9188 =
+                    prim9188.getObjectCoords().get(0);
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 scl9188 =
+                    prim9188.getObjectCoords().get(1);
+            this.editOrigPrimCoords9188.add(
+                    new float[]{pos9188.getX(),
+                            pos9188.getY(),
+                            pos9188.getZ(),
+                            scl9188.getX(),
+                            scl9188.getY(),
+                            scl9188.getZ()});
+        }
+        com.lumiyaviewer.lumiya.render.Perf9188
+                .beginSides9188(faceCount9188(root));
         circuit.beginObjectEdit9158(root.getLocalID());
         com.lumiyaviewer.lumiya.render.ObjectEdit9158
                 .begin9158(root.getLocalID(),
@@ -6390,6 +6914,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             this.editPanel9158.show9158(root.getName(),
                     com.lumiyaviewer.lumiya.render
                             .ObjectEdit9158.MODE_POS9158);
+            this.editPanel9158.setSides9188(
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9188.faceCount9188,
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9188
+                            .selectedSide9188);
         }
         beginCountingObjectDeselect();
         updateObjectPanel();
@@ -6597,9 +7127,22 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         > 1.0e-6f
                 || Math.abs(this.editRot9158.getW()
                         - this.editOrigRot9163.getW())
-                        > 1.0e-6f;
+                        > 1.0e-6f
+                /* BUILD 9.188: a size change alone
+                 * is resettable too. */
+                || Math.abs(this.editScale9188.getX()
+                        - this.editOrigScale9188
+                                .getX()) > 1.0e-6f
+                || Math.abs(this.editScale9188.getY()
+                        - this.editOrigScale9188
+                                .getY()) > 1.0e-6f
+                || Math.abs(this.editScale9188.getZ()
+                        - this.editOrigScale9188
+                                .getZ()) > 1.0e-6f;
         if (!changed && !this.editDirty9159) {
-            return;
+            if (!this.editSizeDirty9188) {
+                return;
+            }
         }
         this.editPos9158.setX(
                 this.editOrigPos9163.getX());
@@ -6641,6 +7184,47 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         this.editRot9158.getY(),
                         this.editRot9158.getZ(),
                         this.editRot9158.getW());
+        /* BUILD 9.188: restore the captured size
+         * of every prim (root scale + child
+         * offsets/scales) alongside position. */
+        this.editScale9188.setX(
+                this.editOrigScale9188.getX());
+        this.editScale9188.setY(
+                this.editOrigScale9188.getY());
+        this.editScale9188.setZ(
+                this.editOrigScale9188.getZ());
+        if (this.editOrigPrims9188 != null
+                && this.editOrigPrimCoords9188
+                        != null) {
+            for (int i = 0; i
+                    < this.editOrigPrims9188.size()
+                    && i < this
+                            .editOrigPrimCoords9188
+                            .size(); i++) {
+                SLObjectInfo prim9188 = this
+                        .editOrigPrims9188.get(i);
+                float[] c9188 = this
+                        .editOrigPrimCoords9188
+                        .get(i);
+                if (prim9188 != root) {
+                    prim9188.getObjectCoords()
+                            .set(0, c9188[0],
+                                    c9188[1],
+                                    c9188[2]);
+                }
+                prim9188.getObjectCoords().set(1,
+                        c9188[3], c9188[4],
+                        c9188[5]);
+                prim9188.updateWorldMatrix(false);
+                prim9188.updateSpatialIndex(false);
+            }
+        } else {
+            root.getObjectCoords().set(1,
+                    this.editScale9188.getX(),
+                    this.editScale9188.getY(),
+                    this.editScale9188.getZ());
+        }
+        this.editSizeDirty9188 = true;
         root.updateWorldMatrix(false);
         root.updateSpatialIndex(false);
         this.editMoved9158 = true;
@@ -6654,6 +7238,12 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
                         this.editRot9158.getY(),
                         this.editRot9158.getZ(),
                         this.editRot9158.getW(),
+                        System.currentTimeMillis());
+        com.lumiyaviewer.lumiya.render.ObjectEdit9158
+                .noteEditScale9188(
+                        this.editScale9188.getX(),
+                        this.editScale9188.getY(),
+                        this.editScale9188.getZ(),
                         System.currentTimeMillis());
         com.lumiyaviewer.lumiya.render.ObjectEdit9158
                 .resets9163++;
@@ -6670,6 +7260,9 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
      * tap, release and Done). Firestorm's mouse-up
      * MultipleObjectUpdate, same shape. */
     private void flushObjectEdit9158() {
+        /* BUILD 9.188: Done/release also flushes
+         * any resting size change. */
+        flushSize9188();
         SLObjectInfo root = this.editTarget9158;
         SLAgentCircuit circuit =
                 this.agentCircuit.getData();
@@ -6750,11 +7343,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (this.editPanel9158 != null) {
             this.editPanel9158.hide9158();
         }
+        hideSize9189();
         com.lumiyaviewer.lumiya.render.ObjectEdit9158
                 .end9158();
         this.editTarget9158 = null;
         this.editMoved9158 = false;
         this.editDirty9159 = false;
+        this.editSizeDirty9188 = false;
         if (release) {
             handlePickedObject(null);
             MediaSurfaceManager.INSTANCE
@@ -9694,6 +10289,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (this.fpsOverlay != null) {
             this.fpsOverlay.setEnabledVisible(false);
         }
+        if (this.ramOverlay9188 != null) {
+            this.ramOverlay9188
+                    .setEnabledVisible(false);
+        }
         View hud = findViewById(R.id.screenshot_hud);
         if (hud != null) {
             hud.setVisibility(View.VISIBLE);
@@ -9728,6 +10327,13 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             this.fpsOverlay.setEnabledVisible(FpsOverlay.isEnabled(
                     PreferenceManager
                             .getDefaultSharedPreferences(this)));
+        }
+        if (this.ramOverlay9188 != null) {
+            this.ramOverlay9188.setEnabledVisible(
+                    RamOverlay.isEnabled(
+                            PreferenceManager
+                                    .getDefaultSharedPreferences(
+                                            this)));
         }
         updateObjectPanel();
     }
@@ -10747,6 +11353,17 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         if (this.fpsOverlay != null) {
             this.fpsOverlay.setEnabledVisible(false);
         }
+        if (this.ramOverlay9188 != null) {
+            this.ramOverlay9188
+                    .setEnabledVisible(false);
+        }
+        if (this.ramPrefListener9188 != null) {
+            PreferenceManager
+                    .getDefaultSharedPreferences(
+                            getBaseContext())
+                    .unregisterOnSharedPreferenceChangeListener(
+                            this.ramPrefListener9188);
+        }
         if (this.chatPanelOpen) {
             closeChatPanel();
         }
@@ -10840,6 +11457,19 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         // default OFF) -- show/hide the draggable box.
         if (this.fpsOverlay != null) {
             this.fpsOverlay.setEnabledVisible(FpsOverlay.isEnabled(defaultSharedPreferences));
+        }
+        /* BUILD 9.188: RAM usage toggle beside
+         * Show FPS counter (default OFF), live
+         * via the preference listener. */
+        if (this.ramOverlay9188 != null) {
+            this.ramOverlay9188.setEnabledVisible(
+                    RamOverlay.isEnabled(
+                            defaultSharedPreferences));
+        }
+        if (this.ramPrefListener9188 != null) {
+            defaultSharedPreferences
+                    .registerOnSharedPreferenceChangeListener(
+                            this.ramPrefListener9188);
         }
         this.arrowsToTurn = defaultSharedPreferences.getBoolean("arrows_rotate_avatar", false);
         this.camButtonEnabled = defaultSharedPreferences.getBoolean("cam_button_enabled", false);

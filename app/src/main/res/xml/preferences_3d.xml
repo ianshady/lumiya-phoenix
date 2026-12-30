@@ -33,6 +33,7 @@
         <CheckBoxPreference android:title="Show group chat in 3D view" android:key="show_group_chat_bubbles" android:summary="Show group chat messages over the 3D view" android:defaultValue="false" />
         <CheckBoxPreference android:title="Show group titles in name tags" android:key="show_group_titles" android:summary="Show each avatar's active group title above their name in the 3D view" android:defaultValue="true" />
         <CheckBoxPreference android:title="Show FPS counter" android:key="show_fps_counter" android:summary="Small draggable frames-per-second box in the 3D view" android:defaultValue="false" />
+        <CheckBoxPreference android:title="Show RAM usage" android:key="show_ram_usage" android:summary="Small draggable RAM usage box in the 3D view (total, heap and native)" android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="Controls">
         <CheckBoxPreference android:title="Show camera button" android:key="cam_button_enabled" android:summary="Enable button to control camera movement" android:defaultValue="false" />

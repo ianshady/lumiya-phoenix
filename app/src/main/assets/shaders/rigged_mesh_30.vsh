@@ -16,14 +16,24 @@ uniform lowp vec3 LightDiffuseColor;
 
 uniform mat4 uBindShapeMatrix;
 
-layout(std140) uniform RiggingData {
-    int jointMap[__MAX_RIGGED_MESH_JOINTS__];
-    mat4 jointMatrices[__MAX_RIGGED_MESH_JOINTS__];
+// BUILD 9.190 Phase 1: CPU skinning palette,
+// computed once per joint per pose (Perf9190 /
+// MeshRiggingData.SetupBuffers30), replacing the
+// per-vertex uJointMatrix[jointMap[vJoint]] *
+// jointMatrices[vJoint] products and the
+// per-vertex transpose(inverse(finalMatrix)).
+// 7 vec4 per used joint: [0..3] columns of
+// jointWorld * inverseBind (affine 3x4), [4..6]
+// columns of its inverse-transpose 3x3. Only
+// used joints are uploaded; vJoint indexes this
+// array directly (the old jointMap indirection
+// is folded into the CPU palette).
+layout(std140) uniform SkinPaletteData {
+    vec4 skinPalette[__MAX_RIGGED_MESH_JOINTS__ * 7];
 };
 
-layout(std140) uniform AnimationData {
-    mat4 uJointMatrix [__MAX_RIGGED_MESH_BONES__];
-};
+uniform mat3 uObjNormalMatrix;
+uniform mat3 uBindNormalMatrix;
 
 in vec4 vPosition;
 in vec4 vWeight;
@@ -50,36 +60,43 @@ out mediump vec2 vTexCoordRaw;
 
 void main() {
 
-#ifdef __ADRENO__
-
-    mat4 matSum = uJointMatrix[jointMap[vJoint[0]]] * jointMatrices[vJoint[0]] * vWeight[0];
-    matSum += uJointMatrix[jointMap[vJoint[1]]] * jointMatrices[vJoint[1]] * vWeight[1];
-    matSum += uJointMatrix[jointMap[vJoint[2]]] * jointMatrices[vJoint[2]] * vWeight[2];
-    matSum += uJointMatrix[jointMap[vJoint[3]]] * jointMatrices[vJoint[3]] * vWeight[3];
-
-#else
-
-    mat4 matSum = mat4 (0.0);
-    int i;
-
-    for (i = 0; i < 4 && vWeight[i] != 0.0; i++) {
-        matSum += uJointMatrix[jointMap[vJoint[i]]] * jointMatrices[vJoint[i]] * vWeight[i];
+    // BUILD 9.190: bind-shape first, then blend
+    // palette entries. Algebraically the old
+    // uObjWorld * (sum w_i * JW_i * IB_i) *
+    // uBindShape * vPosition by linearity,
+    // zero weights included (palette entries are
+    // always finite; identity for unmapped
+    // joints, matching the GL20 guard).
+    vec4 bindPos = uBindShapeMatrix * vPosition;
+    vec3 skinned = vec3 (0.0);
+    mat3 normalSum = mat3 (0.0);
+    for (int i = 0; i < 4; i++) {
+        int base = vJoint[i] * 7;
+        float w = vWeight[i];
+        skinned += w * (skinPalette[base].xyz * bindPos.x
+            + skinPalette[base + 1].xyz * bindPos.y
+            + skinPalette[base + 2].xyz * bindPos.z
+            + skinPalette[base + 3].xyz * bindPos.w);
+        normalSum += w * mat3 (skinPalette[base + 4].xyz,
+            skinPalette[base + 5].xyz,
+            skinPalette[base + 6].xyz);
     }
 
-
-#endif
-
-    mat4 finalMatrix = uObjWorldMatrix * matSum * uBindShapeMatrix;
-
-    vec4 worldPos = finalMatrix * vPosition;
+    vec4 worldPos = uObjWorldMatrix * vec4 (skinned, 1.0);
     gl_Position = uMVPMatrix * worldPos;
     vShadowCoord = uShadowMatrix * worldPos;
     vWorldPosition = worldPos.xyz;
     vBaseColor = vColor;
     vTexCoordRaw = vTexCoord;
 
-    mat4 normalMatrix = transpose (inverse (finalMatrix));
-	vec3 worldNormal = normalize (vec3 (normalMatrix * vec4 (vNormal, 0.0)));
+    // BUILD 9.190: blend of per-joint
+    // inverse-transposes between the CPU
+    // inverse-transposes of bind-shape and
+    // object-world. Exact for one influence;
+    // the standard approximation for blends
+    // (see Perf9190).
+    vec3 worldNormal = normalize (uObjNormalMatrix
+        * (normalSum * (uBindNormalMatrix * vNormal)));
 
     vTexCoordOut = vec2 (uTexMatrix * vec4 (vTexCoord, 0.0, 1.0));
 

@@ -187,6 +187,59 @@ public final class SpatialObjectIndex {
     private volatile long lastFullRebuildMs;
     private final AtomicBoolean objectsTaskQueued
             = new AtomicBoolean(false);
+    /* BUILD 9.197: a draw-list rebuild dispatched
+     * but not yet started on the spatial thread.
+     * updateDrawListIfNeeded consumes the request
+     * flag before execute(), so without this the
+     * drain loops could not tell a rebuild was
+     * waiting behind them (scan 66: heartbeat and
+     * watchdog dispatches deduped into the single
+     * queued task while the objects drain held the
+     * one spatial thread for over a minute). */
+    private final AtomicBoolean drawListTaskQueued9197
+            = new AtomicBoolean(false);
+    private volatile long yieldsAtLastRebuild9197;
+    private boolean rebuildWaiting9197() {
+        return this.drawListUpdateRequested.get()
+                || this.drawListTaskQueued9197.get();
+    }
+    /* BUILD 9.197: hand unprocessed drain entries
+     * back to the pending sets (never dropped --
+     * vanishing fence), request a rebuild if this
+     * drain changed anything, re-schedule the
+     * drain, and return so the queued high-
+     * priority draw-list task runs next. */
+    private void yieldObjectsDrain9197(
+            java.util.List<DrawListObjectEntry> upd,
+            int fromUpd,
+            java.util.List<DrawListObjectEntry> rem,
+            int fromRem, boolean changed) {
+        long requeued = 0L;
+        synchronized (this.objectUpdateRemoveLock) {
+            for (int i = fromUpd; i < upd.size(); i++) {
+                this.objectsToUpdate.add(upd.get(i));
+                requeued++;
+            }
+            for (int i = fromRem; i < rem.size(); i++) {
+                this.objectsToRemove.add(rem.get(i));
+                requeued++;
+            }
+        }
+        com.lumiyaviewer.lumiya.render.Perf9197
+                .entriesRequeued9197 += requeued;
+        com.lumiyaviewer.lumiya.render.Perf9197
+                .objectsYields9197++;
+        if (changed || this.spatialTree
+                .getDrawListChanged()
+                || this.spatialTree
+                        .getTreeWalkNeeded()) {
+            this.noteRebuildCause(0);
+            this.drawListUpdateRequested.set(true);
+        }
+        upd.clear();
+        rem.clear();
+        this.scheduleObjectsUpdate();
+    }
     private final AtomicBoolean terrainTaskQueued
             = new AtomicBoolean(false);
 
@@ -458,6 +511,8 @@ public final class SpatialObjectIndex {
          * either lands in this drain or enqueues
          * the next one. */
         this$0.terrainTaskQueued.set(false);
+        long drainStart9197 = System.currentTimeMillis();
+        boolean yielded9197 = false;
         Object value;
         int iIntValue;
         boolean z;
@@ -522,10 +577,32 @@ public final class SpatialObjectIndex {
                 z2 = true;
             }
           } catch (Throwable t) { z2 = true; }
+          /* BUILD 9.197: yield the spatial thread
+           * to a waiting draw-list rebuild; dirty
+           * patches stay queued, never dropped. */
+          if (com.lumiyaviewer.lumiya.render.Perf9197
+                  .drainYieldDue9197(drainStart9197,
+                          System.currentTimeMillis(),
+                          this$0.rebuildWaiting9197())) {
+              boolean more9197;
+              synchronized (this$0.terrainLock) {
+                  more9197 = !this$0.terrainDirty
+                          .isEmpty();
+              }
+              if (more9197) {
+                  com.lumiyaviewer.lumiya.render
+                          .Perf9197.terrainYields9197++;
+                  yielded9197 = true;
+                  break;
+              }
+          }
         }
         if (z2) {
             this$0.noteRebuildCause(0);
             this$0.drawListUpdateRequested.set(true);
+        }
+        if (yielded9197) {
+            this$0.scheduleTerrainUpdate();
         }
     }
 
@@ -537,6 +614,8 @@ public final class SpatialObjectIndex {
 
         @Override // java.lang.Runnable
         public void run() {
+            SpatialObjectIndex.this
+                    .drawListTaskQueued9197.set(false);
             int sampleToken9136 = com.lumiyaviewer.lumiya
                     .render.Perf9136.begin(
                     com.lumiyaviewer.lumiya.render.Perf9136
@@ -669,6 +748,36 @@ public final class SpatialObjectIndex {
                         SpatialObjectIndex.this.objectsInFrustrum = SpatialObjectIndex.this.getObjectsInCells(SpatialObjectIndex.this.avatarCountLimit, incremental);
                     SpatialObjectIndex.this.drawListRebuilds++;
                     long rebuildMs = System.currentTimeMillis();
+                    /* BUILD 9.197 recovery proof: a
+                     * rebuild completing after long
+                     * staleness, and whether a drain
+                     * yield freed the thread for it. */
+                    if (com.lumiyaviewer.lumiya.render
+                            .Perf9197.staleRecovery9197(
+                            SpatialObjectIndex.this
+                                    .lastDrawListRebuildMs,
+                            rebuildMs)) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9197
+                                .staleRecoveries9197++;
+                    }
+                    long yieldsNow9197 =
+                            com.lumiyaviewer.lumiya.render
+                                    .Perf9197
+                                    .objectsYields9197
+                            + com.lumiyaviewer.lumiya.render
+                                    .Perf9197
+                                    .terrainYields9197;
+                    if (yieldsNow9197
+                            > SpatialObjectIndex.this
+                                    .yieldsAtLastRebuild9197) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9197
+                                .rebuildsAfterYield9197++;
+                        SpatialObjectIndex.this
+                                .yieldsAtLastRebuild9197
+                                = yieldsNow9197;
+                    }
                     SpatialObjectIndex.this.lastDrawListRebuildMs = rebuildMs;
                     if (incremental) {
                         SpatialObjectIndex.this
@@ -729,6 +838,8 @@ public final class SpatialObjectIndex {
              * repeats when work arrived mid-drain,
              * which 9.128 handled by the next queued
              * run -- same entries, same order). */
+            long drainStart9197 =
+                    System.currentTimeMillis();
             while (true) {
             SpatialObjectIndex.this.objectsTaskQueued
                     .set(false);
@@ -741,9 +852,17 @@ public final class SpatialObjectIndex {
                  * OFF = exact 9.136 arrays. This task
                  * runs on the single spatial executor,
                  * so the lists cannot be re-entered. */
-                boolean reuse9137 =
-                        com.lumiyaviewer.lumiya.render
-                                .Perf9131.gcEnabled();
+                /* BUILD 9.189: unconditional reuse
+                 * (was gated behind gl_gc_reduction,
+                 * OFF in Nessa's scanned good set so
+                 * the toArray snapshots allocated
+                 * every run; spatialObjects ~3.9
+                 * MB/s in scan 54). Same snapshot-
+                 * under-lock, same order, cleared
+                 * after use, single spatial executor. */
+                boolean reuse9137 = true;
+                com.lumiyaviewer.lumiya.render.Perf9189
+                        .spatialSnapshotReuse9189++;
                 java.util.List<DrawListObjectEntry>
                         upd9137 = null;
                 java.util.List<DrawListObjectEntry>
@@ -799,6 +918,26 @@ public final class SpatialObjectIndex {
                 if (reuse9137) {
                     for (int ui = 0; ui < upd9137.size();
                             ui++) {
+                        /* BUILD 9.197: mid-batch yield
+                         * to a waiting rebuild; the
+                         * unprocessed tail is re-queued
+                         * whole, never dropped. */
+                        if (ui > 0 && (ui & 127) == 0
+                                && com.lumiyaviewer.lumiya
+                                        .render.Perf9197
+                                        .drainYieldDue9197(
+                                        drainStart9197,
+                                        System
+                                        .currentTimeMillis(),
+                                        SpatialObjectIndex
+                                        .this
+                                        .rebuildWaiting9197())) {
+                            SpatialObjectIndex.this
+                                    .yieldObjectsDrain9197(
+                                    upd9137, ui,
+                                    rem9137, 0, z);
+                            return;
+                        }
                         DrawListObjectEntry e =
                                 upd9137.get(ui);
                         try {
@@ -809,6 +948,23 @@ public final class SpatialObjectIndex {
                     }
                     for (int ri = 0; ri < rem9137.size();
                             ri++) {
+                        if (ri > 0 && (ri & 127) == 0
+                                && com.lumiyaviewer.lumiya
+                                        .render.Perf9197
+                                        .drainYieldDue9197(
+                                        drainStart9197,
+                                        System
+                                        .currentTimeMillis(),
+                                        SpatialObjectIndex
+                                        .this
+                                        .rebuildWaiting9197())) {
+                            SpatialObjectIndex.this
+                                    .yieldObjectsDrain9197(
+                                    upd9137,
+                                    upd9137.size(),
+                                    rem9137, ri, z);
+                            return;
+                        }
                         DrawListObjectEntry e =
                                 rem9137.get(ri);
                         try {
@@ -840,14 +996,33 @@ public final class SpatialObjectIndex {
                     SpatialObjectIndex.this.drawListUpdateRequested.set(true);
                 }
             }
+            boolean empty9197;
             synchronized (SpatialObjectIndex.this
                     .objectUpdateRemoveLock) {
-                if (SpatialObjectIndex.this.objectsToUpdate
-                                .isEmpty()
+                empty9197 = SpatialObjectIndex.this
+                                .objectsToUpdate.isEmpty()
                         && SpatialObjectIndex.this
-                                .objectsToRemove.isEmpty()) {
-                    break;
-                }
+                                .objectsToRemove.isEmpty();
+            }
+            if (empty9197) {
+                break;
+            }
+            /* BUILD 9.197: producers kept the drain
+             * alive past its budget while a rebuild
+             * waits -- re-schedule and yield instead
+             * of looping (scan 66 freeze). With no
+             * rebuild waiting this never fires and
+             * the drain is exact prior behaviour. */
+            if (com.lumiyaviewer.lumiya.render.Perf9197
+                    .drainYieldDue9197(drainStart9197,
+                            System.currentTimeMillis(),
+                            SpatialObjectIndex.this
+                                    .rebuildWaiting9197())) {
+                com.lumiyaviewer.lumiya.render.Perf9197
+                        .objectsYields9197++;
+                SpatialObjectIndex.this
+                        .scheduleObjectsUpdate();
+                return;
             }
             }
         }
@@ -1156,6 +1331,16 @@ public final class SpatialObjectIndex {
         this.dispatchRebuildCause = this.pendingRebuildCause;
         this.pendingRebuildCause = 0;
         this.lastRebuildDispatchMs = nowMs;
+        if (this.drawListTaskQueued9197
+                .getAndSet(true)) {
+            /* BUILD 9.197: dispatch deduped into
+             * the already-queued task (scan 66
+             * heartbeat/watchdog pattern); the
+             * queued task reads fresh state when
+             * the drain yields it the thread. */
+            com.lumiyaviewer.lumiya.render.Perf9197
+                    .dispatchWhileQueued9197++;
+        }
         this.spatialExecutor.execute(this.drawListUpdateTask);
         return true;
     }

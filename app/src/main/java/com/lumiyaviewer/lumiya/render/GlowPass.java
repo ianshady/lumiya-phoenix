@@ -422,6 +422,9 @@ public final class GlowPass {
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,
                 GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glEnable(GLES20.GL_CULL_FACE);
+        /* BUILD 9.190: glow restaged cull behind the
+         * shadow's back; next consumer re-queries. */
+        rc.cullShadow9190.invalidate();
         GLES20.glClearColor(0.1f, 0.1f, 0.5f, 1.0f);
         /* The blur program replaced the GL program and
          * unit-0 binding behind the renderer's back:

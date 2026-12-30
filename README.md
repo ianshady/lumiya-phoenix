@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.187** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.198** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.187** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.198** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -665,7 +665,23 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.187** is the current release. Since 9.184: Create rezzing
+**Build 9.198** is the current release. Since 9.187: the edit
+panel is compact and draggable, with a **Size** panel (tap, hold or
+type X/Y/Z, Cancel restores) and a side selector with a clear
+selected indicator shared by Colour, Texture and PBR. Settings →
+Graphics and performance → 3D view display gains **Show RAM usage**
+beside Show FPS. Avatar rendering is reworked for lower CPU cost:
+skinning palettes are computed once per used joint, worn outfits
+compile into grouped material batches under Grouped rigged draw
+(default on; off restores the previous submission), and sheer
+alpha layers such as stockings render correctly again
+(device-confirmed). Crowd stability work bounds compiled-outfit
+memory, throttles non-essential work only under sustained overload,
+keeps the draw list following the camera under heavy object
+updates, and walking up to an impostor within about 4 m now
+promotes them to full 3D by swapping with a farther full avatar,
+so the full-avatar count does not change.
+Build 9.187 before it, since 9.184: Create rezzing
 uses Firestorm's placement ray shape, a refused placement ends the
 attempt straight away with the simulator's message (and a plain hint
 on group land) instead of locking the button, and one automatic retry

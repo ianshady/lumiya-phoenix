@@ -147,6 +147,36 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
     }
 
+    /* BUILD 9.192 Phase 4 attachment-budget
+     * census class (Perf9192.shedClass9192):
+     * rigged mesh = core/clothing, kept; uncertain
+     * kept; particles, then flexi, then tiny
+     * (<5 cm every axis). Census only. */
+    public final int budgetClass9192() {
+        try {
+            DrawablePrim prim = this.drawablePrim;
+            boolean core = prim != null
+                    && prim.getIsRiggedMesh();
+            float sx = Math.abs(this.objCoordsData[
+                    this.objCoordsScale]);
+            float sy = Math.abs(this.objCoordsData[
+                    this.objCoordsScale + 1]);
+            float sz = Math.abs(this.objCoordsData[
+                    this.objCoordsScale + 2]);
+            boolean tiny = sx > 0.0f && sx < 0.05f
+                    && sy > 0.0f && sy < 0.05f
+                    && sz > 0.0f && sz < 0.05f;
+            return Perf9192.shedClass9192(
+                    this.objInfo != null
+                            && this.objInfo.particleData
+                                    != null,
+                    this.flexibleInfo != null, tiny,
+                    core, this.objInfo == null);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     /* BUILD 9.77 halo early-out (see GlowPass). */
     public final boolean hasGlowFace() {
         DrawablePrim prim = this.drawablePrim;

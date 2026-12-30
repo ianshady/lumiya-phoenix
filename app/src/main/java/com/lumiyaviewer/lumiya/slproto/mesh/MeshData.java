@@ -843,6 +843,26 @@ public class MeshData {
                 && this.glWeightsBuffer != null;
     }
 
+    /* BUILD 9.191 outfit compilation: rigging data
+     * view plus CPU influence buffers, built on the
+     * calling (render) thread if absent so the
+     * background compiler only ever reads them.
+     * Returns null when this mesh is not rigged. */
+    public final MeshRiggingData riggingData9191() {
+        return this.riggingData;
+    }
+
+    public final MeshWeightsBuffer
+            ensureInfluenceBuffers9191() {
+        if (this.riggingData == null) {
+            return null;
+        }
+        if (this.weightsBuffer == null) {
+            this.weightsBuffer = makeInfluenceBuffers();
+        }
+        return this.weightsBuffer;
+    }
+
     public final void SetupBuffers30(RenderContext renderContext) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         renderContext.bindRiggingMeshData(this.riggingData);
@@ -852,7 +872,24 @@ public class MeshData {
         float[] fArr = this.bindShapeMatrix;
         Intrinsics.checkNotNull(fArr);
         GLES20.glUniformMatrix4fv(i, 1, false, fArr, 0);
+        /* BUILD 9.190: inverse-transpose of the
+         * bind-shape matrix for palette normals;
+         * cached per mesh (bind shape is asset
+         * data), scratch-free after first draw. */
+        if (riggedMeshProgram30.uBindNormalMatrix >= 0) {
+            if (this.bindNormal9190 == null) {
+                this.bindNormal9190 = new float[9];
+                com.lumiyaviewer.lumiya.render.Perf9190
+                        .normalMatrix9190(fArr, 0,
+                                this.bindNormal9190);
+            }
+            GLES20.glUniformMatrix3fv(
+                    riggedMeshProgram30.uBindNormalMatrix,
+                    1, false, this.bindNormal9190, 0);
+        }
     }
+
+    private float[] bindNormal9190;
 
     public final void SetupFace30(RenderContext renderContext, int i) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");

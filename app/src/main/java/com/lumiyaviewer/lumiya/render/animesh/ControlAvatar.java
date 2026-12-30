@@ -2059,6 +2059,11 @@ public final class ControlAvatar {
         RiggedMeshProgram30 program = renderContext.currentRiggedMeshProgram;
         if (program != null) {
             renderContext.glObjWorldApplyMatrix(program.uObjWorldMatrix);
+            /* BUILD 9.190: normal matrix follows the
+             * composed model exactly as uObjWorld
+             * does (build 68 placement). */
+            renderContext.glObjWorldApplyNormalMatrix9190(
+                    program.uObjNormalMatrix);
         }
         return top;
     }
@@ -2112,22 +2117,11 @@ public final class ControlAvatar {
         composeModelMatrix(renderContext, this.modelMatrix);
         if (renderContext.getHasGL30()) {
             if (pass == 1) {
+                /* BUILD 9.190: palette against this
+                 * control skeleton; no AnimationData
+                 * UBO upload. */
+                renderContext.skinSkeleton9190 = skel;
                 renderContext.setupRiggedMeshProgram(true);
-                boolean created = false;
-                if (this.jointMatrixBuffer == null && renderContext.currentRiggedMeshProgram != null) {
-                    this.jointMatrixBuffer = new GLLoadableBuffer(
-                            new DirectByteBuffer(renderContext.currentRiggedMeshProgram.uAnimationDataBlockSize));
-                    created = true;
-                }
-                if (this.jointMatrixBuffer != null) {
-                    if (this.jointMatrixUpdated || created) {
-                        this.jointMatrixBuffer.getRawBuffer().loadFromFloatArray(0,
-                                skel.getJointWorldMatrix(), 0,
-                                (SLSkeletonBoneID.VALUES.length + 47) * 16);
-                    }
-                    this.jointMatrixBuffer.BindUniformDynamic(renderContext, 1,
-                            this.jointMatrixUpdated || created);
-                }
                 this.jointMatrixUpdated = false;
                 renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
                 // BUILD 68: deliver the composed model to the
@@ -2138,13 +2132,8 @@ public final class ControlAvatar {
                 renderContext.clearRiggedMeshProgram();
                 return flags;
             } else if (pass == 2) {
+                renderContext.skinSkeleton9190 = skel;
                 renderContext.setupRiggedMeshProgram(false);
-                if (this.jointMatrixBuffer != null) {
-                    // Avatars draw between the world passes and rebind
-                    // slot 1 with their own joint buffer; rebind ours
-                    // (contents unchanged, no re-upload).
-                    this.jointMatrixBuffer.BindUniformDynamic(renderContext, 1, false);
-                }
                 renderContext.glObjWorldPushAndLoadMatrixf(this.modelMatrix, 0);
                 // BUILD 68: as pass 1 -- the setup for this pass
                 // likewise snapshotted the pre-push stack top.

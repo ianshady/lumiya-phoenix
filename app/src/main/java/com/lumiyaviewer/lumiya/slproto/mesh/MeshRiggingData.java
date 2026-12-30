@@ -48,22 +48,23 @@ public class MeshRiggingData {
     }
 
 
+    /* BUILD 9.190: skinning palette cache. Keyed
+     * on (skeleton, poseVersion9190); palette
+     * floats and the UBO staging buffer are reused
+     * (no per-frame allocation). */
+    private float[] palette9190;
+    private AvatarSkeleton paletteSkeleton9190;
+    private int palettePose9190 = -1;
+
     private final DirectByteBuffer PrepareRiggingUniformBuffer(RenderContext renderContext) {
         RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
         Intrinsics.checkNotNull(riggedMeshProgram30);
-        DirectByteBuffer directByteBuffer = new DirectByteBuffer(riggedMeshProgram30.uRiggingDataBlockSize);
-        int length = this.joints.length;
-        for (int i = 0; i < length; i++) {
-            directByteBuffer.putRawInt(riggedMeshProgram30.uJointMapOffset + (riggedMeshProgram30.uJointMapArrayStride * i), this.joints[i]);
+        int size = riggedMeshProgram30.uSkinPaletteBlockSize;
+        if (size <= 0) {
+            size = 256 * com.lumiyaviewer.lumiya.render
+                    .Perf9190.BYTES_PER_JOINT_9190;
         }
-        int length2 = this.joints.length;
-        for (int i2 = 0; i2 < length2; i2++) {
-            int i3 = (riggedMeshProgram30.uJointMatricesOffset + (riggedMeshProgram30.uJointMatricesArrayStride * i2)) / 4;
-            for (int i4 = 0; i4 < 4; i4++) {
-                directByteBuffer.loadFromFloatArray(((riggedMeshProgram30.uJointMatricesColumnStride * i4) / 4) + i3, this.jointMatrices, (i2 * 16) + (i4 * 4), 4);
-            }
-        }
-        return directByteBuffer;
+        return new DirectByteBuffer(size);
     }
 
     public final void PrepareInfluenceBuffers$app_debug(RenderContext renderContext, float[] fArr) {
@@ -83,10 +84,70 @@ public class MeshRiggingData {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (this.glRiggingDataBuffer == null) {
             this.glRiggingDataBuffer = new GLLoadableBuffer(PrepareRiggingUniformBuffer(renderContext));
+            this.palettePose9190 = -1;
+            this.paletteSkeleton9190 = null;
         }
-        GLLoadableBuffer gLLoadableBuffer = this.glRiggingDataBuffer;
-        Intrinsics.checkNotNull(gLLoadableBuffer);
-        gLLoadableBuffer.BindUniform(renderContext, 2);
+        AvatarSkeleton skeleton = renderContext.skinSkeleton9190;
+        boolean recompute = skeleton != this.paletteSkeleton9190
+                || skeleton == null
+                || skeleton.poseVersion9190 != this.palettePose9190;
+        int used = this.joints.length;
+        if (recompute) {
+            if (this.palette9190 == null
+                    || this.palette9190.length
+                            < used * com.lumiyaviewer.lumiya
+                                    .render.Perf9190
+                                    .FLOATS_PER_JOINT_9190) {
+                this.palette9190 = new float[Math.max(1, used)
+                        * com.lumiyaviewer.lumiya.render
+                                .Perf9190
+                                .FLOATS_PER_JOINT_9190];
+            }
+            if (skeleton == null) {
+                com.lumiyaviewer.lumiya.render.Perf9190
+                        .paletteNoSkeleton9190++;
+            }
+            com.lumiyaviewer.lumiya.render.Perf9190
+                    .computePalette9190(
+                            skeleton == null ? null
+                                    : skeleton
+                                            .getJointWorldMatrix(),
+                            this.joints, this.jointMatrices,
+                            this.palette9190);
+            this.glRiggingDataBuffer.getRawBuffer()
+                    .loadFromFloatArray(0, this.palette9190,
+                            0, used * com.lumiyaviewer
+                                    .lumiya.render.Perf9190
+                                    .FLOATS_PER_JOINT_9190);
+            this.paletteSkeleton9190 = skeleton;
+            this.palettePose9190 = skeleton == null
+                    ? -1 : skeleton.poseVersion9190;
+            com.lumiyaviewer.lumiya.render.Perf9190
+                    .paletteRecomputes9190++;
+            com.lumiyaviewer.lumiya.render.Perf9190
+                    .paletteJoints9190 += used;
+            com.lumiyaviewer.lumiya.render.Perf9190
+                    .paletteBytes9190 += (long) used
+                    * com.lumiyaviewer.lumiya.render
+                            .Perf9190.BYTES_PER_JOINT_9190;
+            com.lumiyaviewer.lumiya.render.Perf9190
+                    .lastJoints9190 = used;
+            if (used > com.lumiyaviewer.lumiya.render
+                    .Perf9190.maxJoints9190) {
+                com.lumiyaviewer.lumiya.render.Perf9190
+                        .maxJoints9190 = used;
+            }
+        } else {
+            com.lumiyaviewer.lumiya.render.Perf9190
+                    .paletteCacheHits9190++;
+        }
+        com.lumiyaviewer.lumiya.render.Perf9190
+                .paletteBinds9190++;
+        this.glRiggingDataBuffer.BindUniformDynamicRange9190(
+                renderContext, 2,
+                used * com.lumiyaviewer.lumiya.render
+                        .Perf9190.BYTES_PER_JOINT_9190,
+                recompute);
     }
 
     public final void UpdateRigged$app_debug(MeshFace meshFace, float[] fArr, DirectByteBuffer directByteBuffer, int i) {
@@ -154,6 +215,19 @@ public class MeshRiggingData {
 
     public int hashCode() {
         return this.hashCodeValue;
+    }
+
+    /* BUILD 9.191 outfit compilation: read-only
+     * views of the used-joint list and inverse-bind
+     * matrices (16 floats per used joint). Callers
+     * must not mutate; palette entries deduplicate
+     * on exact float equality of these values. */
+    public final int[] joints9191() {
+        return this.joints;
+    }
+
+    public final float[] jointMatrices9191() {
+        return this.jointMatrices;
     }
 
     public final boolean fitsGL20() {

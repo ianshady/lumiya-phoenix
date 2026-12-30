@@ -857,6 +857,13 @@ public final class DrawableGeometry implements GLCleanable {
         return this.IndexBuffer.getShort(index) & 0xFFFF;
     }
 
+    /* BUILD 9.191: mesh data for outfit compilation
+     * (rigging, bind shape, influences). Read-only;
+     * null for prim/sculpt geometry. */
+    public final MeshData meshData9191() {
+        return this.meshData;
+    }
+
 
 
     /* BUILD 9.129 cross-object instancing submit

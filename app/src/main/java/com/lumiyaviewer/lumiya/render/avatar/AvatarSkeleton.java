@@ -417,11 +417,17 @@ public final class AvatarSkeleton extends SLDefaultSkeleton {
         }
     }
 
+    /* BUILD 9.190: pose stamp for the skinning
+     * palette cache; bumped on every pose compose
+     * (bones + attachment slots). */
+    public int poseVersion9190;
+
     @Override // com.lumiyaviewer.lumiya.slproto.avatar.SLSkeleton
     public void UpdateGlobalPositions(AnimationSkeletonData animationSkeletonData) {
         Intrinsics.checkNotNullParameter(animationSkeletonData, "animationSkeletonData");
         super.UpdateGlobalPositions(animationSkeletonData);
         updateAttachmentMatrix();
+        this.poseVersion9190++;
     }
 
     public final SLSkeletonBone getAnimatedBone(int index) {

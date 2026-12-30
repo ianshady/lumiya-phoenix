@@ -772,6 +772,16 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
                         other.drawableTextureParams);
     }
 
+    /* BUILD 9.193: value hash of the texture
+     * params (AutoValue equals/hashCode), for the
+     * packet sort key. Equal params hash equal
+     * across holders/prims, unlike the 9.192
+     * identity hash that kept same-state packets
+     * apart (Perf9193). */
+    public final int paramsHash9193() {
+        return this.drawableTextureParams.hashCode();
+    }
+
     /* BUILD 9.169: holder verdict equality for
      * batch-verification reuse (Perf9169). Caller
      * guarantees equal texture params and identical

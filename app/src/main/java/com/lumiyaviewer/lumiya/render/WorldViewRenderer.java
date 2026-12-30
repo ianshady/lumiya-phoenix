@@ -1022,6 +1022,9 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                     GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
                 }
                 GLES20.glEnable(2884);
+                /* BUILD 9.190: frame-start cull state;
+                 * shadow re-queries once. */
+                renderContext.cullShadow9190.invalidate();
                 GLES20.glEnable(2929);
                 GLES20.glEnable(3042);
                 GLES20.glBlendFunc(770, 771);
@@ -2261,8 +2264,23 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                 finishedList == null ? -1
                         : finishedList.terrain.size());
         this.currentDrawList = null;
+        /* BUILD 9.189 dev wait split: finishTail =
+         * draw-list update + watchdog after the
+         * FrameStats stamp (Perf9189, dev only). */
+        long tFinish9189 = com.lumiyaviewer.lumiya
+                .render.Perf9189.dumpEnabled9189
+                ? System.nanoTime() : 0L;
         RenderContext rc = this.renderContext.get();
         if (rc == null) {
+            if (tFinish9189 != 0L) {
+                long now9189 = System.nanoTime();
+                com.lumiyaviewer.lumiya.render
+                        .Perf9189.noteWaitPart9189(0,
+                                now9189 - tFinish9189);
+                com.lumiyaviewer.lumiya.render
+                        .Perf9189.noteFinishEnd9189(
+                                now9189);
+            }
             return;
         }
         if ((this.previousFrameTime > this.lastDrawListUpdateTime + MIN_DRAW_LIST_UPDATE_INTERVAL || this.drawListUpdateFrameCount <= 0) && rc.getDrawableStore().spatialObjectIndex.updateDrawListIfNeeded()) {
@@ -2279,6 +2297,35 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
          * a consumed/latched draw-list request cannot leave
          * the world vanished while standing still. */
         long nowMs = System.currentTimeMillis();
+        /* BUILD 9.196 governor sample (throttled
+         * inside Perf9196, allocation-free,
+         * fail-open on any unmeasured input) and
+         * watchdog cap so the draw list cannot
+         * sit stale for the 30 s backoff while
+         * overloaded. Not engaged = exact prior. */
+        try {
+            Runtime rt9196 = Runtime.getRuntime();
+            long max9196 = rt9196.maxMemory();
+            int heapPct9196 = max9196 > 0L
+                    ? (int) ((rt9196.totalMemory()
+                            - rt9196.freeMemory())
+                            * 100L / max9196)
+                    : -1;
+            int queue9196 = -1;
+            try {
+                queue9196 = PrimComputeExecutor
+                        .INSTANCE.getInstance()
+                        .getQueue().size();
+            } catch (Throwable ignored9196) {
+            }
+            Perf9196.sample9196(nowMs,
+                    this.currentFps, heapPct9196,
+                    queue9196);
+        } catch (Throwable ignored9196) {
+        }
+        this.watchdogIntervalMs = Perf9196
+                .watchdogInterval9196(
+                        this.watchdogIntervalMs);
         SpatialObjectIndex idx =
                 rc.getDrawableStore().spatialObjectIndex;
         if (idx != null && !idx.isInitialUpdateCompleted()) {
@@ -2305,6 +2352,16 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
             this.watchdogLastFrustrum = frustrum;
             idx.requestDrawListRebuild();
         }
+        if (tFinish9189 != 0L) {
+            long now9189 = System.nanoTime();
+            com.lumiyaviewer.lumiya.render.Perf9189
+                    .noteWaitPart9189(0,
+                            now9189 - tFinish9189);
+            com.lumiyaviewer.lumiya.render.Perf9189
+                    .noteFinishEnd9189(now9189);
+            com.lumiyaviewer.lumiya.render.Perf9189
+                    .sampleGc9189();
+        }
     }
 
     /* JADX WARN: Code duplicated, block: B:65:0x022d  */
@@ -2314,7 +2371,26 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
         DrawList drawList;
         long j;
         this.headTransformCompat = headTransform;
+        /* BUILD 9.189 dev wait split: presentIdle
+         * (finish end -> here: swap/vsync/
+         * scheduling), queuedTasks (render-thread
+         * queued work), prepareHead (rest until
+         * paceStart). Dev only (Perf9189). */
+        long tPrep9189 = com.lumiyaviewer.lumiya
+                .render.Perf9189.dumpEnabled9189
+                ? System.nanoTime() : 0L;
+        if (tPrep9189 != 0L) {
+            com.lumiyaviewer.lumiya.render.Perf9189
+                    .notePrepareStart9189(tPrep9189);
+        }
         this.renderThreadExecutor.runQueuedTasks();
+        long queued9189 = 0L;
+        if (tPrep9189 != 0L) {
+            queued9189 = System.nanoTime()
+                    - tPrep9189;
+            com.lumiyaviewer.lumiya.render.Perf9189
+                    .noteWaitPart9189(1, queued9189);
+        }
         if (this.drawingEnabled.get() && (rc = this.renderContext.get()) != null) {
             /* BUILD 9.81: monotonic deadline pacing (see
              * RenderSettings.frameDeadlineNs). Stamp AFTER
@@ -2325,6 +2401,12 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
             /* BUILD 9.114: frame timing stamps (see
              * FrameStats); pace start before the cap
              * sleep, render start after it. */
+            if (tPrep9189 != 0L) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9189.noteWaitPart9189(2,
+                                nowNs - tPrep9189
+                                        - queued9189);
+            }
             FrameStats.INSTANCE.paceStart(nowNs);
             long deadlineNs = RenderSettings.frameDeadlineNs(
                     this.frameDeadlineNs, nowNs, this.frameCapFps);
@@ -2387,6 +2469,10 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
              * counters. */
             com.lumiyaviewer.lumiya.render.Perf9173
                     .beginFrame9173();
+            /* BUILD 9.189: rotate subset/fallback
+             * counters. */
+            com.lumiyaviewer.lumiya.render.Perf9189
+                    .beginFrame9189();
             /* BUILD 9.174: rotate census counters
              * (dev probe; no-op fold when off). */
             com.lumiyaviewer.lumiya.render.Perf9174

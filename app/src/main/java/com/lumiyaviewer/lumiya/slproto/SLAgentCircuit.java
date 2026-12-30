@@ -3003,6 +3003,57 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
                 .sends9159++;
     }
 
+    /* BUILD 9.188 Size send, Firestorm shape:
+     * LLPanelObject::sendScale sends
+     * sendMultipleUpdate(UPD_SCALE |
+     * UPD_POSITION); LLSelectMgr adds
+     * UPD_LINKED_SETS when not editing linked
+     * parts, so this root send stretches the
+     * whole linkset. Data order is position
+     * then scale (packMultipleUpdate order,
+     * rotation absent). Coalesced by the
+     * activity exactly like move: local
+     * prediction per step, at most one
+     * unreliable send per hold interval, one
+     * reliable flush on release/Done. */
+    public final void sendObjectSize9188(int localID,
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 position,
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 scale,
+            boolean reliable) {
+        if (localID == 0 || position == null
+                || scale == null
+                || !Float.isFinite(position.getX())
+                || !Float.isFinite(position.getY())
+                || !Float.isFinite(position.getZ())) {
+            return;
+        }
+        MultipleObjectUpdate msg =
+                new MultipleObjectUpdate();
+        msg.AgentData_Field.AgentID =
+                getCircuitInfo().agentID;
+        msg.AgentData_Field.SessionID =
+                getCircuitInfo().sessionID;
+        MultipleObjectUpdate.ObjectData objectData =
+                new MultipleObjectUpdate.ObjectData();
+        objectData.ObjectLocalID = localID;
+        objectData.Type = com.lumiyaviewer.lumiya
+                .render.Perf9188.UPD_TYPE_SIZE9188;
+        objectData.Data = com.lumiyaviewer.lumiya
+                .render.Perf9188.packSizeData9188(
+                        position.getX(),
+                        position.getY(),
+                        position.getZ(),
+                        scale.getX(), scale.getY(),
+                        scale.getZ());
+        msg.ObjectData_Fields.add(objectData);
+        msg.setReliable(reliable);
+        SendMessage(msg);
+        com.lumiyaviewer.lumiya.render.Perf9188
+                .sizeSends9188++;
+    }
+
     /* Dev-scan seams (read-only). */
     public final int simSelectedCount() {
         return this.simSelectedLocalIDs.size();

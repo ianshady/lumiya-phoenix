@@ -88,6 +88,53 @@ public final class RenderContext {
     private final GLLoadedTexture crosshairTexture;
     private PrimProgram curPrimProgram;
     public RiggedMeshProgram30 currentRiggedMeshProgram;
+    /* BUILD 9.190: skeleton whose pose the GL30
+     * skinning palette is computed against; set by
+     * DrawableAttachments / ControlAvatar before
+     * rigged draws. Cull shadow: see Perf9190. */
+    public com.lumiyaviewer.lumiya.render.avatar.AvatarSkeleton skinSkeleton9190;
+    public final Perf9190.CullShadow9190 cullShadow9190 =
+            new Perf9190.CullShadow9190();
+    private final float[] normalScratch9190 = new float[9];
+    private final float[] objWorldScratch9190 = new float[16];
+
+    /* BUILD 9.190: is cull-face currently on?
+     * Shadow first; unknown queries GL once
+     * (fail-open) and records the answer. */
+    public final boolean cullWasOn9190(boolean es1) {
+        int known = this.cullShadow9190.known();
+        if (known >= 0) {
+            Perf9190.cullShadowHits9190++;
+            return known == 1;
+        }
+        boolean on = es1
+                ? android.opengl.GLES11.glIsEnabled(2884)
+                : GLES20.glIsEnabled(2884);
+        Perf9190.cullQueries9190++;
+        this.cullShadow9190.noteSet(on);
+        return on;
+    }
+
+    public final void noteCullSet9190(boolean on) {
+        this.cullShadow9190.noteSet(on);
+        Perf9190.cullToggles9190++;
+    }
+
+    /* BUILD 9.190: upload inverse-transpose of the
+     * objWorld stack top as a mat3 uniform. */
+    public final void glObjWorldApplyNormalMatrix9190(
+            int uniformLocation) {
+        if (uniformLocation < 0) {
+            return;
+        }
+        this.objWorldMatrix.getMatrix(
+                this.objWorldScratch9190, 0);
+        Perf9190.normalMatrix9190(
+                this.objWorldScratch9190, 0,
+                this.normalScratch9190);
+        GLES20.glUniformMatrix3fv(uniformLocation, 1,
+                false, this.normalScratch9190, 0);
+    }
     private float drawDistance;
     private final DrawableStore drawableStore;
     private final RawShaderProgram extTextureProgram;
@@ -864,6 +911,14 @@ public final class RenderContext {
         }
     }
 
+    /* BUILD 9.191: a compiled outfit chunk bound
+     * its own palette to binding 2; the per-mesh
+     * rigging cache must not believe a mesh palette
+     * is still bound afterwards. */
+    public final void noteOutfitPaletteBound9191() {
+        this.boundMeshRiggingData = null;
+    }
+
     public final void bindRiggingMeshData(MeshRiggingData meshRiggingData) {
         if (this.boundMeshRiggingData != meshRiggingData) {
             if (meshRiggingData != null) {
@@ -878,6 +933,9 @@ public final class RenderContext {
     }
 
     public final void clearRiggedMeshProgram() {
+        /* BUILD 9.190: pass boundary -- cull state
+         * may be restaged by the next pass owner. */
+        this.cullShadow9190.invalidate();
         this.stagedMaterialCache.invalidate();
         this.shaderStateCache9131.invalidate();
         this.currentRiggedMeshProgram = null;
@@ -1270,6 +1328,12 @@ public final class RenderContext {
         RiggedMeshProgram30 riggedMeshProgram32 = this.currentRiggedMeshProgram;
         Intrinsics.checkNotNull(riggedMeshProgram32);
         glObjWorldApplyMatrix(riggedMeshProgram32.uObjWorldMatrix);
+        /* BUILD 9.190: normal matrix beside the
+         * object-world matrix it derives from;
+         * cull shadow re-queries once per pass. */
+        this.cullShadow9190.invalidate();
+        glObjWorldApplyNormalMatrix9190(
+                riggedMeshProgram32.uObjNormalMatrix);
         RiggedMeshProgram30 riggedMeshProgram33 = this.currentRiggedMeshProgram;
         Intrinsics.checkNotNull(riggedMeshProgram33);
         glObjScaleApplyVector(riggedMeshProgram33.uObjCoordScale);

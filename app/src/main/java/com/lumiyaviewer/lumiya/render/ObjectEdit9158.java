@@ -203,6 +203,7 @@ public final class ObjectEdit9158 {
          * it arms on the first real step). */
         canonical9165(qx, qy, qz, qw, editQuat9165);
         lastStepMs9165 = 0L;
+        sizeGuard9188 = false;
         radius9158 = gizmoRadius9158(radius, 0.0f);
         mode9158 = MODE_POS9158;
         active9158 = true;
@@ -211,6 +212,7 @@ public final class ObjectEdit9158 {
 
     public static void end9158() {
         active9158 = false;
+        sizeGuard9188 = false;
         targetLocalID9158 = 0;
         mode9158 = MODE_POS9158;
     }
@@ -284,6 +286,13 @@ public final class ObjectEdit9158 {
     public static volatile long lastStepMs9165;
     public static final long ECHO_GUARD_MS9165 =
             2000L;
+    /* BUILD 9.188 Size: live edit scale for the
+     * same stale-echo guard (a pre-size echo must
+     * not snap the predicted size back), armed
+     * only once a size step happens. */
+    public static final float[] editScale9188 =
+            {0.5f, 0.5f, 0.5f};
+    public static volatile boolean sizeGuard9188;
 
     /* BUILD 9.165: canonical hemisphere form.
      * Writes (x,y,z,w) into out[0..3], negated as a
@@ -341,6 +350,21 @@ public final class ObjectEdit9158 {
                 editQuat9165)) {
             canonicalised9165++;
         }
+        lastStepMs9165 = nowMs;
+    }
+
+    /* BUILD 9.188: record the live edit scale
+     * for the echo guard and arm it. */
+    public static void noteEditScale9188(
+            float sx, float sy, float sz,
+            long nowMs) {
+        editScale9188[0] = Perf9188
+                .clampSize9188(sx);
+        editScale9188[1] = Perf9188
+                .clampSize9188(sy);
+        editScale9188[2] = Perf9188
+                .clampSize9188(sz);
+        sizeGuard9188 = true;
         lastStepMs9165 = nowMs;
     }
 
@@ -488,7 +512,8 @@ public final class ObjectEdit9158 {
                 + " canonicalised9165="
                 + canonicalised9165
                 + " echoGuarded9165="
-                + echoGuarded9165;
+                + echoGuarded9165
+                + " " + Perf9188.summary9188();
     }
 
     public static void resetForTest() {
@@ -507,6 +532,8 @@ public final class ObjectEdit9158 {
         canonicalised9165 = 0L;
         echoGuarded9165 = 0L;
         lastStepMs9165 = 0L;
+        sizeGuard9188 = false;
+        Perf9188.resetForTest();
         editQuat9165[0] = 0.0f;
         editQuat9165[1] = 0.0f;
         editQuat9165[2] = 0.0f;

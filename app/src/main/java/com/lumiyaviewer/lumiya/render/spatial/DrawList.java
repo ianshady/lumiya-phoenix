@@ -287,6 +287,10 @@ public final class DrawList {
                         AvatarDistancePolicy
                                 .AGGREGATE_COMPLEXITY_BUDGET,
                         n);
+        /* BUILD 9.198: near-impostor promotion
+         * counters (dev scan reads the summary). */
+        com.lumiyaviewer.lumiya.render.Perf9198.note9198(
+                result, this.avatarCountLimit);
         this.avatarFullCount = result.fullCount;
         this.avatarSimplifiedCount = result.simplifiedCount;
         this.avatarNamesOnlyCount = result.namesOnlyCount;

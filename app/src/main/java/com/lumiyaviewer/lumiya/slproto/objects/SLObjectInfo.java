@@ -1959,6 +1959,16 @@ public abstract class SLObjectInfo implements Identifiable<UUID>, GLTFMaterialSt
             float[] q = com.lumiyaviewer.lumiya.render
                     .ObjectEdit9158.editQuat9165;
             this.objectCoords.set(0, c[0], c[1], c[2]);
+            /* BUILD 9.188: re-assert the predicted
+             * size too, once a size step armed it. */
+            if (com.lumiyaviewer.lumiya.render
+                    .ObjectEdit9158.sizeGuard9188) {
+                float[] sc = com.lumiyaviewer.lumiya
+                        .render.ObjectEdit9158
+                        .editScale9188;
+                this.objectCoords.set(1, sc[0],
+                        sc[1], sc[2]);
+            }
             if (this.rotation != null) {
                 this.rotation.setComponents9134(
                         q[0], q[1], q[2], q[3]);

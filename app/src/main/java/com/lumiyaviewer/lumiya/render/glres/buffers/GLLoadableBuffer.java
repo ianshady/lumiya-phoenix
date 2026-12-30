@@ -97,6 +97,30 @@ public final class GLLoadableBuffer implements GLCleanable {
         GLES20.glVertexAttribPointer(attribIndex, size, type, false, stride, offset);
     }
 
+    /* BUILD 9.191: Bind20 with normalised integer
+     * attributes (packed outfit vertex: snorm8
+     * normal, unorm8 weights). Same buffer lifecycle
+     * as Bind20; only the pointer normalisation
+     * differs. */
+    public final void Bind20Normalized9191(RenderContext renderContext, int attribIndex, int size, int type, int stride, int offset) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        if (this.glBuffer == null) {
+            renderContext.keepBuffer(this.rawBuffer);
+            this.glBuffer = new GLBuffer(renderContext.getGlResourceManager(), this.rawBuffer);
+            GLBuffer gLBuffer = this.glBuffer;
+            Intrinsics.checkNotNull(gLBuffer);
+            GLES20.glBindBuffer(34962, gLBuffer.handle);
+            GLES20.glBufferData(34962, this.rawBuffer.getCapacity(), this.rawBuffer.asByteBuffer(), 35044);
+            renderContext.getGlResourceManager().addCleanable(this);
+        } else {
+            GLBuffer gLBuffer2 = this.glBuffer;
+            Intrinsics.checkNotNull(gLBuffer2);
+            GLES20.glBindBuffer(34962, gLBuffer2.handle);
+        }
+        GLES20.glEnableVertexAttribArray(attribIndex);
+        GLES20.glVertexAttribPointer(attribIndex, size, type, true, stride, offset);
+    }
+
     public final void Bind30Integer(RenderContext renderContext, int attribIndex, int size, int type, int stride, int offset) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (this.glBuffer == null) {
@@ -189,6 +213,162 @@ public final class GLLoadableBuffer implements GLCleanable {
         }
     }
 
+    /* BUILD 9.190: bind as UBO and upload only the
+     * first `bytes` (used palette joints), orphaning
+     * first so the driver need not sync against the
+     * previous frame's draw. Buffer capacity stays
+     * the full declared block size. */
+    public final void BindUniformDynamicRange9190(
+            RenderContext renderContext, int bindingPoint,
+            int bytes, boolean needsUpdate) {
+        Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        boolean isNew = false;
+        if (this.glBuffer == null) {
+            this.glBuffer = new GLBuffer(renderContext.getGlResourceManager(), this.rawBuffer);
+            renderContext.getGlResourceManager().addCleanable(this);
+            isNew = true;
+        }
+        GLBuffer gLBuffer = this.glBuffer;
+        Intrinsics.checkNotNull(gLBuffer);
+        GLES30.glBindBufferBase(35345, bindingPoint, gLBuffer.handle);
+        if (isNew || needsUpdate) {
+            int capacity = this.rawBuffer.getCapacity();
+            int upload = Math.min(bytes, capacity);
+            GLES20.glBufferData(35345, capacity, null, 35048);
+            if (upload > 0) {
+                GLES20.glBufferSubData(35345, 0, upload,
+                        this.rawBuffer.asByteBuffer());
+            }
+        }
+    }
+
+    /* BUILD 9.193: palette dirty-range upload.
+     * When dirtyBytes > 0 and the GL buffer
+     * already exists, upload only that span of
+     * the raw buffer with glBufferSubData and no
+     * orphan (the caller gates this to spans at
+     * most half the palette, Perf9193); otherwise
+     * the exact 9.190 orphan + full-range upload.
+     * The raw buffer must already hold the new
+     * bytes at dirtyFirstByte. Returns true when
+     * the dirty path ran. */
+    public final boolean BindUniformDirty9193(
+            RenderContext renderContext,
+            int bindingPoint, int bytes,
+            int dirtyFirstByte, int dirtyBytes) {
+        Intrinsics.checkNotNullParameter(
+                renderContext, "renderContext");
+        boolean isNew = false;
+        if (this.glBuffer == null) {
+            this.glBuffer = new GLBuffer(
+                    renderContext.getGlResourceManager(),
+                    this.rawBuffer);
+            renderContext.getGlResourceManager()
+                    .addCleanable(this);
+            isNew = true;
+        }
+        GLBuffer gLBuffer = this.glBuffer;
+        Intrinsics.checkNotNull(gLBuffer);
+        GLES30.glBindBufferBase(35345, bindingPoint,
+                gLBuffer.handle);
+        int capacity = this.rawBuffer.getCapacity();
+        if (!isNew && dirtyBytes > 0
+                && dirtyFirstByte >= 0
+                && dirtyFirstByte + dirtyBytes
+                        <= Math.min(bytes, capacity)) {
+            ByteBuffer view = this.rawBuffer
+                    .asByteBuffer().duplicate();
+            view.position(dirtyFirstByte);
+            view.limit(dirtyFirstByte + dirtyBytes);
+            GLES20.glBufferSubData(35345,
+                    dirtyFirstByte, dirtyBytes, view);
+            return true;
+        }
+        int upload = Math.min(bytes, capacity);
+        GLES20.glBufferData(35345, capacity, null,
+                35048);
+        if (upload > 0) {
+            GLES20.glBufferSubData(35345, 0, upload,
+                    this.rawBuffer.asByteBuffer());
+        }
+        return false;
+    }
+
+    /* BUILD 9.194: palette dirty-RUN upload.
+     * runs holds (firstJoint, jointCount) pairs;
+     * each run uploads only its span of the raw
+     * buffer with glBufferSubData and no orphan
+     * (caller gates total dirty bytes to at most
+     * half the palette, Perf9194); clean gaps
+     * between runs are not uploaded. Otherwise
+     * the exact orphan + full-range upload.
+     * Returns true when the run path ran. */
+    public final boolean BindUniformRuns9194(
+            RenderContext renderContext,
+            int bindingPoint, int bytes,
+            int[] runs, int runCount,
+            int bytesPerJoint) {
+        Intrinsics.checkNotNullParameter(
+                renderContext, "renderContext");
+        boolean isNew = false;
+        if (this.glBuffer == null) {
+            this.glBuffer = new GLBuffer(
+                    renderContext.getGlResourceManager(),
+                    this.rawBuffer);
+            renderContext.getGlResourceManager()
+                    .addCleanable(this);
+            isNew = true;
+        }
+        GLBuffer gLBuffer = this.glBuffer;
+        Intrinsics.checkNotNull(gLBuffer);
+        GLES30.glBindBufferBase(35345, bindingPoint,
+                gLBuffer.handle);
+        int capacity = this.rawBuffer.getCapacity();
+        int limit = Math.min(bytes, capacity);
+        boolean runsOk = !isNew && runs != null
+                && runCount > 0
+                && runs.length >= runCount * 2
+                && bytesPerJoint > 0;
+        if (runsOk) {
+            for (int i = 0; i < runCount; i++) {
+                int first = runs[i * 2]
+                        * bytesPerJoint;
+                int len = runs[i * 2 + 1]
+                        * bytesPerJoint;
+                if (runs[i * 2] < 0
+                        || runs[i * 2 + 1] <= 0
+                        || first < 0 || len <= 0
+                        || first + len > limit) {
+                    runsOk = false;
+                    break;
+                }
+            }
+        }
+        if (runsOk) {
+            for (int i = 0; i < runCount; i++) {
+                int first = runs[i * 2]
+                        * bytesPerJoint;
+                int len = runs[i * 2 + 1]
+                        * bytesPerJoint;
+                ByteBuffer view = this.rawBuffer
+                        .asByteBuffer().duplicate();
+                view.position(first);
+                view.limit(first + len);
+                GLES20.glBufferSubData(35345,
+                        first, len, view);
+            }
+            return true;
+        }
+        int upload = Math.min(bytes, capacity);
+        GLES20.glBufferData(35345, capacity, null,
+                35048);
+        if (upload > 0) {
+            GLES20.glBufferSubData(35345, 0, upload,
+                    this.rawBuffer.asByteBuffer());
+        }
+        return false;
+    }
+
     public final void DrawElements(RenderContext renderContext, int mode, int count, int type, int offset) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         if (renderContext.getUseVBO()) {
@@ -205,6 +385,17 @@ public final class GLLoadableBuffer implements GLCleanable {
     @Override // com.lumiyaviewer.lumiya.render.glres.GLCleanable
     public void GLCleanup() {
         this.glBuffer = null;
+    }
+
+    /* BUILD 9.195: explicit GL release (render
+     * thread); at-most-once via GLBuffer's CAS
+     * guard shared with the phantom free. */
+    public final void release9195() {
+        GLBuffer b = this.glBuffer;
+        this.glBuffer = null;
+        if (b != null) {
+            b.release9195();
+        }
     }
 
     public final void Reload(RenderContext renderContext) {

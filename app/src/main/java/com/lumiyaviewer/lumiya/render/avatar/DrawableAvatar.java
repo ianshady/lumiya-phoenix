@@ -166,6 +166,10 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
      * trigger fires or the toggle goes OFF). */
     private long gateNextCheck9172;
     private volatile float distanceM;
+    /* BUILD 9.192 Phase 4 tier hysteresis. */
+    private int phase4Tier9192;
+    private int phase4Candidate9192 = -1;
+    private long phase4CandidateSince9192;
     private volatile double pixelArea;
     private volatile long complexityEstimate;
     private boolean jointMatrixUpdated;
@@ -666,9 +670,93 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                  * submission term). Routing/skeleton state
                  * is untouched -- promotion to full redraws
                  * the same list next rebuild. */
+                /* BUILD 9.192 Phase 4 (default OFF):
+                 * tier census + LOW-tier material
+                 * grading for other avatars beyond
+                 * 20 m. Self/focal/inside-20 m stay
+                 * FULL; body/clothing never shed;
+                 * Materials shading restored after. */
+                boolean grade9192 = false;
+                boolean savedMaterials9192 =
+                        renderContext.materialsEnabled;
+                if (!isSimplifiedTier()
+                        && (com.lumiyaviewer.lumiya.render
+                                .Perf9192
+                                .detailGradingEnabled9192()
+                            || com.lumiyaviewer.lumiya
+                                .render.Perf9192
+                                .dumpEnabled9192)) {
+                    boolean self9192 = this.avatarObject
+                            .getIsMyAvatarField();
+                    int raw9192 = com.lumiyaviewer
+                            .lumiya.render.Perf9192
+                            .rawTier9192(self9192,
+                                    this.isFocalAvatar,
+                                    this.distanceM);
+                    long now9192 =
+                            System.currentTimeMillis();
+                    if (raw9192
+                            != this.phase4Candidate9192) {
+                        this.phase4Candidate9192 =
+                                raw9192;
+                        this.phase4CandidateSince9192 =
+                                now9192;
+                    }
+                    this.phase4Tier9192 =
+                            com.lumiyaviewer.lumiya.render
+                            .Perf9192.hysteresis9192(
+                                    this.phase4Tier9192,
+                                    raw9192,
+                                    now9192 - this
+                                        .phase4CandidateSince9192,
+                                    750L);
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9192.p4Avatars9192++;
+                    if (self9192 || this.isFocalAvatar
+                            || this.distanceM < 20.0f) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192
+                                .p4Protected9192++;
+                    }
+                    if (this.phase4Tier9192 == 0) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192.p4Full9192++;
+                    } else if (this.phase4Tier9192
+                            == 1) {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192.p4Mid9192++;
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192
+                                .p4LodCandidates9192++;
+                    } else {
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192.p4Low9192++;
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192
+                                .p4LodCandidates9192++;
+                        grade9192 = com.lumiyaviewer
+                                .lumiya.render.Perf9192
+                                .detailGradingEnabled9192()
+                                && savedMaterials9192;
+                    }
+                    if (grade9192) {
+                        renderContext.materialsEnabled =
+                                false;
+                        com.lumiyaviewer.lumiya.render
+                                .Perf9192
+                                .p4MaterialGraded9192++;
+                    }
+                }
+                try {
                 if (!isSimplifiedTier()
                         && this.drawableAttachmentList.Draw(renderContext, avatarSkeleton, this.jointMatrixUpdated)) {
                     this.drawableAttachmentList = new DrawableAttachments(this.drawableAttachmentList);
+                }
+                } finally {
+                    if (grade9192) {
+                        renderContext.materialsEnabled =
+                                savedMaterials9192;
+                    }
                 }
                 this.jointMatrixUpdated = false;
                 return;
@@ -1167,6 +1255,32 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 return;
             }
             this.impostorFallbacks++;
+        } else if (com.lumiyaviewer.lumiya.render
+                .Perf9196.engaged9196()
+                && !renderContext.shadowCasterPass
+                && !renderContext.glowSourcePass) {
+            /* BUILD 9.196 governor (scan 65: FPS
+             * still bad looking away): a full-tier
+             * avatar entirely off-camera is not
+             * submitted while engaged. Rect is the
+             * widened impostor proxy; any doubt
+             * (behind camera, NaN, intersecting)
+             * falls through to the exact prior
+             * draw. Shadow/glow exempt. */
+            float[] centre9196 = new float[3];
+            float[] rect9196 = new float[6];
+            if (impostorRect(renderContext,
+                    centre9196, rect9196)
+                    && com.lumiyaviewer.lumiya.render
+                            .Perf9196.offCamera9196(
+                                    rect9196[0],
+                                    rect9196[1],
+                                    rect9196[2],
+                                    rect9196[3])) {
+                com.lumiyaviewer.lumiya.render.Perf9196
+                        .fullCulledOffCam9196++;
+                return;
+            }
         }
         float[] worldMatrix = getWorldMatrix(renderContext);
         if (worldMatrix == null) {
@@ -1617,6 +1731,28 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
         if (!impostorRect(rc, centre, rect)) {
             return false;
         }
+        /* BUILD 9.196 governor (scan 65): entirely
+         * off-camera impostor captures/billboards
+         * are culled while engaged -- return true
+         * (handled) so Draw does NOT fall back to
+         * the expensive full draw. No snapshot yet
+         * simply waits; first capture forces on
+         * return to view. Not engaged = exact
+         * prior (capture + clipped billboard). */
+        if (com.lumiyaviewer.lumiya.render.Perf9196
+                .engaged9196()
+                && com.lumiyaviewer.lumiya.render
+                        .Perf9196.offCamera9196(
+                                rect[0], rect[1],
+                                rect[2], rect[3])) {
+            com.lumiyaviewer.lumiya.render.Perf9196
+                    .impostorCulledOffCam9196++;
+            if (this.impostorTex == 0) {
+                com.lumiyaviewer.lumiya.render.Perf9196
+                        .captureDeferredOffCam9196++;
+            }
+            return true;
+        }
         float dx = centre[0] - rc.frameCamera.getX();
         float dy = centre[1] - rc.frameCamera.getY();
         float dz = centre[2] - rc.frameCamera.getZ();
@@ -1817,13 +1953,41 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 budgetOk9143 = com.lumiyaviewer.lumiya
                         .render.Perf9143
                         .tryAcquireCapture9143(
-                                rc.frameCount);
+                                rc.frameCount)
+                        /* BUILD 9.196 governor:
+                         * recapture count/ms budget
+                         * while engaged; first
+                         * capture (branch above) and
+                         * appearance-stale recapture
+                         * never deferred, deferral
+                         * reuses the clothed
+                         * snapshot. Not engaged =
+                         * exact 9.195. */
+                        && com.lumiyaviewer.lumiya
+                                .render.Perf9196
+                                .captureAllowed9196(
+                                        System
+                                                .currentTimeMillis(),
+                                        true,
+                                        this
+                                                .impostorTexStale9141,
+                                        true);
             }
             if (budgetOk9143) {
             this.impostorTexStale9141 = false;
             long t9166 = com.lumiyaviewer.lumiya.render
                     .Perf9166.now9166();
+            long t9196 = com.lumiyaviewer.lumiya
+                    .render.Perf9196.engaged9196()
+                    ? System.nanoTime() : 0L;
             boolean captured9166 = captureImpostor(rc, rect);
+            if (t9196 != 0L) {
+                com.lumiyaviewer.lumiya.render
+                        .Perf9196.noteCaptureMs9196(
+                                (System.nanoTime()
+                                        - t9196)
+                                        / 1000000L);
+            }
             com.lumiyaviewer.lumiya.render.Perf9166
                     .notePass9166(com.lumiyaviewer.lumiya
                             .render.Perf9166

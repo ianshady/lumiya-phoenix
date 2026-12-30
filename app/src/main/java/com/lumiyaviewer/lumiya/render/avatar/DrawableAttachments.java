@@ -95,6 +95,16 @@ public final class DrawableAttachments {
     }
 
     private GLLoadableBuffer glAnimationDataBuffer;
+    /* BUILD 9.191: compiled-outfit state for this
+     * avatar's ordinary rigged prims (Perf9191).
+     * Carried across the copy constructor like
+     * glAnimationDataBuffer; keyed internally on
+     * DrawablePrim identity, so a stale carry
+     * simply recompiles. */
+    private com.lumiyaviewer.lumiya.render
+            .OutfitCompile9191.State9191 outfitState9191 =
+            new com.lumiyaviewer.lumiya.render
+                    .OutfitCompile9191.State9191();
     /* BUILD 9.110: root render order per worn prim
      * (identity-keyed; see pass2OrderByRoot) and the
      * non-rigged worn list in deterministic
@@ -326,6 +336,7 @@ public final class DrawableAttachments {
         Intrinsics.checkNotNullExpressionValue(immutableListBuild, "build(...)");
         this.rigged = immutableListBuild;
         this.glAnimationDataBuffer = drawableAttachments.glAnimationDataBuffer;
+        this.outfitState9191 = drawableAttachments.outfitState9191;
         Debug.Printf("Updated drawableAttachments: %d rigged, %d non-rigged", Integer.valueOf(this.rigged.size()), Integer.valueOf(this.nonRigged.size()));
     }
 
@@ -459,6 +470,29 @@ public final class DrawableAttachments {
          * toggle; Perf9170). */
         final boolean fast9170 = com.lumiyaviewer
                 .lumiya.render.Perf9170.enabled9170();
+        /* BUILD 9.192 Phase 4 attachment-budget
+         * census (default OFF, counters only;
+         * nothing is shed). */
+        if (com.lumiyaviewer.lumiya.render.Perf9192
+                .budgetCensusEnabled9192()) {
+            forEachObject(obj9192 -> {
+                int cls9192 = obj9192.budgetClass9192();
+                if (cls9192 == 1) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9192
+                            .p4ShedParticles9192++;
+                } else if (cls9192 == 2) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9192.p4ShedFlexi9192++;
+                } else if (cls9192 == 3) {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9192.p4ShedTiny9192++;
+                } else {
+                    com.lumiyaviewer.lumiya.render
+                            .Perf9192.p4KeptCore9192++;
+                }
+            });
+        }
         if (!this.rigged.isEmpty()) {
             // BUILD 37: partition the rigged list once per draw.
             // Ordinary rigged attachments take the wearer-skeleton
@@ -568,27 +602,13 @@ public final class DrawableAttachments {
             }
             if (renderContext.getHasGL30()) {
                 if (hasOrdinary) {
+                    /* BUILD 9.190: no AnimationData UBO;
+                     * the palette is computed per mesh
+                     * against this skeleton (pose stamp
+                     * on AvatarSkeleton). */
+                    renderContext.skinSkeleton9190 =
+                            avatarSkeleton;
                     renderContext.setupRiggedMeshProgram(true);
-                    if (this.glAnimationDataBuffer == null) {
-                        RiggedMeshProgram30 riggedMeshProgram30 = renderContext.currentRiggedMeshProgram;
-                        Intrinsics.checkNotNull(riggedMeshProgram30);
-                        this.glAnimationDataBuffer = new GLLoadableBuffer(new DirectByteBuffer(riggedMeshProgram30.uAnimationDataBlockSize));
-                        z = true;
-                    } else {
-                        z = false;
-                    }
-                    boolean needsRecheck = z;
-                    if (skeletonChanged || needsRecheck) {
-                        GLLoadableBuffer gLLoadableBuffer = this.glAnimationDataBuffer;
-                        Intrinsics.checkNotNull(gLLoadableBuffer);
-                        gLLoadableBuffer.getRawBuffer().loadFromFloatArray(0, avatarSkeleton.getJointWorldMatrix(), 0, (SLSkeletonBoneID.VALUES.length + 47) * 16);
-                    }
-                    GLLoadableBuffer buffer = this.glAnimationDataBuffer;
-                    Intrinsics.checkNotNull(buffer);
-                    if (skeletonChanged) {
-                        needsRecheck = true;
-                    }
-                    buffer.BindUniformDynamic(renderContext, 1, needsRecheck);
                     int drawFlags = 0;
                     // BUILD 37: worn-animesh prims are NOT drawn here
                     // -- they skin to their own control skeleton,
@@ -601,7 +621,33 @@ public final class DrawableAttachments {
                     int[] ordFlags9168 =
                             acquirePassFlags9168(
                                     ordinary.size());
-                    if (gc9133) {
+                    /* BUILD 9.191 outfit compilation:
+                     * compiled mega-buffer pass 1 for
+                     * the whole ordinary outfit (GL30,
+                     * grouped-rigged toggle; Perf9191).
+                     * False = nothing submitted (toggle
+                     * OFF, shadow/glow pass, compile in
+                     * flight, key changed) and the exact
+                     * 9.190 loop below runs. Pass 2
+                     * blended order/LEQUAL below is
+                     * untouched either way. */
+                    boolean outfitDrawn9191 =
+                            com.lumiyaviewer.lumiya.render
+                                    .OutfitCompile9191
+                                    .tryDrawPass1_9191(
+                                            renderContext,
+                                            avatarSkeleton,
+                                            ordinary,
+                                            this.outfitState9191,
+                                            ordFlags9168);
+                    if (outfitDrawn9191) {
+                        for (int oi9191 = 0;
+                                oi9191 < ordinary.size();
+                                oi9191++) {
+                            drawFlags |=
+                                    ordFlags9168[oi9191];
+                        }
+                    } else if (gc9133) {
                         com.lumiyaviewer.lumiya.render
                                 .Perf9140
                                 .attachIterAvoided9140++;
