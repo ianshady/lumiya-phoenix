@@ -160,6 +160,22 @@ public class MinimapFragment extends Fragment implements MinimapView.OnUserClick
     @Override // androidx.fragment.app.Fragment
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         Intrinsics.checkNotNullParameter(inflater, "inflater");
+        /* BUILD 9.201: @showminimap=n /
+         * @showworldmap=n blank the map. */
+        try {
+            UserManager um9201 = ActivityUtils
+                    .getUserManager(getArguments());
+            if (um9201 != null
+                    && um9201.getActiveAgentCircuit()
+                            != null
+                    && !um9201.getActiveAgentCircuit()
+                            .getModules()
+                            .getRlvController()
+                            .canShowMinimap9201()) {
+                return new View(inflater.getContext());
+            }
+        } catch (Exception ignored) {
+        }
         View view = inflater.inflate(R.layout.minimap_fragment, container, false);
         MinimapView minimapView = (MinimapView) view.findViewById(R.id.minimapView);
         if (minimapView != null) {

@@ -1693,6 +1693,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     public final void BuyObject(int i, byte b, int i2) {
+        /* BUILD 9.201: @buy=n. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController().canBuy9201()) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         UUID activeGroupID = getActiveGroupID();
         ObjectBuy objectBuy = new ObjectBuy();
         objectBuy.AgentData_Field.AgentID = getCircuitInfo().agentID;
@@ -2904,6 +2912,26 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         if (localID == 0) {
             return;
         }
+        /* BUILD 9.201: @edit=n / @editworld=n /
+         * @editobj enforced at edit start. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController()
+                    .canEdit9201(null, false)) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        /* BUILD 9.201: @edit=n / @editworld=n /
+         * @editobj enforced at edit start. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController()
+                    .canEdit9201(null, false)) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         noteUserPickedLocalID(localID);
         ObjectSelect select = new ObjectSelect();
         select.AgentData_Field.AgentID =
@@ -3852,6 +3880,15 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     public final void OfferInventoryItem(final UUID uuid, final SLInventoryEntry sLInventoryEntry) {
+        /* BUILD 9.201: @share=n. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController()
+                    .canShare9201(uuid)) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         InventoryManager inventoryManager;
         Executor executor;
         Intrinsics.checkNotNullParameter(uuid, "uuid");
@@ -3925,6 +3962,15 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     public final void OfferTeleport(UUID uuid, String str) {
+        /* BUILD 9.201: @tprequest=n. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController()
+                    .canTpRequest9201(uuid)) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         Intrinsics.checkNotNullParameter(uuid, "uuid");
         Intrinsics.checkNotNullParameter(str, "str");
         StartLure startLure = new StartLure();
@@ -4110,6 +4156,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     public final void RezObject(SLInventoryEntry sLInventoryEntry) {
+        /* BUILD 9.201: @rez=n enforced. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController().canRez9201()) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         ChatterList chatterList;
         GroupManager groupManager;
         Intrinsics.checkNotNullParameter(sLInventoryEntry, "sLInventoryEntry");
@@ -4695,6 +4749,25 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         if (this.regionID == null) {
             return false;
         }
+        /* BUILD 9.201: @tplocal=n. */
+        try {
+            if (this.modules != null) {
+                com.lumiyaviewer.lumiya.slproto.types
+                        .LLVector3 ap = this.modules
+                        .getAvatarControl()
+                        .getAgentPosition().getPosition();
+                double dx = ap.getX() - lLVector3.getX();
+                double dy = ap.getY() - lLVector3.getY();
+                double dz = ap.getZ() - lLVector3.getZ();
+                if (!this.modules.getRlvController()
+                        .canTpLocal9201(Math.sqrt(
+                                dx * dx + dy * dy
+                                        + dz * dz))) {
+                    return false;
+                }
+            }
+        } catch (Exception ignored) {
+        }
         Debug.Printf("Teleport: localPos = %s, regionHandle = %d", lLVector3.toString(), Long.valueOf(this.regionHandle));
         this.teleportRequestSent = true;
         TeleportLocationRequest teleportLocationRequest = new TeleportLocationRequest();
@@ -4776,6 +4849,16 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     public final void TouchObject(int i) {
+        /* BUILD 9.201 touch gates (world object). */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController().canTouch9201(
+                            null, false, false, false,
+                            false, 0.0)) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         ObjectGrab objectGrab = new ObjectGrab();
         objectGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
         objectGrab.AgentData_Field.SessionID = getCircuitInfo().sessionID;
@@ -4805,6 +4888,44 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             float nx, float ny, float nz, float bx, float by, float bz,
             float gx, float gy, float gz) {
         Intrinsics.checkNotNullParameter(sLObjectInfo, "sLObjectInfo");
+        /* BUILD 9.201: @touchall/@touchworld/
+         * @touchhud/@touchattach/@fartouch. */
+        try {
+            if (this.modules != null) {
+                boolean hud9201 = sLObjectInfo
+                        .getAttachmentID() >= 31
+                        && sLObjectInfo.getAttachmentID()
+                                <= 38;
+                double dist9201 = 0.0;
+                try {
+                    com.lumiyaviewer.lumiya.slproto.types
+                            .LLVector3 ap = this.modules
+                            .getAvatarControl()
+                            .getAgentPosition()
+                            .getPosition();
+                    com.lumiyaviewer.lumiya.slproto.types
+                            .LLVector3 op = sLObjectInfo
+                            .getAbsolutePosition();
+                    double dx = ap.getX() - op.getX();
+                    double dy = ap.getY() - op.getY();
+                    double dz = ap.getZ() - op.getZ();
+                    dist9201 = Math.sqrt(dx * dx + dy * dy
+                            + dz * dz);
+                } catch (Exception ignored) {
+                }
+                if (!this.modules.getRlvController()
+                        .canTouch9201(sLObjectInfo.getId(),
+                                hud9201,
+                                sLObjectInfo.isMyAttachment(),
+                                sLObjectInfo.getIsAttachment()
+                                        && !sLObjectInfo
+                                                .isMyAttachment(),
+                                false, dist9201)) {
+                    return;
+                }
+            }
+        } catch (Exception ignored) {
+        }
         Debug.Printf("Touch: Object %d, face %d, pos (%f, %f, %f), uv (%f, %f)", Integer.valueOf(sLObjectInfo.getLocalID()), Integer.valueOf(i), Float.valueOf(f), Float.valueOf(f2), Float.valueOf(f3), Float.valueOf(f4), Float.valueOf(f5));
         ObjectGrab objectGrab = new ObjectGrab();
         objectGrab.AgentData_Field.AgentID = getCircuitInfo().agentID;
@@ -5038,6 +5159,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     public final boolean createPrim9182(int type,
             float startX, float startY, float startZ,
             float endX, float endY, float endZ) {
+        /* BUILD 9.201: @rez=n blocks Create too. */
+        try {
+            if (this.modules != null && !this.modules
+                    .getRlvController().canRez9201()) {
+                return false;
+            }
+        } catch (Exception ignored) {
+        }
         try {
             if (type < 0 || type >= com.lumiyaviewer
                     .lumiya.render.Perf9182

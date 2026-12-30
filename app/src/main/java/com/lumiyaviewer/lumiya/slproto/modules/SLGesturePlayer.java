@@ -968,6 +968,15 @@ public class SLGesturePlayer extends SLModule {
 
     public final String triggerAndReviseString(String str) {
         Intrinsics.checkNotNullParameter(str, "str");
+        /* BUILD 9.201: @sendgesture=n. */
+        try {
+            if (!getAgentCircuit().getModules()
+                    .getRlvController()
+                    .canSendGesture9201()) {
+                return str;
+            }
+        } catch (Exception ignored) {
+        }
         HashMap snapshot = new HashMap();
         synchronized (this.armedLock) {
             for (Map.Entry<String, List<ArmedGesture>> entry : this.armedByTrigger.entrySet()) {

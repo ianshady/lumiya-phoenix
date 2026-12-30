@@ -77,6 +77,14 @@ public class SLFinancialInfo extends SLModule {
     }
 
     public final void DoPayObject(UUID uuid, int i) {
+        /* BUILD 9.201: @pay=n. */
+        try {
+            if (!getAgentCircuit().getModules().getRlvController()
+                    .canPay9201()) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         MoneyTransferRequest moneyTransferRequest = new MoneyTransferRequest();
         moneyTransferRequest.AgentData_Field.AgentID = getCircuitInfoField().agentID;
         moneyTransferRequest.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
@@ -93,6 +101,14 @@ public class SLFinancialInfo extends SLModule {
     }
 
     public final void DoPayUser(UUID uuid, int i, String str) {
+        /* BUILD 9.201: @pay=n. */
+        try {
+            if (!getAgentCircuit().getModules().getRlvController()
+                    .canPay9201()) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         MoneyTransferRequest moneyTransferRequest = new MoneyTransferRequest();
         moneyTransferRequest.AgentData_Field.AgentID = getCircuitInfoField().agentID;
         moneyTransferRequest.AgentData_Field.SessionID = getCircuitInfoField().sessionID;

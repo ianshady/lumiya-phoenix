@@ -819,14 +819,69 @@ public class SLAvatarControl extends SLModule {
     public final synchronized void SitOnGround() {
         SLModules modules = getAgentCircuit().getModules();
         Intrinsics.checkNotNull(modules);
-        if (modules.getRlvController().canSit()) {
+        if (modules.getRlvController().canSit()
+                && modules.getRlvController()
+                        .canSitGround9201()) {
             Debug.Log("AvatarSit: Attempting to sit on ground");
             this.AgentWantSitOnGround = true;
             rescheduleAgentUpdate();
         }
     }
 
+    /* BUILD 9.201 helpers for RLV force/reply. */
+    public final synchronized void forceSitGround9201() {
+        this.AgentWantSitOnGround = true;
+        rescheduleAgentUpdate();
+    }
+    public final int sittingOnLocalId9201() {
+        try {
+            return getMyAvatarState().getSittingOn();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+    public final java.util.Collection nearbyObjects9201() {
+        return this.parcelInfo.allObjectsNearby.values();
+    }
+
     public final void StartAgentMotion(int i) {
+        /* BUILD 9.201: @fly=n / @jump=n. Up motion
+         * (mask 8) enters fly in Phoenix; when fly
+         * is locked it stays a jump, and when jump
+         * is locked too the up bit is dropped.
+         * Already flying + fly locked: land. */
+        try {
+            SLModules modules9201 = getAgentCircuit()
+                    .getModules();
+            if (modules9201 != null
+                    && !modules9201.getRlvController()
+                            .canFly9201()) {
+                if (this.isFlying) {
+                    stopFlying();
+                }
+                if ((i & 8) != 0 && !modules9201
+                        .getRlvController()
+                        .canJump9201()) {
+                    i &= ~8;
+                }
+                if ((i & 8) != 0) {
+                    /* jump only: do not enter fly */
+                    synchronized (this) {
+                        this.AgentMotionMask = i;
+                        rescheduleAgentUpdate();
+                    }
+                    return;
+                }
+            } else if (modules9201 != null
+                    && (i & 8) != 0 && !this.isFlying
+                    && !modules9201.getRlvController()
+                            .canJump9201()
+                    && !modules9201.getRlvController()
+                            .canFly9201()) {
+                i &= ~8;
+            }
+        } catch (Exception ignored) {
+        }
         boolean z = false;
         synchronized (this) {
             if ((i & 8) != 0 || (i & 16) != 0) {
@@ -877,6 +932,19 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final void setAlwaysRun(boolean z) {
+        /* BUILD 9.201: @alwaysrun=n / @temprun=n. */
+        if (z) {
+            try {
+                SLModules m9201 = getAgentCircuit()
+                        .getModules();
+                if (m9201 != null && !m9201
+                        .getRlvController()
+                        .canAlwaysRun9201()) {
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
         if (this.isAlwaysRun != z) {
             this.isAlwaysRun = z;
             SendAlwaysRunMessage();

@@ -81,6 +81,10 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         if (ScreenshotHud.nameTagsHiddenForPhoto()) {
             return;
         }
+        if (!com.lumiyaviewer.lumiya.slproto.modules
+                .rlv.Perf9199.showNames9201) {
+            return;
+        }
         DrawableHoverText drawableHoverText = this.drawableNameTag;
         float[] worldMatrix = getWorldMatrix(renderContext);
         if (drawableHoverText == null || worldMatrix == null) {

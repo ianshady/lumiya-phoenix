@@ -52,6 +52,7 @@ import com.lumiyaviewer.lumiya.slproto.messages.DetachAttachmentIntoInv;
 import com.lumiyaviewer.lumiya.slproto.messages.ObjectDetach;
 import com.lumiyaviewer.lumiya.slproto.messages.RezMultipleAttachmentsFromInv;
 import com.lumiyaviewer.lumiya.slproto.messages.RezSingleAttachmentFromInv;
+import com.lumiyaviewer.lumiya.slproto.modules.rlv.Perf9199;
 import com.lumiyaviewer.lumiya.slproto.modules.rlv.RLVController;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectAvatarInfo;
 import com.lumiyaviewer.lumiya.slproto.objects.SLObjectInfo;
@@ -1069,27 +1070,62 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         return !hasCriticalMissing;
     }
 
-    private final boolean canDetachItem(UUID attachmentUUID) {
+    /* BUILD 9.201: returns TRUE/FALSE when the worn
+     * object is resolved in the avatar tree, null
+     * when it is not (stale tree / no avatar yet).
+     * Callers that know the item is worn must fail
+     * closed on null via canDetachUnknown9201 --
+     * the old fail-open here is why inventory could
+     * remove RLV-locked items the 3D panel refused. */
+    private final Boolean canDetachResolved9201(
+            UUID attachmentUUID) {
         SLObjectAvatarInfo agentAvatar;
         SLParcelInfo info = this.parcelInfo;
-        if (info == null || (agentAvatar = info.getAgentAvatar()) == null) {
-            return true;
+        if (info == null
+                || (agentAvatar = info.getAgentAvatar())
+                        == null) {
+            return null;
         }
         try {
-            for (SLObjectInfo objectInfo : agentAvatar.getTreeNode()) {
-                if (objectInfo.getAttachedToUUID() != null && !objectInfo.getIsDead() && Intrinsics.areEqual(objectInfo.getAttachedToUUID(), attachmentUUID)) {
-                    SLModules modules = getAgentCircuit().getModules();
+            boolean found = false;
+            for (SLObjectInfo objectInfo
+                    : agentAvatar.getTreeNode()) {
+                if (objectInfo.getAttachedToUUID() != null
+                        && !objectInfo.getIsDead()
+                        && Intrinsics.areEqual(
+                                objectInfo
+                                        .getAttachedToUUID(),
+                                attachmentUUID)) {
+                    found = true;
+                    SLModules modules =
+                            getAgentCircuit().getModules();
                     Intrinsics.checkNotNull(modules);
-                    if (!modules.getRlvController().canDetachItem(objectInfo.getAttachmentID(), objectInfo.getId())) {
-                        return false;
+                    if (!modules.getRlvController()
+                            .canDetachItem(
+                                    objectInfo
+                                            .getAttachmentID(),
+                                    objectInfo.getId())) {
+                        return Boolean.FALSE;
                     }
                 }
             }
-            return true;
+            return found ? Boolean.TRUE : null;
         } catch (NoSuchElementException e) {
             Debug.Warning(e);
-            return true;
+            return null;
         }
+    }
+
+    private final boolean canDetachItem(UUID attachmentUUID) {
+        Boolean resolved =
+                canDetachResolved9201(attachmentUUID);
+        if (resolved != null) {
+            return resolved.booleanValue();
+        }
+        SLModules modules = getAgentCircuit().getModules();
+        Intrinsics.checkNotNull(modules);
+        return modules.getRlvController()
+                .canDetachUnknown9201();
     }
 
     private final boolean canWearItem(SLWearableType wearableType) {
@@ -1180,6 +1216,18 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 getCircuitInfoField().agentID,
                 shapeHoverWeight);
         return result;
+    }
+
+    /* BUILD 9.201: @getoutfitnames basis. */
+    public final boolean isWearing9201(
+            com.lumiyaviewer.lumiya.slproto.assets
+                    .SLWearableType type) {
+        try {
+            return this.wornWearables.row(type)
+                    .size() > 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public final ImmutableList<WornItem> getWornItems() {
@@ -1385,8 +1433,61 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         Map<UUID, String> map2 = map;
         HashMap<UUID, String> wantedMap = new HashMap<>(map2);
         boolean attachmentsChanged = false;
+        /* BUILD 9.201: outfit replace-all used
+         * FirstDetachAll, detaching RLV-locked
+         * attachments from the inventory/outfit
+         * panels even though single detach refused.
+         * Collect locked worn attachments up front;
+         * in locked mode they stay wanted, detach-all
+         * is off, and unlocked worn items not in the
+         * new outfit are detached individually. */
+        HashMap<UUID, Integer> wornLocal9201 =
+                new HashMap<>();
+        HashSet<UUID> lockedWorn9201 = new HashSet<>();
+        SLModules modules9201 =
+                getAgentCircuit().getModules();
+        RLVController rlv9201 = modules9201 != null
+                ? modules9201.getRlvController() : null;
+        SLParcelInfo parcel9201 = this.parcelInfo;
+        SLObjectAvatarInfo avatar9201 = parcel9201 != null
+                ? parcel9201.getAgentAvatar() : null;
+        if (avatar9201 != null && rlv9201 != null) {
+            try {
+                for (SLObjectInfo objectInfo
+                        : avatar9201.getTreeNode()) {
+                    UUID attached9201 =
+                            objectInfo.getAttachedToUUID();
+                    if (attached9201 != null
+                            && !objectInfo.getIsDead()) {
+                        wornLocal9201.put(attached9201,
+                                Integer.valueOf(objectInfo
+                                        .getLocalID()));
+                        if (!rlv9201.canDetachItem(
+                                objectInfo
+                                        .getAttachmentID(),
+                                objectInfo.getId())) {
+                            lockedWorn9201.add(attached9201);
+                        }
+                    }
+                }
+            } catch (NoSuchElementException e) {
+                Debug.Warning(e);
+            }
+        }
+        boolean lockedMode9201 = replaceAll
+                && !lockedWorn9201.isEmpty();
+        if (lockedMode9201) {
+            Perf9199.outfitLockedKept9201 +=
+                    lockedWorn9201.size();
+        }
         if (replaceAll) {
             wantedMap.clear();
+            for (UUID locked9201 : lockedWorn9201) {
+                String lockedName9201 = map2.get(locked9201);
+                wantedMap.put(locked9201,
+                        lockedName9201 != null
+                                ? lockedName9201 : "");
+            }
             attachmentsChanged = true;
         }
         if (outfitFolder != null && replaceAll && ((currentOutfitFolderEntry = this.wantedOutfitFolder) == null || !Intrinsics.areEqual(currentOutfitFolderEntry.uuid, outfitFolder.uuid))) {
@@ -1409,12 +1510,63 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             }
         }
         boolean attachmentsChanged2 = attachmentsChanged;
+        /* BUILD 9.201 (cont.): new-outfit item set,
+         * drop already-worn entries in locked mode
+         * (no duplicate rez of the locked item),
+         * honour a global @addattach=n for genuinely
+         * new attachments, and detach unlocked worn
+         * items the new outfit does not keep. */
+        HashSet<UUID> newItemUUIDs9201 = new HashSet<>();
+        for (Object entryObj9201 : attachmentEntries2) {
+            SLInventoryEntry entry9201 =
+                    (SLInventoryEntry) entryObj9201;
+            UUID item9201 = entry9201.isLink()
+                    && entry9201.assetUUID != null
+                    ? entry9201.assetUUID : entry9201.uuid;
+            if (item9201 != null) {
+                newItemUUIDs9201.add(item9201);
+            }
+        }
+        Iterator filterIt9201 =
+                attachmentEntries2.iterator();
+        while (filterIt9201.hasNext()) {
+            SLInventoryEntry entry9201 =
+                    (SLInventoryEntry) filterIt9201.next();
+            UUID item9201 = entry9201.isLink()
+                    && entry9201.assetUUID != null
+                    ? entry9201.assetUUID : entry9201.uuid;
+            boolean alreadyWorn9201 = item9201 != null
+                    && wornLocal9201.containsKey(item9201);
+            if (lockedMode9201 && alreadyWorn9201) {
+                wantedMap.put(item9201,
+                        entry9201.name != null
+                                ? entry9201.name : "");
+                filterIt9201.remove();
+            } else if (!alreadyWorn9201 && rlv9201 != null
+                    && !rlv9201.canAttachItem(0)) {
+                filterIt9201.remove();
+            }
+        }
+        boolean firstDetachAll9201 =
+                replaceAll && !lockedMode9201;
+        if (lockedMode9201) {
+            for (Map.Entry<UUID, Integer> worn9201
+                    : wornLocal9201.entrySet()) {
+                if (!lockedWorn9201.contains(
+                                worn9201.getKey())
+                        && !newItemUUIDs9201.contains(
+                                worn9201.getKey())) {
+                    DetachItem(worn9201.getValue()
+                            .intValue());
+                }
+            }
+        }
         RezMultipleAttachmentsFromInv currentMessage = new RezMultipleAttachmentsFromInv();
         currentMessage.AgentData_Field.AgentID = getCircuitInfoField().agentID;
         currentMessage.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
         currentMessage.HeaderData_Field.CompoundMsgID = compoundMsgID2;
         currentMessage.HeaderData_Field.TotalObjects = attachmentEntries2.size();
-        currentMessage.HeaderData_Field.FirstDetachAll = replaceAll;
+        currentMessage.HeaderData_Field.FirstDetachAll = firstDetachAll9201;
         Debug.Printf("Wearing: totalAttachments %d", Integer.valueOf(attachmentEntries2.size()));
         Iterator it = attachmentEntries2.iterator();
         RezMultipleAttachmentsFromInv currentMessage2 = currentMessage;
@@ -1426,7 +1578,7 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
                 newMessage.AgentData_Field.SessionID = getCircuitInfoField().sessionID;
                 newMessage.HeaderData_Field.CompoundMsgID = compoundMsgID2;
                 newMessage.HeaderData_Field.TotalObjects = attachmentEntries2.size();
-                newMessage.HeaderData_Field.FirstDetachAll = replaceAll;
+                newMessage.HeaderData_Field.FirstDetachAll = firstDetachAll9201;
                 currentMessage2 = newMessage;
             }
             RezMultipleAttachmentsFromInv newMessage2 = currentMessage2;
@@ -2081,49 +2233,98 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         }
     }
 
+    /* BUILD 9.201: one inventory detach gate, same
+     * answer as the 3D worn panel. Attachments are
+     * resolved in the avatar tree by item UUID
+     * (entry uuid and assetUUID both tried, whether
+     * or not the worn-attachments map has caught
+     * up); known-worn but unresolvable fails closed
+     * while any detach/remattach lock is active.
+     * Clothing/bodypart entries answer through the
+     * remoutfit gate instead of unconditional true.
+     * Not-worn objects keep prior behaviour. */
     public final boolean canDetachItem(SLInventoryEntry entry) {
         Intrinsics.checkNotNullParameter(entry, "entry");
-        if (entry.assetType == SLAssetType.AT_LINK.getTypeCode()) {
-            if (entry.invType == SLInventoryType.IT_WEARABLE.getTypeCode()) {
-                return true;
+        boolean allowed = canDetachItem9201(entry);
+        if (!allowed) {
+            Perf9199.invDetachBlocked9201++;
+        }
+        return allowed;
+    }
+
+    private final boolean canDetachItem9201(
+            SLInventoryEntry entry) {
+        if (entry.assetType
+                == SLAssetType.AT_LINK.getTypeCode()) {
+            if (entry.invType
+                    == SLInventoryType.IT_WEARABLE
+                            .getTypeCode()) {
+                return canTakeItemOff(entry);
             }
-            if (CofLinkPolicy.isAttachmentInvType(entry.invType)) {
-                ImmutableMap<UUID, String> immutableMap = this.wornAttachments;
+            if (CofLinkPolicy.isAttachmentInvType(
+                    entry.invType)) {
                 UUID uuid = entry.assetUUID;
-                Intrinsics.checkNotNull(uuid);
-                if (immutableMap.containsKey(uuid)) {
-                    UUID uuid2 = entry.assetUUID;
-                    Intrinsics.checkNotNull(uuid2);
-                    return canDetachItem(uuid2);
+                if (uuid == null) {
+                    return false;
+                }
+                Boolean resolved =
+                        canDetachResolved9201(uuid);
+                if (resolved != null) {
+                    return resolved.booleanValue();
+                }
+                if (this.wornAttachments.containsKey(uuid)) {
+                    return canDetachItem(uuid);
                 }
             }
-        } else {
-            if (entry.assetType == SLAssetType.AT_BODYPART.getTypeCode() || entry.assetType == SLAssetType.AT_CLOTHING.getTypeCode()) {
-                return true;
-            }
-            if (entry.assetType == SLAssetType.AT_OBJECT.getTypeCode()) {
-                ImmutableMap<UUID, String> immutableMap2 = this.wornAttachments;
-                UUID uuid3 = entry.uuid;
-                Intrinsics.checkNotNull(uuid3);
-                if (immutableMap2.containsKey(uuid3)) {
-                    UUID uuid4 = entry.uuid;
-                    Intrinsics.checkNotNull(uuid4);
-                    if (!canDetachItem(uuid4)) {
-                        return false;
-                    }
+            return false;
+        }
+        if (entry.assetType
+                        == SLAssetType.AT_BODYPART
+                                .getTypeCode()
+                || entry.assetType
+                        == SLAssetType.AT_CLOTHING
+                                .getTypeCode()) {
+            return canTakeItemOff(entry);
+        }
+        if (entry.assetType
+                == SLAssetType.AT_OBJECT.getTypeCode()) {
+            UUID[] candidates = new UUID[] {
+                    entry.uuid, entry.assetUUID };
+            boolean knownWorn = false;
+            boolean resolvedAllowed = false;
+            for (UUID candidate : candidates) {
+                if (candidate == null) {
+                    continue;
                 }
-                ImmutableMap<UUID, String> immutableMap3 = this.wornAttachments;
-                UUID uuid5 = entry.assetUUID;
-                Intrinsics.checkNotNull(uuid5);
-                if (immutableMap3.containsKey(uuid5)) {
-                    UUID uuid6 = entry.assetUUID;
-                    Intrinsics.checkNotNull(uuid6);
-                    if (!canDetachItem(uuid6)) {
-                        return false;
-                    }
+                if (this.wornAttachments
+                        .containsKey(candidate)) {
+                    knownWorn = true;
                 }
-                return true;
+                Boolean resolved =
+                        canDetachResolved9201(candidate);
+                if (resolved != null
+                        && !resolved.booleanValue()) {
+                    return false;
+                }
+                if (resolved != null) {
+                    knownWorn = true;
+                    resolvedAllowed = true;
+                }
             }
+            if (knownWorn) {
+                /* Resolved-and-allowed above, or known
+                 * worn but unresolvable: fail closed
+                 * under an active lock. */
+                if (resolvedAllowed) {
+                    return true;
+                }
+                SLModules modules =
+                        getAgentCircuit().getModules();
+                Intrinsics.checkNotNull(modules);
+                return modules.getRlvController()
+                        .canDetachUnknown9201();
+            }
+            return true;
         }
         return false;
     }

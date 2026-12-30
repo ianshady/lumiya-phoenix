@@ -2116,6 +2116,11 @@ public final class DrawableAvatar extends DrawableAvatarStub implements Intersec
                 .nameTagsHiddenForPhoto()) {
             return;
         }
+        /* BUILD 9.201: @shownames=n. */
+        if (!com.lumiyaviewer.lumiya.slproto.modules
+                .rlv.Perf9199.showNames9201) {
+            return;
+        }
         DrawableHoverText hoverText = this.drawableNameTag;
         if (hoverText == null) {
             return;

@@ -165,10 +165,10 @@ public class WornItemsPanelView extends FrameLayout {
             return;
         }
         if (decision == WornItemRemover.Decision.NOT_REMOVABLE_RESTRICTED) {
-            new AlertDialog.Builder(context)
-                    .setMessage(R.string.worn_not_removable_restricted)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
+            /* BUILD 9.201: RLV-locked rows show no
+             * Detach button (adapter) and tapping
+             * one does nothing -- no "unable to
+             * remove" dialog for a locked point. */
             return;
         }
         final SLAvatarAppearance.WornItem target = item;

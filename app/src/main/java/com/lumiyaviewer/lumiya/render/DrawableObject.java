@@ -717,6 +717,24 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         float f4;
         float f;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
+        /* BUILD 9.201: @showhovertext* gates. */
+        {
+            boolean hud9201 = this.objInfo != null
+                    && this.objInfo.getAttachmentID()
+                            >= 31
+                    && this.objInfo.getAttachmentID()
+                            <= 38;
+            if (hud9201 && !com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Perf9199
+                    .showHoverHud9201) {
+                return;
+            }
+            if (!hud9201 && !com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Perf9199
+                    .showHoverWorld9201) {
+                return;
+            }
+        }
         /* BUILD 9.174: live hover sync. If the
          * object's current hover text differs from
          * the drawable's copy (change/clear delivered

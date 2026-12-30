@@ -447,6 +447,38 @@ public class InventoryFragmentHelper {
             Intrinsics.checkNotNull(modules);
             return modules.getRlvController().canTeleportToLandmark();
         }
+        /* BUILD 9.201: @viewscript / @viewtexture /
+         * @rez hide their inventory actions. */
+        if (i == R.string.asset_action_edit
+                && sLInventoryEntry.invType == 10) {
+            SLModules modules9201 = activeAgentCircuit
+                    .getModules();
+            if (modules9201 != null && !modules9201
+                    .getRlvController()
+                    .canViewScript9201()) {
+                return false;
+            }
+        }
+        if (i == R.string.asset_action_view
+                && sLInventoryEntry.assetType
+                        == SLAssetType.AT_TEXTURE
+                                .getTypeCode()) {
+            SLModules modules9201 = activeAgentCircuit
+                    .getModules();
+            if (modules9201 != null && !modules9201
+                    .getRlvController()
+                    .canViewTexture9201()) {
+                return false;
+            }
+        }
+        if (i == R.string.asset_action_rez) {
+            SLModules modules9201 = activeAgentCircuit
+                    .getModules();
+            if (modules9201 != null && !modules9201
+                    .getRlvController().canRez9201()) {
+                return false;
+            }
+        }
         if (i == R.string.asset_action_edit && sLInventoryEntry.invType == 7) {
             SLModules modules2 = activeAgentCircuit.getModules();
             Intrinsics.checkNotNull(modules2);

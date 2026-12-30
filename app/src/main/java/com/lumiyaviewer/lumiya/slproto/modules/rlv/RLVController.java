@@ -92,6 +92,13 @@ public class RLVController extends SLModule {
         }
         Intrinsics.checkNotNull(uuid);
         handler.Handle(this, uuid, command, str2, str3);
+        refreshRenderFlags9201();
+        if (!"notify".equals(str)
+                && ("n".equals(str2) || "y".equals(str2)
+                        || "add".equals(str2)
+                        || "rem".equals(str2))) {
+            notify9201(str, str2);
+        }
     }
 
     private final void handleRLVCommands(UUID uuid, String str) {
@@ -128,6 +135,9 @@ public class RLVController extends SLModule {
                 int cleared = this.restrictions
                         .clearAll9199();
                 Perf9199.toggleOff9199++;
+                Perf9199.showNames9201 = true;
+                Perf9199.showHoverWorld9201 = true;
+                Perf9199.showHoverHud9201 = true;
                 Perf9199.clearedOnToggleOff9199 += cleared;
                 this.RLVEnablingOffered = false;
                 this.RLVEnablingCommand = null;
@@ -161,7 +171,8 @@ public class RLVController extends SLModule {
 
     public final boolean autoAcceptTeleport(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return isEnabled9199() && this.restrictions.isAllowed(RLVRestrictionType.accepttp, uuid.toString(), null);
+        return isEnabled9199() && (this.restrictions.isAllowed(RLVRestrictionType.accepttp, uuid.toString(), null)
+                || this.restrictions.isAllowed(RLVRestrictionType.accepttprequest, uuid.toString(), null));
     }
 
     public final boolean canDetachItem(int i, UUID uuid) {
@@ -194,6 +205,38 @@ public class RLVController extends SLModule {
         return allowed && remAllowed;
     }
 
+    /* BUILD 9.201: inventory detach gate. When an
+     * item is known worn but its attachment point /
+     * object cannot be resolved (stale worn map or
+     * tree), the old inventory path failed OPEN and
+     * removed RLV-locked items, while the 3D worn
+     * panel (point + object known) correctly
+     * refused. Fail closed instead: if any detach
+     * or remattach restriction is active, an
+     * unresolvable worn item may not be detached
+     * from inventory. No restriction (or RLV off)
+     * keeps exact prior behaviour. */
+    public final boolean canDetachUnknown9201() {
+        if (!isEnabled9199()) {
+            return true;
+        }
+        java.util.Set<String> detachTargets =
+                this.restrictions.getTargetsForRestriction(
+                        RLVRestrictionType.detach);
+        java.util.Set<String> remTargets =
+                this.restrictions.getTargetsForRestriction(
+                        RLVRestrictionType.remattach);
+        boolean restricted = (detachTargets != null
+                && !detachTargets.isEmpty())
+                || (remTargets != null
+                && !remTargets.isEmpty());
+        if (restricted) {
+            Perf9199.unknownDetachBlocked9201++;
+            Perf9199.detachBlocked9199++;
+        }
+        return !restricted;
+    }
+
     /* BUILD 9.200: @addattach=n locks adding
      * attachments at every point;
      * @addattach:<point>=n locks that point.
@@ -220,17 +263,57 @@ public class RLVController extends SLModule {
     public final boolean canRecvChat(String str, UUID uuid) {
         Intrinsics.checkNotNullParameter(str, "str");
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !isEnabled9199() || KtTextDefaults.startsWith$default(str, "/", false, 2, (Object) null) || this.restrictions.isAllowed(RLVRestrictionType.recvchat, uuid.toString(), null);
+        if (!isEnabled9199()) {
+            return true;
+        }
+        boolean emote9201 = str.startsWith("/me ")
+                || str.equals("/me");
+        if (emote9201) {
+            /* BUILD 9.201: @recvemote / @recvemotefrom
+             * gate emotes; plain @recvchat does not
+             * (Firestorm keeps them separate). */
+            return this.restrictions.isAllowed(
+                    RLVRestrictionType.recvemote,
+                    uuid.toString(), null)
+                    && this.restrictions.isAllowed(
+                    RLVRestrictionType.recvemotefrom,
+                    uuid.toString(), null);
+        }
+        if (str.startsWith("/")) {
+            return true;
+        }
+        return this.restrictions.isAllowed(
+                RLVRestrictionType.recvchat,
+                uuid.toString(), null)
+                && this.restrictions.isAllowed(
+                RLVRestrictionType.recvchatfrom,
+                uuid.toString(), null);
     }
 
     public final boolean canRecvIM(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.recvim, uuid.toString(), null);
+        return !isEnabled9199() || (this.restrictions
+                .isAllowed(RLVRestrictionType.recvim,
+                        uuid.toString(), null)
+                && this.restrictions.isAllowed(
+                        RLVRestrictionType.recvimfrom,
+                        uuid.toString(), null));
     }
 
     public final boolean canSendIM(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.sendim, uuid.toString(), null);
+        return !isEnabled9199() || (this.restrictions
+                .isAllowed(RLVRestrictionType.sendim,
+                        uuid.toString(), null)
+                && this.restrictions.isAllowed(
+                        RLVRestrictionType.sendimto,
+                        uuid.toString(), null)
+                && this.restrictions.isAllowed(
+                        RLVRestrictionType.startim,
+                        uuid.toString(), null)
+                && this.restrictions.isAllowed(
+                        RLVRestrictionType.startimto,
+                        uuid.toString(), null));
     }
 
     public final boolean canShowInventory() {
@@ -274,6 +357,244 @@ public class RLVController extends SLModule {
     public final boolean canWearItem(SLWearableType wearableType) {
         Intrinsics.checkNotNullParameter(wearableType, "wearableType");
         return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.addoutfit, wearableType.getNameValue(), null);
+    }
+
+
+    /* BUILD 9.201 Firestorm parity gates. Every
+     * gate is exact prior behaviour when RLV is
+     * off or the behaviour is unrestricted. */
+    private boolean allowed9201(RLVRestrictionType t) {
+        boolean ok = !isEnabled9199()
+                || this.restrictions.isAllowed(t, "", null);
+        if (!ok) {
+            Perf9199.parityBlocked9201++;
+        }
+        return ok;
+    }
+    private boolean allowed9201(RLVRestrictionType t,
+            UUID uuid) {
+        boolean ok = !isEnabled9199()
+                || this.restrictions.isAllowed(t,
+                        uuid == null ? "" : uuid.toString(),
+                        null);
+        if (!ok) {
+            Perf9199.parityBlocked9201++;
+        }
+        return ok;
+    }
+    public final boolean canViewScript9201() {
+        return allowed9201(RLVRestrictionType.viewscript);
+    }
+    public final boolean canViewTexture9201() {
+        return allowed9201(RLVRestrictionType.viewtexture);
+    }
+    public final boolean canBuy9201() {
+        return allowed9201(RLVRestrictionType.buy);
+    }
+    public final boolean canPay9201() {
+        return allowed9201(RLVRestrictionType.pay);
+    }
+    public final boolean canFly9201() {
+        return allowed9201(RLVRestrictionType.fly);
+    }
+    public final boolean canJump9201() {
+        return allowed9201(RLVRestrictionType.jump);
+    }
+    public final boolean canAlwaysRun9201() {
+        return allowed9201(RLVRestrictionType.alwaysrun)
+                && allowed9201(RLVRestrictionType.temprun);
+    }
+    public final boolean canSitGround9201() {
+        return allowed9201(RLVRestrictionType.sitground);
+    }
+    public final boolean canShowMinimap9201() {
+        return allowed9201(RLVRestrictionType.showminimap)
+                && allowed9201(
+                        RLVRestrictionType.showworldmap);
+    }
+    public final boolean canSetGroup9201() {
+        return allowed9201(RLVRestrictionType.setgroup);
+    }
+    public final boolean canSendGesture9201() {
+        return allowed9201(RLVRestrictionType.sendgesture);
+    }
+    public final boolean canShare9201(UUID uuid) {
+        return allowed9201(RLVRestrictionType.share, uuid);
+    }
+    public final boolean canTpRequest9201(UUID uuid) {
+        return allowed9201(RLVRestrictionType.tprequest,
+                uuid);
+    }
+    public final boolean canEdit9201(UUID uuid,
+            boolean attachment) {
+        if (!isEnabled9199()) {
+            return true;
+        }
+        boolean ok = this.restrictions.isAllowed(
+                RLVRestrictionType.edit,
+                uuid == null ? "" : uuid.toString(), null)
+                && this.restrictions.isAllowed(
+                        RLVRestrictionType.editobj,
+                        uuid == null ? "" : uuid.toString(),
+                        null)
+                && (attachment
+                        ? this.restrictions.isAllowed(
+                                RLVRestrictionType.editattach,
+                                "", null)
+                        : this.restrictions.isAllowed(
+                                RLVRestrictionType.editworld,
+                                "", null));
+        if (!ok) {
+            Perf9199.parityBlocked9201++;
+        }
+        return ok;
+    }
+    public final boolean canRez9201() {
+        return allowed9201(RLVRestrictionType.rez);
+    }
+    /* Touch classification: hud / own attachment /
+     * other attachment / world object. */
+    public final boolean canTouch9201(UUID uuid,
+            boolean hud, boolean myAttachment,
+            boolean otherAttachment, boolean self,
+            double distance) {
+        if (!isEnabled9199()) {
+            return true;
+        }
+        String target = uuid == null ? ""
+                : uuid.toString();
+        boolean ok = this.restrictions.isAllowed(
+                RLVRestrictionType.touchall, "", null)
+                && this.restrictions.isAllowed(
+                        RLVRestrictionType.interact, "",
+                        null);
+        if (ok && hud) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.touchhud, target,
+                    null);
+        } else if (ok && myAttachment) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.touchattach, target,
+                    null)
+                    && this.restrictions.isAllowed(
+                            RLVRestrictionType
+                                    .touchattachself,
+                            "", null);
+        } else if (ok && otherAttachment) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.touchattach, target,
+                    null)
+                    && this.restrictions.isAllowed(
+                            RLVRestrictionType
+                                    .touchattachother,
+                            target, null);
+        } else if (ok && self) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.touchme, "", null);
+        } else if (ok) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.touchworld, target,
+                    null);
+        }
+        if (ok && !hud && distance > 1.5
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.fartouch,
+                        target, null)) {
+            ok = false;
+        }
+        if (!ok) {
+            Perf9199.parityBlocked9201++;
+        }
+        return ok;
+    }
+    /* @tplocal=n: no teleport further than 1.5 m
+     * inside the region (Firestorm default). */
+    public final boolean canTpLocal9201(double dist) {
+        if (!isEnabled9199() || dist <= 1.5
+                || dist > 600.0) {
+            return true;
+        }
+        boolean ok = this.restrictions.isAllowed(
+                RLVRestrictionType.tplocal, "", null);
+        if (!ok) {
+            Perf9199.parityBlocked9201++;
+        }
+        return ok;
+    }
+    public final void forceSitGround9201() {
+        getModules().getAvatarControl()
+                .forceSitGround9201();
+    }
+    public final String sittingObjectUUID9201() {
+        try {
+            int localId = getModules().getAvatarControl()
+                    .sittingOnLocalId9201();
+            if (localId > 0) {
+                for (Object o : getModules()
+                        .getAvatarControl()
+                        .nearbyObjects9201()) {
+                    com.lumiyaviewer.lumiya.slproto.objects
+                            .SLObjectInfo info =
+                            (com.lumiyaviewer.lumiya.slproto
+                                    .objects.SLObjectInfo) o;
+                    if (info.getLocalID() == localId
+                            && info.getId() != null) {
+                        return info.getId().toString();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "00000000-0000-0000-0000-000000000000";
+    }
+    /* Render-side flags + @notify dispatch. */
+    public final void refreshRenderFlags9201() {
+        boolean on = isEnabled9199();
+        Perf9199.showNames9201 = !on || this.restrictions
+                .isAllowed(RLVRestrictionType.shownames,
+                        "", null);
+        boolean hoverAll = !on || this.restrictions
+                .isAllowed(
+                        RLVRestrictionType.showhovertextall,
+                        "", null);
+        Perf9199.showHoverWorld9201 = hoverAll
+                && (!on || this.restrictions.isAllowed(
+                        RLVRestrictionType
+                                .showhovertextworld,
+                        "", null));
+        Perf9199.showHoverHud9201 = hoverAll
+                && (!on || this.restrictions.isAllowed(
+                        RLVRestrictionType
+                                .showhovertexthud,
+                        "", null));
+    }
+    private void notify9201(String command,
+            String param) {
+        java.util.Set<String> targets = this.restrictions
+                .getTargetsForRestriction(
+                        RLVRestrictionType.notify);
+        if (targets == null) {
+            return;
+        }
+        for (String target : targets) {
+            try {
+                String[] parts = target.split(";", 2);
+                int channel = Integer.parseInt(
+                        parts[0].trim());
+                if (parts.length > 1
+                        && parts[1].trim().length() > 0
+                        && !command.contains(
+                                parts[1].trim()
+                                        .toLowerCase(
+                                                java.util.Locale
+                                                        .ROOT))) {
+                    continue;
+                }
+                sayOnChannel(channel,
+                        "/" + command + "=" + param);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     public final SLModules getModules() {
@@ -345,6 +666,29 @@ public class RLVController extends SLModule {
             return true;
         }
         if (i == 0) {
+            boolean emote9201 = str.startsWith("/me ")
+                    || str.equals("/me");
+            if (emote9201) {
+                /* BUILD 9.201: @emote=n blocks emotes;
+                 * @rediremote:<chan> copies them. */
+                java.util.Set<String> redir = this
+                        .restrictions
+                        .getTargetsForRestriction(
+                                RLVRestrictionType
+                                        .rediremote);
+                if (redir != null) {
+                    for (String target : redir) {
+                        try {
+                            sayOnChannel(Integer.parseInt(
+                                    target), str);
+                        } catch (NumberFormatException e) {
+                            Debug.Warning(e);
+                        }
+                    }
+                }
+                return this.restrictions.isAllowed(
+                        RLVRestrictionType.emote, "", null);
+            }
             if (!KtTextDefaults.startsWith$default(str, "/", false, 2, (Object) null)) {
                 Set<String> targetsForRestriction = this.restrictions.getTargetsForRestriction(RLVRestrictionType.redirchat);
                 if (targetsForRestriction != null) {
@@ -364,12 +708,25 @@ public class RLVController extends SLModule {
                         }
                     }
                 }
-                if (!this.restrictions.isAllowed(RLVRestrictionType.sendchat, "", null)) {
+                /* BUILD 9.201: @chatnormal=n blocks
+                 * normal-volume chat (the only volume
+                 * Phoenix sends). */
+                if (!this.restrictions.isAllowed(RLVRestrictionType.sendchat, "", null)
+                        || !this.restrictions.isAllowed(RLVRestrictionType.chatnormal, "", null)) {
                     return false;
                 }
             }
         } else if (!this.restrictions.isAllowed(RLVRestrictionType.sendchannel, Integer.toString(i), null)) {
-            return false;
+            /* BUILD 9.201: @sendchannel_except:<chan>
+             * re-allows one channel. */
+            java.util.Set<String> except = this
+                    .restrictions.getTargetsForRestriction(
+                            RLVRestrictionType
+                                    .sendchannelexcept);
+            if (except == null || !except.contains(
+                    Integer.toString(i))) {
+                return false;
+            }
         }
         return true;
     }

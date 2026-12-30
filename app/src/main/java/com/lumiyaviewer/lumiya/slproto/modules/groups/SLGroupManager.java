@@ -413,6 +413,17 @@ public class SLGroupManager extends SLModule {
 
     public final void ActivateGroup(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
+        /* BUILD 9.201: @setgroup=n (force bypass). */
+        try {
+            if (!com.lumiyaviewer.lumiya.slproto.modules
+                    .rlv.Perf9199.forceGroup9201
+                    && !getAgentCircuit().getModules()
+                            .getRlvController()
+                            .canSetGroup9201()) {
+                return;
+            }
+        } catch (Exception ignored) {
+        }
         ActivateGroup activateGroup = new ActivateGroup();
         activateGroup.AgentData_Field.AgentID = getCircuitInfoField().agentID;
         activateGroup.AgentData_Field.SessionID = getCircuitInfoField().sessionID;

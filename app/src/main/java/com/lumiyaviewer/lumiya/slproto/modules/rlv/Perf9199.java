@@ -18,6 +18,19 @@ public final class Perf9199 {
     /* BUILD 9.200 lock-all counters. */
     public static volatile long remattachBlocked9199;
     public static volatile long addattachBlocked9199;
+    /* BUILD 9.201 inventory/3D-panel detach counters. */
+    public static volatile long invDetachBlocked9201;
+    public static volatile long unknownDetachBlocked9201;
+    public static volatile long outfitLockedKept9201;
+    public static volatile long detachButtonHidden9201;
+    /* BUILD 9.201 parity batch: render-side flags
+     * (updated by RLVController on every command
+     * and on toggle) + blocked counter. */
+    public static volatile boolean showNames9201 = true;
+    public static volatile boolean showHoverWorld9201 = true;
+    public static volatile boolean showHoverHud9201 = true;
+    public static volatile long parityBlocked9201;
+    public static volatile boolean forceGroup9201;
 
     public static String summary9199() {
         return "commands=" + commands9199
@@ -33,6 +46,21 @@ public final class Perf9199 {
                 + " remattachBlocked="
                 + remattachBlocked9199
                 + " addattachBlocked="
-                + addattachBlocked9199;
+                + addattachBlocked9199
+                + " invDetachBlocked9201="
+                + invDetachBlocked9201
+                + " unknownDetachBlocked9201="
+                + unknownDetachBlocked9201
+                + " outfitLockedKept9201="
+                + outfitLockedKept9201
+                + " detachButtonHidden9201="
+                + detachButtonHidden9201
+                + " parityBlocked9201="
+                + parityBlocked9201
+                + " showNames9201=" + showNames9201
+                + " showHoverWorld9201="
+                + showHoverWorld9201
+                + " showHoverHud9201="
+                + showHoverHud9201;
     }
 }

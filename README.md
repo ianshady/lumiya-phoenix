@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.200** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.201** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.200** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.201** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -32,6 +32,16 @@ just that point, `=y` releases), and Settings → RLV options →
 **RLV enabled** acts immediately — switching it off clears every RLV
 lock without a relog, and switching it back on re-enables RLV
 without resurrecting old locks.
+Build 9.201 closes the inventory side of those locks: RLV-locked
+items can no longer be removed from the inventory panels (including
+multi-select and outfit replace, which keep locked items worn), the
+Detach / Take off buttons are hidden for locked attachment points
+in the 3D worn panel, an Aegis-style lock of all attachments and
+clothing is respected everywhere, and RLV command coverage is
+expanded toward Firestorm (movement, chat/IM/emote, touch, edit/rez,
+buy/pay/share, group, minimap, names and hover-text restrictions,
+plus more status replies). Built and rig-verified; device verdict
+pending.
 
 ### World rendering
 
@@ -673,7 +683,23 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.200** is the current release. Crowd memory: while the
+**Build 9.201** is the current release. RLV-locked items can no
+longer be removed from the inventory panels: multi-select Detach
+excludes locked items, outfit replace keeps locked attachments and
+clothing worn while taking off unlocked items and wearing the new
+outfit, and the 3D worn panel hides the Detach / Take off button
+for locked attachment points instead of offering it and refusing
+after the tap. A device that locks all attachments and clothing
+while worn and active (Aegis-style) is respected in inventory and
+in the world panel alike; unlocked items still remove normally.
+RLV command coverage is expanded toward Firestorm: fly/jump/run and
+sit-on-ground restrictions, per-person chat/IM/emote receive and
+send blocks, touch restrictions by target, edit and rez
+enforcement, buy/pay/share/gesture/group restrictions, minimap,
+name-tag and hover-text hiding, restriction-change notifications,
+and name/status/group/sitting-object replies. Built and
+rig-verified; device verdict pending.
+Build 9.200 before it: crowd memory: while the
 texture cache is over its size limit in its emergency state, the
 protections for textures still in use around you now apply
 automatically, so the cache no longer deletes them and forces a

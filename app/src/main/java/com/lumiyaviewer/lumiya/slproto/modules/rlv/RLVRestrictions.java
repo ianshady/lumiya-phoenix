@@ -122,6 +122,21 @@ public class RLVRestrictions {
         return count;
     }
 
+    /* BUILD 9.201: every behaviour currently
+     * restricted by anyone (@getstatusall). */
+    public final synchronized List<RLVRestrictionType>
+            allRestrictionTypes9201() {
+        List<RLVRestrictionType> out = new LinkedList<>();
+        for (Map.Entry<RLVRestrictionType,
+                RLVRestrictionList> e
+                : this.restrictions.entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                out.add(e.getKey());
+            }
+        }
+        return out;
+    }
+
     public final synchronized List<RLVRestrictionType> getRestrictionsByObject(UUID uuid) {
         LinkedList linkedList;
         linkedList = new LinkedList();

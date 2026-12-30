@@ -5,12 +5,15 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.common.collect.ImmutableList;
 import com.lumiyaviewer.lumiya.phoenix.R;
 import com.lumiyaviewer.lumiya.slproto.assets.SLWearableType;
 import com.lumiyaviewer.lumiya.slproto.modules.SLAvatarAppearance;
+import com.lumiyaviewer.lumiya.slproto.modules.rlv.Perf9199;
 import com.lumiyaviewer.lumiya.ui.common.DismissableAdapter;
 import com.lumiyaviewer.lumiya.ui.common.SwipeDismissListViewTouchListener;
 import kotlin.Metadata;
@@ -98,6 +101,53 @@ public final class CurrentOutfitAdapter extends BaseAdapter implements Dismissab
             Intrinsics.checkNotNull(viewFindViewById3, "null cannot be cast to non-null type android.widget.ImageView");
             ((ImageView) viewFindViewById3).setImageResource(R.drawable.inv_object);
             inflate.findViewById(R.id.itemTouchableIcon).setVisibility(wornItem.getIsTouchableValue() ? 0 : 8);
+        }
+        /* BUILD 9.201: the Detach button is shown
+         * only when this specific attachment point
+         * may detach (RLV @detach/@remattach check
+         * via canDismiss); locked rows show no
+         * button at all instead of a button that
+         * then says unable to remove. Wearables
+         * show Take off under the same rule; body
+         * parts show neither. The button is a
+         * label affordance: row tap / swipe keep
+         * the existing removal paths. */
+        Button detachButton9201 = null;
+        if (inflate instanceof LinearLayout) {
+            LinearLayout row9201 = (LinearLayout) inflate;
+            for (int c = 0; c < row9201.getChildCount(); c++) {
+                View child9201 = row9201.getChildAt(c);
+                if ("detach9201".equals(child9201.getTag())) {
+                    detachButton9201 = (Button) child9201;
+                    break;
+                }
+            }
+            if (detachButton9201 == null) {
+                detachButton9201 =
+                        new Button(inflate.getContext());
+                detachButton9201.setTag("detach9201");
+                detachButton9201.setClickable(false);
+                detachButton9201.setFocusable(false);
+                detachButton9201.setTextSize(13.0f);
+                row9201.addView(detachButton9201,
+                        new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams
+                                        .WRAP_CONTENT,
+                                LinearLayout.LayoutParams
+                                        .WRAP_CONTENT));
+            }
+        }
+        if (detachButton9201 != null) {
+            boolean removable9201 = canDismiss(i);
+            detachButton9201.setText(
+                    wornItem.getWornOnValue() != null
+                            ? "Take off" : "Detach");
+            detachButton9201.setVisibility(
+                    removable9201 ? View.VISIBLE : View.GONE);
+            if (!removable9201
+                    && wornItem.getWornOnValue() == null) {
+                Perf9199.detachButtonHidden9201++;
+            }
         }
         SwipeDismissListViewTouchListener.Companion companion = SwipeDismissListViewTouchListener.INSTANCE;
         Intrinsics.checkNotNull(inflate);

@@ -1174,8 +1174,11 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
                     this.addSelectedButton.setEnabled(!plan.entries.isEmpty());
                 }
                 if (this.detachSelectedButton != null) {
+                    /* BUILD 9.201: RLV-locked worn items
+                     * do not enable Detach. */
                     this.detachSelectedButton.setEnabled(
-                            !wornSelectedEntries().isEmpty());
+                            !detachableSelectedEntries9201()
+                                    .isEmpty());
                 }
                 if (this.deleteSelectedButton != null) {
                     this.deleteSelectedButton.setEnabled(
@@ -1559,16 +1562,42 @@ public class InventoryFragment extends FragmentWithTitle implements ReloadableFr
         return worn;
     }
 
+    /* BUILD 9.201: worn selection minus RLV-locked
+     * items, using the same gate as single detach
+     * and the 3D worn panel. Locked items are
+     * excluded from the confirm count and are
+     * never sent a detach. */
+    private List<SLInventoryEntry>
+            detachableSelectedEntries9201() {
+        List<SLInventoryEntry> worn = wornSelectedEntries();
+        SLAgentCircuit data = this.agentCircuit.getData();
+        if (data == null || data.getModules() == null) {
+            return worn;
+        }
+        SLAvatarAppearance appearance =
+                data.getModules().getAvatarAppearance();
+        List<SLInventoryEntry> detachable =
+                new ArrayList<>();
+        for (SLInventoryEntry entry : worn) {
+            if (appearance.canDetachItem(entry)) {
+                detachable.add(entry);
+            }
+        }
+        return detachable;
+    }
+
     /** Build 9.55: detach every worn item in the
      * multi-selection, one DetachInventoryItem each
      * (the same path single-item detach uses). */
     private void confirmDetachSelected() {
         preserveScrollForReturn(true);
-        final List<SLInventoryEntry> worn = wornSelectedEntries();
+        final List<SLInventoryEntry> worn =
+                detachableSelectedEntries9201();
         if (worn.isEmpty()) {
             disarmScrollRestore();
             Toast.makeText(getContext(),
-                    "No worn items selected", Toast.LENGTH_SHORT).show();
+                    "No detachable worn items selected",
+                    Toast.LENGTH_SHORT).show();
             return;
         }
         if (this.agentCircuit.getData() == null) {
