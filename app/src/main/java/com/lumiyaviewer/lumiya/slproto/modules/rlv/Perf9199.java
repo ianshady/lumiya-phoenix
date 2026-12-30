@@ -15,6 +15,9 @@ public final class Perf9199 {
     public static volatile long clearedOnToggleOff9199;
     public static volatile int lastEnabled9199 = -1;
     public static volatile int lastRestrictionCount9199 = -1;
+    /* BUILD 9.200 lock-all counters. */
+    public static volatile long remattachBlocked9199;
+    public static volatile long addattachBlocked9199;
 
     public static String summary9199() {
         return "commands=" + commands9199
@@ -26,6 +29,10 @@ public final class Perf9199 {
                 + clearedOnToggleOff9199
                 + " lastEnabled=" + lastEnabled9199
                 + " lastRestrictionCount="
-                + lastRestrictionCount9199;
+                + lastRestrictionCount9199
+                + " remattachBlocked="
+                + remattachBlocked9199
+                + " addattachBlocked="
+                + addattachBlocked9199;
     }
 }

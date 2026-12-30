@@ -111,7 +111,19 @@ public final class TexturePriorityHints {
     private static void noteRecentSeen(UUID uuid,
             long nowMs) {
         boolean guard = refetchGuardEnabled();
-        if (!churnGuardEnabled() && !guard) return;
+        /* BUILD 9.200 emergency floor: stamp even
+         * with guards off, so the working set stays
+         * protected through an emergency (5 min
+         * TTL; the 15 min stamp stays
+         * refetch-guard only). */
+        /* Stamped always (bounded, prune-bounded
+         * below) so the registry already holds the
+         * working set when the latch engages;
+         * honoured only under a guard or the
+         * emergency floor (protectedStems). */
+        if (!churnGuardEnabled() && !guard) {
+            Perf9200.recentSeenStamped9200++;
+        }
         if (recentSeen.size() > CAP * 2) {
             pruneExpiring(recentSeen, nowMs, CAP);
         }
@@ -173,7 +185,14 @@ public final class TexturePriorityHints {
     }
     private static void boundHints(long nowMs) {
         if (hints.size() <= CAP) return;
-        if (churnGuardEnabled()) {
+        /* BUILD 9.200: prune, never clear, while
+         * emergency-latched -- a clear wipes the whole
+         * on-screen working set's protection at once. */
+        if (churnGuardEnabled()
+                || TextureCache.emergencyLatched) {
+            if (!churnGuardEnabled()) {
+                Perf9200.registryPruned9200++;
+            }
             pruneExpiring(hints, nowMs, CAP * 3 / 4,
                     true);
         } else {
@@ -397,7 +416,12 @@ public final class TexturePriorityHints {
     public static void noteProtectedClass(UUID uuid) {
         if (uuid == null) return;
         if (protectedClass.size() > CAP) {
-            if (churnGuardEnabled()) {
+            /* BUILD 9.200 emergency floor: prune. */
+            if (churnGuardEnabled()
+                    || TextureCache.emergencyLatched) {
+                if (!churnGuardEnabled()) {
+                    Perf9200.registryPruned9200++;
+                }
                 pruneExpiring(protectedClass,
                         System.currentTimeMillis(),
                         CAP * 3 / 4);
@@ -439,8 +463,10 @@ public final class TexturePriorityHints {
          * BUILD 9.132: 15 min under the refetch
          * guard, which also keeps the registry live
          * if the churn guard alone is off. */
+        /* BUILD 9.200: honoured while latched too. */
         if (churnGuardEnabled()
-                || refetchGuardEnabled()) {
+                || refetchGuardEnabled()
+                || TextureCache.emergencyLatched) {
             for (java.util.Map.Entry<UUID, Long> e
                     : recentSeen.entrySet()) {
                 if (e.getValue() > now) {

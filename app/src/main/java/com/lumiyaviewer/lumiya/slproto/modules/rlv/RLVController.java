@@ -177,8 +177,42 @@ public class RLVController extends SLModule {
         boolean allowed = str == null
                 || this.restrictions.isAllowed(
                         RLVRestrictionType.detach, str, uuid);
-        if (!allowed) {
+        /* BUILD 9.200: @remattach=n locks removing
+         * every attachment (issuer included);
+         * @remattach:<point>=n locks that point.
+         * Unknown point still honours the global
+         * lock. @detach behaviour above unchanged. */
+        boolean remAllowed = this.restrictions
+                .isAllowed(RLVRestrictionType.remattach,
+                        str == null ? "" : str, uuid);
+        if (!remAllowed) {
+            Perf9199.remattachBlocked9199++;
+        }
+        if (!allowed || !remAllowed) {
             Perf9199.detachBlocked9199++;
+        }
+        return allowed && remAllowed;
+    }
+
+    /* BUILD 9.200: @addattach=n locks adding
+     * attachments at every point;
+     * @addattach:<point>=n locks that point.
+     * Point 0/unknown honours the global lock. */
+    public final boolean canAttachItem(int i) {
+        if (!isEnabled9199()) {
+            return true;
+        }
+        String str = "";
+        if (i > 0 && i < 56
+                && SLAttachmentPoint
+                        .attachmentPoints[i] != null) {
+            str = SLAttachmentPoint
+                    .attachmentPoints[i].getName();
+        }
+        boolean allowed = this.restrictions.isAllowed(
+                RLVRestrictionType.addattach, str, null);
+        if (!allowed) {
+            Perf9199.addattachBlocked9199++;
         }
         return allowed;
     }

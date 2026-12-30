@@ -1,6 +1,8 @@
 package com.lumiyaviewer.lumiya.slproto.modules.rlv;
 
 import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdAcceptTeleport;
+import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdAddAttach;
+import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdRemAttach;
 import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdAddOutfit;
 import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdClear;
 import com.lumiyaviewer.lumiya.slproto.modules.rlv.commands.RLVCmdDetach;
@@ -64,7 +66,10 @@ public enum RLVCommands {
     getattach(RLVCmdGetAttach.class),
     getstatus(RLVCmdGetStatus.class),
     sendchannel(RLVCmdSendChannel.class),
-    redirchat(RLVCmdRedirChat.class);
+    redirchat(RLVCmdRedirChat.class),
+    /* BUILD 9.200: lock all attachments. */
+    remattach(RLVCmdRemAttach.class),
+    addattach(RLVCmdAddAttach.class);
 
     private final Class<? extends RLVCommand> handler;
     private static final /* synthetic */ RLVCommands[] $VALUES = values();

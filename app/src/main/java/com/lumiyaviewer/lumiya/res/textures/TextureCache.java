@@ -1378,13 +1378,38 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
     public static TextureDiskCacheEvictor.Result runEvictPass(
             java.util.List<File> roots, String trigger,
             long capBytes, long graceMs, long nowMs) {
-        boolean guard = churnGuardEnabled();
+        /* BUILD 9.200 emergency floor (Perf9200):
+         * while emergency-latched, guard protections
+         * apply even if the guard toggles are off --
+         * scans 67/68 deleted working-set only-copies
+         * and refetched them in a loop. Unlatched or
+         * guards-on is exact prior. Cap not raised. */
+        boolean latched9200 = emergencyLatched;
+        boolean churn9200 = churnGuardEnabled();
+        boolean refetch9200 = refetchGuardEnabled();
+        boolean floor9200 = Perf9200.floorActive9200(
+                latched9200, churn9200, refetch9200);
+        boolean guard = Perf9200.effectiveGuard9200(
+                latched9200, churn9200);
+        /* Only-copy age hold stays toggle-owned
+         * (see Perf9200); floor is working-set
+         * protection only. */
+        boolean refetchGuard = refetch9200;
+        Perf9200.lastLatched9200 = latched9200 ? 1 : 0;
+        Perf9200.lastChurnGuard9200 = churn9200 ? 1 : 0;
+        Perf9200.lastRefetchGuard9200 =
+                refetch9200 ? 1 : 0;
         java.util.Set<String> exempt = guard
                 ? INSTANCE.getInstance()
                         .pendingStems(nowMs)
                 : null;
         lastPendingProtectedCount = exempt == null
                 ? 0 : exempt.size();
+        if (floor9200) {
+            Perf9200.floorPasses9200++;
+            Perf9200.floorPendingProtected9200 +=
+                    lastPendingProtectedCount;
+        }
         TextureDiskCacheEvictor.Result result =
                 TextureDiskCacheEvictor.evictIfNeeded(
                         roots, capBytes, nowMs, graceMs,
@@ -1398,11 +1423,20 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                                 .PROTECTED_CEILING_EXTRA_BYTES,
                         /* BUILD 9.132 refetch guard:
                          * hold fresh only-copy bundles
-                         * 15 min; OFF exact 9.131. */
-                        refetchGuardEnabled()
+                         * 15 min; OFF exact 9.131.
+                         * BUILD 9.200: floor does not
+                         * change this hold. */
+                        refetchGuard
                                 ? TextureDiskCacheEvictor
                                         .ONLY_COPY_MIN_AGE_MS
                                 : 0L);
+        if (floor9200 && result != null) {
+            /* Protected stems present in this pass
+             * (recently-seen honoured by the floor). */
+            Perf9200.floorOnlyCopyHeld9200 +=
+                    TexturePriorityHints
+                            .recentSeenCount();
+        }
         recordDiskEvictPass(trigger, result,
                 roots == null ? 0 : roots.size(), nowMs,
                 System.currentTimeMillis(), capBytes);

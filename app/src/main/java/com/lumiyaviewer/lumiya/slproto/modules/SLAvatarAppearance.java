@@ -1293,6 +1293,24 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             WearItem(inventoryEntry, append);
             return;
         }
+        /* BUILD 9.200: @addattach lock (all points
+         * or this point) refuses the attach.
+         * Clothing/bodyparts above are addoutfit's
+         * domain, untouched. */
+        {
+            SLModules modules9200 =
+                    getAgentCircuit().getModules();
+            if (modules9200 != null
+                    && !modules9200.getRlvController()
+                            .canAttachItem(
+                                    attachmentPoint)) {
+                Debug.Printf("RLV: addattach lock "
+                        + "refused attach at point %d",
+                        Integer.valueOf(
+                                attachmentPoint));
+                return;
+            }
+        }
         UUID uuid = inventoryEntry.uuid;
         Intrinsics.checkNotNull(uuid);
         Debug.Printf("Outfits: Attaching inventory item %s", uuid.toString());

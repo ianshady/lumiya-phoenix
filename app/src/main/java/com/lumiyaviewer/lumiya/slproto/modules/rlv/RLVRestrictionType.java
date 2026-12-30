@@ -27,7 +27,10 @@ public enum RLVRestrictionType {
     remoutfit(RLVRuleMatchType.TargetSpecifiesRestriction),
     addoutfit(RLVRuleMatchType.TargetSpecifiesRestriction),
     redirchat(RLVRuleMatchType.TargetSpecifiesRestriction),
-    sendchannel(RLVRuleMatchType.TargetSpecifiesException);
+    sendchannel(RLVRuleMatchType.TargetSpecifiesException),
+    /* BUILD 9.200: lock-all-attachments pair. */
+    remattach(RLVRuleMatchType.AttachPointAllOrNamed),
+    addattach(RLVRuleMatchType.AttachPointAllOrNamed);
 
     private final RLVRuleMatchType ruleMatchType;
     private static final /* synthetic */ RLVRestrictionType[] $VALUES = values();
@@ -47,6 +50,7 @@ public enum RLVRestrictionType {
         TargetSpecifiesException,
         TargetSpecifiesRestriction,
         DetachSelfOrPoint,
+        AttachPointAllOrNamed,
         TargetNoExceptions,
         TargetSpecifiesAllowance;
 
