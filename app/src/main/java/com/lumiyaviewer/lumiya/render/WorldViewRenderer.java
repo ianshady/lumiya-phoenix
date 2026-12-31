@@ -1063,7 +1063,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                 if (shouldRestoreFramebuffer(renderContext.getHasGL20())) {
                     GLES20.glBindFramebuffer(36160, this.systemFramebuffer[0]);
                 }
-                renderContext.getRenderBackend().endFrame(renderContext);
+                drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                 return;
             }
             this.zeroFgFrameDrawn = true;
@@ -1216,6 +1217,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 GLES20.glActiveTexture(33984);
                                 renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                             }
+                            drawRlvEffects9202(renderContext);
                             renderContext.getRenderBackend().endFrame(renderContext);
                         } catch (ConcurrentModificationException e2) {
                             concurrentModificationException = e2;
@@ -1249,6 +1251,7 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 GLES20.glActiveTexture(33984);
                                 renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                             }
+                            drawRlvEffects9202(renderContext);
                             renderContext.getRenderBackend().endFrame(renderContext);
                         }
                     }
@@ -1285,6 +1288,19 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                 if (Intrinsics.areEqual(drawableAvatar2, drawList.myAvatar) || !this.ownAvatarHidden) {
                                     z12 = false;
                                 } else {
+                                    z12 = true;
+                                }
+                                /* BUILD 9.202 @showself=n:
+                                 * own avatar not drawn.
+                                 * @showselfhead=n: own
+                                 * avatar hidden when the
+                                 * camera is within 0.6 m
+                                 * (mouselook-like; Phoenix
+                                 * has no head-only draw). */
+                                if (Intrinsics.areEqual(drawableAvatar2, drawList.myAvatar)
+                                        && (!com.lumiyaviewer.lumiya.slproto.modules.rlv.Perf9199.showSelf9202
+                                                || (!com.lumiyaviewer.lumiya.slproto.modules.rlv.Perf9199.showSelfHead9202
+                                                        && renderContext.frameCamera.getDistanceTo(renderContext.myAviPosition) < 0.6f))) {
                                     z12 = true;
                                 }
                                 if (z12) {
@@ -1325,7 +1341,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     GLES20.glActiveTexture(33984);
                                     renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                                 }
-                                renderContext.getRenderBackend().endFrame(renderContext);
+                                drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                             } catch (ConcurrentModificationException e4) {
                                 eShared = e4;
                                 concurrentModificationException = (ConcurrentModificationException) eShared;
@@ -1358,7 +1375,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     GLES20.glActiveTexture(33984);
                                     renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                                 }
-                                renderContext.getRenderBackend().endFrame(renderContext);
+                                drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                             }
                         }
                         com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_AVATAR9166, t9166);
@@ -1420,7 +1438,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                                 GLES20.glActiveTexture(33984);
                                                 renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                                             }
-                                            renderContext.getRenderBackend().endFrame(renderContext);
+                                            drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                                         } catch (ConcurrentModificationException e6) {
                                             eShared = e6;
                                             concurrentModificationException = (ConcurrentModificationException) eShared;
@@ -1453,7 +1472,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                                 GLES20.glActiveTexture(33984);
                                                 renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                                             }
-                                            renderContext.getRenderBackend().endFrame(renderContext);
+                                            drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                                         }
                                     }
                                 } catch (IndexOutOfBoundsException e7) {
@@ -1563,6 +1583,10 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     if (Intrinsics.areEqual(drawableAvatar3, drawList.myAvatar) || !this.ownAvatarHidden) {
                                         z11 = false;
                                     } else {
+                                        z11 = true;
+                                    }
+                                    if (Intrinsics.areEqual(drawableAvatar3, drawList.myAvatar)
+                                            && !com.lumiyaviewer.lumiya.slproto.modules.rlv.Perf9199.showSelf9202) {
                                         z11 = true;
                                     }
                                     if (!z11) {
@@ -1792,7 +1816,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     GLES20.glActiveTexture(33984);
                                     renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                                 }
-                                renderContext.getRenderBackend().endFrame(renderContext);
+                                drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                             } catch (ConcurrentModificationException e20) {
                                 eShared = e20;
                                 c = 2;
@@ -1826,7 +1851,8 @@ public final class WorldViewRenderer implements GLSurfaceView.Renderer, GLSurfac
                                     GLES20.glActiveTexture(33984);
                                     renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                                 }
-                                renderContext.getRenderBackend().endFrame(renderContext);
+                                drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                             }
                         } catch (IndexOutOfBoundsException e21) {
                             eShared = e21;
@@ -2173,7 +2199,8 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                             GLES20.glActiveTexture(33984);
                             renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                         }
-                        renderContext.getRenderBackend().endFrame(renderContext);
+                        drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                     } catch (ConcurrentModificationException e26) {
                         concurrentModificationException = e26;
                         c = 2;
@@ -2205,7 +2232,8 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                             GLES20.glActiveTexture(33984);
                             renderContext.getQuad().DrawSingleQuadShader(renderContext, renderContext.getFxaaProgram().vPosition, renderContext.getFxaaProgram().vTexCoord);
                         }
-                        renderContext.getRenderBackend().endFrame(renderContext);
+                        drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
                     }
                 }
             } catch (IndexOutOfBoundsException e27) {
@@ -2245,7 +2273,8 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                 com.lumiyaviewer.lumiya.render.Perf9166.notePass9166(com.lumiyaviewer.lumiya.render.Perf9166.PASS_FXAA9166,
                         tFxaa9166);
             }
-            renderContext.getRenderBackend().endFrame(renderContext);
+            drawRlvEffects9202(renderContext);
+                            renderContext.getRenderBackend().endFrame(renderContext);
         }
     }
 
@@ -2509,6 +2538,12 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                     setIsFlinging(avatarCtrl.getAgentAndCameraPosition(rc.myAviPosition, this.cameraParams));
                 }
             }
+            /* BUILD 9.202 RLV camera: FOV force/
+             * min/max, avatar-distance and origin
+             * (focus) distance clamps, eye/focus
+             * offsets, setcam_focus. All no-ops
+             * when no modifier is set. */
+            applyRlvCamera9202(rc);
             rc.frameCamera.set(this.cameraParams.getPosition());
             if (headTransform != null) {
                 rc.glModelMultMatrixf(headTransform.headTransformMatrix, 0);
@@ -2571,6 +2606,16 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
                             ? 0.5f : this.simSunHour[0];
                     String envMode = GlobalOptions.INSTANCE
                             .getInstance().environmentMode;
+                    /* BUILD 9.202 @setenv=n: local
+                     * environment choice does not
+                     * apply; region environment is
+                     * used until released. Stored
+                     * preference untouched. */
+                    if (com.lumiyaviewer.lumiya.slproto
+                            .modules.rlv.Perf9199
+                            .setEnvLocked9202) {
+                        envMode = "region";
+                    }
                     if (this.envScratch == null) {
                         this.envScratch = new com
                                 .lumiyaviewer.lumiya.slproto
@@ -3289,6 +3334,331 @@ int alphaCount9119b = drawList.alphaOrderInto(arrayList, iArr2, frustrumInfo.vie
         }
         if (changed) {
             updateResponsive();
+        }
+    }
+
+
+    /* BUILD 9.202 RLV camera enforcement. */
+    private float rlvFovApplied9202 = 60.0f;
+
+    private void applyRlvCamera9202(RenderContext rc) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202 rlv = null;
+            float fov = com.lumiyaviewer.lumiya.slproto
+                    .modules.rlv.Rlv9202.effectiveFov(
+                            60.0f,
+                            com.lumiyaviewer.lumiya.slproto
+                                    .modules.rlv.Rlv9202
+                                    .fovForce9202,
+                            com.lumiyaviewer.lumiya.slproto
+                                    .modules.rlv.Rlv9202
+                                    .modifierMax(
+                                            "setcam_fovmin",
+                                            0.0f),
+                            com.lumiyaviewer.lumiya.slproto
+                                    .modules.rlv.Rlv9202
+                                    .modifierMin(
+                                            "setcam_fovmax",
+                                            170.0f));
+            if (Math.abs(fov - this.rlvFovApplied9202)
+                    > 0.001f) {
+                this.rlvFovApplied9202 = fov;
+                rc.FOVAngle = fov;
+                this.projectionStale = true;
+            }
+            /* Distance clamps along eye->avatar. */
+            boolean hasAvMin = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .hasModifier("setcam_avdistmin");
+            boolean hasAvMax = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .hasModifier("setcam_avdistmax");
+            boolean hasOriginMin = com.lumiyaviewer
+                    .lumiya.slproto.modules.rlv.Rlv9202
+                    .hasModifier("setcam_origindistmin");
+            boolean hasOriginMax = com.lumiyaviewer
+                    .lumiya.slproto.modules.rlv.Rlv9202
+                    .hasModifier("setcam_origindistmax");
+            float[] eyeOffset = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .vecModifier("setcam_eyeoffset");
+            float[] focusOffset = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .vecModifier("setcam_focusoffset");
+            float eyeScale = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .hasModifier("setcam_eyeoffsetscale")
+                    ? com.lumiyaviewer.lumiya.slproto
+                            .modules.rlv.Rlv9202
+                            .modifierMax(
+                                    "setcam_eyeoffsetscale",
+                                    0.0f)
+                    : 0.0f;
+            float[] focus = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .camFocus9202;
+            if (!hasAvMin && !hasAvMax && !hasOriginMin
+                    && !hasOriginMax && eyeOffset == null
+                    && focusOffset == null
+                    && eyeScale == 0.0f && focus == null) {
+                return;
+            }
+            com.lumiyaviewer.lumiya.slproto.types
+                    .LLVector3 eye = this.cameraParams
+                    .getPosition();
+            float ax = rc.myAviPosition.getX();
+            float ay = rc.myAviPosition.getY();
+            float az = rc.myAviPosition.getZ();
+            if (focusOffset != null) {
+                ax += focusOffset[0];
+                ay += focusOffset[1];
+                az += focusOffset[2];
+            }
+            float ex = eye.getX();
+            float ey = eye.getY();
+            float ez = eye.getZ();
+            if (focus != null) {
+                /* setcam_focus: eye placed at the
+                 * focus point offset back along the
+                 * current eye direction by the
+                 * requested distance. */
+                float dx = ex - ax;
+                float dy = ey - ay;
+                float dz = ez - az;
+                float len = (float) Math.sqrt(dx * dx
+                        + dy * dy + dz * dz);
+                float dist = com.lumiyaviewer.lumiya
+                        .slproto.modules.rlv.Rlv9202
+                        .camFocusDist9202;
+                if (len > 0.001f) {
+                    ex = focus[0] + dx / len * dist;
+                    ey = focus[1] + dy / len * dist;
+                    ez = focus[2] + dz / len * dist;
+                } else {
+                    ex = focus[0];
+                    ey = focus[1];
+                    ez = focus[2];
+                }
+                ax = focus[0];
+                ay = focus[1];
+                az = focus[2];
+            }
+            float dx = ex - ax;
+            float dy = ey - ay;
+            float dz = ez - az;
+            float dist = (float) Math.sqrt(dx * dx
+                    + dy * dy + dz * dz);
+            float min = 0.0f;
+            float max = Float.MAX_VALUE;
+            if (hasAvMin) {
+                min = Math.max(min, com.lumiyaviewer
+                        .lumiya.slproto.modules.rlv
+                        .Rlv9202.modifierMax(
+                                "setcam_avdistmin", 0.0f));
+            }
+            if (hasOriginMin) {
+                min = Math.max(min, com.lumiyaviewer
+                        .lumiya.slproto.modules.rlv
+                        .Rlv9202.modifierMax(
+                                "setcam_origindistmin",
+                                0.0f));
+            }
+            if (hasAvMax) {
+                max = Math.min(max, com.lumiyaviewer
+                        .lumiya.slproto.modules.rlv
+                        .Rlv9202.modifierMin(
+                                "setcam_avdistmax",
+                                Float.MAX_VALUE));
+            }
+            if (hasOriginMax) {
+                max = Math.min(max, com.lumiyaviewer
+                        .lumiya.slproto.modules.rlv
+                        .Rlv9202.modifierMin(
+                                "setcam_origindistmax",
+                                Float.MAX_VALUE));
+            }
+            float clamped = com.lumiyaviewer.lumiya
+                    .slproto.modules.rlv.Rlv9202
+                    .clampCamDist(dist, min, max);
+            if (dist > 0.001f
+                    && Math.abs(clamped - dist)
+                            > 0.0001f) {
+                float scale = clamped / dist;
+                ex = ax + dx * scale;
+                ey = ay + dy * scale;
+                ez = az + dz * scale;
+            }
+            if (eyeScale != 0.0f && dist > 0.001f) {
+                float scale = eyeScale;
+                ex = ax + (ex - ax) * scale;
+                ey = ay + (ey - ay) * scale;
+                ez = az + (ez - az) * scale;
+            }
+            if (eyeOffset != null) {
+                ex += eyeOffset[0];
+                ey += eyeOffset[1];
+                ez += eyeOffset[2];
+            }
+            eye.set(ex, ey, ez);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /* BUILD 9.202 @setoverlay / @setsphere:
+     * fullscreen colour quad over the finished
+     * frame (before endFrame/FXAA composite in
+     * catch paths). GL20 quad program with a
+     * 1x1 white texture; basic ES1 uses the
+     * fixed-function quad path. Sphere modes
+     * other than Blend have no postprocess in
+     * Phoenix, so they render as the blend
+     * approximation with the mode's factor --
+     * stated in the notes, not faked as blur/
+     * pixelate. Overlay texture UUID is stored
+     * and reported; the quad is tint/alpha only
+     * (no texture fetch path for a fullscreen
+     * overlay in Phoenix). */
+    private int rlvWhiteTex9202;
+
+    private void drawRlvEffects9202(
+            RenderContext rc) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.Overlay overlay =
+                    com.lumiyaviewer.lumiya.slproto
+                            .modules.rlv.Rlv9202
+                            .activeOverlay();
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.Sphere sphere =
+                    com.lumiyaviewer.lumiya.slproto
+                            .modules.rlv.Rlv9202
+                            .activeSphere();
+            if (overlay == null && sphere == null) {
+                return;
+            }
+            float r = 0.0f;
+            float g = 0.0f;
+            float b = 0.0f;
+            float a = 0.0f;
+            if (sphere != null) {
+                float dist;
+                if (sphere.origin == 1) {
+                    dist = rc.frameCamera
+                            .getDistanceTo(
+                                    rc.myAviPosition);
+                } else {
+                    dist = rc.frameCamera
+                            .getDistanceTo(
+                                    rc.myAviPosition);
+                }
+                float f = com.lumiyaviewer.lumiya
+                        .slproto.modules.rlv.Rlv9202
+                        .sphereFactor(sphere, dist);
+                r = sphere.r;
+                g = sphere.g;
+                b = sphere.b;
+                a = Math.max(0.0f, Math.min(1.0f, f));
+            }
+            if (overlay != null) {
+                float[] colour = com.lumiyaviewer.lumiya
+                        .slproto.modules.rlv.Rlv9202
+                        .overlayColour(overlay,
+                                System.currentTimeMillis());
+                /* Overlay composites over sphere. */
+                float oa = Math.max(0.0f,
+                        Math.min(1.0f, colour[3]));
+                r = colour[0] * oa + r * (1.0f - oa);
+                g = colour[1] * oa + g * (1.0f - oa);
+                b = colour[2] * oa + b * (1.0f - oa);
+                a = oa + a * (1.0f - oa);
+            }
+            if (a < 0.01f) {
+                return;
+            }
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.effectFrames9202++;
+            if (rc.getHasGL20()) {
+                if (this.rlvWhiteTex9202 == 0) {
+                    int[] tex = new int[1];
+                    GLES20.glGenTextures(1, tex, 0);
+                    this.rlvWhiteTex9202 = tex[0];
+                    GLES20.glBindTexture(
+                            GLES20.GL_TEXTURE_2D,
+                            this.rlvWhiteTex9202);
+                    java.nio.ByteBuffer px = java.nio
+                            .ByteBuffer.allocateDirect(4);
+                    px.put((byte) 255).put((byte) 255)
+                            .put((byte) 255)
+                            .put((byte) 255);
+                    px.position(0);
+                    GLES20.glTexImage2D(
+                            GLES20.GL_TEXTURE_2D, 0,
+                            GLES20.GL_RGBA, 1, 1, 0,
+                            GLES20.GL_RGBA,
+                            GLES20.GL_UNSIGNED_BYTE, px);
+                    GLES20.glTexParameteri(
+                            GLES20.GL_TEXTURE_2D,
+                            GLES20.GL_TEXTURE_MIN_FILTER,
+                            GLES20.GL_NEAREST);
+                    GLES20.glTexParameteri(
+                            GLES20.GL_TEXTURE_2D,
+                            GLES20.GL_TEXTURE_MAG_FILTER,
+                            GLES20.GL_NEAREST);
+                }
+                rc.getQuad().PrepareDrawQuads(rc);
+                com.lumiyaviewer.lumiya.render.shaders
+                        .QuadProgram quad =
+                        rc.getQuadProgram();
+                GLES20.glActiveTexture(
+                        GLES20.GL_TEXTURE0);
+                GLES20.glBindTexture(
+                        GLES20.GL_TEXTURE_2D,
+                        this.rlvWhiteTex9202);
+                GLES20.glUniform1i(quad.sTexture, 0);
+                GLES20.glUniform1i(quad.uColorize, 1);
+                GLES20.glUniform4f(quad.uColor, r, g, b,
+                        a);
+                GLES20.glUniform3f(quad.uPostTranslate,
+                        0.0f, 0.0f, 0.0f);
+                GLES20.glUniform3f(quad.uPreTranslate,
+                        0.0f, 0.0f, 0.0f);
+                GLES20.glUniform3f(quad.uScale, 2.0f,
+                        2.0f, 1.0f);
+                GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+                GLES20.glDisable(GLES20.GL_CULL_FACE);
+                GLES20.glEnable(GLES20.GL_BLEND);
+                GLES20.glBlendFunc(
+                        GLES20.GL_SRC_ALPHA,
+                        GLES20.GL_ONE_MINUS_SRC_ALPHA);
+                rc.getQuad().DrawQuad(rc);
+                GLES20.glUniform1i(quad.uColorize, 0);
+                GLES20.glUniform4f(quad.uColor, 1.0f,
+                        1.0f, 1.0f, 1.0f);
+                rc.getQuad().EndDrawQuads(rc);
+            } else {
+                /* Basic ES1: fixed-function quad. */
+                rc.getQuad().PrepareDrawQuads(rc);
+                GLES10.glColor4f(r, g, b, a);
+                GLES10.glDisable(2929);
+                GLES10.glEnable(3042);
+                GLES10.glBlendFunc(770, 771);
+                GLES10.glMatrixMode(5889);
+                GLES10.glPushMatrix();
+                GLES10.glLoadIdentity();
+                GLES10.glMatrixMode(5888);
+                GLES10.glPushMatrix();
+                GLES10.glLoadIdentity();
+                GLES10.glScalef(2.0f, 2.0f, 1.0f);
+                rc.getQuad().DrawQuad(rc);
+                GLES10.glPopMatrix();
+                GLES10.glMatrixMode(5889);
+                GLES10.glPopMatrix();
+                GLES10.glMatrixMode(5888);
+                GLES10.glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+                rc.getQuad().EndDrawQuads(rc);
+            }
+        } catch (Exception ignored) {
         }
     }
 

@@ -1337,6 +1337,20 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
             return;
         }
         SLInventoryEntry inventoryEntry = resolvedEntry;
+        /* BUILD 9.202: #RLV folder locks
+         * (sharedwear/unsharedwear/attachthis)
+         * refuse wearing a locked-folder item. */
+        {
+            SLModules modules9202 =
+                    getAgentCircuit().getModules();
+            if (modules9202 != null
+                    && !modules9202.getRlvController()
+                            .canWearEntry9202(entry)) {
+                Debug.Printf("RLV: folder lock "
+                        + "refused wear");
+                return;
+            }
+        }
         if (inventoryEntry.assetType == SLAssetType.AT_CLOTHING.getTypeCode() || inventoryEntry.assetType == SLAssetType.AT_BODYPART.getTypeCode()) {
             WearItem(inventoryEntry, append);
             return;
@@ -2152,6 +2166,16 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
     public final void WearItem(SLInventoryEntry entry, boolean replaceBodyParts) {
         InventoryManager inventoryManager;
         Intrinsics.checkNotNullParameter(entry, "entry");
+        /* BUILD 9.202 folder-lock wear gate. */
+        {
+            SLModules modules9202 =
+                    getAgentCircuit().getModules();
+            if (modules9202 != null
+                    && !modules9202.getRlvController()
+                            .canWearEntry9202(entry)) {
+                return;
+            }
+        }
         UserManager manager = this.userManager;
         InventoryDB database = (manager == null || (inventoryManager = manager.getInventoryManager()) == null) ? null : inventoryManager.getDatabase();
         if (database != null) {
@@ -2246,6 +2270,17 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
     public final boolean canDetachItem(SLInventoryEntry entry) {
         Intrinsics.checkNotNullParameter(entry, "entry");
         boolean allowed = canDetachItem9201(entry);
+        /* BUILD 9.202: sharedunwear/unsharedunwear/
+         * detachthis folder locks. */
+        if (allowed) {
+            SLModules modules9202 =
+                    getAgentCircuit().getModules();
+            if (modules9202 != null
+                    && !modules9202.getRlvController()
+                            .canRemoveEntry9202(entry)) {
+                allowed = false;
+            }
+        }
         if (!allowed) {
             Perf9199.invDetachBlocked9201++;
         }
@@ -2368,9 +2403,11 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         Intrinsics.checkNotNull(modules);
         RLVController rlvController = modules.getRlvController();
         if (!(wornOn instanceof SLWearableType)) {
-            return true;
+            return rlvController
+                    .canRemoveEntry9202(entry);
         }
-        return rlvController.canTakeItemOff((SLWearableType) wornOn);
+        return rlvController.canTakeItemOff((SLWearableType) wornOn)
+                && rlvController.canRemoveEntry9202(entry);
     }
 
     public final boolean canWearItem(SLInventoryEntry entry) {
@@ -2387,7 +2424,15 @@ public class SLAvatarAppearance extends SLModule implements SLWearable.OnWearabl
         }
         SLInventoryEntry inventoryEntry = resolvedEntry;
         SLWearableType wearableType = SLWearableType.INSTANCE.getByCode(inventoryEntry.flags & 255);
-        return wearableType == null || canWearItem(wearableType);
+        if (wearableType != null
+                && !canWearItem(wearableType)) {
+            return false;
+        }
+        SLModules modules9202 =
+                getAgentCircuit().getModules();
+        return modules9202 == null
+                || modules9202.getRlvController()
+                        .canWearEntry9202(entry);
     }
 
     public final void finishBaking(BakeProcess bakeProcess, SLTextureEntry textureEntry) {

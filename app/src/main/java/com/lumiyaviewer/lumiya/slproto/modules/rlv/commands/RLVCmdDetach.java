@@ -22,6 +22,19 @@ public class RLVCmdDetach extends RLVCmdGenericRestriction {
     protected void HandleForce(RLVController rlvController, UUID uuid, String str) {
         Intrinsics.checkNotNullParameter(rlvController, "rlvController");
         Intrinsics.checkNotNullParameter(uuid, "uuid");
+        /* BUILD 9.202: @detach:<shared folder>=force
+         * force-removes that folder's worn items
+         * (Firestorm force-wear remove, node). A
+         * point name keeps the point behaviour. */
+        if (str != null && str.length() > 0
+                && rlvController.sharedFolder9202(str)
+                        != null
+                && !isPointName9202(str)) {
+            rlvController.forceWearFolder9202(
+                    rlvController.sharedFolder9202(str),
+                    false, 3);
+            return;
+        }
         SLAvatarAppearance avatarAppearance = rlvController.getModules().getAvatarAppearance();
         for (int i = 0; i < 56; i++) {
             if (SLAttachmentPoint.attachmentPoints[i] != null) {
@@ -35,5 +48,18 @@ public class RLVCmdDetach extends RLVCmdGenericRestriction {
                 }
             }
         }
+    }
+
+    private static boolean isPointName9202(String str) {
+        for (int i = 1; i < 56; i++) {
+            if (SLAttachmentPoint.attachmentPoints[i]
+                    != null
+                    && SLAttachmentPoint
+                            .attachmentPoints[i].getName()
+                            .equalsIgnoreCase(str)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

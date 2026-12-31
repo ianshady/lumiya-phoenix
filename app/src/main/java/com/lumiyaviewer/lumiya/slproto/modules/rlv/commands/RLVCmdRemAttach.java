@@ -27,6 +27,17 @@ public class RLVCmdRemAttach
         Intrinsics.checkNotNullParameter(
                 rlvController, "rlvController");
         Intrinsics.checkNotNullParameter(uuid, "uuid");
+        /* BUILD 9.202: @remattach:<shared folder>
+         * =force, as @detach above. */
+        if (str != null && str.length() > 0
+                && rlvController.sharedFolder9202(str)
+                        != null
+                && !isPointName9202(str)) {
+            rlvController.forceWearFolder9202(
+                    rlvController.sharedFolder9202(str),
+                    false, 3);
+            return;
+        }
         SLAvatarAppearance avatarAppearance =
                 rlvController.getModules()
                         .getAvatarAppearance();
@@ -51,5 +62,18 @@ public class RLVCmdRemAttach
                 }
             }
         }
+    }
+
+    private static boolean isPointName9202(String str) {
+        for (int i = 1; i < 56; i++) {
+            if (SLAttachmentPoint.attachmentPoints[i]
+                    != null
+                    && SLAttachmentPoint
+                            .attachmentPoints[i].getName()
+                            .equalsIgnoreCase(str)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

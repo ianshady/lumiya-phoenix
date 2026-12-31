@@ -86,11 +86,33 @@ public class RLVController extends SLModule {
     private final void handleRLVCommandParsed(UUID uuid, String str, String str2, String str3) {
         RLVCommand handler;
         Debug.Printf("RLV command: '%s' param '%s' option '%s'", str, str2, str3);
-        RLVCommands command = RLVCommands.INSTANCE.getCommand(str);
+        /* BUILD 9.202: _sec strict suffix
+         * (Firestorm): @recvchat_sec=n records a
+         * strict issuer for @permissive. */
+        boolean strict9202 = str.endsWith("_sec");
+        String base9202 = strict9202
+                ? str.substring(0, str.length() - 4)
+                : str;
+        RLVCommands command = RLVCommands.INSTANCE.getCommand(base9202);
         if (command == null || (handler = command.getHandler()) == null) {
             return;
         }
+        if (strict9202 && ("n".equals(str2)
+                || "add".equals(str2))) {
+            Rlv9202.noteStrict(base9202, uuid, true);
+        } else if (strict9202) {
+            Rlv9202.dropStrict(base9202, uuid);
+        }
+        str = base9202;
         Intrinsics.checkNotNull(uuid);
+        /* BUILD 9.202 script-set distance modifiers
+         * for pre-existing behaviours:
+         * @fartouch:<dist>=n, @tplocal:<dist>=n,
+         * @sittp:<dist>=n, @recvim:<min>;<max>=n
+         * (either side may be empty), same for
+         * sendim/startim. The restriction itself
+         * still goes through the normal handler. */
+        noteDistanceModifier9202(uuid, str, str2, str3);
         handler.Handle(this, uuid, command, str2, str3);
         refreshRenderFlags9201();
         if (!"notify".equals(str)
@@ -138,6 +160,17 @@ public class RLVController extends SLModule {
                 Perf9199.showNames9201 = true;
                 Perf9199.showHoverWorld9201 = true;
                 Perf9199.showHoverHud9201 = true;
+                Rlv9202.clearAll();
+                Perf9199.showSelf9202 = true;
+                Perf9199.showSelfHead9202 = true;
+                Perf9199.showLoc9202 = true;
+                Perf9199.showNearby9202 = true;
+                Perf9199.setEnvLocked9202 = false;
+                Perf9199.setDebugLocked9202 = false;
+                Perf9199.camLocked9202 = false;
+                Perf9199.camMouselook9202 = false;
+                Perf9199.overlayTouch9202 = false;
+                Perf9199.nameTagDist9202 = -1.0f;
                 Perf9199.clearedOnToggleOff9199 += cleared;
                 this.RLVEnablingOffered = false;
                 this.RLVEnablingCommand = null;
@@ -292,28 +325,31 @@ public class RLVController extends SLModule {
 
     public final boolean canRecvIM(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !isEnabled9199() || (this.restrictions
-                .isAllowed(RLVRestrictionType.recvim,
-                        uuid.toString(), null)
+        return !isEnabled9199() || (strictExceptionOk9202(
+                        RLVRestrictionType.recvim,
+                        uuid.toString())
                 && this.restrictions.isAllowed(
                         RLVRestrictionType.recvimfrom,
-                        uuid.toString(), null));
+                        uuid.toString(), null)
+                && imDistanceOk9202("recvim", uuid));
     }
 
     public final boolean canSendIM(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !isEnabled9199() || (this.restrictions
-                .isAllowed(RLVRestrictionType.sendim,
-                        uuid.toString(), null)
+        return !isEnabled9199() || (strictExceptionOk9202(
+                        RLVRestrictionType.sendim,
+                        uuid.toString())
                 && this.restrictions.isAllowed(
                         RLVRestrictionType.sendimto,
                         uuid.toString(), null)
-                && this.restrictions.isAllowed(
+                && strictExceptionOk9202(
                         RLVRestrictionType.startim,
-                        uuid.toString(), null)
+                        uuid.toString())
                 && this.restrictions.isAllowed(
                         RLVRestrictionType.startimto,
-                        uuid.toString(), null));
+                        uuid.toString(), null)
+                && imDistanceOk9202("sendim", uuid)
+                && imDistanceOk9202("startim", uuid));
     }
 
     public final boolean canShowInventory() {
@@ -347,7 +383,7 @@ public class RLVController extends SLModule {
 
     public final boolean canTeleportToLure(UUID uuid) {
         Intrinsics.checkNotNullParameter(uuid, "uuid");
-        return !isEnabled9199() || this.restrictions.isAllowed(RLVRestrictionType.tplure, uuid.toString(), null);
+        return !isEnabled9199() || strictExceptionOk9202(RLVRestrictionType.tplure, uuid.toString());
     }
 
     public final boolean canViewNotecard() {
@@ -374,9 +410,8 @@ public class RLVController extends SLModule {
     private boolean allowed9201(RLVRestrictionType t,
             UUID uuid) {
         boolean ok = !isEnabled9199()
-                || this.restrictions.isAllowed(t,
-                        uuid == null ? "" : uuid.toString(),
-                        null);
+                || strictExceptionOk9202(t,
+                        uuid == null ? "" : uuid.toString());
         if (!ok) {
             Perf9199.parityBlocked9201++;
         }
@@ -496,7 +531,7 @@ public class RLVController extends SLModule {
                     RLVRestrictionType.touchworld, target,
                     null);
         }
-        if (ok && !hud && distance > 1.5
+        if (ok && !hud && distance > fartouchDist9202()
                 && !this.restrictions.isAllowed(
                         RLVRestrictionType.fartouch,
                         target, null)) {
@@ -510,7 +545,7 @@ public class RLVController extends SLModule {
     /* @tplocal=n: no teleport further than 1.5 m
      * inside the region (Firestorm default). */
     public final boolean canTpLocal9201(double dist) {
-        if (!isEnabled9199() || dist <= 1.5
+        if (!isEnabled9199() || dist <= tplocalDist9202()
                 || dist > 600.0) {
             return true;
         }
@@ -567,6 +602,49 @@ public class RLVController extends SLModule {
                         RLVRestrictionType
                                 .showhovertexthud,
                         "", null));
+        /* BUILD 9.202 flags. */
+        Perf9199.showSelf9202 = !on
+                || this.restrictions.isAllowed(
+                        RLVRestrictionType.showself, "",
+                        null);
+        Perf9199.showSelfHead9202 = !on
+                || this.restrictions.isAllowed(
+                        RLVRestrictionType.showselfhead,
+                        "", null);
+        Perf9199.showLoc9202 = !on
+                || this.restrictions.isAllowed(
+                        RLVRestrictionType.showloc, "",
+                        null);
+        Perf9199.showNearby9202 = !on
+                || this.restrictions.isAllowed(
+                        RLVRestrictionType.shownearby, "",
+                        null);
+        Perf9199.setEnvLocked9202 = on
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.setenv, "",
+                        null);
+        Perf9199.setDebugLocked9202 = on
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.setdebug, "",
+                        null);
+        Perf9199.camLocked9202 = on
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.setcam, "",
+                        null);
+        Perf9199.camMouselook9202 = on
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.setcam_mouselook,
+                        "", null);
+        Rlv9202.Overlay overlay9202 =
+                Rlv9202.activeOverlay();
+        Perf9199.overlayTouch9202 = on
+                && overlay9202 != null
+                && overlay9202.blockTouch;
+        Perf9199.nameTagDist9202 = on
+                && Rlv9202.hasModifier("shownametags")
+                ? Rlv9202.modifierMin("shownametags",
+                        -1.0f)
+                : -1.0f;
     }
     private void notify9201(String command,
             String param) {
@@ -594,6 +672,1217 @@ public class RLVController extends SLModule {
                         "/" + command + "=" + param);
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    /* ================= BUILD 9.202 =================
+     * Remaining Firestorm RLV parity: #RLV shared
+     * folders + folder force-wear + replies,
+     * camera/effects/vision, environment/debug/
+     * height/idle/permission/permissive/standtp,
+     * chat volume, script-set distance modifiers.
+     * Firestorm source is the reference; where
+     * Phoenix has no underlying system the gate
+     * below is the closest real enforcement and
+     * the notes say so plainly. */
+
+    /* ---- inventory DB access ---- */
+    public final com.lumiyaviewer.lumiya.orm.InventoryDB
+            inventoryDb9202() {
+        try {
+            com.lumiyaviewer.lumiya.slproto.users.manager
+                    .UserManager um =
+                    com.lumiyaviewer.lumiya.slproto.users
+                            .manager.UserManager
+                            .getUserManager(
+                                    getAgentCircuit()
+                                            .getAgentUUID());
+            if (um == null
+                    || um.getInventoryManager() == null) {
+                return null;
+            }
+            return um.getInventoryManager().getDatabase();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private java.util.List<
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry>
+            children9202(
+                    com.lumiyaviewer.lumiya.orm.InventoryDB db,
+                    com.lumiyaviewer.lumiya.slproto
+                            .inventory.SLInventoryEntry parent) {
+        java.util.List<com.lumiyaviewer.lumiya.slproto
+                .inventory.SLInventoryEntry> out =
+                new java.util.ArrayList<>();
+        if (db == null || parent == null) {
+            return out;
+        }
+        android.database.Cursor cursor = null;
+        try {
+            cursor = com.lumiyaviewer.lumiya.slproto
+                    .inventory.SLInventoryEntry.INSTANCE
+                    .query(db.getDb(), "parent_id = ?",
+                            new String[]{String.valueOf(
+                                    parent.get_id())},
+                            (String) null);
+            while (cursor != null && cursor.moveToNext()) {
+                out.add(new com.lumiyaviewer.lumiya.slproto
+                        .inventory.SLInventoryEntry(cursor));
+            }
+        } catch (Exception e) {
+            Debug.Warning(e);
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+        return out;
+    }
+
+    /* #RLV root: first folder named exactly #RLV
+     * under the inventory root with subfolders,
+     * else the last one without (Firestorm
+     * getSharedRootID). */
+    public final com.lumiyaviewer.lumiya.slproto
+            .inventory.SLInventoryEntry sharedRoot9202() {
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDb9202();
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry root =
+                    getModules().getInventory().rootFolder;
+            if (db == null || root == null) {
+                return null;
+            }
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry found = null;
+            for (com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry child
+                    : children9202(db, root)) {
+                if (child.isFolder
+                        && "#RLV".equals(child.name)) {
+                    found = child;
+                    boolean hasSub = false;
+                    for (com.lumiyaviewer.lumiya.slproto
+                            .inventory.SLInventoryEntry sub
+                            : children9202(db, child)) {
+                        if (sub.isFolder) {
+                            hasSub = true;
+                            break;
+                        }
+                    }
+                    if (hasSub) {
+                        break;
+                    }
+                }
+            }
+            return found;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /* Resolve a shared path (segments split on /,
+     * empty segments dropped, exact case-blind
+     * match first, then first non-hidden partial
+     * "contains" match -- Firestorm getSharedFolder
+     * with fMatchPartial). Empty path = #RLV root. */
+    public final com.lumiyaviewer.lumiya.slproto
+            .inventory.SLInventoryEntry sharedFolder9202(
+                    String path) {
+        com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                inventoryDb9202();
+        com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry folder = sharedRoot9202();
+        if (db == null || folder == null) {
+            return null;
+        }
+        if (path == null) {
+            return folder;
+        }
+        for (String seg : path.split("/")) {
+            String want = seg.trim();
+            if (want.length() == 0) {
+                continue;
+            }
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry partial = null;
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry exact = null;
+            for (com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry child
+                    : children9202(db, folder)) {
+                if (!child.isFolder || child.name == null) {
+                    continue;
+                }
+                if (child.name.equalsIgnoreCase(want)) {
+                    exact = child;
+                    break;
+                }
+                if (partial == null
+                        && !child.name.startsWith(".")
+                        && child.name.toLowerCase(
+                                java.util.Locale.ROOT)
+                                .contains(want.toLowerCase(
+                                        java.util.Locale
+                                                .ROOT))) {
+                    partial = child;
+                }
+            }
+            folder = exact != null ? exact : partial;
+            if (folder == null) {
+                return null;
+            }
+        }
+        return folder;
+    }
+
+    /* Shared path of an entry ("" directly under
+     * #RLV, null when not under #RLV at all).
+     * Walks parents by UUID; a folded folder
+     * (name starts with '.') reports its parent,
+     * as Firestorm getPath does. */
+    public final String sharedPathOf9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry) {
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDb9202();
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry sharedRoot =
+                    sharedRoot9202();
+            if (db == null || sharedRoot == null
+                    || entry == null) {
+                return null;
+            }
+            java.util.List<String> names =
+                    new java.util.ArrayList<>();
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry cur = entry;
+            for (int depth = 0; depth < 64; depth++) {
+                if (cur.uuid != null
+                        && cur.uuid.equals(sharedRoot.uuid)) {
+                    java.util.Collections.reverse(names);
+                    StringBuilder sb = new StringBuilder();
+                    for (String n : names) {
+                        if (sb.length() > 0) {
+                            sb.append('/');
+                        }
+                        sb.append(n);
+                    }
+                    return sb.toString();
+                }
+                if (cur.parentUUID == null) {
+                    return null;
+                }
+                com.lumiyaviewer.lumiya.slproto.inventory
+                        .SLInventoryEntry parent =
+                        db.findEntry(cur.parentUUID);
+                if (parent == null) {
+                    return null;
+                }
+                /* The entry itself is not part of its
+                 * folder path; folders above it are,
+                 * except a folded ('.') folder. */
+                if (cur != entry && cur.isFolder
+                        && cur.name != null
+                        && !cur.name.startsWith(".")) {
+                    names.add(cur.name);
+                }
+                cur = parent;
+            }
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /* Folder path (shared, original case) for a
+     * folder entry itself. */
+    public final String sharedFolderPath9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry folder) {
+        if (folder == null) {
+            return "";
+        }
+        com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry sharedRoot =
+                sharedRoot9202();
+        if (sharedRoot != null && folder.uuid != null
+                && folder.uuid.equals(sharedRoot.uuid)) {
+            return "";
+        }
+        String parentPath = sharedPathOf9202(folder);
+        if (parentPath == null) {
+            return null;
+        }
+        if (folder.name != null
+                && folder.name.startsWith(".")) {
+            return parentPath;
+        }
+        return parentPath.length() == 0
+                ? folder.name
+                : parentPath + "/" + folder.name;
+    }
+
+    /* Wearable items in a folder (node or subtree).
+     * Firestorm collector: clothing, bodyparts and
+     * objects (incl. links to them); hidden '.'
+     * folders are folded into their parent for
+     * node scope. */
+    private void collectWearable9202(
+            com.lumiyaviewer.lumiya.orm.InventoryDB db,
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry folder,
+            boolean subtree, boolean folded,
+            java.util.List<com.lumiyaviewer.lumiya
+                    .slproto.inventory.SLInventoryEntry> out,
+            int depth) {
+        if (depth > 32) {
+            return;
+        }
+        for (com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry child
+                : children9202(db, folder)) {
+            if (child.isFolder) {
+                boolean hidden = child.name != null
+                        && child.name.startsWith(".");
+                if (subtree || hidden) {
+                    collectWearable9202(db, child, subtree,
+                            hidden, out, depth + 1);
+                }
+            } else if (isWearableEntry9202(child)) {
+                out.add(child);
+            }
+        }
+    }
+
+    public final boolean isWearableEntry9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry) {
+        if (entry == null || entry.isFolder) {
+            return false;
+        }
+        int t = entry.assetType;
+        return t == 5 /* AT_CLOTHING */
+                || t == 13 /* AT_BODYPART */
+                || t == 6 /* AT_OBJECT */
+                || t == 24 /* AT_LINK */
+                || t == 25 /* AT_LINK_FOLDER */;
+    }
+
+    private boolean isWornEntry9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry) {
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDb9202();
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry resolved =
+                    db == null ? entry
+                            : db.resolveLink(entry);
+            UUID itemId = resolved == null ? entry.uuid
+                    : resolved.uuid;
+            if (itemId == null) {
+                itemId = entry.assetUUID;
+            }
+            for (Object o : getModules()
+                    .getAvatarAppearance().getWornItems()) {
+                com.lumiyaviewer.lumiya.slproto.modules
+                        .SLAvatarAppearance.WornItem worn =
+                        (com.lumiyaviewer.lumiya.slproto
+                                .modules.SLAvatarAppearance
+                                .WornItem) o;
+                if (itemId != null
+                        && itemId.equals(
+                                worn.getItemIDValue())) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /* Folder force-wear/remove. action: 1 wear
+     * replace, 2 wear add (over), 3 remove.
+     * Replace first removes currently worn items
+     * that the folder's items conflict with only
+     * in the Firestorm sense approximated here:
+     * worn items from the same folder subtree
+     * that are not in the wear set, plus same
+     * clothing layer / same attachment point
+     * handling is left to AttachInventoryItem's
+     * append=false / WearItem replace semantics.
+     * Folder locks and the 9.199-9.201 locks are
+     * honoured through the appearance gates. */
+    public final int forceWearFolder9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry folder,
+            boolean subtree, int action) {
+        if (folder == null) {
+            return 0;
+        }
+        com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                inventoryDb9202();
+        if (db == null) {
+            return 0;
+        }
+        java.util.List<com.lumiyaviewer.lumiya.slproto
+                .inventory.SLInventoryEntry> items =
+                new java.util.ArrayList<>();
+        collectWearable9202(db, folder, subtree, false,
+                items, 0);
+        com.lumiyaviewer.lumiya.slproto.modules
+                .SLAvatarAppearance appearance =
+                getModules().getAvatarAppearance();
+        int acted = 0;
+        if (action == 3) {
+            for (com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry item : items) {
+                if (isWornEntry9202(item)
+                        && appearance.canDetachItem(item)) {
+                    appearance.DetachInventoryItem(item);
+                    acted++;
+                }
+            }
+        } else {
+            boolean append = action == 2;
+            for (com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry item : items) {
+                if (!isWornEntry9202(item)
+                        && canWearEntry9202(item)) {
+                    appearance.AttachInventoryItem(item, 0,
+                            append);
+                    acted++;
+                }
+            }
+        }
+        if (acted > 0) {
+            Rlv9202.folderWear9202 += acted;
+        }
+        return acted;
+    }
+
+    /* Issuing object's folder (attachthis context):
+     * the worn item whose object UUID issued the
+     * command, else the inventory item with that
+     * UUID, resolved to its containing folder. */
+    public final com.lumiyaviewer.lumiya.slproto
+            .inventory.SLInventoryEntry issuerFolder9202(
+                    UUID objectId) {
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDb9202();
+            if (db == null || objectId == null) {
+                return null;
+            }
+            UUID itemId = null;
+            for (Object o : getModules()
+                    .getAvatarAppearance().getWornItems()) {
+                com.lumiyaviewer.lumiya.slproto.modules
+                        .SLAvatarAppearance.WornItem worn =
+                        (com.lumiyaviewer.lumiya.slproto
+                                .modules.SLAvatarAppearance
+                                .WornItem) o;
+                if (objectId.equals(worn.getItemIDValue())) {
+                    itemId = worn.getItemIDValue();
+                    break;
+                }
+            }
+            if (itemId == null) {
+                /* Attached object UUID -> inventory
+                 * item UUID via the object tree:
+                 * worn objects carry the item UUID
+                 * as attachedTo. */
+                try {
+                    for (Object o : getModules()
+                            .getAvatarControl()
+                            .nearbyObjects9201()) {
+                        com.lumiyaviewer.lumiya.slproto
+                                .objects.SLObjectInfo info =
+                                (com.lumiyaviewer.lumiya
+                                        .slproto.objects
+                                        .SLObjectInfo) o;
+                        if (objectId.equals(info.getId())
+                                && info.getAttachedToUUID()
+                                        != null) {
+                            itemId = info
+                                    .getAttachedToUUID();
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry = db.findEntry(
+                    itemId != null ? itemId : objectId);
+            if (entry == null) {
+                /* Attached object UUID != item UUID:
+                 * match by name is unsafe, so fall
+                 * back to the shared root only when
+                 * the issuer is a worn attachment we
+                 * cannot map -- reported in notes. */
+                return null;
+            }
+            if (entry.isFolder) {
+                return entry;
+            }
+            return entry.parentUUID == null ? null
+                    : db.findEntry(entry.parentUUID);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /* ---- folder-lock gates for wear/remove ---- */
+    private String[] entryLockContext9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry) {
+        /* {sharedPathLowerOrNull, pointLower, layerLower} */
+        String shared = sharedPathOf9202(entry);
+        String point = null;
+        String layer = null;
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDb9202();
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry resolved =
+                    db == null ? entry
+                            : db.resolveLink(entry);
+            if (resolved != null
+                    && (resolved.assetType == 5
+                            || resolved.assetType == 13)) {
+                com.lumiyaviewer.lumiya.slproto.assets
+                        .SLWearableType type =
+                        com.lumiyaviewer.lumiya.slproto
+                                .assets.SLWearableType
+                                .INSTANCE.getByCode(
+                                        resolved.flags & 255);
+                if (type != null) {
+                    layer = type.getNameValue()
+                            .toLowerCase(
+                                    java.util.Locale.ROOT);
+                }
+            }
+            UUID itemId = resolved == null ? entry.uuid
+                    : resolved.uuid;
+            for (Object o : getModules()
+                    .getAvatarAppearance().getWornItems()) {
+                com.lumiyaviewer.lumiya.slproto.modules
+                        .SLAvatarAppearance.WornItem worn =
+                        (com.lumiyaviewer.lumiya.slproto
+                                .modules.SLAvatarAppearance
+                                .WornItem) o;
+                if (itemId != null
+                        && itemId.equals(
+                                worn.getItemIDValue())
+                        && worn.getAttachedToValue() > 0
+                        && worn.getAttachedToValue() < 56
+                        && com.lumiyaviewer.lumiya.slproto
+                                .avatar.SLAttachmentPoint
+                                .attachmentPoints[worn
+                                        .getAttachedToValue()]
+                                != null) {
+                    point = com.lumiyaviewer.lumiya.slproto
+                            .avatar.SLAttachmentPoint
+                            .attachmentPoints[worn
+                                    .getAttachedToValue()]
+                            .getName().toLowerCase(
+                                    java.util.Locale.ROOT);
+                }
+                if (itemId != null
+                        && itemId.equals(
+                                worn.getItemIDValue())
+                        && worn.getWornOnValue() != null) {
+                    layer = worn.getWornOnValue()
+                            .getNameValue().toLowerCase(
+                                    java.util.Locale.ROOT);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return new String[]{
+                shared == null ? null
+                        : Rlv9202.normPath(shared),
+                point, layer};
+    }
+
+    public final boolean canWearEntry9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry) {
+        if (!isEnabled9199() || entry == null
+                || Rlv9202.folderLockCount() == 0) {
+            return true;
+        }
+        String[] ctx = entryLockContext9202(entry);
+        UUID itemId = entry.uuid;
+        boolean locked = Rlv9202.folderLocked(1, ctx[0],
+                ctx[1], ctx[2], itemId);
+        if (locked) {
+            Rlv9202.folderLockBlocked9202++;
+            Perf9199.parityBlocked9201++;
+        }
+        return !locked;
+    }
+
+    public final boolean canRemoveEntry9202(
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry entry) {
+        if (!isEnabled9199() || entry == null
+                || Rlv9202.folderLockCount() == 0) {
+            return true;
+        }
+        String[] ctx = entryLockContext9202(entry);
+        boolean locked = Rlv9202.folderLocked(2, ctx[0],
+                ctx[1], ctx[2], entry.uuid);
+        if (locked) {
+            Rlv9202.folderLockBlocked9202++;
+            Perf9199.parityBlocked9201++;
+        }
+        return !locked;
+    }
+
+    /* ---- replies: findfolder/getpath/getinv ---- */
+    private void collectFolders9202(
+            com.lumiyaviewer.lumiya.orm.InventoryDB db,
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry folder,
+            java.util.List<com.lumiyaviewer.lumiya
+                    .slproto.inventory.SLInventoryEntry> out,
+            int depth) {
+        if (depth > 32) {
+            return;
+        }
+        for (com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry child
+                : children9202(db, folder)) {
+            if (child.isFolder) {
+                out.add(child);
+                collectFolders9202(db, child, out,
+                        depth + 1);
+            }
+        }
+    }
+
+    public final String findFolders9202(String criteria,
+            boolean all) {
+        if (criteria == null
+                || criteria.trim().length() == 0) {
+            return "";
+        }
+        com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                inventoryDb9202();
+        com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry root = sharedRoot9202();
+        if (db == null || root == null) {
+            return "";
+        }
+        /* Criteria: '+'-joined words, every word must
+         * appear in the folder name (Firestorm
+         * RlvCriteriaCategoryCollector). */
+        String[] words = criteria.trim().toLowerCase(
+                java.util.Locale.ROOT).split("\\+");
+        java.util.List<com.lumiyaviewer.lumiya.slproto
+                .inventory.SLInventoryEntry> folders =
+                new java.util.ArrayList<>();
+        collectFolders9202(db, root, folders, 0);
+        java.util.List<String> matches =
+                new java.util.ArrayList<>();
+        for (com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry folder : folders) {
+            if (folder.name == null
+                    || folder.name.startsWith(".")) {
+                continue;
+            }
+            String nameLower = folder.name.toLowerCase(
+                    java.util.Locale.ROOT);
+            boolean ok = true;
+            for (String word : words) {
+                if (word.length() > 0
+                        && !nameLower.contains(word)) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                String path = sharedFolderPath9202(folder);
+                if (path != null) {
+                    matches.add(path);
+                }
+            }
+        }
+        if (!all) {
+            /* Deepest match wins (most '/'). */
+            String best = "";
+            int bestSlashes = -1;
+            for (String match : matches) {
+                int slashes = 0;
+                for (int i = 0; i < match.length(); i++) {
+                    if (match.charAt(i) == '/') {
+                        slashes++;
+                    }
+                }
+                if (slashes > bestSlashes) {
+                    bestSlashes = slashes;
+                    best = match;
+                }
+            }
+            return best;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String match : matches) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(match);
+        }
+        return sb.toString();
+    }
+
+    public final String getPath9202(UUID objectId,
+            String option, boolean all) {
+        try {
+            com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                    inventoryDb9202();
+            if (db == null) {
+                return "";
+            }
+            java.util.List<UUID> itemIds =
+                    new java.util.ArrayList<>();
+            String opt = option == null ? ""
+                    : option.trim();
+            if (opt.length() == 0) {
+                com.lumiyaviewer.lumiya.slproto.inventory
+                        .SLInventoryEntry folder =
+                        issuerFolder9202(objectId);
+                String path = folder == null ? null
+                        : sharedFolderPath9202(folder);
+                return path == null ? "" : path;
+            }
+            /* Option: wearable layer, attachment point,
+             * or a specific attachment UUID. */
+            boolean matched = false;
+            for (Object o : getModules()
+                    .getAvatarAppearance().getWornItems()) {
+                com.lumiyaviewer.lumiya.slproto.modules
+                        .SLAvatarAppearance.WornItem worn =
+                        (com.lumiyaviewer.lumiya.slproto
+                                .modules.SLAvatarAppearance
+                                .WornItem) o;
+                boolean layerMatch = worn.getWornOnValue()
+                        != null
+                        && worn.getWornOnValue()
+                                .getNameValue()
+                                .equalsIgnoreCase(opt);
+                boolean pointMatch = false;
+                int pt = worn.getAttachedToValue();
+                if (pt > 0 && pt < 56
+                        && com.lumiyaviewer.lumiya.slproto
+                                .avatar.SLAttachmentPoint
+                                .attachmentPoints[pt]
+                                != null) {
+                    pointMatch = com.lumiyaviewer.lumiya
+                            .slproto.avatar
+                            .SLAttachmentPoint
+                            .attachmentPoints[pt].getName()
+                            .equalsIgnoreCase(opt);
+                }
+                if (layerMatch || pointMatch) {
+                    matched = true;
+                    if (worn.getItemIDValue() != null) {
+                        itemIds.add(worn.getItemIDValue());
+                    }
+                }
+            }
+            if (!matched) {
+                try {
+                    itemIds.add(UUID.fromString(opt));
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+            java.util.List<String> paths =
+                    new java.util.ArrayList<>();
+            for (UUID itemId : itemIds) {
+                com.lumiyaviewer.lumiya.slproto.inventory
+                        .SLInventoryEntry entry =
+                        db.findEntry(itemId);
+                String path = entry == null ? null
+                        : sharedPathOf9202(entry);
+                if (path != null) {
+                    paths.add(path);
+                }
+            }
+            if (paths.isEmpty()) {
+                return "";
+            }
+            if (!all) {
+                return paths.get(0);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String path : paths) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(path);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public final String getInv9202(String path) {
+        com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                inventoryDb9202();
+        com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry folder =
+                sharedFolder9202(path);
+        if (db == null || folder == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry child
+                : children9202(db, folder)) {
+            if (!child.isFolder || child.name == null
+                    || child.name.length() == 0
+                    || child.name.startsWith(".")
+                    || child.name.contains("/")
+                    || child.name.contains(",")
+                    || child.name.contains("|")) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(child.name);
+        }
+        return sb.toString();
+    }
+
+    public final String getInvWorn9202(String path) {
+        com.lumiyaviewer.lumiya.orm.InventoryDB db =
+                inventoryDb9202();
+        com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry folder =
+                sharedFolder9202(path);
+        if (db == null || folder == null) {
+            return "";
+        }
+        int[] rootCounts = wornCounts9202(db, folder,
+                false);
+        int[] childCounts = wornCounts9202(db, folder,
+                true);
+        StringBuilder sb = new StringBuilder();
+        sb.append('|')
+                .append(Rlv9202.wornDigit(rootCounts[0],
+                        rootCounts[1]))
+                .append(Rlv9202.wornDigit(childCounts[0],
+                        childCounts[1]));
+        for (com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry child
+                : children9202(db, folder)) {
+            if (!child.isFolder || child.name == null
+                    || child.name.startsWith(".")) {
+                continue;
+            }
+            int[] own = wornCounts9202(db, child, false);
+            int[] sub = wornCounts9202(db, child, true);
+            sb.append(',').append(child.name).append('|')
+                    .append(Rlv9202.wornDigit(own[0],
+                            own[1]))
+                    .append(Rlv9202.wornDigit(sub[0],
+                            sub[1]));
+        }
+        return sb.toString();
+    }
+
+    /* {worn,total} for node items, or for all
+     * descendant-folder items when children=true. */
+    private int[] wornCounts9202(
+            com.lumiyaviewer.lumiya.orm.InventoryDB db,
+            com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry folder,
+            boolean children) {
+        java.util.List<com.lumiyaviewer.lumiya.slproto
+                .inventory.SLInventoryEntry> items =
+                new java.util.ArrayList<>();
+        if (children) {
+            for (com.lumiyaviewer.lumiya.slproto.inventory
+                    .SLInventoryEntry child
+                    : children9202(db, folder)) {
+                if (child.isFolder
+                        && (child.name == null
+                                || !child.name
+                                        .startsWith("."))) {
+                    collectWearable9202(db, child, true,
+                            false, items, 0);
+                }
+            }
+        } else {
+            collectWearable9202(db, folder, false, false,
+                    items, 0);
+        }
+        int worn = 0;
+        for (com.lumiyaviewer.lumiya.slproto.inventory
+                .SLInventoryEntry item : items) {
+            if (isWornEntry9202(item)) {
+                worn++;
+            }
+        }
+        return new int[]{worn, items.size()};
+    }
+
+    /* ---- distance modifiers ---- */
+    public final float fartouchDist9202() {
+        return Rlv9202.modifierMin("fartouch", 1.5f);
+    }
+
+    public final float tplocalDist9202() {
+        return Rlv9202.modifierMin("tplocal", 1.5f);
+    }
+
+    public final float sittpDist9202() {
+        return Rlv9202.modifierMin("sittp", 1.5f);
+    }
+
+    private float distanceToAvatar9202(UUID uuid) {
+        try {
+            com.lumiyaviewer.lumiya.slproto.types
+                    .ImmutableVector pos = getModules()
+                    .getAvatarControl().getAgentPosition()
+                    .getImmutablePosition();
+            if (pos == null || uuid == null) {
+                return -1.0f;
+            }
+            for (Object o : getModules().getAvatarControl()
+                    .nearbyObjects9201()) {
+                com.lumiyaviewer.lumiya.slproto.objects
+                        .SLObjectInfo info =
+                        (com.lumiyaviewer.lumiya.slproto
+                                .objects.SLObjectInfo) o;
+                if (uuid.equals(info.getId())) {
+                    return pos.getDistanceTo(
+                            info.getAbsolutePosition());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return -1.0f;
+    }
+
+    private boolean imDistanceOk9202(String behaviour,
+            UUID uuid) {
+        float min = Rlv9202.modifierMax(
+                behaviour + "distmin", Float.MAX_VALUE);
+        float max = Rlv9202.modifierMin(
+                behaviour + "distmax", Float.MAX_VALUE);
+        if (!Rlv9202.hasModifier(behaviour + "distmin")
+                && !Rlv9202.hasModifier(
+                        behaviour + "distmax")) {
+            return true;
+        }
+        /* Firestorm defaults are F32_MAX for both;
+         * an unset side is unbounded. */
+        float effMin = Rlv9202.hasModifier(
+                behaviour + "distmin") ? min : 0.0f;
+        float effMax = Rlv9202.hasModifier(
+                behaviour + "distmax") ? max
+                : Float.MAX_VALUE;
+        return Rlv9202.imDistanceAllowed(
+                distanceToAvatar9202(uuid), effMin, effMax);
+    }
+
+    /* ---- vision / environment / misc gates ---- */
+    public final boolean canShowSelf9202() {
+        return allowed9201(RLVRestrictionType.showself);
+    }
+
+    public final boolean canShowLoc9202() {
+        return allowed9201(RLVRestrictionType.showloc);
+    }
+
+    public final boolean canShowNearby9202() {
+        return allowed9201(RLVRestrictionType.shownearby);
+    }
+
+    public final boolean canChangeEnv9202() {
+        return allowed9201(RLVRestrictionType.setenv);
+    }
+
+    public final boolean canSetDebug9202() {
+        return allowed9201(RLVRestrictionType.setdebug);
+    }
+
+    public final boolean canAcceptPermission9202() {
+        return allowed9201(
+                RLVRestrictionType.acceptpermission);
+    }
+
+    public final boolean allowIdle9202() {
+        return allowed9201(RLVRestrictionType.allowidle);
+    }
+
+    public final boolean camLocked9202() {
+        return isEnabled9199()
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.setcam, "", null);
+    }
+
+    public final boolean camMouselookLocked9202() {
+        return isEnabled9199()
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.setcam_mouselook,
+                        "", null);
+    }
+
+    public final boolean standTpActive9202() {
+        return isEnabled9199()
+                && !this.restrictions.isAllowed(
+                        RLVRestrictionType.standtp, "", null);
+    }
+
+    /* @permissive=n: exceptions to strict
+     * behaviours count only when every issuer who
+     * restricted the behaviour also granted the
+     * exception. Phoenix stores exception targets
+     * per issuer in the restriction map, so for a
+     * TargetSpecifiesException behaviour the map
+     * is: "" -> restrictors, target -> issuers who
+     * named that exception. Strict check: the
+     * exception issuer set must cover all
+     * restrictors. Returns true when allowed. */
+    public final boolean strictExceptionOk9202(
+            RLVRestrictionType type, String target) {
+        if (!isEnabled9199()) {
+            return true;
+        }
+        String t = target == null ? "" : target
+                .toLowerCase(java.util.Locale.ROOT);
+        java.util.Set<String> targets = this.restrictions
+                .getTargetsForRestriction(type);
+        if (targets == null || !targets.contains("")) {
+            return this.restrictions.isAllowed(type,
+                    t, null);
+        }
+        if (t.isEmpty()) {
+            return false;
+        }
+        java.util.Set<UUID> restrictors = this
+                .restrictions.issuersFor9202(type, "");
+        java.util.Set<UUID> granters = this
+                .restrictions.issuersFor9202(type, t);
+        if (granters.isEmpty()) {
+            return false;
+        }
+        boolean permissiveRestricted =
+                !this.restrictions.isAllowed(
+                        RLVRestrictionType.permissive, "",
+                        null);
+        if (!permissiveRestricted
+                || !Rlv9202.hasStrict(type.toString())) {
+            return true;
+        }
+        /* Firestorm: under @permissive=n a strict
+         * exception counts only if every issuer
+         * who restricted the behaviour also
+         * granted this exception. */
+        return granters.containsAll(restrictors);
+    }
+
+    /* ---- chat volume ---- */
+    public final boolean canChatVolume9202(int type) {
+        if (!isEnabled9199()) {
+            return true;
+        }
+        boolean ok;
+        if (type == 0) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.chatwhisper, "",
+                    null);
+        } else if (type == 2) {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.chatshout, "",
+                    null);
+        } else {
+            ok = this.restrictions.isAllowed(
+                    RLVRestrictionType.chatnormal, "",
+                    null);
+        }
+        if (!ok) {
+            Rlv9202.chatVolumeBlocked9202++;
+            Perf9199.parityBlocked9201++;
+        }
+        return ok && this.restrictions.isAllowed(
+                RLVRestrictionType.sendchat, "", null);
+    }
+
+    /* ---- adjustheight / getheightoffset ---- */
+    public final void adjustHeight9202(String option) {
+        try {
+            float currentPelvisToFoot = 1.0f;
+            try {
+                /* Phoenix exposes no pelvisToFoot to
+                 * RLV; agent height/2 is the honest
+                 * approximation for the multi-token
+                 * form (single-token cm form is
+                 * exact). */
+                java.lang.reflect.Method m = getModules()
+                        .getAvatarAppearance().getClass()
+                        .getDeclaredMethod("getAgentHeight");
+                m.setAccessible(true);
+                Object h = m.invoke(getModules()
+                        .getAvatarAppearance());
+                if (h instanceof Number) {
+                    currentPelvisToFoot =
+                            ((Number) h).floatValue() / 2.0f;
+                }
+            } catch (Exception ignored) {
+            }
+            float offset = Rlv9202.adjustHeightOffset(
+                    option, currentPelvisToFoot);
+            if (Float.isNaN(offset)) {
+                return;
+            }
+            float clamped = com.lumiyaviewer.lumiya
+                    .slproto.avatar.HoverHeight
+                    .clampOffset(offset);
+            UUID agent = getAgentCircuit().getAgentUUID();
+            com.lumiyaviewer.lumiya.slproto.avatar
+                    .HoverHeight.setHoverOffset(agent,
+                            clamped);
+            String key = com.lumiyaviewer.lumiya.slproto
+                    .avatar.HoverHeight.prefKey(agent);
+            if (key != null) {
+                com.lumiyaviewer.lumiya.LumiyaApp.INSTANCE
+                        .getDefaultSharedPreferences()
+                        .edit().putFloat(key, clamped)
+                        .apply();
+            }
+            Rlv9202.heightAdjust9202++;
+        } catch (Exception e) {
+            Debug.Warning(e);
+        }
+    }
+
+    public final String heightOffsetReply9202() {
+        float offset = com.lumiyaviewer.lumiya.slproto
+                .avatar.HoverHeight.hoverOffset(
+                        getAgentCircuit().getAgentUUID());
+        return String.format(java.util.Locale.ROOT,
+                "%.2f", offset * 100.0f);
+    }
+
+    /* ---- standtp ---- */
+    public final void noteForceSit9202() {
+        if (!standTpActive9202()) {
+            return;
+        }
+        try {
+            if (getModules().getAvatarControl()
+                    .sittingOnLocalId9201() > 0) {
+                return;
+            }
+            com.lumiyaviewer.lumiya.slproto.types
+                    .ImmutableVector pos = getModules()
+                    .getAvatarControl().getAgentPosition()
+                    .getImmutablePosition();
+            if (pos != null) {
+                Rlv9202.standTpSource9202 = new float[]{
+                        pos.x, pos.y, pos.z};
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public final void noteStand9202() {
+        float[] source = Rlv9202.standTpSource9202;
+        if (source == null || !standTpActive9202()) {
+            Rlv9202.standTpSource9202 = null;
+            return;
+        }
+        Rlv9202.standTpSource9202 = null;
+        Rlv9202.standTp9202++;
+        final LLVector3 dest = new LLVector3(source[0],
+                source[1], source[2]);
+        /* Postpone past the stand cleanup, as
+         * Firestorm does (next idle tick). */
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(500);
+                } catch (Exception ignored) {
+                }
+                try {
+                    getAgentCircuit()
+                            .TeleportToGlobalPosition(dest);
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
+    }
+
+    private void noteDistanceModifier9202(UUID uuid,
+            String behaviour, String param,
+            String option) {
+        try {
+            boolean add = "n".equals(param)
+                    || "add".equals(param);
+            boolean rem = "y".equals(param)
+                    || "rem".equals(param);
+            if (!add && !rem) {
+                return;
+            }
+            String opt = option == null ? ""
+                    : option.trim();
+            if ("fartouch".equals(behaviour)
+                    || "touchfar".equals(behaviour)
+                    || "tplocal".equals(behaviour)
+                    || "sittp".equals(behaviour)) {
+                String key = "touchfar".equals(behaviour)
+                        ? "fartouch" : behaviour;
+                if (rem) {
+                    Rlv9202.removeModifier(key, uuid);
+                } else if (opt.length() > 0) {
+                    Rlv9202.setModifier(key, uuid,
+                            Float.parseFloat(opt));
+                }
+            } else if ("recvim".equals(behaviour)
+                    || "sendim".equals(behaviour)
+                    || "startim".equals(behaviour)) {
+                if (rem) {
+                    Rlv9202.removeModifier(
+                            behaviour + "distmin", uuid);
+                    Rlv9202.removeModifier(
+                            behaviour + "distmax", uuid);
+                } else if (opt.length() > 0) {
+                    String[] parts = opt.split(";", -1);
+                    if (parts.length >= 1
+                            && parts[0].trim().length()
+                                    > 0) {
+                        Rlv9202.setModifier(behaviour
+                                + "distmin", uuid,
+                                Float.parseFloat(
+                                        parts[0].trim()));
+                    }
+                    if (parts.length >= 2
+                            && parts[1].trim().length()
+                                    > 0) {
+                        Rlv9202.setModifier(behaviour
+                                + "distmax", uuid,
+                                Float.parseFloat(
+                                        parts[1].trim()));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 

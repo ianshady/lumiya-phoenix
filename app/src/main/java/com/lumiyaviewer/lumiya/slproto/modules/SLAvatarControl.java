@@ -674,6 +674,17 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final void ForceSitOnObject(UUID uuid) {
+        /* BUILD 9.202 @standtp: record where she
+         * was before a forced sit. */
+        try {
+            SLModules modules9202 =
+                    getAgentCircuit().getModules();
+            if (modules9202 != null) {
+                modules9202.getRlvController()
+                        .noteForceSit9202();
+            }
+        } catch (Exception ignored) {
+        }
         UserManager userManager;
         ObjectsManager objectsManager;
         SubscriptionPool<SubscriptionSingleKey, MyAvatarState> subscriptionPoolMyAvatarState;
@@ -708,6 +719,16 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final synchronized void ForceStand() {
+        /* BUILD 9.202 @standtp return. */
+        try {
+            SLModules modules9202 =
+                    getAgentCircuit().getModules();
+            if (modules9202 != null) {
+                modules9202.getRlvController()
+                        .noteStand9202();
+            }
+        } catch (Exception ignored) {
+        }
         try {
             SLObjectAvatarInfo agentAvatar = this.parcelInfo.getAgentAvatar();
             if (agentAvatar != null && agentAvatar.getParentObject() != null) {
@@ -753,6 +774,41 @@ public class SLAvatarControl extends SLModule {
         String str = String.format("%08x", Arrays.copyOf(new Object[]{Integer.valueOf(scriptQuestion.Data_Field.Questions)}, 1));
         Intrinsics.checkNotNullExpressionValue(str, "format(...)");
         Debug.Log(sbAppend.append(str).toString());
+        /* BUILD 9.202 @acceptpermission=n:
+         * Firestorm strips TAKE_CONTROLS (and
+         * ATTACH for own non-attachment objects)
+         * from the request before the dialog, so
+         * those permissions cannot be granted.
+         * Phoenix cannot tell own-object here
+         * without the object tree, so both bits
+         * are stripped (notes). If nothing is
+         * left, answer 0 at once. */
+        try {
+            SLModules modules9202 =
+                    getAgentCircuit().getModules();
+            if (modules9202 != null
+                    && !modules9202.getRlvController()
+                            .canAcceptPermission9202()) {
+                int filtered9202 =
+                        scriptQuestion.Data_Field.Questions
+                                & ~4 /* TAKE_CONTROLS */
+                                & ~32 /* ATTACH */;
+                if (filtered9202 != scriptQuestion
+                        .Data_Field.Questions) {
+                    scriptQuestion.Data_Field.Questions =
+                            filtered9202;
+                    if (filtered9202 == 0) {
+                        ScriptAnswerYes(
+                                scriptQuestion.Data_Field
+                                        .ItemID,
+                                scriptQuestion.Data_Field
+                                        .TaskID, 0);
+                        return;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
         SLChatPermissionRequestEvent sLChatPermissionRequestEvent = new SLChatPermissionRequestEvent(scriptQuestion, getAgentCircuit().getAgentUUID());
         if (sLChatPermissionRequestEvent.getQuestions() != 0) {
             getAgentCircuit().HandleChatEvent(getAgentCircuit().getLocalChatterID(), sLChatPermissionRequestEvent, true);
@@ -790,7 +846,17 @@ public class SLAvatarControl extends SLModule {
             if (sLObjectInfo != null && immutablePosition != null) {
                 float distanceTo = immutablePosition.getDistanceTo(sLObjectInfo.getAbsolutePosition());
                 Debug.Printf("RLV: Distance to object for sitting: %f", Float.valueOf(distanceTo));
-                if (distanceTo > 1.5f) {
+                /* BUILD 9.202: @sittp:<dist>=n
+                 * script-set sit-teleport distance. */
+                float sittpDist9202 = 1.5f;
+                try {
+                    sittpDist9202 = getAgentCircuit()
+                            .getModules()
+                            .getRlvController()
+                            .sittpDist9202();
+                } catch (Exception ignored) {
+                }
+                if (distanceTo > sittpDist9202) {
                     SLGridConnection gridConn = getGridConn();
                     Intrinsics.checkNotNull(gridConn);
                     boolean canTeleportBySitting;
@@ -1054,6 +1120,13 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final void processCameraFling(float f, float f2) {
+        /* BUILD 9.202: @setcam=n locks camera. */
+        if (com.lumiyaviewer.lumiya.slproto.modules.rlv
+                .Perf9199.camLocked9202) {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.camBlocked9202++;
+            return;
+        }
         synchronized (this.cammingLock) {
             this.cameraParams.fling(f, f2);
             Unit unit = Unit.INSTANCE;
@@ -1061,6 +1134,12 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final void processCameraRotate(float f, float f2) {
+        if (com.lumiyaviewer.lumiya.slproto.modules.rlv
+                .Perf9199.camLocked9202) {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.camBlocked9202++;
+            return;
+        }
         synchronized (this.cammingLock) {
             this.cameraParams.rotate(f, f2);
             if (!this.isCamming) {
@@ -1071,6 +1150,12 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final void processCameraZoom(float f, float f2, float f3, float f4, float f5) {
+        if (com.lumiyaviewer.lumiya.slproto.modules.rlv
+                .Perf9199.camLocked9202) {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.camBlocked9202++;
+            return;
+        }
         synchronized (this.cammingLock) {
             this.isCamming = true;
             this.cameraParams.zoom(f, f2, f3, f4, f5);
@@ -1171,6 +1256,23 @@ public class SLAvatarControl extends SLModule {
     }
 
     public final void startCameraManualControl(float f, float f2, float f3, float f4) {
+        /* @setcam=n / @setcam_mouselook=n: no
+         * manual (mouselook-like) camera. RLV's own
+         * setcam_focus/mode force calls pass
+         * through the controller flag check below
+         * only when neither lock is held by
+         * another issuer -- Phoenix cannot tell
+         * issuers apart here, so force focus is
+         * also blocked while locked (notes). */
+        if (com.lumiyaviewer.lumiya.slproto.modules.rlv
+                        .Perf9199.camLocked9202
+                || com.lumiyaviewer.lumiya.slproto
+                        .modules.rlv.Perf9199
+                        .camMouselook9202) {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.camBlocked9202++;
+            return;
+        }
         synchronized (this.cammingLock) {
             this.isCamming = true;
             this.isManualCamming = true;

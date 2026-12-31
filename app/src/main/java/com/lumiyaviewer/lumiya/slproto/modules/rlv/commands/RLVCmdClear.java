@@ -44,5 +44,12 @@ public class RLVCmdClear implements RLVCommand {
             }
         }
         controller.getRestrictions().removeRestrictions(objectId, hashSet);
+        /* BUILD 9.202: @clear also drops this
+         * object's modifiers/effects/folder locks. */
+        if (Intrinsics.areEqual(filter, "")) {
+            com.lumiyaviewer.lumiya.slproto.modules.rlv
+                    .Rlv9202.clearIssuer(objectId);
+        }
+        controller.refreshRenderFlags9201();
     }
 }

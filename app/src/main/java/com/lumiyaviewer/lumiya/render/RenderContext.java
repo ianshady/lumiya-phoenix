@@ -232,6 +232,15 @@ public final class RenderContext {
      * restored by DrawableHUD.Draw; default false
      * everywhere else, incl. hover-text HUD draw. */
     public boolean hudAttachmentPass9142;
+    /* BUILD 9.203: true only while DrawableObject
+     * draws a worn/HUD attachment (set/restored at
+     * its Draw/DrawRigged/DrawRigged30 choke points,
+     * OR-nested). Parcel media must never paint a
+     * worn face whose diffuse texture happens to be
+     * the parcel MediaID (scan123: hands/makeup went
+     * black); an intended MOAP face worn on purpose
+     * still shows. Default false everywhere else. */
+    public boolean wornAttachmentPass9203;
     /* BUILD 9.95: dynamic lighting + sun shadows live
      * state, refreshed beside glow. dynamicLightCap /
      * shadowMapSize are the Adaptive-graded effective

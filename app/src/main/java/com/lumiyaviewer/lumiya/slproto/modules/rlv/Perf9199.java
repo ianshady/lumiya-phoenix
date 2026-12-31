@@ -31,6 +31,18 @@ public final class Perf9199 {
     public static volatile boolean showHoverHud9201 = true;
     public static volatile long parityBlocked9201;
     public static volatile boolean forceGroup9201;
+    /* BUILD 9.202 parity flags (refreshed by
+     * RLVController on every command + toggle). */
+    public static volatile boolean showSelf9202 = true;
+    public static volatile boolean showSelfHead9202 = true;
+    public static volatile boolean showLoc9202 = true;
+    public static volatile boolean showNearby9202 = true;
+    public static volatile boolean setEnvLocked9202;
+    public static volatile boolean setDebugLocked9202;
+    public static volatile boolean camLocked9202;
+    public static volatile boolean camMouselook9202;
+    public static volatile boolean overlayTouch9202;
+    public static volatile float nameTagDist9202 = -1.0f;
 
     public static String summary9199() {
         return "commands=" + commands9199

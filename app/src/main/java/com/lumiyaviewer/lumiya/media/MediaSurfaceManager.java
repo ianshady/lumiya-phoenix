@@ -28,13 +28,24 @@ import java.util.concurrent.ConcurrentHashMap;
  * BUILD 8.0-diag (web-media-parity-study.md, Phase 1): the
  * media surface registry and the texture substitution seam.
  *
- * Bindings are keyed by TEXTURE ID, the reference's own
- * keying: SLObjectInfo registers (object, face) -> texture
+ * Bindings are keyed by TEXTURE ID for surface storage:
+ * SLObjectInfo registers (object, face) -> texture
  * ID + entry for every face carrying a FaceMedia record,
  * and ParcelMediaState registers the parcel MediaID the
- * same way. DrawableFaceTexture.GLDraw asks here, by the
- * face's diffuse texture ID, whether a live surface owns
- * that ID; if one does and has a frame, its GLMediaTexture
+ * same way. BUILD 9.203 (scan123): substitution is NOT
+ * by texture ID alone. Firestorm binds MOAP media to
+ * the specific face (mMediaImplList[face],
+ * addMediaToFace(face)); Phoenix painted every holder
+ * sharing the screen's texture, so a screen using the
+ * common blank texture turned worn hands/attachments/
+ * makeup black like a media page, material maps
+ * included. Now DrawableFaceTexture.GLDraw asks here
+ * with the holder's role: an intended MOAP face
+ * (FaceMedia record on that TE face) substitutes; a
+ * parcel screen substitutes only on a non-worn diffuse
+ * face showing the parcel MediaID; material maps and
+ * unrelated/worn faces never substitute. If allowed
+ * and a live surface has a frame, its GLMediaTexture
  * is bound instead of the static texture. Before a surface
  * starts, after it stops, when it is blocked (DRM/black
  * capture) and whenever the master toggle is off, the
@@ -326,6 +337,74 @@ public final class MediaSurfaceManager {
     // The draw seam (GL thread)
     // ---------------------------------------------------------------
 
+    /* BUILD 9.203 counters (dev media9203 check):
+     * counted only when a binding exists for the
+     * texture, so the common no-media face costs the
+     * same map lookup as before. Blocked counts are
+     * the scan123 shapes stopped: unrelated diffuse
+     * (MOAP texture on a face with no FaceMedia
+     * record), material map, worn parcel face. */
+    public static volatile long allowedIntended9203;
+    public static volatile long allowedParcel9203;
+    public static volatile long blockedUnrelated9203;
+    public static volatile long blockedMap9203;
+    public static volatile long blockedWorn9203;
+
+    public static String summary9203() {
+        return "allowedIntended=" + allowedIntended9203
+                + " allowedParcel=" + allowedParcel9203
+                + " blockedUnrelated=" + blockedUnrelated9203
+                + " blockedMap=" + blockedMap9203
+                + " blockedWorn=" + blockedWorn9203;
+    }
+
+    /* BUILD 9.203 pure decision, rig-tested: may this
+     * holder substitute the surface bound to its
+     * texture? intended = this TE face carries a
+     * FaceMedia record naming the texture (MOAP);
+     * diffuse = holder is a diffuse face, not a
+     * material map; worn = worn/HUD attachment draw;
+     * parcelBinding = the binding is the parcel
+     * MediaID binding. MOAP intended faces substitute
+     * even when worn (a worn media screen is the
+     * intended face). Parcel substitutes only on a
+     * non-worn diffuse face. Everything else: no. */
+    public static boolean substitutionAllowed9203(
+            boolean intended, boolean diffuse, boolean worn,
+            boolean parcelBinding) {
+        if (!diffuse) {
+            return false;
+        }
+        if (intended) {
+            return true;
+        }
+        return parcelBinding && !worn;
+    }
+
+    private boolean gate9203(Binding binding, boolean intended,
+            boolean diffuse, boolean worn, boolean count) {
+        boolean parcel = binding.parcel
+                && binding.textureID.equals(this.parcelTextureID);
+        boolean allowed = substitutionAllowed9203(
+                intended, diffuse, worn, parcel);
+        if (count) {
+            if (allowed) {
+                if (intended) {
+                    allowedIntended9203++;
+                } else {
+                    allowedParcel9203++;
+                }
+            } else if (!diffuse) {
+                blockedMap9203++;
+            } else if (parcel && worn) {
+                blockedWorn9203++;
+            } else {
+                blockedUnrelated9203++;
+            }
+        }
+        return allowed;
+    }
+
     /** DrawableFaceTexture.GLDraw's hook: if a live surface
      *  owns this texture ID and has a frame, bind its
      *  dynamic texture and return true. Any other answer
@@ -336,8 +415,14 @@ public final class MediaSurfaceManager {
      *  Auto alpha-mask classification must not mask-route a
      *  face whose placeholder texture qualifies while live
      *  media is showing on it. */
-    public boolean hasLiveSurface(UUID textureID) {
-        if (textureID == null || !this.bindings.containsKey(textureID)) {
+    public boolean hasLiveSurface(UUID textureID,
+            boolean intended, boolean diffuse) {
+        if (textureID == null) {
+            return false;
+        }
+        Binding binding = this.bindings.get(textureID);
+        if (binding == null
+                || !gate9203(binding, intended, diffuse, false, false)) {
             return false;
         }
         if (!MediaPolicy.masterEnabled()) {
@@ -348,12 +433,20 @@ public final class MediaSurfaceManager {
                 && surface.latestFrame() != null;
     }
 
-    public boolean bindMediaTexture(RenderContext renderContext, UUID textureID) {
+    public boolean bindMediaTexture(RenderContext renderContext,
+            UUID textureID, boolean intended, boolean diffuse,
+            boolean worn) {
         if (textureID == null) {
             return false;
         }
         Binding binding = this.bindings.get(textureID);
         if (binding == null) {
+            return false;
+        }
+        /* BUILD 9.203: intended-face-only gate, before
+         * any surface start: an unrelated/worn/map
+         * holder must not even start the surface. */
+        if (!gate9203(binding, intended, diffuse, worn, true)) {
             return false;
         }
         if (!MediaPolicy.masterEnabled()) {
@@ -653,6 +746,13 @@ public final class MediaSurfaceManager {
         if (textureID == null) {
             // Parcel media faces carry no FaceMedia record:
             // resolve through the face's diffuse texture ID.
+            // BUILD 9.203: never through a worn/HUD object
+            // -- tapping a worn part that shares the parcel
+            // MediaID texture is not tapping the screen.
+            if (object.getIsAttachment()
+                    || object.getAttachedTo() != null) {
+                return false;
+            }
             textureID = faceTextureID(object, face);
             if (textureID == null || !this.bindings.containsKey(textureID)) {
                 return false;
@@ -1006,7 +1106,11 @@ public final class MediaSurfaceManager {
             }
         }
         UUID parcel = this.parcelTextureID;
-        if (parcel != null) {
+        /* BUILD 9.203: a worn object sharing the parcel
+         * MediaID texture is not the parcel screen; its
+         * selection highlight stays. */
+        if (parcel != null && !object.getIsAttachment()
+                && object.getAttachedTo() == null) {
             for (int face = 0; face < 32; face++) {
                 if (parcel.equals(faceTextureID(object, face))) {
                     return true;

@@ -205,6 +205,10 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
     private boolean isDragging;
     private boolean isInScaling;
     private boolean isInteracting;
+    /* BUILD 9.202 @showloc: last parcel name so
+     * the title can blank/restore immediately. */
+    private String lastLocationName9202;
+    private boolean showLocApplied9202 = true;
     private boolean isSplitScreen;
     private String lastAskedMusicUrl;
     private UUID lastTouchUUID;
@@ -533,6 +537,30 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
             Intrinsics.checkNotNullParameter(view, "view");
             Intrinsics.checkNotNullParameter(motionEvent, "motionEvent");
             boolean z = false;
+            /* BUILD 9.202 @setoverlay_touch=n:
+             * overlay blocks world touch. */
+            if (com.lumiyaviewer.lumiya.slproto.modules
+                    .rlv.Perf9199.overlayTouch9202) {
+                return true;
+            }
+            /* BUILD 9.202 @showloc immediate
+             * blank/restore on next touch if the
+             * restriction changed since the title
+             * was set (location changes also gate
+             * in onCurrentLocation). */
+            boolean showLoc9202 = com.lumiyaviewer
+                    .lumiya.slproto.modules.rlv.Perf9199
+                    .showLoc9202;
+            if (showLoc9202 != WorldViewActivity.this
+                    .showLocApplied9202) {
+                WorldViewActivity.this
+                        .showLocApplied9202 = showLoc9202;
+                WorldViewActivity.this.setDefaultTitle(
+                        showLoc9202
+                                ? WorldViewActivity.this
+                                        .lastLocationName9202
+                                : "", null);
+            }
             boolean wasInteracting = WorldViewActivity.this.isInteracting;
             switch (motionEvent.getActionMasked()) {
                 case 0:
@@ -7501,6 +7529,15 @@ public class WorldViewActivity extends DetailsActivity implements View.OnTouchLi
         String name = parcelData != null ? parcelData.getName() : null;
         if (name == null) {
             name = getString(R.string.name_loading_title);
+        }
+        /* BUILD 9.202 @showloc=n: parcel/location
+         * name hidden from the title bar. */
+        this.lastLocationName9202 = name;
+        this.showLocApplied9202 = com.lumiyaviewer
+                .lumiya.slproto.modules.rlv.Perf9199
+                .showLoc9202;
+        if (!this.showLocApplied9202) {
+            name = "";
         }
         setDefaultTitle(name, null);
         maybePromptParcelMusic(locationInfo);

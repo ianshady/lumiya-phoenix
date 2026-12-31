@@ -40,6 +40,16 @@ public class RLVRestrictions {
             return this.restMap.keySet();
         }
 
+        /* BUILD 9.202: issuers for one target
+         * (@permissive strict-exception check). */
+        public final Set<UUID> issuersFor9202(
+                String target) {
+            HashSet<UUID> set = this.restMap.get(target);
+            return set == null
+                    ? java.util.Collections.emptySet()
+                    : new HashSet<>(set);
+        }
+
         public final boolean hasRestrictionsByObject(UUID uuid) {
             if (uuid == null) {
                 return true ^ this.restMap.isEmpty();
@@ -155,6 +165,19 @@ public class RLVRestrictions {
             return null;
         }
         return rlvRestrictionList.getTargets();
+    }
+
+    /* BUILD 9.202 @permissive. */
+    public final synchronized Set<UUID> issuersFor9202(
+            RLVRestrictionType type, String target) {
+        RLVRestrictionList list =
+                this.restrictions.get(type);
+        if (list == null) {
+            return java.util.Collections.emptySet();
+        }
+        String t = target == null ? "" : target
+                .toLowerCase(Locale.ROOT);
+        return list.issuersFor9202(t);
     }
 
     public final synchronized boolean isAllowed(RLVRestrictionType rlvRestrictionType, String str, UUID uuid) {

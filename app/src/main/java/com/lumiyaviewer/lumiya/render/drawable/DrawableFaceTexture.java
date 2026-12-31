@@ -50,6 +50,38 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
      * a larger decode. */
     private volatile int verdictDimension;
     private volatile GLLoadedTexture loadedTexture;
+    /* BUILD 9.203 (media intended-face-only, scan123):
+     * what this holder is. DrawablePrim marks every
+     * diffuse holder (intendedMediaFace9203 only when
+     * that TE face carries a FaceMedia record naming
+     * this texture) and every material-map holder
+     * (normal/specular/emissive/PBR maps). Media
+     * substitution used to key on texture ID alone,
+     * so a media screen using the common blank
+     * texture painted every worn part and material
+     * map sharing that texture. Unmarked holders
+     * (avatar parts etc.) keep the old diffuse
+     * treatment; their avatarUUID gate already
+     * excludes baked faces. */
+    public static final int MEDIA_ROLE_UNKNOWN9203 = 0;
+    public static final int MEDIA_ROLE_DIFFUSE9203 = 1;
+    public static final int MEDIA_ROLE_MAP9203 = 2;
+    private volatile int mediaRole9203;
+    private volatile boolean intendedMediaFace9203;
+    public final void markDiffuse9203(boolean intended) {
+        this.mediaRole9203 = MEDIA_ROLE_DIFFUSE9203;
+        this.intendedMediaFace9203 = intended;
+    }
+    public final void markMaterialMap9203() {
+        this.mediaRole9203 = MEDIA_ROLE_MAP9203;
+        this.intendedMediaFace9203 = false;
+    }
+    public final int mediaRole9203() {
+        return this.mediaRole9203;
+    }
+    public final boolean intendedMediaFace9203() {
+        return this.intendedMediaFace9203;
+    }
     /* BUILD 9.78: refresh-epoch stamps. requestedEpoch is
      * captured when GLDraw issues the request;
      * loadedRefreshEpoch copies it when a texture lands.
@@ -311,7 +343,11 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
         if (this.drawableTextureParams.getTextureClass() == TextureClass.Prim
                 && this.drawableTextureParams.getAvatarUUID() == null
                 && MediaSurfaceManager.INSTANCE.bindMediaTexture(
-                        renderContext, this.drawableTextureParams.getUuid())) {
+                        renderContext, this.drawableTextureParams.getUuid(),
+                        this.intendedMediaFace9203,
+                        this.mediaRole9203 != MEDIA_ROLE_MAP9203,
+                        renderContext.wornAttachmentPass9203
+                                || renderContext.hudAttachmentPass9142)) {
             return true;
         }
         /* BUILD 9.78: a texture landed from a pre-refresh
@@ -642,10 +678,20 @@ public final class DrawableFaceTexture implements ResourceConsumer, GLCleanable 
     }
 
     private boolean hasLiveMediaSurface() {
+        /* BUILD 9.203: classification follows the same
+         * intended-face rule as the bind (material maps
+         * and unrelated diffuse faces are not live
+         * media). Worn state is not known here (no
+         * RenderContext); a worn parcel-texture face
+         * may still classify as live media, which only
+         * costs batching/alpha-routing exactness --
+         * the bind itself is worn-gated in GLDraw. */
         return this.drawableTextureParams.getTextureClass() == TextureClass.Prim
                 && this.drawableTextureParams.getAvatarUUID() == null
                 && MediaSurfaceManager.INSTANCE.hasLiveSurface(
-                        this.drawableTextureParams.getUuid());
+                        this.drawableTextureParams.getUuid(),
+                        this.intendedMediaFace9203,
+                        this.mediaRole9203 != MEDIA_ROLE_MAP9203);
     }
 
     /* BUILD 9.36: whether the draw paths should skip this

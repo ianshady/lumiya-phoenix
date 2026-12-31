@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.201** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.203** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.201** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.203** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -42,6 +42,27 @@ expanded toward Firestorm (movement, chat/IM/emote, touch, edit/rez,
 buy/pay/share, group, minimap, names and hover-text restrictions,
 plus more status replies). Built and rig-verified; device verdict
 pending.
+Build 9.202 continues that RLV coverage: `#RLV` shared-folder locks
+and force-wear/remove, camera restrictions and clamps, sphere and
+overlay tints, hiding self/location/nearby names, environment
+locking, `/whisper` and `/shout` with their RLV gates, and
+script-set distance modifiers. Some effects are approximated where
+Phoenix has no matching surface (camera silhouette and texture
+override are recorded but not drawn, sphere blur-style modes render
+as a blend, and the overlay is tint/alpha only). Built and
+rig-verified; device verdict pending.
+Build 9.203 fixes media painting onto the wrong surfaces. Media
+substitution previously matched by texture ID alone, so when a real
+media screen used the common blank texture, unrelated worn items
+and material maps sharing that texture could be painted like a
+media page — hands, an attachment and eye makeup turning black
+when media was switched on. Media now binds only to the intended
+face: an object-media face substitutes only where that face carries
+the media record for the texture (including a genuinely worn media
+screen), parcel media substitutes only on a non-worn diffuse face
+showing the parcel media texture, and unrelated diffuse faces and
+normal/specular/emissive/PBR material maps never substitute.
+Device-confirmed fixed.
 
 ### World rendering
 
@@ -317,6 +338,12 @@ parsed and dropped. Phoenix implements it:
 - **Media surfaces** — Media faces and parcel media render on their in-world
   surfaces, including video playback, with a controls overlay
   (pause/back/forward/home and more). Media plays on the surface it is on.
+  Since 9.203 it plays only on that intended surface: substitution is
+  bound to the specific object-media face, or to a non-worn diffuse
+  face for parcel media, never to unrelated worn items or material
+  maps that merely share the screen's texture (device-confirmed
+  fixed — hands, attachments and makeup no longer turn black like a
+  media page when media is switched on).
 - **Floating tools panel** — The media controls float over the world view, can
   be dragged out of the way and minimized, and are laid out in a 2×4 button
   grid with Done below.
@@ -683,7 +710,42 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.201** is the current release. RLV-locked items can no
+**Build 9.203** is the current release. It fixes media painting
+onto the wrong surfaces. The fault: media substitution matched by
+texture ID alone, so any face whose texture matched a live media
+surface was painted with the media page. Real media screens often
+use the common blank texture, and that same texture appears on worn
+items and in material-map roles — so switching media on could turn
+hands, an attachment and eye makeup black like a media page. The
+fix binds media to the intended face, the way Firestorm does: an
+object-media face substitutes only where that exact face carries a
+media record naming the texture (a genuinely worn media screen
+still works, because it is the intended face); parcel media
+substitutes only on a non-worn diffuse face showing the parcel
+media texture; unrelated diffuse faces never substitute; and
+normal, specular, emissive and PBR material maps never substitute.
+The same rule covers picking, so tapping or highlighting no longer
+resolves parcel media through a worn or HUD item that shares the
+texture. Media lifecycle, autoplay, tap/focus, volume and the media
+toggle (in the sound panel and sound settings, default on, live;
+signing out, disconnecting or closing the app stops media) are
+unchanged. Device-confirmed fixed.
+Build 9.202 before it: the remaining RLV coverage toward Firestorm —
+`#RLV` shared-folder locks with force-wear and force-remove and
+folder/path/inventory replies; camera lock, distance and field-of-view
+clamps, focus and mode control with camera replies; sphere and
+overlay fullscreen tints (overlay can also block world touch);
+hiding self, self head, location, nearby list and name tags;
+environment locking, hover-height adjustment, idle and script
+permission restrictions, strict permissive exceptions and
+stand-teleport-back; `/whisper` and `/shout` sending with their RLV
+gates; and script-set distance modifiers for touch, teleport and IM.
+Approximations are stated plainly: camera silhouette and texture
+override are recorded and reported but not drawn, sphere
+blur/pixelate/chromatic modes render as a blend, the overlay quad is
+tint/alpha only, and folder replace is approximated. Built and
+rig-verified; device verdict pending.
+Build 9.201 before it: RLV-locked items can no
 longer be removed from the inventory panels: multi-select Detach
 excludes locked items, outfit replace keeps locked attachments and
 clothing worn while taking off unlocked items and wearing the new

@@ -71,6 +71,14 @@ public class DrawableAvatarStub implements ChatterNameRetriever.OnChatterNameUpd
         float dz = z - renderContext.frameCamera.getZ();
         float dist = (float) Math.sqrt(dx * dx + dy * dy
                 + dz * dz);
+        /* BUILD 9.202 @shownametags:<dist>=n:
+         * script-set name-tag range cap. */
+        float cap9202 = com.lumiyaviewer.lumiya
+                .slproto.modules.rlv.Perf9199
+                .nameTagDist9202;
+        if (cap9202 >= 0.0f && dist > cap9202) {
+            return false;
+        }
         return AvatarDistancePolicy.nametagAlpha(dist,
                 false) > 0.0f;
     }

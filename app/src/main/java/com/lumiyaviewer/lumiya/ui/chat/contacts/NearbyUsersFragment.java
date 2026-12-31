@@ -18,6 +18,19 @@ public class NearbyUsersFragment extends UserListFragment {
         Intrinsics.checkNotNullParameter(context, "context");
         Intrinsics.checkNotNullParameter(loaderManager, "loaderManager");
         Intrinsics.checkNotNullParameter(userManager, "userManager");
+        /* BUILD 9.202 @shownearby=n: nearby list
+         * blanked (empty adapter data via a
+         * zero-count wrapper is not available, so
+         * the nearby subscription is not created
+         * and an empty nearby adapter returned). */
+        if (!com.lumiyaviewer.lumiya.slproto.modules
+                .rlv.Perf9199.showNearby9202) {
+            return new android.widget.ArrayAdapter(
+                    context,
+                    android.R.layout
+                            .simple_list_item_1,
+                    new java.util.ArrayList());
+        }
         ChatterListSubscriptionAdapter $this$createListAdapter_u24lambda_u240 = new ChatterListSubscriptionAdapter(context, userManager, ChatterListType.Nearby, null, 8, null);
         $this$createListAdapter_u24lambda_u240.setUserDistanceInline(false);
         return $this$createListAdapter_u24lambda_u240;

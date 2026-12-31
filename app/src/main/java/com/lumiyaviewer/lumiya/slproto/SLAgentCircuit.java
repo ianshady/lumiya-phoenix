@@ -4012,7 +4012,27 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
             if (GridConnectionService.INSTANCE.hasVisibleActivities()) {
                 this.lastVisibleActivities = currentTimeMillis;
             } else if (currentTimeMillis >= this.lastVisibleActivities + ((long) Vr.VREvent.EventType.STREET_VIEW_COLLECTION)) {
-                DoAgentPause();
+                /* BUILD 9.202 @allowidle=n: Firestorm
+                 * forces a 30-minute idle timeout.
+                 * Phoenix's idle action is the agent
+                 * pause when no activity is visible;
+                 * while allowidle is restricted the
+                 * pause is held off until 30 minutes
+                 * instead of the usual short delay. */
+                boolean allowIdle9202 = true;
+                try {
+                    allowIdle9202 = this.modules == null
+                            || this.modules
+                                    .getRlvController()
+                                    .allowIdle9202();
+                } catch (Exception ignored) {
+                }
+                if (allowIdle9202
+                        || currentTimeMillis
+                                >= this.lastVisibleActivities
+                                        + 30L * 60L * 1000L) {
+                    DoAgentPause();
+                }
             }
         }
         this.objectPropertiesRateLimiter.firePending();
@@ -4574,12 +4594,30 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         }
         SLModules modules2 = getModules();
         Intrinsics.checkNotNull(modules2);
-        if (modules2.getRlvController().onSendLocalChat(i, str)) {
+        /* BUILD 9.202 chat volume: Phoenix had no
+         * whisper/shout send path, so @chatwhisper
+         * / @chatshout had nothing to gate. Add
+         * Firestorm-style prefixes on channel 0:
+         * "/whisper <text>" (type 0) and
+         * "/shout <text>" (type 2); plain text
+         * stays normal (type 1). Each volume is
+         * gated by its RLV behaviour. */
+        int chatType9202 = 1;
+        if (i == 0 && str.startsWith("/whisper ")) {
+            chatType9202 = 0;
+            str = str.substring(9);
+        } else if (i == 0 && str.startsWith("/shout ")) {
+            chatType9202 = 2;
+            str = str.substring(7);
+        }
+        if (modules2.getRlvController().onSendLocalChat(i, str)
+                && (i != 0 || modules2.getRlvController()
+                        .canChatVolume9202(chatType9202))) {
             ChatFromViewer chatFromViewer = new ChatFromViewer();
             chatFromViewer.AgentData_Field.AgentID = getCircuitInfo().agentID;
             chatFromViewer.AgentData_Field.SessionID = getCircuitInfo().sessionID;
             chatFromViewer.ChatData_Field.Channel = i;
-            chatFromViewer.ChatData_Field.Type = 1;
+            chatFromViewer.ChatData_Field.Type = chatType9202;
             chatFromViewer.ChatData_Field.Message = SLMessage.INSTANCE.stringToVariableUTF(str);
             chatFromViewer.setReliable(true);
             SendMessage(chatFromViewer);

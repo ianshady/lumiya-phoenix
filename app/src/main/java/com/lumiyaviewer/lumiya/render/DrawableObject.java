@@ -638,7 +638,32 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
         }
     }
 
+    /* BUILD 9.203 (media intended-face-only): worn
+     * state for the parcel-media gate. A drawable is
+     * worn when an attachment path claimed it
+     * (attachedTo), the object is flagged attachment,
+     * or its ancestor chain reaches an avatar.
+     * Standalone animesh linksets and rezzed prims
+     * are not worn. The flag is OR-nested and always
+     * restored, so shadow/glow/impostor-capture
+     * passes through these choke points carry it. */
+    public final boolean isWorn9203() {
+        return this.attachedTo != null
+                || this.objInfo.getIsAttachment()
+                || this.objInfo.getAttachedTo() != null;
+    }
+
     public final int Draw(RenderContext renderContext, int i) {
+        boolean prev9203 = renderContext.wornAttachmentPass9203;
+        renderContext.wornAttachmentPass9203 = prev9203 || isWorn9203();
+        try {
+            return drawImpl9203(renderContext, i);
+        } finally {
+            renderContext.wornAttachmentPass9203 = prev9203;
+        }
+    }
+
+    private final int drawImpl9203(RenderContext renderContext, int i) {
         int DrawFast20;
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         DrawablePrim drawablePrim = this.drawablePrim;
@@ -897,6 +922,16 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     }
 
     public final void DrawIfPicked(RenderContext renderContext, SLObjectInfo objectInfo) {
+        boolean prev9203 = renderContext.wornAttachmentPass9203;
+        renderContext.wornAttachmentPass9203 = prev9203 || isWorn9203();
+        try {
+            drawIfPickedImpl9203(renderContext, objectInfo);
+        } finally {
+            renderContext.wornAttachmentPass9203 = prev9203;
+        }
+    }
+
+    private final void drawIfPickedImpl9203(RenderContext renderContext, SLObjectInfo objectInfo) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(objectInfo, "objectInfo");
         if (this.objInfo == objectInfo) {
@@ -929,6 +964,16 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     }
 
     public final int DrawRigged(RenderContext renderContext, AvatarSkeleton avatarSkeleton, int i) {
+        boolean prev9203 = renderContext.wornAttachmentPass9203;
+        renderContext.wornAttachmentPass9203 = prev9203 || isWorn9203();
+        try {
+            return drawRiggedImpl9203(renderContext, avatarSkeleton, i);
+        } finally {
+            renderContext.wornAttachmentPass9203 = prev9203;
+        }
+    }
+
+    private final int drawRiggedImpl9203(RenderContext renderContext, AvatarSkeleton avatarSkeleton, int i) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         Intrinsics.checkNotNullParameter(avatarSkeleton, "avatarSkeleton");
         DrawablePrim drawablePrim = this.drawablePrim;
@@ -945,6 +990,16 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
     }
 
     public final int DrawRigged30(RenderContext renderContext, int i) {
+        boolean prev9203 = renderContext.wornAttachmentPass9203;
+        renderContext.wornAttachmentPass9203 = prev9203 || isWorn9203();
+        try {
+            return drawRigged30Impl9203(renderContext, i);
+        } finally {
+            renderContext.wornAttachmentPass9203 = prev9203;
+        }
+    }
+
+    private final int drawRigged30Impl9203(RenderContext renderContext, int i) {
         Intrinsics.checkNotNullParameter(renderContext, "renderContext");
         DrawablePrim drawablePrim = this.drawablePrim;
         if (drawablePrim == null || !drawablePrim.getIsRiggedMesh()) {

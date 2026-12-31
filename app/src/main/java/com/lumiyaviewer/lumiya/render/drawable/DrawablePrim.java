@@ -25,6 +25,7 @@ import com.lumiyaviewer.lumiya.slproto.avatar.BakesOnMesh;
 import com.lumiyaviewer.lumiya.slproto.mesh.MeshJointTranslations;
 import com.lumiyaviewer.lumiya.slproto.prims.AvatarBakes;
 import com.lumiyaviewer.lumiya.slproto.prims.FaceMaterial;
+import com.lumiyaviewer.lumiya.slproto.prims.FaceMedia;
 import com.lumiyaviewer.lumiya.slproto.prims.GLTFMaterial;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimDrawParams;
 import com.lumiyaviewer.lumiya.slproto.prims.PrimFlexibleInfo;
@@ -850,6 +851,13 @@ public final class DrawablePrim {
             this.mapUnit1 = map1 != null ? new DrawableFaceTexture(faceTextureParams(map1, bakes)) : null;
             this.normalMap = material.normalTexture != null ? new DrawableFaceTexture(faceTextureParams(material.normalTexture, bakes)) : null;
             this.emissiveMap = material.emissiveTexture != null ? new DrawableFaceTexture(faceTextureParams(material.emissiveTexture, bakes)) : null;
+            /* BUILD 9.203: material maps are never a
+             * media face, even when a map texture is
+             * the blank texture a media screen uses
+             * (scan123 face*-specular roles). */
+            if (this.mapUnit1 != null) this.mapUnit1.markMaterialMap9203();
+            if (this.normalMap != null) this.normalMap.markMaterialMap9203();
+            if (this.emissiveMap != null) this.emissiveMap.markMaterialMap9203();
         }
     }
     public static final DrawableTextureParams faceTextureParams(UUID uuid, AvatarBakes avatarBakes) {
@@ -862,6 +870,41 @@ public final class DrawablePrim {
     private final PrimDrawParams primParams9175;
     public final PrimDrawParams primParams9175() {
         return this.primParams9175;
+    }
+
+    /* BUILD 9.203: is this TE face the intended MOAP
+     * face for textureID? The FaceMedia record built
+     * by SLObjectInfo's media pass (entry + the face's
+     * diffuse texture ID) is the authority, exactly
+     * Firestorm's per-object mMediaImplList[face] /
+     * addMediaToFace(face). A diffuse face with no
+     * record is never an MOAP face, whatever texture
+     * it shares with the screen. */
+    static boolean intendedMediaFace9203(
+            PrimDrawParams params, int teFace, UUID textureID) {
+        if (params == null || textureID == null) {
+            return false;
+        }
+        FaceMedia fm = params.faceMedia(teFace);
+        return fm != null && textureID.equals(fm.mediaTextureID);
+    }
+
+    /* BUILD 9.203: single-face (combined) prims draw
+     * every TE face through one holder; intended when
+     * any TE face carries a FaceMedia record naming
+     * this texture (all faces share the one TE). */
+    static boolean intendedMediaSingleFace9203(
+            PrimDrawParams params, UUID textureID) {
+        if (params == null || textureID == null
+                || params.getFaceMedia() == null) {
+            return false;
+        }
+        for (FaceMedia fm : params.getFaceMedia()) {
+            if (fm != null && textureID.equals(fm.mediaTextureID)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public DrawablePrim(PrimDrawParams primDrawParams, DrawableGeometry drawableGeometry) {
@@ -909,6 +952,9 @@ public final class DrawablePrim {
                 UUID textureID = textureEntryFace2.getTextureID(textureEntryFace);
                 if (textureID != null) {
                     drawableFaceTexture = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID, primDrawParams.getBakes()));
+                    drawableFaceTexture.markDiffuse9203(
+                            intendedMediaSingleFace9203(
+                                    primDrawParams, textureID));
                 } else {
                     drawableFaceTexture = null;
                 }
@@ -964,6 +1010,10 @@ public final class DrawablePrim {
                 UUID textureID2 = textureEntryFace3.getTextureID(textureEntryFace);
                 if (textureID2 != null) {
                     this.FaceTextures[j] = new DrawableFaceTexture(INSTANCE.faceTextureParams(textureID2, primDrawParams.getBakes()));
+                    this.FaceTextures[j].markDiffuse9203(
+                            intendedMediaFace9203(primDrawParams,
+                                    drawableGeometry.getFaceID(j),
+                                    textureID2));
                 }
                 initFaceUVMatrix(textureEntryFace, textureEntryFace3, this.FaceUVMatrices, j * 16);
                 recordTexParams(textureEntryFace,
