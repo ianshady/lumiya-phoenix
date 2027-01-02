@@ -227,6 +227,46 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     private String regionName;
     private final Set<UUID> startedGroupSessions;
     private boolean teleportRequestSent;
+    /* BUILD 9.204 (scan144): experience/script teleports
+     * are started by the sim, not by this viewer, so
+     * teleportRequestSent was false and the caps
+     * TeleportFinish / EstablishAgentCommunication
+     * events were dropped as "stale". The viewer never
+     * switched to the destination sim: the old sim
+     * removed the agent and its objects, no new object
+     * updates arrived, and only sky/terrain remained.
+     * Firestorm treats a remote TeleportStart as a
+     * teleport in flight and never ignores a
+     * TeleportFinish ("teleport is complete at server
+     * side"). Counters prove the remote path on device
+     * via the dev scan teleport9204 check. */
+    public static volatile long remoteTpStart9204;
+    public static volatile long remoteTpFinish9204;
+    public static volatile long remoteTpEac9204;
+    public static volatile long tpFinishDup9204;
+    public static volatile long tpLocal9204;
+    private String lastTeleportFinishKey9204;
+
+    public static String summary9204() {
+        return "remoteStart=" + remoteTpStart9204
+                + " remoteFinish=" + remoteTpFinish9204
+                + " remoteEac=" + remoteTpEac9204
+                + " finishDup=" + tpFinishDup9204
+                + " tpLocal=" + tpLocal9204;
+    }
+
+    /* BUILD 9.204 pure decision, rig-tested: a caps
+     * TeleportFinish is accepted whether or not this
+     * viewer requested the teleport (experience/script
+     * teleports are sim-initiated); only an exact
+     * duplicate of the finish already processed on
+     * this circuit is refused, so a replayed event
+     * cannot tear down the new circuit. */
+    public static boolean teleportFinishAccepted9204(
+            boolean requestSent, boolean duplicate) {
+        return !duplicate;
+    }
+
     private final Set<UUID> typingUsers;
     private final UserManager userManager;
     /* BUILD 9.183: identical sim alert dedupe
@@ -853,7 +893,14 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     }
 
     private final void HandleEstablishAgentCommunication(LLSDNode lLSDNode) {
-        if (this.teleportRequestSent) {
+        /* BUILD 9.204: sim-initiated (experience/script)
+         * teleports never set teleportRequestSent, but
+         * the destination temp circuit is still needed. */
+        if (!this.teleportRequestSent) {
+            remoteTpEac9204++;
+            this.teleportRequestSent = true;
+        }
+        {
             try {
                 Debug.Log("EstablishAgentCommunication: event = " + lLSDNode.serializeToXML());
             } catch (IOException e) {
@@ -1184,15 +1231,38 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
         } catch (IOException e) {
             e.printStackTrace();
         }
-        if (!this.teleportRequestSent) {
-            Debug.Log("TeleportFinish: stale teleport finish?");
-            return;
+        /* BUILD 9.204: never drop a TeleportFinish as
+         * stale. An experience/script teleport is
+         * complete at the server whether or not this
+         * viewer requested it; dropping it left the
+         * viewer on the old sim with an empty world
+         * (scan144 sky-only). */
+        boolean remoteFinish9204 = !this.teleportRequestSent;
+        if (remoteFinish9204) {
+            remoteTpFinish9204++;
+            Debug.Log("TeleportFinish: remote-initiated"
+                    + " (experience/script) teleport");
         }
         this.teleportRequestSent = false;
         try {
             LLSDNode byIndex = lLSDNode.byKey("Info").byIndex(0);
             String asString = byIndex.byKey("SeedCapability").asString();
             byte[] asBinary = byIndex.byKey("SimIP").asBinary();
+            String finishKey9204 = (asBinary[0] & 255) + "."
+                    + (asBinary[1] & 255) + "."
+                    + (asBinary[2] & 255) + "."
+                    + (asBinary[3] & 255) + ":"
+                    + byIndex.byKey("SimPort").asInt()
+                    + ":" + asString;
+            if (!teleportFinishAccepted9204(!remoteFinish9204,
+                    finishKey9204.equals(
+                            this.lastTeleportFinishKey9204))) {
+                tpFinishDup9204++;
+                Debug.Log("TeleportFinish: duplicate finish"
+                        + " ignored");
+                return;
+            }
+            this.lastTeleportFinishKey9204 = finishKey9204;
             SLAuthReply sLAuthReply = this.authReply;
             UUID uuid = this.authReply.agentID;
             StringCompanionObject stringCompanionObject = StringCompanionObject.INSTANCE;
@@ -3860,6 +3930,25 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     public void HandleTeleportLocal(TeleportLocal teleportLocal) {
         Intrinsics.checkNotNullParameter(teleportLocal, "teleportLocal");
         this.teleportRequestSent = false;
+        /* BUILD 9.204: same-region (experience/script)
+         * teleport. Firestorm sets the agent position
+         * from TeleportLocal and forces an agent update
+         * so the sim's interest list sends the objects
+         * around the landing spot; Phoenix only
+         * published success and left position/camera to
+         * whatever update happened to arrive. */
+        tpLocal9204++;
+        try {
+            if (this.modules != null
+                    && teleportLocal.Info_Field.Position != null) {
+                this.modules.getAvatarControl().setAgentPosition(
+                        teleportLocal.Info_Field.Position, null);
+                this.modules.getAvatarControl()
+                        .setEnableAgentUpdates(true);
+            }
+        } catch (Throwable t) {
+            Debug.Warning(t);
+        }
         this.eventBus.publish(new SLTeleportResultEvent(true, null));
     }
 
@@ -3877,6 +3966,15 @@ public class SLAgentCircuit extends SLThreadingCircuit implements SLCapEventQueu
     public void HandleTeleportStart(TeleportStart teleportStart) {
         Intrinsics.checkNotNullParameter(teleportStart, "teleportStart");
         Debug.Log("TeleportStart: flags = " + teleportStart.Info_Field.TeleportFlags);
+        /* BUILD 9.204: a TeleportStart the viewer did
+         * not request is a sim-initiated (experience/
+         * script) teleport in flight; mark it so the
+         * EstablishAgentCommunication and TeleportFinish
+         * that follow are honoured. */
+        if (!this.teleportRequestSent) {
+            remoteTpStart9204++;
+        }
+        this.teleportRequestSent = true;
     }
 
     public final void OfferInventoryItem(final UUID uuid, final SLInventoryEntry sLInventoryEntry) {

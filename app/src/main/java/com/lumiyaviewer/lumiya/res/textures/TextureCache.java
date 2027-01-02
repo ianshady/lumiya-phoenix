@@ -1850,6 +1850,32 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
                 + this.rawLoadExecutor
                         .drainScans9174();
     }
+    /* BUILD 9.206: HUD/selected admission during
+     * the memory decode pause, both gates. Read by
+     * the dev tool (check=hud9206): hudWaiting is
+     * qualifying textures still queued, hudAdmitted
+     * the cumulative count let through the pause. */
+    public final String summary9206() {
+        return "paused=" + this.memoryAwareExecutor
+                        .isPaused()
+                + " hudWaiting="
+                + (this.memoryAwareExecutor
+                        .pausedWaiting9206()
+                    + this.rawLoadExecutor
+                        .pausedWaiting9206())
+                + " hudAdmitted="
+                + (this.memoryAwareExecutor
+                        .pausedAdmitted9206()
+                    + this.rawLoadExecutor
+                        .pausedAdmitted9206())
+                + " hudActive="
+                + (this.memoryAwareExecutor
+                        .pausedActive9206()
+                    + this.rawLoadExecutor
+                        .pausedActive9206())
+                + " pausedCapPerGate="
+                + StartingExecutor.PAUSED_CAP9206;
+    }
     public final String oldestPendingSummary(int cap) {
         StringBuilder sb = new StringBuilder(
                 "oldestDecodedPending:");
@@ -2536,6 +2562,19 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             }
         }
 
+        /* BUILD 9.206: HUD/selected-flagged Prim
+         * textures load during the memory pause. */
+        @Override
+        public boolean admitWhilePaused9206() {
+            DrawableTextureParams params =
+                    getParams$app_debug();
+            return params.getTextureClass()
+                    == TextureClass.Prim
+                    && TexturePriorityHints
+                            .pausedAdmission9206(
+                                    params.getUuid());
+        }
+
         @Override
         public boolean isStaleDemand() {
             DrawableTextureParams params = getParams$app_debug();
@@ -2810,6 +2849,19 @@ public final class TextureCache extends ResourceMemoryCache<DrawableTextureParam
             if (params.getTextureClass()
                     == TextureClass.Baked) return 2;
             return 5;
+        }
+
+        /* BUILD 9.206: HUD/selected-flagged Prim
+         * textures load during the memory pause. */
+        @Override
+        public boolean admitWhilePaused9206() {
+            DrawableTextureParams params =
+                    getParams$app_debug();
+            return params.getTextureClass()
+                    == TextureClass.Prim
+                    && TexturePriorityHints
+                            .pausedAdmission9206(
+                                    params.getUuid());
         }
 
         @Override

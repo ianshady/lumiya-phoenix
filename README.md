@@ -1,11 +1,11 @@
 # Lumiya Phoenix
 
-**Lumiya Phoenix 9.203** — a Second Life viewer for Android, forked from Lumiya 3.4.2
+**Lumiya Phoenix 9.206** — a Second Life viewer for Android, forked from Lumiya 3.4.2
 and extended with the features below. Package `com.lumiyaviewer.lumiya.phoenix`.
 
 > This repository is the recovered source of Lumiya Phoenix. The original project
 > files were lost; the source was recovered from the release APK and repaired
-> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.203** is the
+> (see `README-RECOVERY.md` and `rebuild/BUILD-APK.md`). **Build 9.206** is the
 > current release — see the
 > [Releases page](https://github.com/ianshady/lumiya-phoenix/releases) to download it.
 
@@ -63,6 +63,23 @@ screen), parcel media substitutes only on a non-worn diffuse face
 showing the parcel media texture, and unrelated diffuse faces and
 normal/specular/emissive/PBR material maps never substitute.
 Device-confirmed fixed.
+Build 9.206 fixes HUDs going blank in a heavy crowd. The crowd
+texture-memory bound (9.205) pauses texture decoding at the
+Texture memory limit instead of letting decoded textures pile up
+until the app collapses, but that pause also starved the on-screen
+HUD, leaving it flat tint with no textures. HUD and selected-object
+textures now get a small capped lane through the pause (at most
+two decoding at a time) so the HUD finishes loading while world
+and far textures stay paused, and HUD hover text shows again.
+Both device-confirmed fixed. Nothing new to turn on; the bound is
+the existing Texture memory limit (Settings → Graphics and
+performance → Textures). This build also carries the 9.204 fix
+for simulator-started teleports — accepting an Experience could
+leave you looking at sky only because the teleport was discarded
+as stale — and the 9.205 crowd texture-memory bound itself.
+Those two are built and rig-verified; their device verdicts are
+still pending, and far textures may rez more slowly in a heavy
+crowd while the bound is engaged.
 
 ### World rendering
 
@@ -710,7 +727,23 @@ Builds signed with the recovery test key are attached to the
 [Releases page](https://github.com/ianshady/lumiya-phoenix/releases). They
 install over earlier recovery builds, not over an original store build.
 
-**Build 9.203** is the current release. It fixes media painting
+**Build 9.206** is the current release. It fixes HUDs going blank
+in a heavy crowd: the crowd texture-memory bound pauses texture
+decoding at the Texture memory limit so decoded textures cannot
+pile up until the app collapses, but that pause also starved the
+on-screen HUD, leaving it flat tint with no textures. HUD and
+selected-object textures now get a small capped lane through the
+pause (at most two decoding at a time) so the HUD finishes
+loading while world and far textures stay paused, and HUD hover
+text shows again. Both device-confirmed fixed. Nothing new to
+turn on; the bound is the existing Texture memory limit
+(Settings → Graphics and performance → Textures). It also
+carries the 9.204 simulator-started teleport fix (accepting an
+Experience could leave you looking at sky only) and the 9.205
+crowd texture-memory bound; those two are built and rig-verified
+with device verdicts still pending, and far textures may rez
+more slowly in a heavy crowd while the bound is engaged.
+Build 9.203 before it: it fixes media painting
 onto the wrong surfaces. The fault: media substitution matched by
 texture ID alone, so any face whose texture matched a live media
 surface was painted with the media page. Real media screens often

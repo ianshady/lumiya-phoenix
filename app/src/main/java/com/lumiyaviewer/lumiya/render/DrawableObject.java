@@ -918,6 +918,13 @@ public final class DrawableObject implements IntersectPickable, ResourceConsumer
             f4 = f13;
             f = f14;
         }
+        /* BUILD 9.206: HUD hover text that actually
+         * reaches the draw (z = HUD path), counted
+         * against Perf9206 presence. */
+        if (z) {
+            com.lumiyaviewer.lumiya.render.Perf9206
+                    .hudHoverDrawn9206++;
+        }
         drawableHoverText.DrawAtWorld(renderContext, f2, f3, f4, f, z ? renderContext.projectionHUDMatrix : renderContext.projectionMatrix, true, hoverText.getColor());
     }
 

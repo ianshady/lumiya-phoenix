@@ -28,4 +28,17 @@ public interface Startable {
 
     default void onStaleDemand() {
     }
+
+    /* BUILD 9.206: while the memory decode pause is
+     * engaged (9.205), the gate admits only requests
+     * that say so here -- HUD/selected-flagged Prim
+     * textures (TexturePriorityHints) -- capped at
+     * StartingExecutor.PAUSED_CAP9206 concurrent per
+     * gate, so an on-screen HUD finishes loading
+     * instead of sitting flat pink/grey for as long
+     * as the crowd holds the pause latched. World/
+     * far work stays paused. Default: never. */
+    default boolean admitWhilePaused9206() {
+        return false;
+    }
 }

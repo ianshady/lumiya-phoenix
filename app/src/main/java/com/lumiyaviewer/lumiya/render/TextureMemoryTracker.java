@@ -135,6 +135,9 @@ public final class TextureMemoryTracker {
         textureMemoryUsed.set(0);
         bufMemory.set(0);
         stalled.set(false);
+        /* BUILD 9.205: context teardown must not leave
+         * the decode pause latched on stale counts. */
+        INSTANCE.updateInflightMemoryLow();
         INSTANCE.printStats();
     }
 
@@ -195,8 +198,75 @@ public final class TextureMemoryTracker {
         }
     }
 
+    /* BUILD 9.205 crowd native/texture memory (scan0:
+     * PSS 5.4 GB, nativeAlloc 3.0 GB, heap only
+     * 308/512 MB, decode gate 556 waiting oldest
+     * 84 s, 560 decoded pending, cache emergency-
+     * latched, black screen then login). The decode/
+     * raw pause (setTextureMemoryState) only engaged
+     * when GL texture + decoded OpenJPEG memory
+     * reached 150% of the user's texture memory
+     * limit -- genuine original code, same in Redux
+     * -- so at the default 1024 MB limit decoding
+     * kept producing native raw images until counted
+     * texture+decoded passed 1.5 GB, on top of mesh/
+     * geometry/outfit native memory this tracker
+     * does not count. Now the pause engages at the
+     * limit itself and releases at 7/8 of it
+     * (hysteresis, so it cannot flap per alloc), and
+     * changing the limit re-evaluates at once.
+     * canAllocateMemory still excludes decoded raw
+     * deliberately: GL uploads are what let decoded
+     * images leave the raw cache, so blocking uploads
+     * on decoded memory would trap it. No new
+     * toggle; the existing texture_memory_limit
+     * setting (Settings, default 1024 MB) is the
+     * bound, and the unlimited value never engages,
+     * exactly as before. */
+    private static final AtomicLong inflightEngagements9205 =
+            new AtomicLong();
+    private static final AtomicLong inflightReleases9205 =
+            new AtomicLong();
+    private static final AtomicLong peakCombined9205 =
+            new AtomicLong();
+
+    public static boolean inflightLow9205(boolean wasLow,
+            long combinedBytes, long limitBytes) {
+        if (limitBytes <= 0L) {
+            return false;
+        }
+        if (wasLow) {
+            return combinedBytes > (limitBytes * 7L) / 8L;
+        }
+        return combinedBytes >= limitBytes;
+    }
+
+    public static long engagements9205() {
+        return inflightEngagements9205.get();
+    }
+
+    public static String summary9205() {
+        long texture = textureMemoryUsed.get();
+        long decoded = openJpegMemoryUsed.get();
+        return "limitMB=" + (textureMemoryLimit.get() >> 20)
+                + " textureMB=" + (texture >> 20)
+                + " decodedMB=" + (decoded >> 20)
+                + " bufMB=" + (bufMemory.get() >> 20)
+                + " combinedMB=" + ((texture + decoded) >> 20)
+                + " peakCombinedMB="
+                + (peakCombined9205.get() >> 20)
+                + " low=" + (inflightLowMemory.get() ? 1 : 0)
+                + " engagements=" + inflightEngagements9205.get()
+                + " releases=" + inflightReleases9205.get();
+    }
+
     private final void setInflightMemoryLow(boolean inflightMemoryLow) {
         if (inflightLowMemory.getAndSet(inflightMemoryLow) != inflightMemoryLow) {
+            if (inflightMemoryLow) {
+                inflightEngagements9205.incrementAndGet();
+            } else {
+                inflightReleases9205.incrementAndGet();
+            }
             TextureCache.INSTANCE.getInstance().setTextureMemoryState(inflightMemoryLow);
         }
     }
@@ -206,6 +276,9 @@ public final class TextureMemoryTracker {
         textureMemoryLimit.set(memoryLimit);
         long quarter = memoryLimit / ((long) 4);
         textureMemoryReserved = quarter <= SLGroupInfo.GP_LAND_ALLOW_CREATE ? (int) quarter : 33554432;
+        /* BUILD 9.205: a limit change takes effect now,
+         * not at the next alloc/release. */
+        INSTANCE.updateInflightMemoryLow();
     }
 
     @JvmStatic
@@ -214,6 +287,15 @@ public final class TextureMemoryTracker {
     }
 
     private final void updateInflightMemoryLow() {
-        setInflightMemoryLow(((long) textureMemoryUsed.get()) + ((long) openJpegMemoryUsed.get()) >= (textureMemoryLimit.get() * ((long) 3)) / ((long) 2));
+        long combined = ((long) textureMemoryUsed.get())
+                + ((long) openJpegMemoryUsed.get());
+        long peak = peakCombined9205.get();
+        while (combined > peak
+                && !peakCombined9205.compareAndSet(peak, combined)) {
+            peak = peakCombined9205.get();
+        }
+        setInflightMemoryLow(inflightLow9205(
+                inflightLowMemory.get(), combined,
+                textureMemoryLimit.get()));
     }
 }

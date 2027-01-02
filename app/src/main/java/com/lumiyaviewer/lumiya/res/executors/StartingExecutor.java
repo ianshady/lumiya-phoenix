@@ -157,6 +157,47 @@ public class StartingExecutor {
     public static final int ADMIT_BORROWED = 1;
     public static final int ADMIT_AGED = 2;
     public static final int ADMIT_UPGRADED = 3;
+    /* BUILD 9.206: admitted while the memory decode
+     * pause is engaged (HUD/selected-flagged only,
+     * Startable.admitWhilePaused9206). At most
+     * PAUSED_CAP9206 such requests run at once per
+     * gate; everything else stays paused exactly as
+     * 9.205 left it. The 9.205 bound, engage-at-limit
+     * and 7/8 release hysteresis are untouched --
+     * this only lets the on-screen HUD (and a picked
+     * object) finish loading inside the pause, at a
+     * small bounded extra decode cost. */
+    public static final int ADMIT_PAUSED9206 = 4;
+    public static final int PAUSED_CAP9206 = 2;
+    private int pausedActive9206;
+    private long pausedAdmitted9206;
+    public final long pausedAdmitted9206() {
+        synchronized (this.lock) {
+            return this.pausedAdmitted9206;
+        }
+    }
+    public final int pausedActive9206() {
+        synchronized (this.lock) {
+            return this.pausedActive9206;
+        }
+    }
+    /* Qualifying (HUD/selected-flagged) requests
+     * still waiting; read at scan time only. */
+    public final int pausedWaiting9206() {
+        synchronized (this.lock) {
+            int n = 0;
+            for (Waiting w : this.waitingRequests) {
+                try {
+                    if (w.startable
+                            .admitWhilePaused9206()) {
+                        n++;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return n;
+        }
+    }
     public static final class AdmissionPolicy {
         public final boolean enabled;
         public final int lowPriorityThreshold;
@@ -216,7 +257,128 @@ public class StartingExecutor {
         this((i2 & 1) != 0 ? 1 : i);
     }
 
+    /* BUILD 9.206: paused drain. While paused, admit
+     * only admitWhilePaused9206 requests (HUD/
+     * selected-flagged Prim textures), at most
+     * PAUSED_CAP9206 concurrent on this gate, in
+     * (priority, FIFO) order. Stale demand expires
+     * exactly as in the ordinary drain. Completion
+     * of a paused admission re-enters runQueue, which
+     * lands back here while still paused, so the
+     * next HUD texture starts without waiting for
+     * the pause to release. */
+    private final void runQueuePaused9206() {
+        while (this.paused) {
+            Startable startablePoll = null;
+            List<Startable> stalePick = null;
+            synchronized (this.lock) {
+                if (this.pausedActive9206
+                        >= PAUSED_CAP9206
+                        || this.waitingRequests
+                                .isEmpty()) {
+                    return;
+                }
+                Waiting best = null;
+                int bestPrio = Integer.MAX_VALUE;
+                for (Waiting w : this.waitingRequests) {
+                    boolean qualifies = false;
+                    try {
+                        qualifies = w.startable
+                                .admitWhilePaused9206();
+                    } catch (Throwable ignored) {
+                    }
+                    if (!qualifies) {
+                        continue;
+                    }
+                    int prio = w.startable
+                            instanceof HasPriority
+                            ? ((HasPriority) w.startable)
+                                    .getPriority()
+                            : 5;
+                    if (best == null
+                            || prio < bestPrio
+                            || (prio == bestPrio
+                                && w.sequence
+                                    < best.sequence)) {
+                        best = w;
+                        bestPrio = prio;
+                    }
+                }
+                if (best == null) {
+                    return;
+                }
+                boolean isStale = false;
+                try {
+                    isStale = best.startable
+                            .isStaleDemand();
+                } catch (Throwable ignored) {
+                }
+                this.waitingRequests.remove(best);
+                this.waitingIndex9174
+                        .remove(best.startable);
+                if (isStale) {
+                    this.staleExpired++;
+                    stalePick = new ArrayList<>();
+                    stalePick.add(best.startable);
+                } else {
+                    startablePoll = best.startable;
+                    this.activeRequests
+                            .add(startablePoll);
+                    this.activeKinds.put(startablePoll,
+                            ADMIT_PAUSED9206);
+                    this.pausedActive9206++;
+                    this.pausedAdmitted9206++;
+                    this.totalAdmitted9174++;
+                    if (this.activeRequests.size()
+                            > this.peakActive9174) {
+                        this.peakActive9174 =
+                                this.activeRequests
+                                        .size();
+                    }
+                }
+            }
+            if (stalePick != null) {
+                for (Startable st : stalePick) {
+                    try {
+                        st.onStaleDemand();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                continue;
+            }
+            if (startablePoll == null) {
+                return;
+            }
+            try {
+                startablePoll.start();
+            } catch (Throwable t) {
+                synchronized (this.lock) {
+                    this.activeRequests
+                            .remove(startablePoll);
+                    Integer kind = this.activeKinds
+                            .remove(startablePoll);
+                    if (kind != null
+                            && kind
+                                == ADMIT_PAUSED9206
+                            && this.pausedActive9206
+                                > 0) {
+                        this.pausedActive9206--;
+                    }
+                    this.modCount9174++;
+                }
+                try {
+                    startablePoll.onStartFailed(t);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     private final void runQueue() {
+        if (this.paused) {
+            runQueuePaused9206();
+            return;
+        }
         AdmissionHook hook = this.admissionHook;
         AdmissionPolicy policy = null;
         if (hook != null) {
@@ -604,6 +766,13 @@ public class StartingExecutor {
                                 && this.agedActive > 0) {
                             this.agedActive--;
                         }
+                        if (kind != null
+                                && kind
+                                    == ADMIT_PAUSED9206
+                                && this.pausedActive9206
+                                    > 0) {
+                            this.pausedActive9206--;
+                        }
                         this.modCount9174++;
                     }
                     try {
@@ -662,6 +831,11 @@ public class StartingExecutor {
                     && this.agedActive > 0) {
                 this.agedActive--;
             }
+            if (kind != null
+                    && kind == ADMIT_PAUSED9206
+                    && this.pausedActive9206 > 0) {
+                this.pausedActive9206--;
+            }
             this.bypassWaitingKnown = -1;
             this.deferredMarkingCurrent = false;
         }
@@ -678,6 +852,11 @@ public class StartingExecutor {
                     && this.agedActive > 0) {
                 this.agedActive--;
             }
+            if (kind != null
+                    && kind == ADMIT_PAUSED9206
+                    && this.pausedActive9206 > 0) {
+                this.pausedActive9206--;
+            }
             this.deferredMarkingCurrent = false;
         }
         runQueue();
@@ -685,6 +864,11 @@ public class StartingExecutor {
 
     public final void pause() {
         this.paused = true;
+        /* BUILD 9.206: engaging the pause admits
+         * already-waiting HUD/selected textures (capped)
+         * at once instead of waiting for the next
+         * queue/complete event. */
+        runQueue();
     }
 
     public final void queueRequest(Startable startable) {

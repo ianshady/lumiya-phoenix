@@ -368,6 +368,11 @@ public final class DrawableHUD {
             renderContext.hudAttachmentPass9142 = true;
         }
         try {
+            /* BUILD 9.206: count cluster prims carrying
+             * hover text on the hover pass (presence
+             * snapshot; drawn count lives in
+             * DrawableObject.DrawHoverText). */
+            int hoverPresent9206 = 0;
             for (int idx9176 = 0; idx9176 < n9176;
                     idx9176++) {
                 if (cluster9176 != null
@@ -380,10 +385,34 @@ public final class DrawableHUD {
                     continue;
                 }
                 if (drawHoverText) {
+                    try {
+                        com.lumiyaviewer.lumiya.slproto
+                                .objects.HoverText ht9206 =
+                                this.hudInfos9176
+                                        .get(idx9176)
+                                        .getHoverText();
+                        if (ht9206 != null
+                                && com.lumiyaviewer
+                                        .lumiya.render
+                                        .Perf9206
+                                        .hoverPresent9206(
+                                                ht9206
+                                                .getTextValue())) {
+                            hoverPresent9206++;
+                        }
+                    } catch (Throwable ignored9206) {
+                    }
                     drawableObject.DrawHoverText(renderContext, true);
                 } else {
                     drawableObject.Draw(renderContext, 3);
                 }
+            }
+            if (drawHoverText) {
+                com.lumiyaviewer.lumiya.render.Perf9206
+                        .hudHoverPresent9206 =
+                        hoverPresent9206;
+                com.lumiyaviewer.lumiya.render.Perf9206
+                        .hudHoverPasses9206++;
             }
             /* BUILD 9.178: pick candidates are the
              * drawn cluster plus any prim overlapping

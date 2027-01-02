@@ -286,6 +286,26 @@ public final class TexturePriorityHints {
                 && live(v, System.currentTimeMillis());
     }
 
+    /* BUILD 9.206: the only textures admitted while
+     * the 9.205 memory decode pause is engaged are
+     * ones already flagged HUD (noteHud, bucket 0,
+     * re-noted every 2 s while drawn/waiting) or
+     * selected (noteSelectedObject). Own-avatar worn
+     * textures are NOT in this set: they noteVisible
+     * at close range / Baked class, with no HUD or
+     * selected flag, and this round does not widen
+     * the rule to them. Bucket 0 alone does not
+     * qualify -- every close world texture is
+     * bucket 0. */
+    public static boolean pausedAdmission9206(
+            boolean hud, boolean selected) {
+        return hud || selected;
+    }
+    public static boolean pausedAdmission9206(UUID uuid) {
+        return pausedAdmission9206(isHud(uuid),
+                isSelected(uuid));
+    }
+
     /** HTTP-queue priority for a Prim texture (lower =
      *  sooner; Sculpt 0 and Baked 1 keep their places in
      *  TextureCompressedCache, selected prims join 1). */
